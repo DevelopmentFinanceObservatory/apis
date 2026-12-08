@@ -74,7 +74,7 @@ from tests.engine._base_identity import (
     subject_entity,
 )
 from tests.engine._builders import value_slot as _value_slot
-from tests.engine._conjoin_fixtures import _region
+from tests.engine._conjoin_fixtures import region_result
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
@@ -87,8 +87,8 @@ from tests.engine._harness import (
     walk_options,
     with_member_arcs,
 )
-from tests.engine.test_conjoin_measure_merge import _recipient_only_shape, _where_bound_spec
-from tests.engine.test_resubmit_alternative_measure_round_trip import _arcs_for_row
+from tests.engine.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
+from tests.engine.test_resubmit_alternative_measure_round_trip import arcs_for_row
 from tests.fixtures import FakeGraph, _load_json
 from tests.fixtures.provenance import index_provenance
 
@@ -246,7 +246,7 @@ def _index_member_nodes() -> dict[str, dict]:
     them, so an answer whose index election spans the whole family re-reads every member's
     arcs and drops none under `members_absent_from_graph`."""
     return {
-        row.dcid: {"label": row.dcid, "type": "StatisticalVariable", "arcs": _arcs_for_row(row)}
+        row.dcid: {"label": row.dcid, "type": "StatisticalVariable", "arcs": arcs_for_row(row)}
         for row in get_index().statvars
     }
 
@@ -604,12 +604,12 @@ def test_a_merged_menu_counts_a_series_two_members_serve_once():
         [menu] = count_slot_options(
             [_options(_PURPOSE, "CRSPurposeCode110", "CRSPurposeCode120")], [fact], []
         )
-        spec = _where_bound_spec(_recipient_only_shape(), recipient, "sv_shared")
+        spec = where_bound_spec(recipient_only_shape(), recipient, "sv_shared")
         spec = spec.model_copy(
             update={"resolved": spec.resolved.model_copy(update={"slot_options": [menu]})}
         )
         return replace(
-            _region(spec, f"aid to {recipient}", earliest_index=index),
+            region_result(spec, f"aid to {recipient}", earliest_index=index),
             option_axis_facts=(fact,),
         )
 

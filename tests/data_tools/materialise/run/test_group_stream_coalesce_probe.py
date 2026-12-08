@@ -17,23 +17,23 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from tests.data_tools.materialise._group_support import (
-    _BOUND_FACETS,
-    _CSV_HEADER,
-    _ENTITY,
-    _OTHER_ENTITY,
-    _ROLE,
-    _SHARED_FACET,
-    _request,
+    BOUND_FACETS,
+    CSV_HEADER,
+    ENTITY,
+    OTHER_ENTITY,
+    ROLE,
+    SHARED_FACET,
+    group_request,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
 
 # B is the only member bound to `_OTHER_ENTITY`, so it forms its own chunk.
 _MEMBERS = (
-    ("Stat_A", _ENTITY, "100"),
-    ("Stat_B", _OTHER_ENTITY, "200"),
-    ("Stat_C", _ENTITY, "300"),
-    ("Stat_D", _ENTITY, "400"),
+    ("Stat_A", ENTITY, "100"),
+    ("Stat_B", OTHER_ENTITY, "200"),
+    ("Stat_C", ENTITY, "300"),
+    ("Stat_D", ENTITY, "400"),
 )
 
 
@@ -52,7 +52,7 @@ def _bodies() -> dict[str, str]:
 
 
 def _coverage() -> CoverageIndex:
-    role_names = {bare: RoleNames(donor="donor", recipient=_ROLE) for bare, _, _ in _MEMBERS}
+    role_names = {bare: RoleNames(donor="donor", recipient=ROLE) for bare, _, _ in _MEMBERS}
     facet_metadata = {
         "facet1": FacetMetadata(provenance_id="PROV1", measurement_method="METH1", unit="UNIT1")
     }
@@ -64,12 +64,12 @@ def _coverage() -> CoverageIndex:
 
 
 def _graph() -> FakeGraphReader:
-    return FakeGraphReader(facets={(bare, entity): [_SHARED_FACET] for bare, entity, _ in _MEMBERS})
+    return FakeGraphReader(facets={(bare, entity): [SHARED_FACET] for bare, entity, _ in _MEMBERS})
 
 
 def _requests_in_shuffled_order() -> list:
     by_bare = {
-        bare: _request(stat_var=f"dcid:{bare}", facet_bindings=_BOUND_FACETS, entity=entity)
+        bare: group_request(stat_var=f"dcid:{bare}", facet_bindings=BOUND_FACETS, entity=entity)
         for bare, entity, _ in _MEMBERS
     }
     return [by_bare["Stat_C"], by_bare["Stat_A"], by_bare["Stat_D"], by_bare["Stat_B"]]
@@ -84,7 +84,7 @@ def _sdmx_client_plain() -> SdmxClient:
         rows = "".join(bodies[sv] for sv in stat_vars)
         return httpx.Response(
             200,
-            text=_CSV_HEADER + rows,
+            text=CSV_HEADER + rows,
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
 
@@ -107,7 +107,7 @@ def _sdmx_client_with_inversion() -> tuple[SdmxClient, threading.Event]:
         rows = "".join(bodies[sv] for sv in stat_vars)
         response = httpx.Response(
             200,
-            text=_CSV_HEADER + rows,
+            text=CSV_HEADER + rows,
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
         if stat_vars == ["Stat_B"]:

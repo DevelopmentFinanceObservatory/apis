@@ -27,7 +27,7 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_frame_ref,
     malaria_ethiopia_resolved_frame,
 )
-from tests.data_tools.assembler._pipeline_support import _stored_resolved_frame
+from tests.data_tools.assembler._pipeline_support import stored_resolved_frame
 
 
 def _selectors():
@@ -283,7 +283,7 @@ def test_a_composed_unit_reaches_the_payload_and_the_fact_summary_in_the_catalog
     resolved_frame = dataclasses.replace(
         _ethiopia_resolved_frame_with_unit(
             {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
-            build=_stored_resolved_frame,
+            build=stored_resolved_frame,
         ),
         labels={"dcid:Count_Person": "Total population"},
     )
@@ -350,7 +350,7 @@ def test_a_table_words_each_composed_unit_in_its_unit_column(release):
             "denominator": long_ref,
         },
     }
-    resolved_frame = _stored_resolved_frame(
+    resolved_frame = stored_resolved_frame(
         frame_ref=malaria_ethiopia_frame_ref(),
         role_keys=("recipient",),
         rows=[

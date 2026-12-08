@@ -27,9 +27,9 @@ from search.models import (
     SlotValue,
     StatVar,
 )
-from tests.engine._conjoin_fixtures import _region
+from tests.engine._conjoin_fixtures import region_result
 
-_RECIPIENT_PROP = "DevelopmentFinanceRecipient"
+RECIPIENT_PROP = "DevelopmentFinanceRecipient"
 
 _AXES = (MeasureAxis(axis="nettingBasis", kind="constraint", role="basis", prefer=("Gross",)),)
 _LABELS = (
@@ -58,7 +58,7 @@ _GROSS = _partition("Gross")
 _NET = _partition("Net")
 
 
-def _gr(dcid: str) -> GraphRef:
+def gr(dcid: str) -> GraphRef:
     return GraphRef(ref=dcid, label=dcid)
 
 
@@ -68,21 +68,21 @@ _CRS = ProvenanceRef(
 _DAC1 = ProvenanceRef(ref="provenance/OECDDAC1", label="OECD DAC1")
 
 
-def _recipient_only_shape() -> Shape:
+def recipient_only_shape() -> Shape:
     return Shape(
         shape_id="recipient_only_test_shape",
         label="Test recipient-only shape",
-        population_type=_gr("FinancialFlow"),
-        measured_property=_gr("amount"),
-        stat_type=_gr("measuredValue"),
+        population_type=gr("FinancialFlow"),
+        measured_property=gr("amount"),
+        stat_type=gr("measuredValue"),
         measurement_qualifier=None,
         measurement_denominator=None,
-        slot_keys=[SlotKey(axis="where", property=_gr(_RECIPIENT_PROP), label="recipient")],
+        slot_keys=[SlotKey(axis="where", property=gr(RECIPIENT_PROP), label="recipient")],
         member_count=1,
     )
 
 
-def _where_bound_spec(
+def where_bound_spec(
     shape: Shape,
     recipient_dcid: str,
     sv_dcid: str,
@@ -92,12 +92,12 @@ def _where_bound_spec(
     also_serves: tuple[str, ...] = (),
 ):
     where_slot = Slot(
-        key=SlotKey(axis="where", property=_gr(_RECIPIENT_PROP), label="recipient"),
-        binding=BindingValue(value=SlotValue(ref=_gr(recipient_dcid), value_kind="entity")),
+        key=SlotKey(axis="where", property=gr(RECIPIENT_PROP), label="recipient"),
+        binding=BindingValue(value=SlotValue(ref=gr(recipient_dcid), value_kind="entity")),
     )
     entity = Entity(
-        ref=_gr(recipient_dcid),
-        role=EntityRoleDirectional(role=_gr(_RECIPIENT_PROP), axis="destination"),
+        ref=gr(recipient_dcid),
+        role=EntityRoleDirectional(role=gr(RECIPIENT_PROP), axis="destination"),
     )
     return build_spec(
         composite=None,
@@ -106,9 +106,7 @@ def _where_bound_spec(
         shape=shape,
         slots=[where_slot],
         stat_vars=[
-            StatVar(
-                ref=_gr(dcid), shape_id=shape.shape_id, slot_values=[], constraint_properties=[]
-            )
+            StatVar(ref=gr(dcid), shape_id=shape.shape_id, slot_values=[], constraint_properties=[])
             for dcid in (sv_dcid, *also_serves)
         ],
         entities=[entity],
@@ -121,21 +119,21 @@ def _where_bound_spec(
 
 def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(monkeypatch):
     monkeypatch.setattr(spec_build_module, "get_measure_index", _measure_index)
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(
         shape, "country/KEN", "sv_kenya", measure_partition=_GROSS, sources=[_CRS]
     )
-    spec_ethiopia = _where_bound_spec(
+    spec_ethiopia = where_bound_spec(
         shape, "country/ETH", "sv_ethiopia", measure_partition=_GROSS, sources=[_DAC1, _CRS]
     )
-    r_a = _region(
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
         measure_partition=_GROSS,
         measure_siblings=(_NET,),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia,
         "aid to Ethiopia",
         earliest_index=1,
@@ -178,11 +176,11 @@ def test_a_group_that_agrees_on_the_observed_partition_re_mints_its_siblings(mon
 
 def test_a_group_that_disagrees_on_the_observed_partition_publishes_null(monkeypatch):
     monkeypatch.setattr(spec_build_module, "get_measure_index", _measure_index)
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya", measure_partition=_GROSS)
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia", measure_partition=_NET)
-    r_a = _region(spec_kenya, "aid to Kenya", earliest_index=0, measure_partition=_GROSS)
-    r_b = _region(spec_ethiopia, "aid to Ethiopia", earliest_index=1, measure_partition=_NET)
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya", measure_partition=_GROSS)
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia", measure_partition=_NET)
+    r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0, measure_partition=_GROSS)
+    r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1, measure_partition=_NET)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -197,11 +195,11 @@ def test_a_group_that_disagrees_on_the_observed_partition_publishes_null(monkeyp
 
 def test_a_member_with_no_observed_partition_at_all_also_publishes_null(monkeypatch):
     monkeypatch.setattr(spec_build_module, "get_measure_index", _measure_index)
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya", measure_partition=_GROSS)
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia", measure_partition=None)
-    r_a = _region(spec_kenya, "aid to Kenya", earliest_index=0, measure_partition=_GROSS)
-    r_b = _region(spec_ethiopia, "aid to Ethiopia", earliest_index=1, measure_partition=None)
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya", measure_partition=_GROSS)
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia", measure_partition=None)
+    r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0, measure_partition=_GROSS)
+    r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1, measure_partition=None)
 
     effective, _ = collapse_same_shape([r_a, r_b])
 

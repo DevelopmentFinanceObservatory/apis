@@ -23,12 +23,12 @@ from dfo_data_tools.materialise.facets.shared_profiles import (
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.facets.test_facet_profile import (
-    _EVERY_PLACE_BOTH,
-    _PLACES,
-    _POPULATION,
-    _empty_coverage,
-    _overlap,
-    _ProfileGraph,
+    EVERY_PLACE_BOTH,
+    PLACES,
+    POPULATION,
+    ProfileGraph,
+    empty_coverage,
+    overlap,
 )
 
 _SOURCE = ProfileSource(
@@ -39,7 +39,7 @@ _SOURCE = ProfileSource(
 )
 
 
-_FACETS = {(_POPULATION, place): facets for place, facets in _EVERY_PLACE_BOTH.items()}
+_FACETS = {(POPULATION, place): facets for place, facets in EVERY_PLACE_BOTH.items()}
 
 
 class _Clients:
@@ -51,7 +51,7 @@ class _Clients:
         self._gate = gate
         self.graph: _ClosingGraph | None = None
 
-    def build_graph_client(self, *, base_url: str, **_options: object) -> _ProfileGraph:
+    def build_graph_client(self, *, base_url: str, **_options: object) -> ProfileGraph:
         self.graph = _ClosingGraph(self.events, _host(base_url), gate=self._gate)
         return self.graph
 
@@ -63,10 +63,10 @@ def _host(base_url: str) -> str:
     return urlsplit(base_url).netloc.split(".")[0]
 
 
-class _ClosingGraph(_ProfileGraph):
+class _ClosingGraph(ProfileGraph):
     def __init__(self, events: list[str], host: str, *, gate: threading.Event | None) -> None:
         super().__init__(
-            facets=_FACETS, child_places={("Earth", "Country"): list(_PLACES)}, gate=gate
+            facets=_FACETS, child_places={("Earth", "Country"): list(PLACES)}, gate=gate
         )
         self.events = events
         self.host = host
@@ -104,8 +104,8 @@ def _install(monkeypatch: pytest.MonkeyPatch, clients: _Clients) -> None:
 
 def _profile(holder: shared_profiles.SharedProfiles) -> FacetProfile:
     found = holder.cache.profiles(
-        [_POPULATION], catalogue=_overlap(), coverage=_empty_coverage(), deadline=None
-    )[_POPULATION]
+        [POPULATION], catalogue=overlap(), coverage=empty_coverage(), deadline=None
+    )[POPULATION]
     assert isinstance(found, FacetProfile), found
     return found
 

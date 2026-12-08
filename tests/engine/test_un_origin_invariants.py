@@ -47,7 +47,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     un_mirror,
     un_variable,
 )
-from tests.data_tools.materialise.frames.test_observation_rows import _sdmx_never_called
+from tests.data_tools.materialise.frames.test_observation_rows import sdmx_never_called
 from tests.data_tools.materialise.un_deployment import (
     OURS_API,
     UN_API,
@@ -66,20 +66,20 @@ from tests.datasets_api.test_un_doors import _sidecar
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_recall_transfer import (
-    _FACET,
-    _KEN,
-    _OURS,
-    _QUERY,
-    _SDG,
-    _SDG_ROW,
-    _SDG_SERIES,
-    _WHO_ROW,
-    _elected,
-    _ElectFirstLLM,
-    _names,
-    _resolve,
-    _sv_node,
-    _topic_node,
+    FACET,
+    KEN,
+    OURS,
+    QUERY,
+    SDG,
+    SDG_ROW,
+    SDG_SERIES,
+    WHO_ROW,
+    ElectFirstLLM,
+    elected,
+    names,
+    resolve,
+    sv_node,
+    topic_node,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -93,7 +93,7 @@ _BASE_SDG = "sdg/SH_DYN_MORT"
 _WHO_SERIES = "undata/who/SERIES-MORT_U5_RATE"
 _WEALTH = "undataWealthQuantile"
 
-_PLACES = FakeGraph(nodes={_KEN: {"label": "Kenya", "type": "Country"}}, resolve={"Kenya": _KEN})
+_PLACES = FakeGraph(nodes={KEN: {"label": "Kenya", "type": "Country"}}, resolve={"Kenya": KEN})
 """The nodes our mixer holds on the wire, and the graph the entity resolver reads."""
 
 
@@ -107,8 +107,8 @@ def _who_catalogue() -> CatalogueSnapshot:
 
     return restrictive_catalogue(
         provenances=[
-            provenance_row(_SDG_ROW, UN_SYSTEM, segment="sdg"),
-            provenance_row(_WHO_ROW, UN_SYSTEM, segment="who"),
+            provenance_row(SDG_ROW, UN_SYSTEM, segment="sdg"),
+            provenance_row(WHO_ROW, UN_SYSTEM, segment="who"),
         ],
         withheld_variables=[_BASE_SDG],
         successors={_BASE_SDG: UN_VARIABLE},
@@ -241,14 +241,14 @@ def origin(wire: _Wire) -> Iterator[OriginGraphClient]:
 
 def _search(graph: LiveGraphClient) -> Spec:
     """The Spec Search answers the query with at Kenya, from our pass alone."""
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
     result = asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
+            detect_query=QUERY,
+            role_query=QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(_PLACES),
@@ -285,7 +285,7 @@ def _datasets(graph: OriginGraphClient, catalogue: CatalogueSnapshot) -> TestCli
         registry=LiveSpecRegistry(store=store),
         spec_reader=LiveSpecReader(store=store),
         graph=graph,
-        sdmx=_sdmx_never_called(),
+        sdmx=sdmx_never_called(),
         artifact_store=FakeArtifactStore(),
         snapshot_reader=FakeSnapshotReader(),
         reference_writer=FakeArtifactReferenceWriter(),
@@ -362,7 +362,7 @@ def test_every_stat_var_a_transferred_un_answer_serves_can_be_minted(
             "identity": spec.definition.identity.model_dump(mode="json", exclude_none=True),
         },
     )
-    pinned = {stat_var: _mint(datasets, _sidecar(origin, stat_var, (_KEN,))) for stat_var in served}
+    pinned = {stat_var: _mint(datasets, _sidecar(origin, stat_var, (KEN,))) for stat_var in served}
 
     assert answer.status_code == 200, answer.text
     minted = {entry["ref"] for entry in answer.json()["trace"]["resolved_stat_vars"]}
@@ -386,7 +386,7 @@ def test_a_successor_shape_holds_the_successors_of_the_recalled_variants(
     successors = {f"sdg/WIDE.AGE--{age}": f"{stem}.AGE--{age}" for age in ages[:2]}
     bind_catalogue(
         restrictive_catalogue(
-            provenances=[provenance_row(_WHO_ROW, UN_SYSTEM, segment="who")],
+            provenances=[provenance_row(WHO_ROW, UN_SYSTEM, segment="who")],
             withheld_variables=list(successors),
             successors=successors,
             un_mirror=un_mirror(
@@ -427,14 +427,14 @@ def test_a_successor_shape_holds_the_successors_of_the_recalled_variants(
 def test_a_facet_under_the_superseded_provenance_is_not_served_with_the_un_origin_on_or_off(
     wire: _Wire, live: LiveGraphClient, bind_catalogue, un_system_enabled: bool
 ) -> None:
-    wire.our_facets = {(_BASE_SDG, _KEN): _BASE_SDG_PROVENANCE, (_OURS, _KEN): _WDI}
+    wire.our_facets = {(_BASE_SDG, KEN): _BASE_SDG_PROVENANCE, (OURS, KEN): _WDI}
     bind_catalogue(_refusing_catalogue(un_system_enabled=un_system_enabled))
 
-    served = live.observation_facets_batch([_BASE_SDG, _OURS], [_KEN])
+    served = live.observation_facets_batch([_BASE_SDG, OURS], [KEN])
 
-    assert served[_BASE_SDG][_KEN] == []
+    assert served[_BASE_SDG][KEN] == []
     # The control: the same read serves the facet an admitted base provenance holds.
-    assert [facet.provenance_id for facet in served[_OURS][_KEN]] == [_WDI]
+    assert [facet.provenance_id for facet in served[OURS][KEN]] == [_WDI]
 
 
 # -- the pipeline, with both refused kinds recalled --
@@ -446,14 +446,14 @@ _SUPERSEDED_TOPIC = "dc/topic/sdg_3.2.2"
 _UN_TOPIC = "undata/topic/sdgf/17.2.1"
 
 _NODES = {
-    _KEN: {"label": "Kenya", "type": "Country"},
-    _OURS: _sv_node(_OURS, population_type="Person", meas_prop="literacyRate"),
-    _BASE_SDG: _sv_node(_BASE_SDG, population_type="SDG_SH_DYN_MORT", meas_prop="value"),
-    _SDG: _sv_node(_SDG, population_type=_SDG_SERIES, meas_prop="value"),
-    _EXCLUDED: _sv_node(_EXCLUDED, population_type=_EXCLUDED_SERIES, meas_prop="value"),
-    _BASE_TOPIC: _topic_node(_BASE_SDG, _OURS),
-    _SUPERSEDED_TOPIC: _topic_node(_BASE_SDG),
-    _UN_TOPIC: _topic_node(_EXCLUDED, _SDG),
+    KEN: {"label": "Kenya", "type": "Country"},
+    OURS: sv_node(OURS, population_type="Person", meas_prop="literacyRate"),
+    _BASE_SDG: sv_node(_BASE_SDG, population_type="SDG_SH_DYN_MORT", meas_prop="value"),
+    SDG: sv_node(SDG, population_type=SDG_SERIES, meas_prop="value"),
+    _EXCLUDED: sv_node(_EXCLUDED, population_type=_EXCLUDED_SERIES, meas_prop="value"),
+    _BASE_TOPIC: topic_node(_BASE_SDG, OURS),
+    _SUPERSEDED_TOPIC: topic_node(_BASE_SDG),
+    _UN_TOPIC: topic_node(_EXCLUDED, SDG),
 }
 _REFUSED = (_BASE_SDG, _EXCLUDED)
 
@@ -465,16 +465,16 @@ def _refusing_catalogue(*, un_system_enabled: bool = True) -> CatalogueSnapshot:
     return restrictive_catalogue(
         provenances=[
             provenance_row(_WDI, BASE),
-            provenance_row(_SDG_ROW, UN_SYSTEM, segment="sdg"),
-            provenance_row(_WHO_ROW, UN_SYSTEM, segment="who"),
+            provenance_row(SDG_ROW, UN_SYSTEM, segment="sdg"),
+            provenance_row(WHO_ROW, UN_SYSTEM, segment="who"),
         ],
-        base_variables={_OURS: ([_WDI], [])},
+        base_variables={OURS: ([_WDI], [])},
         withheld_variables=[_BASE_SDG],
-        topics={_BASE_TOPIC: (_BASE_SDG, _OURS), _SUPERSEDED_TOPIC: (_BASE_SDG,)},
+        topics={_BASE_TOPIC: (_BASE_SDG, OURS), _SUPERSEDED_TOPIC: (_BASE_SDG,)},
         un_mirror=un_mirror(
-            {_SDG: un_variable(_SDG_SERIES, name=_SDG)},
+            {SDG: un_variable(SDG_SERIES, name=SDG)},
             excluded={_EXCLUDED: _EXCLUDED_SERIES},
-            topics={_UN_TOPIC: (_SDG,)},
+            topics={_UN_TOPIC: (SDG,)},
         ),
         un_system_enabled=un_system_enabled,
     )
@@ -495,10 +495,10 @@ def _recalling(
 
     return FakeGraph(
         nodes=_NODES,
-        obs={f"{dcid}|{_KEN}": [_FACET] for dcid in data},
-        detect={_QUERY: leg(ours)},
-        un_detect={_QUERY: leg(un)},
-        resolve={"Kenya": _KEN},
+        obs={f"{dcid}|{KEN}": [FACET] for dcid in data},
+        detect={QUERY: leg(ours)},
+        un_detect={QUERY: leg(un)},
+        resolve={"Kenya": KEN},
     )
 
 
@@ -510,20 +510,20 @@ def test_a_recalled_superseded_variable_and_an_excluded_one_reach_no_part_of_the
     again through a topic, and hold data at Kenya. Our admitted variable holds none, so the
     UN pass runs when the UN origin is on."""
     bind_catalogue(_refusing_catalogue(un_system_enabled=un_system_enabled))
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
     graph = _recalling(
-        {_BASE_SDG: 0.95, _BASE_TOPIC: 0.93, _SUPERSEDED_TOPIC: 0.92, _OURS: 0.9},
-        {_EXCLUDED: 0.95, _UN_TOPIC: 0.93, _SDG: 0.85},
-        data=(_SDG, *_REFUSED),
+        {_BASE_SDG: 0.95, _BASE_TOPIC: 0.93, _SUPERSEDED_TOPIC: 0.92, OURS: 0.9},
+        {_EXCLUDED: 0.95, _UN_TOPIC: 0.93, SDG: 0.85},
+        data=(SDG, *_REFUSED),
     )
 
-    result = _resolve(graph, llm=llm)
+    result = resolve(graph, llm=llm)
 
     # The controls: each pass's admitted variable is on its menu, and the UN's is elected.
-    assert _OURS in llm.prompts[0]
+    assert OURS in llm.prompts[0]
     if un_system_enabled:
-        assert len(llm.prompts) == 2 and _SDG in llm.prompts[1]
-        assert _elected(result) == [_SDG]
+        assert len(llm.prompts) == 2 and SDG in llm.prompts[1]
+        assert elected(result) == [SDG]
     else:
         assert len(llm.prompts) == 1
         assert result.status == "no_data"
@@ -531,7 +531,7 @@ def test_a_recalled_superseded_variable_and_an_excluded_one_reach_no_part_of_the
     assert [
         dcid
         for dcid in _REFUSED
-        if dcid in answer or any(_names(menu, dcid) for menu in llm.prompts)
+        if dcid in answer or any(names(menu, dcid) for menu in llm.prompts)
     ] == []
 
 
@@ -543,13 +543,13 @@ def test_a_question_only_refused_variables_answer_serves_none_of_them(
     holds no data at Kenya. The controls: our pass ends without a shape, and with the
     UN origin on the UN pass runs and its menu holds `_SDG`."""
     bind_catalogue(_refusing_catalogue(un_system_enabled=un_system_enabled))
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
     graph = _recalling(
-        {_BASE_SDG: 0.95, _SUPERSEDED_TOPIC: 0.9}, {_EXCLUDED: 0.95, _SDG: 0.8}, data=_REFUSED
+        {_BASE_SDG: 0.95, _SUPERSEDED_TOPIC: 0.9}, {_EXCLUDED: 0.95, SDG: 0.8}, data=_REFUSED
     )
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(graph, llm=llm)
+        result = resolve(graph, llm=llm)
 
     assert (result.status, result.specs) == ("no_data", ())
     (line,) = [r.getMessage() for r in caplog.records if r.getMessage().startswith("gap_fill ")]
@@ -557,13 +557,13 @@ def test_a_question_only_refused_variables_answer_serves_none_of_them(
     if un_system_enabled:
         assert "un_pass=ran:" in line
         (menu,) = llm.prompts
-        assert _SDG in menu
+        assert SDG in menu
     else:
         assert llm.prompts == []
     assert [
         dcid
         for dcid in _REFUSED
-        if dcid in repr(result) or any(_names(menu, dcid) for menu in llm.prompts)
+        if dcid in repr(result) or any(names(menu, dcid) for menu in llm.prompts)
     ] == []
 
 

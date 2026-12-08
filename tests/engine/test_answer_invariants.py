@@ -1222,7 +1222,7 @@ def i8_place_order_independence(run: Doors) -> list[str]:
 _FIXTURES = Path(__file__).parents[1] / "fixtures"
 _BASE_PATH = _FIXTURES / "answer_invariants_requests_c669cc874.json"
 _BRANCH_PATH = _FIXTURES / "answer_invariants_requests_uncompared.json"
-_DOOR_KEYS = {FIRST: "first", PINNED: "pinned", RESUBMIT: "resubmit", WINDOWED: "windowed"}
+DOOR_KEYS = {FIRST: "first", PINNED: "pinned", RESUBMIT: "resubmit", WINDOWED: "windowed"}
 _GROUND_PHASES = {FIRST: "_ground_elected_answer", WINDOWED: "_phase_ground_build"}
 _UNIT_DECISION_CLIENT = "materialise_graph."
 _PAIR_READ = "materialise_sdmx.GET"
@@ -1275,16 +1275,16 @@ def _measurement(path: Path, cell: Cell, door: str, index: int) -> dict[str, Any
     """The measurement `path` holds for one door of `cell`, None when it holds none. A
     door's list holds None at each position the file does not hold."""
     held = _measurements(path)
-    indices = held["doors"].get(str(cell), {}).get(_DOOR_KEYS[door], ())
+    indices = held["doors"].get(str(cell), {}).get(DOOR_KEYS[door], ())
     record = indices[index] if index < len(indices) else None
     return held["records"][record] if record is not None else None
 
 
-def _same_answer(a: dict[str, Any], b: dict[str, Any]) -> bool:
+def same_answer(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return a["outcome"] == b["outcome"] and a["served"] == b["served"]
 
 
-def _beyond(
+def requests_beyond(
     now: dict[str, Any],
     limit: dict[str, Any],
     source: str,
@@ -1403,7 +1403,7 @@ def _pair_read_in_place_of_bulk(now: dict[str, Any], limit: dict[str, Any]) -> d
     return {_PAIR_READ: count} if count else {}
 
 
-def _held_grants(
+def held_grants(
     door: str, now: dict[str, Any], limit: dict[str, Any]
 ) -> tuple[dict[str, int], int]:
     """The reads and serial steps `door` may make beyond a recorded door with its answer:
@@ -1469,7 +1469,9 @@ def _preview_bound(cell: Cell, answer: Answer, now: dict[str, Any], off: dict[st
             "depth": off["depth"] + reads["depth"],
             **({"facet_options": off["facet_options"]} if "facet_options" in off else {}),
         }
-        found = "; ".join(_beyond(now, limit, "with the preview off and its preview's reads"))
+        found = "; ".join(
+            requests_beyond(now, limit, "with the preview off and its preview's reads")
+        )
         if not found:
             return ""
     return found
@@ -1562,13 +1564,15 @@ def i9_latency(run: Doors) -> list[str]:
         bounded = False
         for path, source in ((_BASE_PATH, "at c669cc874"), (_BRANCH_PATH, "as recorded")):
             limit = _measurement(path, cell, door, index)
-            if limit is not None and _same_answer(limit, now):
-                granted, steps = _held_grants(door, now, limit)
+            if limit is not None and same_answer(limit, now):
+                granted, steps = held_grants(door, now, limit)
                 if path == _BASE_PATH:
                     granted |= _rate_table_reads(now)
                 found += [
                     f"{door} ({_status(answer)}) {line}"
-                    for line in _beyond(now, limit, source, granted=granted, granted_steps=steps)
+                    for line in requests_beyond(
+                        now, limit, source, granted=granted, granted_steps=steps
+                    )
                 ]
                 bounded = True
                 break
@@ -1783,7 +1787,7 @@ def _cells_run() -> dict[tuple[str, ...], list[Cell]]:
 CELLS_RUN = _cells_run()
 
 # The cells `i9_latency` checks: the covering array its recorded bound holds.
-_I9_CELLS = frozenset(_grid_cells.ANSWER_INVARIANTS)
+I9_CELLS = frozenset(_grid_cells.ANSWER_INVARIANTS)
 
 
 def checks_for(cell: Cell) -> dict[str, Callable[[Doors], list[str]]]:
@@ -1792,7 +1796,7 @@ def checks_for(cell: Cell) -> dict[str, Callable[[Doors], list[str]]]:
     return {
         invariant: check
         for invariant, check in CHECKS.items()
-        if invariant != "I9" or str(cell) in _I9_CELLS
+        if invariant != "I9" or str(cell) in I9_CELLS
     }
 
 
@@ -1849,7 +1853,7 @@ def test_a_bulk_read_substitution_does_not_excuse_extra_pair_reads_or_serial_dep
 
     def excess(now: dict[str, Any]) -> list[str]:
         return list(
-            _beyond(now, limit, "baseline", granted=_pair_read_in_place_of_bulk(now, limit))
+            requests_beyond(now, limit, "baseline", granted=_pair_read_in_place_of_bulk(now, limit))
         )
 
     assert excess(replaced) == []
@@ -2005,7 +2009,7 @@ def test_the_recorder_lists_only_committed_doors_at_their_positions(tmp_path: Pa
     listed = _answer_invariants_record.uncompared(base, branch, cells=frozenset({committed}))
     assert listed == {(committed, "resubmit", 1): changed}
     path = tmp_path / "uncompared.json"
-    path.write_text(_answer_invariants_record._dump(listed))
+    path.write_text(_answer_invariants_record.dump(listed))
     cell = next(cell for _row, cell in GRID.cells() if str(cell) == committed)
     assert _measurement(path, cell, RESUBMIT, 0) is None
     assert _measurement(path, cell, RESUBMIT, 1) == changed

@@ -40,12 +40,12 @@ from tests.data_tools.materialise import _weo_recorded
 from tests.data_tools.materialise._weo_recorded import Values, mint, mint_group, preview, rows
 from tests.data_tools.materialise.conftest import only_chunk
 
-_CRS = "provenance/OECDCreditorReportingSystem"
-_IDS = "provenance/WorldBankInternationalDebtStatistics"
+CRS = "provenance/OECDCreditorReportingSystem"
+IDS = "provenance/WorldBankInternationalDebtStatistics"
 _OTHER = "provenance/SomeEstimatingSource"
-_MONTHLY = "provenance/SomeMonthlySource"
-_USD = "USD"
-_ESTIMATED = "Estimated"
+MONTHLY = "provenance/SomeMonthlySource"
+USD = "USD"
+ESTIMATED = "Estimated"
 _SPEC = "spec_" + "0" * 32
 
 
@@ -65,10 +65,10 @@ def _marked_catalogue() -> Iterator[None]:
     with bound_catalogue(
         documenting(
             {
-                _CRS: dev_provenance_nodes()[_CRS],
-                _IDS: unmarked,
+                CRS: dev_provenance_nodes()[CRS],
+                IDS: unmarked,
                 _OTHER: unmarked,
-                _MONTHLY: monthly,
+                MONTHLY: monthly,
             }
         )
     ):
@@ -80,17 +80,17 @@ def _facet(place: str, *, provenance: str, method: str | None, years: range) -> 
         facet_id=f"{provenance.rsplit('/', 1)[-1]}-{place}-{method or 'reported'}",
         provenance_id=provenance,
         measurement_method=method,
-        unit=_USD,
+        unit=USD,
         obs_count=len(years),
         earliest_date=str(years.start),
         latest_date=str(years.stop - 1),
     )
 
 
-type _Source = tuple[list[str], dict[str, list[Facet]], Values]
+type Source = tuple[list[str], dict[str, list[Facet]], Values]
 
 
-def _source(series: dict[str, list[tuple[str, str | None, range]]]) -> _Source:
+def source_of(series: dict[str, list[tuple[str, str | None, range]]]) -> Source:
     """The places, facets and values of `series`: each place's `(provenance, method, years)`
     facets, each year's value its year."""
     facets = {
@@ -106,10 +106,10 @@ def _source(series: dict[str, list[tuple[str, str | None, range]]]) -> _Source:
     return list(series), facets, values
 
 
-def _crs(*, ending_2024: int, reaching_2025: int) -> _Source:
-    return _source(
+def crs_source(*, ending_2024: int, reaching_2025: int) -> Source:
+    return source_of(
         {
-            f"country/R{i:02d}": [(_CRS, None, range(2015, 2025 if i < ending_2024 else 2026))]
+            f"country/R{i:02d}": [(CRS, None, range(2015, 2025 if i < ending_2024 else 2026))]
             for i in range(ending_2024 + reaching_2025)
         }
     )
@@ -118,13 +118,15 @@ def _crs(*, ending_2024: int, reaching_2025: int) -> _Source:
 _RAGGED = pytest.mark.parametrize(
     "crs",
     [
-        pytest.param(_crs(ending_2024=80, reaching_2025=10), id="ten-of-ninety-reach-2025"),
-        pytest.param(_crs(ending_2024=10, reaching_2025=80), id="eighty-of-ninety-reach-2025"),
+        pytest.param(crs_source(ending_2024=80, reaching_2025=10), id="ten-of-ninety-reach-2025"),
+        pytest.param(
+            crs_source(ending_2024=10, reaching_2025=80), id="eighty-of-ninety-reach-2025"
+        ),
     ],
 )
 
 
-def _mint(source: _Source, window: RequestedWindow, **bindings: Any) -> MaterialisationResult:
+def mint_source(source: Source, window: RequestedWindow, **bindings: Any) -> MaterialisationResult:
     places, facets, values = source
     return mint(
         places,
@@ -136,7 +138,7 @@ def _mint(source: _Source, window: RequestedWindow, **bindings: Any) -> Material
     )
 
 
-def _years(result: Any) -> set[str]:
+def years(result: Any) -> set[str]:
     return {str(row["time_period"]) for row in rows(result)}
 
 
@@ -145,11 +147,11 @@ _OPEN = RequestedWindow(kind="range", start_year=2015)
 
 @_RAGGED
 def test_an_open_range_holds_no_row_of_the_partial_year_and_records_nothing_partial(
-    crs: _Source,
+    crs: Source,
 ) -> None:
-    result = _mint(crs, _OPEN)
+    result = mint_source(crs, _OPEN)
 
-    assert max(_years(result)) == "2024"
+    assert max(years(result)) == "2024"
     assert {row["observationAbout"] for row in rows(result) if row["time_period"] == "2024"} == set(
         crs[0]
     )
@@ -159,9 +161,9 @@ def test_an_open_range_holds_no_row_of_the_partial_year_and_records_nothing_part
 
 
 def test_a_range_opting_in_to_partial_periods_holds_them_and_records_one_partial_entry() -> None:
-    crs = _crs(ending_2024=80, reaching_2025=10)
+    crs = crs_source(ending_2024=80, reaching_2025=10)
 
-    result = _mint(
+    result = mint_source(
         crs, RequestedWindow(kind="range", start_year=2015, include=frozenset({"partial"}))
     )
 
@@ -173,7 +175,7 @@ def test_a_range_opting_in_to_partial_periods_holds_them_and_records_one_partial
     ]
 
 
-def _latest_mint(source: _Source) -> Any:
+def _latest_mint(source: Source) -> Any:
     places, facets, values = source
     return mint(
         places,
@@ -184,7 +186,7 @@ def _latest_mint(source: _Source) -> Any:
     )
 
 
-def _latest_group(source: _Source) -> Any:
+def _latest_group(source: Source) -> Any:
     places, facets, values = source
     return mint_group(
         places,
@@ -196,7 +198,7 @@ def _latest_group(source: _Source) -> Any:
     )
 
 
-def _latest_preview(source: _Source) -> Any:
+def _latest_preview(source: Source) -> Any:
     places, facets, values = source
     return preview(
         places,
@@ -217,7 +219,7 @@ def _latest_preview(source: _Source) -> Any:
     ],
 )
 def test_latest_serves_the_newest_complete_year_from_every_series(
-    crs: _Source, read: Callable[[_Source], Any]
+    crs: Source, read: Callable[[Source], Any]
 ) -> None:
     served = rows(read(crs))
 
@@ -226,10 +228,10 @@ def test_latest_serves_the_newest_complete_year_from_every_series(
 
 
 @_RAGGED
-def test_a_computation_over_the_default_frame_reads_no_partial_year(crs: _Source) -> None:
+def test_a_computation_over_the_default_frame_reads_no_partial_year(crs: Source) -> None:
     """The rolling anchor, a sum across series and a growth to the anchor's year each read
     the minted frame as the analysis engine reads it."""
-    result = _mint(crs, _OPEN)
+    result = mint_source(crs, _OPEN)
     frame = only_chunk(result)
     root = admit(frame, content_version=result.content_version)
 
@@ -245,17 +247,17 @@ def test_a_computation_over_the_default_frame_reads_no_partial_year(crs: _Source
     assert growth.observed_periods[-1] == "2024"
 
 
-_IDS_DEBTORS = _source(
+IDS_DEBTORS = source_of(
     {
         f"country/D{i}": [
-            (_IDS, None, range(2015, 2026)),
-            (_IDS, _ESTIMATED, range(2026, 2031)),
+            (IDS, None, range(2015, 2026)),
+            (IDS, ESTIMATED, range(2026, 2031)),
         ]
         for i in range(3)
     }
 )
 _TO_2030 = RequestedWindow(kind="range", start_year=2015, end_year=2030)
-_BOUND_ESTIMATED = {"measurementMethod": FacetBinding(state="bound", ref=_ESTIMATED)}
+_BOUND_ESTIMATED = {"measurementMethod": FacetBinding(state="bound", ref=ESTIMATED)}
 
 
 @pytest.mark.parametrize(
@@ -268,9 +270,9 @@ _BOUND_ESTIMATED = {"measurementMethod": FacetBinding(state="bound", ref=_ESTIMA
 def test_a_range_past_the_last_reported_year_holds_no_projected_row(
     window: RequestedWindow,
 ) -> None:
-    result = _mint(_IDS_DEBTORS, window)
+    result = mint_source(IDS_DEBTORS, window)
 
-    assert max(_years(result)) == "2025"
+    assert max(years(result)) == "2025"
     assert {row["measurementMethod"] for row in rows(result)} == {None}
 
 
@@ -278,7 +280,7 @@ def _runs(
     result: MaterialisationResult, places: list[str], window: RequestedWindow
 ) -> list[tuple[object, ...]]:
     """The `held_back` runs the mint states, without their shares."""
-    request = _weo_recorded._request(places, window=window, facet_bindings=None)
+    request = _weo_recorded.request(places, window=window, facet_bindings=None)
     return [
         (held["kind"], held["served"], held["source"], held["start_year"], held["end_year"])
         for held in held_back_coverage(result, requests=[request])
@@ -288,10 +290,10 @@ def _runs(
 def test_a_request_binding_the_projection_method_holds_no_row_without_the_opt_in() -> None:
     """The read dispatches only projection facets, so their years are the projected run it
     states held back, and the empty frame says why."""
-    result = _mint(_IDS_DEBTORS, _TO_2030, **_BOUND_ESTIMATED)
+    result = mint_source(IDS_DEBTORS, _TO_2030, **_BOUND_ESTIMATED)
 
     assert rows(result) == []
-    assert _runs(result, _IDS_DEBTORS[0], _TO_2030) == [("projected", False, _IDS, 2026, 2030)]
+    assert _runs(result, IDS_DEBTORS[0], _TO_2030) == [("projected", False, IDS, 2026, 2030)]
 
 
 @pytest.mark.parametrize(
@@ -304,7 +306,7 @@ def test_a_range_opting_in_to_projections_holds_them_and_records_a_projected_ent
         kind="range", start_year=2015, end_year=2030, include=frozenset({"projected"})
     )
 
-    result = _mint(_IDS_DEBTORS, window, **bindings)
+    result = mint_source(IDS_DEBTORS, window, **bindings)
 
     projected = {row["time_period"] for row in rows(result) if row["measurementMethod"]}
     assert projected == {str(year) for year in range(2026, 2031)}
@@ -312,29 +314,29 @@ def test_a_range_opting_in_to_projections_holds_them_and_records_a_projected_ent
     assert judged is not None
     assert [
         (entry["status"], entry["source"], entry["partial_period"]) for entry in judged.entries
-    ] == [("projected", _IDS, "2026")]
-    assert _runs(result, _IDS_DEBTORS[0], window) == [("projected", True, _IDS, 2026, 2030)]
+    ] == [("projected", IDS, "2026")]
+    assert _runs(result, IDS_DEBTORS[0], window) == [("projected", True, IDS, 2026, 2030)]
 
 
 def test_an_undeclared_estimated_continuation_is_served() -> None:
-    source = _source(
+    source = source_of(
         {
             "country/D0": [
                 (_OTHER, None, range(2015, 2026)),
-                (_OTHER, _ESTIMATED, range(2026, 2031)),
+                (_OTHER, ESTIMATED, range(2026, 2031)),
             ]
         }
     )
 
-    result = _mint(source, _TO_2030)
+    result = mint_source(source, _TO_2030)
 
-    assert max(_years(result)) == "2030"
+    assert max(years(result)) == "2030"
     judged = incomplete_after(result)
     assert judged is not None
     assert judged.entries == []
 
 
-def _months(first: str, last: str) -> list[str]:
+def months(first: str, last: str) -> list[str]:
     year, month = int(first[:4]), int(first[5:])
     months = []
     while (period := f"{year}-{month:02d}") <= last:
@@ -352,7 +354,7 @@ def _months(first: str, last: str) -> list[str]:
     ],
 )
 def test_latest_serves_a_monthly_series_the_newest_month_before_its_partial_month(
-    read: Callable[[_Source], Any],
+    read: Callable[[Source], Any],
 ) -> None:
     """The source marks June 2025 partial, so January to May 2025 are complete, and a series
     ending in 2024 holds none of them."""
@@ -361,10 +363,10 @@ def test_latest_serves_a_monthly_series_the_newest_month_before_its_partial_mont
         place: [
             Facet(
                 facet_id="monthly",
-                provenance_id=_MONTHLY,
+                provenance_id=MONTHLY,
                 measurement_method=None,
-                unit=_USD,
-                obs_count=len(_months("2023-01", end)),
+                unit=USD,
+                obs_count=len(months("2023-01", end)),
                 earliest_date="2023-01",
                 latest_date=end,
             )
@@ -372,7 +374,7 @@ def test_latest_serves_a_monthly_series_the_newest_month_before_its_partial_mont
         for place, end in ends.items()
     }
     values = {
-        (place, "monthly"): dict.fromkeys(_months("2023-01", end), 1.0)
+        (place, "monthly"): dict.fromkeys(months("2023-01", end), 1.0)
         for place, end in ends.items()
     }
 
@@ -384,7 +386,7 @@ def test_latest_serves_a_monthly_series_the_newest_month_before_its_partial_mont
     }
 
 
-def _in_two_currencies(source: _Source) -> tuple[_Source, dict[str, list[str]]]:
+def _in_two_currencies(source: Source) -> tuple[Source, dict[str, list[str]]]:
     """`source` with every other place's facets in euros and the rest in US dollars, and
     each place's national currency, the one its facets state."""
     places, facets, values = source
@@ -395,7 +397,7 @@ def _in_two_currencies(source: _Source) -> tuple[_Source, dict[str, list[str]]]:
 
 def _share(result: MaterialisationResult, places: list[str], window: RequestedWindow) -> object:
     """The reported share of the partial run the mint's `held_back` states."""
-    request = _weo_recorded._request(places, window=window, facet_bindings=None)
+    request = _weo_recorded.request(places, window=window, facet_bindings=None)
     (run,) = [
         held for held in held_back_coverage(result, requests=[request]) if held["kind"] == "partial"
     ]
@@ -404,7 +406,7 @@ def _share(result: MaterialisationResult, places: list[str], window: RequestedWi
 
 _RANGE = RequestedWindow(kind="range", start_year=2016, end_year=2018)
 _LATEST = RequestedWindow(kind="latest")
-_TEN_OF_NINETY = _crs(ending_2024=80, reaching_2025=10)
+_TEN_OF_NINETY = crs_source(ending_2024=80, reaching_2025=10)
 _TWO_CURRENCIES, _NATIONAL_CURRENCIES = _in_two_currencies(_TEN_OF_NINETY)
 _VALUE_SHARE = {"basis": "value", "share": 10 * 2025 / (90 * 2024), "against": 2024}
 """Each value is its year, so 2025's ten series' values over 2024's ninety's."""
@@ -439,7 +441,7 @@ _SERIES_SHARE = {"basis": "series", "share": 10 / 90, "against": 2024}
 )
 def test_a_held_back_partial_year_states_the_share_its_read_counted(
     entry: str,
-    source: _Source,
+    source: Source,
     currencies: dict[str, list[str]],
     window: RequestedWindow,
     share: dict[str, object],
@@ -473,7 +475,7 @@ def test_a_held_back_partial_year_states_the_share_its_read_counted(
             ),
         )
 
-    assert "2025" not in _years(result)
+    assert "2025" not in years(result)
     assert _share(result, places, window) == pytest.approx(share)
 
 
@@ -483,12 +485,12 @@ def test_a_projection_in_another_national_currency_states_its_run() -> None:
     whichever debtor's facet leads the read."""
     places = ["country/D0", "country/D1"]
     facets = {
-        "country/D0": [_facet("country/D0", provenance=_IDS, method=None, years=range(2015, 2026))],
+        "country/D0": [_facet("country/D0", provenance=IDS, method=None, years=range(2015, 2026))],
         "country/D1": [
             replace(f, unit="CurrencyEUR")
             for f in (
-                _facet("country/D1", provenance=_IDS, method=None, years=range(2015, 2023)),
-                _facet("country/D1", provenance=_IDS, method=_ESTIMATED, years=range(2023, 2031)),
+                _facet("country/D1", provenance=IDS, method=None, years=range(2015, 2023)),
+                _facet("country/D1", provenance=IDS, method=ESTIMATED, years=range(2023, 2031)),
             )
         ],
     }
@@ -512,7 +514,7 @@ def test_a_projection_in_another_national_currency_states_its_run() -> None:
         },
     )
 
-    assert _runs(result, places, _TO_2030) == [("projected", False, _IDS, 2023, 2030)]
+    assert _runs(result, places, _TO_2030) == [("projected", False, IDS, 2023, 2030)]
 
 
 def test_a_mint_with_no_catalogue_bound_refuses_even_when_it_opts_in_to_every_year() -> None:
@@ -524,7 +526,7 @@ def test_a_mint_with_no_catalogue_bound_refuses_even_when_it_opts_in_to_every_ye
     token = catalogue_context.BOUND.set(None)
     try:
         with pytest.raises(CatalogueNotBound):
-            _mint(_IDS_DEBTORS, window)
+            mint_source(IDS_DEBTORS, window)
     finally:
         catalogue_context.BOUND.reset(token)
 
@@ -538,9 +540,9 @@ def test_rows_of_a_source_the_catalogue_does_not_document_are_served_and_logged(
     held_back_module.warn_undocumented.cache_clear()
 
     with caplog.at_level(logging.WARNING):
-        result = _mint(_source({"country/U0": [(source, None, range(2015, 2026))]}), _OPEN)
+        result = mint_source(source_of({"country/U0": [(source, None, range(2015, 2026))]}), _OPEN)
 
-    assert max(_years(result)) == "2025"
+    assert max(years(result)) == "2025"
     assert [r.args for r in caplog.records if r.name == held_back_module.__name__] == [(source,)]
 
 
@@ -551,9 +553,9 @@ def test_a_judgement_with_no_release_bound_refuses_to_read_a_source_as_a_plain_t
     from dfo_data_tools.indexes.binding.release import ReleaseNotBound
 
     with (
-        bound_catalogue(documenting({_CRS: dev_provenance_nodes()[_CRS]})),
+        bound_catalogue(documenting({CRS: dev_provenance_nodes()[CRS]})),
         pytest.raises(ReleaseNotBound),
     ):
         held_back_module.judge(
-            source=_CRS, method=None, period="2025", catalogue=catalogue_context.current_catalogue()
+            source=CRS, method=None, period="2025", catalogue=catalogue_context.current_catalogue()
         )

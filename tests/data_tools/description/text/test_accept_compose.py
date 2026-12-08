@@ -84,12 +84,12 @@ _OTHER_SPEC_ID = "spec_0a1b2c3d4e5f60718293a4b5c6d7e8f9"
 _OTHER_CV = "cv_f9e8d7c6b5a40312f9e8d7c6b5a40312"
 _OPS_ID = "ops_3c9e1f7a2b8d4e6f"
 _OCV = "ocv_8d2a6f1c9e3b7a5d"
-_ODA = VersionRef(
+ODA = VersionRef(
     id="spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e",
     content_version="cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0",
     label="Gross ODA disbursements",
 )
-_GNI = VersionRef(
+GNI = VersionRef(
     id="spec_7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
     content_version="cv_1a2b3c4d5e6f708192a3b4c5d6e7f809",
     label="Gross national income",
@@ -97,7 +97,7 @@ _GNI = VersionRef(
 _COMPONENT_ID = "cmp_Ab3dE5gH7k"
 _REVISION = 2
 
-_CRS = "provenance/OECDCreditorReportingSystem"
+CRS = "provenance/OECDCreditorReportingSystem"
 _CRS_NAME = "OECD Creditor Reporting System (CRS)"
 _OECD = "dc/s/OrganisationForEconomicCo-operationAndDevelopmentOecd"
 _PREPARED = datetime.date(2026, 9, 28)
@@ -105,13 +105,13 @@ _BACKFILLED = datetime.date(2026, 10, 12)
 _STAMP = CodeIndexStamp(
     content_hash="3f1a9c", exported_at="2026-09-27T06:00:00Z", graph_endpoint="dev"
 )
-_USD = SimpleUnit(ref="CurrencyUSD", prices="current")
+USD = SimpleUnit(ref="CurrencyUSD", prices="current")
 _USD_WIRE = {"ref": "CurrencyUSD", "label": "US dollars", "prices": "current"}
-_PER_USD = ComposedUnit(
+PER_USD = ComposedUnit(
     numerator=SimpleUnit(ref="USDollar", label="US dollars"),
     denominator=SimpleUnit(ref="USDollar", label="US dollars"),
 )
-_PER_USD_CELL = ComposedUnit(
+PER_USD_CELL = ComposedUnit(
     numerator=SimpleUnit(ref="USDollar"), denominator=SimpleUnit(ref="USDollar")
 )
 """`_PER_USD` as a frame's unit column holds it, without words."""
@@ -122,10 +122,10 @@ _PER_USD_WIRE = {
 
 # Codes, by code system: (dcid, label).
 
-_HEALTH = "CRSPurposeCode120"
-_EDUCATION = "CRSPurposeCode110"
-_BASIC_HEALTH = ("CRSPurposeCode12220", "basic health care")
-_HEALTH_POLICY = ("CRSPurposeCode12110", "health policy and administrative management")
+HEALTH = "CRSPurposeCode120"
+EDUCATION = "CRSPurposeCode110"
+BASIC_HEALTH = ("CRSPurposeCode12220", "basic health care")
+HEALTH_POLICY = ("CRSPurposeCode12110", "health policy and administrative management")
 _OTHER_HEALTH = [(f"CRSPurposeCode129{n:02d}", f"health activity {n:02d}") for n in range(17)]
 # Label order is the reverse of dcid order, so a tie broken by dcid reads differently.
 _AGRICULTURE = ("CRSPurposeCode31100", "agriculture")
@@ -135,7 +135,7 @@ _LOST_SECTOR = "CRSPurposeCode99999"
 _PROJECT = ("CRSModalityC01", "project-type intervention")
 _TECHNICAL = ("CRSModalityD02", "other technical assistance")
 _OTHER_MODALITIES = [(f"CRSModalityX{n:02d}", f"modality {n:02d}") for n in range(10)]
-_GRANT = ("CRSTypeOfFinance110", "standard grant")
+GRANT = ("CRSTypeOfFinance110", "standard grant")
 _LOAN = ("CRSTypeOfFinance421", "standard loan")
 _OTHER_INSTRUMENTS = [
     ("CRSTypeOfFinance210", "interest subsidy"),
@@ -144,16 +144,16 @@ _OTHER_INSTRUMENTS = [
 _ODA_FLOW = ("CRSTypeOfFlow10", "official development assistance")
 _PRIVATE_FLOW = ("CRSTypeOfFlow30", "private development finance")
 _OTHER_FLOWS = [("CRSTypeOfFlow20", "other official flows"), ("CRSTypeOfFlow40", "export credits")]
-_PROVIDERS = [(f"dc/o/provider{n:02d}", f"provider {n:02d}") for n in range(63)]
+PROVIDERS = [(f"dc/o/provider{n:02d}", f"provider {n:02d}") for n in range(63)]
 
 # Definitions, by dcid, as the dev graph describes the codes and measure values.
 _DEFINED = {
-    _BASIC_HEALTH[0]: (
+    BASIC_HEALTH[0]: (
         "Basic and primary health care programmes; paramedical and nursing care programmes; "
         "supply of drugs, medicines, and vaccines related to basic health care; and activities "
         "aimed at achieving universal health coverage."
     ),
-    _HEALTH_POLICY[0]: (
+    HEALTH_POLICY[0]: (
         "Health sector policy, planning, and programmes; aid to health ministries and public "
         "health administration; institution capacity building and advice; medical insurance "
         "programmes; health system strengthening and health governance; and unspecified "
@@ -167,10 +167,10 @@ _SYSTEMS: dict[str, tuple[str, list[tuple[str, str]]]] = {
     "crsPurpose": (
         "sector",
         [
-            (_HEALTH, "health"),
-            (_EDUCATION, "education"),
-            _BASIC_HEALTH,
-            _HEALTH_POLICY,
+            (HEALTH, "health"),
+            (EDUCATION, "education"),
+            BASIC_HEALTH,
+            HEALTH_POLICY,
             *_OTHER_HEALTH,
             _AGRICULTURE,
             _BANKING,
@@ -178,11 +178,11 @@ _SYSTEMS: dict[str, tuple[str, list[tuple[str, str]]]] = {
         ],
     ),
     "crsCooperationModality": ("modality", [_PROJECT, _TECHNICAL, *_OTHER_MODALITIES]),
-    "crsTypeOfFinance": ("instrument", [_GRANT, _LOAN, *_OTHER_INSTRUMENTS]),
+    "crsTypeOfFinance": ("instrument", [GRANT, _LOAN, *_OTHER_INSTRUMENTS]),
     "crsTypeOfFlow": ("flow", [_ODA_FLOW, _PRIVATE_FLOW, *_OTHER_FLOWS]),
 }
 
-_INDEX = CodeIndex(
+INDEX = CodeIndex(
     stamp=IndexStamp(
         graph_endpoint="dev",
         code_counts={system: len(codes) for system, (_, codes) in _SYSTEMS.items()},
@@ -218,7 +218,7 @@ _INDEX = CodeIndex(
 
 # Keyed as the fixture measure index keys its partition labels: on the shape's
 # `populationType` and `measuredProperty` beside the constraint axes.
-_MEASURES = MeasureIndex(
+MEASURES = MeasureIndex(
     axes=(
         MeasureAxis(axis="populationType", kind="shape", role="free", prefer=()),
         MeasureAxis(axis="measuredProperty", kind="shape", role="basis", prefer=()),
@@ -265,21 +265,21 @@ _MEASURES = MeasureIndex(
 
 
 @cache
-def _words() -> Vocabulary:
+def todays_words() -> Vocabulary:
     """Today's words: the source's current name and document, places, providers, and the
     inputs of the quotient chain."""
     return build_vocabulary(
-        index=_INDEX,
-        measure_index=_MEASURES,
+        index=INDEX,
+        measure_index=MEASURES,
         labels={
-            _CRS: _CRS_NAME,
+            CRS: _CRS_NAME,
             "country/NGA": "Nigeria",
             "country/SSD": "South Sudan",
             "country/SOM": "Somalia",
-            **dict(_PROVIDERS),
+            **dict(PROVIDERS),
         },
         sources={
-            _CRS: SourceDocumentFacts(
+            CRS: SourceDocumentFacts(
                 publisher=_OECD, last_downloaded="2026-10-08", next_release="2026-09"
             )
         },
@@ -288,7 +288,7 @@ def _words() -> Vocabulary:
     )
 
 
-def _checked(served: dict[str, Any]) -> dict[str, Any]:
+def checked(served: dict[str, Any]) -> dict[str, Any]:
     """`served`, once it round-trips through JSON unchanged, the kit's schema accepts it,
     and each of its steps and caveats carries its sentence."""
     assert json.loads(json.dumps(served)) == served, "a description is JSON-ready wire data"
@@ -297,13 +297,15 @@ def _checked(served: dict[str, Any]) -> dict[str, Any]:
     return served
 
 
-def _describe_version(record: DescriptionRecord, words: Vocabulary | None = None) -> dict[str, Any]:
+def checked_version_description(
+    record: DescriptionRecord, words: Vocabulary | None = None
+) -> dict[str, Any]:
     from dfo_data_tools.description.text.compose import describe_version
 
-    return _checked(describe_version(record, words or _words()))
+    return checked(describe_version(record, words or todays_words()))
 
 
-def _describe_card(
+def checked_card_description(
     record: DescriptionRecord,
     selection: SelectionFacts,
     words: Vocabulary | None = None,
@@ -314,11 +316,11 @@ def _describe_card(
 ) -> dict[str, Any]:
     from dfo_data_tools.description.text.compose import describe_card
 
-    served = _checked(
+    served = checked(
         describe_card(
             record,
             selection,
-            words or _words(),
+            words or todays_words(),
             component_id=_COMPONENT_ID,
             revision=_REVISION,
             frame=frame,
@@ -386,7 +388,7 @@ def _open(
     )
 
 
-def _series(**overrides: Any) -> SeriesFacts:
+def series(**overrides: Any) -> SeriesFacts:
     fields: dict[str, Any] = {
         "series": 523,
         "rows": 9_814,
@@ -396,20 +398,20 @@ def _series(**overrides: Any) -> SeriesFacts:
         "latest_period": "2024",
         "series_reaching_latest": 146,
         "entities_by_role": None,
-        "by_source_unit": [SourceUnitCount(source=_CRS, unit=_USD, series=523)],
+        "by_source_unit": [SourceUnitCount(source=CRS, unit=USD, series=523)],
         "status": StatusCounts(estimated=None, provisional=None),
     }
     return SeriesFacts.model_validate(fields | overrides)
 
 
-def _evidence(**overrides: Any) -> Evidence:
+def evidence_with(**overrides: Any) -> Evidence:
     fields: dict[str, Any] = {
         "prepared": _PREPARED,
         "title": "Gross disbursements to Nigeria for health",
         "sources": [
             SourceEvidence(
-                ref=_CRS,
-                name=_CRS,
+                ref=CRS,
+                name=CRS,
                 licence="OECD Terms and Conditions",
                 downloaded=None,
                 pipeline_steps=None,
@@ -418,7 +420,7 @@ def _evidence(**overrides: Any) -> Evidence:
         "source_release": None,
         "labels": [
             LabelEvidence(ref="country/NGA", label="Nigeria", read=_PREPARED),
-            LabelEvidence(ref=_HEALTH, label="Health", read=_PREPARED),
+            LabelEvidence(ref=HEALTH, label="Health", read=_PREPARED),
         ],
         "membership": None,
         "builds": Builds(
@@ -435,15 +437,15 @@ _SHAPE = [
     FixedValue(property="measurementQualifier", value="Nominal"),
 ]
 
-_FIXED = [
+FIXED = [
     FixedValue(property="financingRecipient", value="country/NGA"),
     FixedValue(property="financialFlowType", value="Disbursement"),
     FixedValue(property="nettingBasis", value="Gross"),
 ]
 
 
-def _variables(
-    dimensions: list[DimensionFacts], *, fixed: list[FixedValue] = _FIXED, **overrides: Any
+def variable_facts(
+    dimensions: list[DimensionFacts], *, fixed: list[FixedValue] = FIXED, **overrides: Any
 ) -> VariableFacts:
     fields: dict[str, Any] = {
         "shape": _SHAPE,
@@ -457,7 +459,7 @@ def _variables(
     return VariableFacts.model_validate(fields | overrides)
 
 
-def _dataset_record(
+def dataset_record(
     *, variables: VariableFacts, id: str = _SPEC_ID, content_version: str = _CV, **overrides: Any
 ) -> DescriptionRecord:
     """A `spec_` record minted on the worked example's day."""
@@ -469,10 +471,10 @@ def _dataset_record(
         "index_stamp": _STAMP,
         "variables": variables,
         "computed": None,
-        "series": _series(),
+        "series": series(),
         "steps": [],
         "caveats": [],
-        "evidence": _evidence(),
+        "evidence": evidence_with(),
         "late_fields": [],
     }
     return DescriptionRecord.model_validate(fields | overrides)
@@ -480,17 +482,17 @@ def _dataset_record(
 
 # The worked example
 
-_WORKED_DIMENSIONS = [
+WORKED_DIMENSIONS = [
     # Values are listed out of display order, so the order served is the composer's.
-    _open("financingProvider", [(dcid, 3 + n % 5) for n, (dcid, _) in enumerate(_PROVIDERS)]),
+    _open("financingProvider", [(dcid, 3 + n % 5) for n, (dcid, _) in enumerate(PROVIDERS)]),
     _open(
         "crsPurpose",
         [
             *[(dcid, 8) for dcid, _ in _OTHER_HEALTH],
-            (_HEALTH_POLICY[0], 19),
-            (_BASIC_HEALTH[0], 19),
+            (HEALTH_POLICY[0], 19),
+            (BASIC_HEALTH[0], 19),
         ],
-        within=_HEALTH,
+        within=HEALTH,
     ),
     _open(
         "crsCooperationModality",
@@ -502,7 +504,7 @@ _WORKED_DIMENSIONS = [
         [
             (_OTHER_INSTRUMENTS[0][0], 3),
             (_LOAN[0], 16),
-            (_GRANT[0], 134),
+            (GRANT[0], 134),
             (_OTHER_INSTRUMENTS[1][0], 1),
         ],
     ),
@@ -522,7 +524,7 @@ def _worked_example() -> DescriptionRecord:
     """The record behind "Gross disbursements to Nigeria for health", prepared 28 September
     2026: 505 variables admitted, 154 with data, 523 series of which 146 reach 2024, one
     source stored under its bare ref, no status recorded, no step taken at mint."""
-    return _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
+    return dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
 
 
 def _worked_example_wire(vocabulary: str) -> dict[str, Any]:
@@ -563,7 +565,7 @@ def _worked_example_wire(vocabulary: str) -> dict[str, Any]:
                 },
                 {
                     "property": {"ref": "crsPurpose", "label": "sector"},
-                    "within": {"ref": _HEALTH, "label": "health"},
+                    "within": {"ref": HEALTH, "label": "health"},
                     "count": 19,
                     "top": [
                         {"label": "basic health care", "variables": 19},
@@ -611,12 +613,12 @@ def _worked_example_wire(vocabulary: str) -> dict[str, Any]:
         },
         "sources": [
             {
-                "ref": _CRS,
+                "ref": CRS,
                 "label": _CRS_NAME,
                 "publisher": "OECD",
                 "licence": "OECD Terms and Conditions",
                 "series": 523,
-                "documentation": f"/api/graph/documentation/{_CRS}",
+                "documentation": f"/api/graph/documentation/{CRS}",
             }
         ],
         "freshness": {
@@ -681,8 +683,8 @@ def test_worked_example_serves_the_designs_description(path: str) -> None:
     """Each member of the design's worked example, as `describe_version` serves it. Every open
     dimension carries `count`, `top`, `more` and its `values` link, the provider included.
     Members the example leaves out, such as a `top` item's `ref`, are not compared."""
-    words = _words()
-    served = _describe_version(_worked_example(), words)
+    words = todays_words()
+    served = checked_version_description(_worked_example(), words)
     expected = _worked_example_wire(words.revision)
 
     assert _cut(_at(served, path), _at(expected, path)) == _at(expected, path)
@@ -691,8 +693,8 @@ def test_worked_example_serves_the_designs_description(path: str) -> None:
 def test_worked_example_gaps_are_exactly_the_unfilled_fields() -> None:
     """The six fields the worked example cannot fill, and no others; the source's bare stored
     name gives way to today's catalogue name, so nothing is served as a word from the mint."""
-    words = _words()
-    served = _describe_version(_worked_example(), words)
+    words = todays_words()
+    served = checked_version_description(_worked_example(), words)
 
     assert sorted(served["gaps"]) == sorted(_worked_example_wire(words.revision)["gaps"])
     assert '"at_mint"' not in json.dumps(served)
@@ -701,7 +703,7 @@ def test_worked_example_gaps_are_exactly_the_unfilled_fields() -> None:
 
 # Display rules
 
-_SECTOR = "crsPurpose"
+SECTOR = "crsPurpose"
 
 
 @pytest.mark.parametrize(
@@ -726,7 +728,7 @@ _SECTOR = "crsPurpose"
             id="count-orders-before-label",
         ),
         pytest.param(
-            [(_AGRICULTURE[0], 2), (_BANKING[0], 2), (_WATER[0], 3), (_BASIC_HEALTH[0], 2)],
+            [(_AGRICULTURE[0], 2), (_BANKING[0], 2), (_WATER[0], 3), (BASIC_HEALTH[0], 2)],
             [("water supply", 3), ("agriculture", 2)],
             2,
             id="a-tie-below-the-leader-orders-by-label",
@@ -742,14 +744,16 @@ _SECTOR = "crsPurpose"
 def test_display_rules_for_an_open_dimension(
     values: list[tuple[str, int]], top: list[tuple[str, int]], more: int
 ) -> None:
-    served = _describe_version(_dataset_record(variables=_variables([_open(_SECTOR, values)])))
-    dimension = _dimension(served, _SECTOR)
+    served = checked_version_description(
+        dataset_record(variables=variable_facts([_open(SECTOR, values)]))
+    )
+    dimension = _dimension(served, SECTOR)
 
     assert dimension["count"] == len(values)
     assert [(item["label"], item["variables"]) for item in dimension["top"]] == top
     assert dimension["more"] == more
-    assert dimension["values"] == _values_link(_SECTOR)
-    assert _SECTOR not in [fixed["property"]["ref"] for fixed in served["about"]["fixed"]], (
+    assert dimension["values"] == _values_link(SECTOR)
+    assert SECTOR not in [fixed["property"]["ref"] for fixed in served["about"]["fixed"]], (
         "a dimension the definition leaves open is never served as fixed"
     )
 
@@ -762,10 +766,12 @@ def test_display_rules_for_an_open_dimension(
     ],
 )
 def test_properties_keep_the_definitions_order(order: tuple[str, str, str]) -> None:
-    codes = {"crsTypeOfFlow": _ODA_FLOW[0], "crsPurpose": _WATER[0], "crsTypeOfFinance": _GRANT[0]}
+    codes = {"crsTypeOfFlow": _ODA_FLOW[0], "crsPurpose": _WATER[0], "crsTypeOfFinance": GRANT[0]}
     fixed = [FixedValue(property=prop, value=codes[prop]) for prop in reversed(order)]
     dimensions = [_open(prop, [(codes[prop], 1)]) for prop in order]
-    served = _describe_version(_dataset_record(variables=_variables(dimensions, fixed=fixed)))
+    served = checked_version_description(
+        dataset_record(variables=variable_facts(dimensions, fixed=fixed))
+    )
 
     assert [dim["property"]["ref"] for dim in served["about"]["varies"]] == list(order)
     assert [item["property"]["ref"] for item in served["about"]["fixed"]] == list(reversed(order))
@@ -798,18 +804,18 @@ def _assert_status(served: dict[str, Any], estimated: int | None, provisional: i
     ],
 )
 def test_version_status_counts(estimated: int | None, provisional: int | None) -> None:
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
-        series=_series(status=StatusCounts(estimated=estimated, provisional=provisional)),
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
+        series=series(status=StatusCounts(estimated=estimated, provisional=provisional)),
     )
 
-    _assert_status(_describe_version(record), estimated, provisional)
+    _assert_status(checked_version_description(record), estimated, provisional)
 
 
 _NONE_MARKED = StatusCounts(estimated=0, provisional=0)
 
 
-def _drawn(
+def drawn_series(
     series_id: str,
     coordinates: dict[str, str],
     *,
@@ -821,8 +827,8 @@ def _drawn(
         coordinates=[
             Coordinate(column=column, value=value) for column, value in coordinates.items()
         ],
-        source=_CRS,
-        unit=_USD,
+        source=CRS,
+        unit=USD,
         first_period="2010",
         last_period="2020",
         values=11,
@@ -832,7 +838,7 @@ def _drawn(
     )
 
 
-def _selection(*series: DrawnSeries, entity_columns: Sequence[str] = ()) -> SelectionFacts:
+def selection_facts(*series: DrawnSeries, entity_columns: Sequence[str] = ()) -> SelectionFacts:
     return SelectionFacts(
         window=Span(start="2010", end="2020"),
         series=list(series),
@@ -853,22 +859,22 @@ def test_card_status_counts(
     statuses: list[tuple[int | None, int | None]], estimated: int | None, provisional: int | None
 ) -> None:
     """The card counts the status of the series it draws, never the version's."""
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
-        series=_series(status=StatusCounts(estimated=40, provisional=7)),
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
+        series=series(status=StatusCounts(estimated=40, provisional=7)),
     )
-    selection = _selection(
+    selection = selection_facts(
         *[
-            _drawn(
+            drawn_series(
                 f"series-{n}",
-                {_SECTOR: _BASIC_HEALTH[0]},
+                {SECTOR: BASIC_HEALTH[0]},
                 status=StatusCounts(estimated=e, provisional=p),
             )
             for n, (e, p) in enumerate(statuses)
         ]
     )
 
-    _assert_status(_describe_card(record, selection), estimated, provisional)
+    _assert_status(checked_card_description(record, selection), estimated, provisional)
 
 
 # Pairings
@@ -884,25 +890,25 @@ def test_same_totals_different_pairings_give_different_card_descriptions() -> No
     the other the reverse. Their records hold the same dimension totals, so only the card's
     selection facts tell a health-only card on each apart."""
     dimensions = [
-        _open(_SECTOR, [(_HEALTH, 1), (_EDUCATION, 1)]),
-        _open("crsTypeOfFinance", [(_GRANT[0], 1), (_LOAN[0], 1)]),
+        _open(SECTOR, [(HEALTH, 1), (EDUCATION, 1)]),
+        _open("crsTypeOfFinance", [(GRANT[0], 1), (_LOAN[0], 1)]),
     ]
-    record_a = _dataset_record(variables=_variables(dimensions))
-    record_b = _dataset_record(
-        variables=_variables(dimensions), id=_OTHER_SPEC_ID, content_version=_OTHER_CV
+    record_a = dataset_record(variables=variable_facts(dimensions))
+    record_b = dataset_record(
+        variables=variable_facts(dimensions), id=_OTHER_SPEC_ID, content_version=_OTHER_CV
     )
-    health_grant = _selection(
-        _drawn("health-grant", {_SECTOR: _HEALTH, "crsTypeOfFinance": _GRANT[0]})
+    health_grant = selection_facts(
+        drawn_series("health-grant", {SECTOR: HEALTH, "crsTypeOfFinance": GRANT[0]})
     )
-    health_loan = _selection(
-        _drawn("health-loan", {_SECTOR: _HEALTH, "crsTypeOfFinance": _LOAN[0]})
+    health_loan = selection_facts(
+        drawn_series("health-loan", {SECTOR: HEALTH, "crsTypeOfFinance": _LOAN[0]})
     )
     assert record_a.variables == record_b.variables, "the totals alone cannot tell them apart"
 
-    served_a = _describe_card(record_a, health_grant)
-    served_b = _describe_card(record_b, health_loan)
+    served_a = checked_card_description(record_a, health_grant)
+    served_b = checked_card_description(record_b, health_loan)
 
-    sector_drawn = {"property": {"ref": _SECTOR, "label": "sector"}, "count": 1, "of": 2}
+    sector_drawn = {"property": {"ref": SECTOR, "label": "sector"}, "count": 1, "of": 2}
     for served in (served_a, served_b):
         assert served["describes"] == {
             "kind": "card_revision",
@@ -911,8 +917,8 @@ def test_same_totals_different_pairings_give_different_card_descriptions() -> No
         }
         dimensions_drawn = served["about"]["drawn"]["dimensions"]
         assert sector_drawn in [_cut(dim, sector_drawn) for dim in dimensions_drawn]
-    assert _mentions(served_a, _GRANT) and not _mentions(served_a, _LOAN)
-    assert _mentions(served_b, _LOAN) and not _mentions(served_b, _GRANT)
+    assert _mentions(served_a, GRANT) and not _mentions(served_a, _LOAN)
+    assert _mentions(served_b, _LOAN) and not _mentions(served_b, GRANT)
 
 
 # An old version
@@ -922,22 +928,22 @@ def _backfilled() -> DescriptionRecord:
     """A version prepared before records existed and backfilled on 12 October 2026: a variable
     with data has left the code index, the body holds no observation counts and no family
     member count, and the series statistics have left the working tier."""
-    return _dataset_record(
+    return dataset_record(
         basis="backfill",
-        variables=_variables(
-            [_open(_SECTOR, [(_WATER[0], 3), (_LOST_SECTOR, 5)], partial=True)],
+        variables=variable_facts(
+            [_open(SECTOR, [(_WATER[0], 3), (_LOST_SECTOR, 5)], partial=True)],
             admitted_at_mint=312,
             admitted_from="resolved_variables",
             with_data=None,
         ),
-        series=_series(
+        series=series(
             span=None,
             grain=None,
             latest_period=None,
             series_reaching_latest=None,
             by_source_unit=None,
         ),
-        evidence=_evidence(
+        evidence=evidence_with(
             labels=[
                 LabelEvidence(ref="country/NGA", label="Nigeria", read=_PREPARED),
                 LabelEvidence(ref=_LOST_SECTOR, label="retired sector", read=_BACKFILLED),
@@ -949,8 +955,8 @@ def _backfilled() -> DescriptionRecord:
 
 def test_old_version_reports_partial_and_unknown_counts_and_keeps_its_population() -> None:
     """Design acceptance case 4."""
-    served = _describe_version(_backfilled())
-    sector = _dimension(served, _SECTOR)
+    served = checked_version_description(_backfilled())
+    sector = _dimension(served, SECTOR)
 
     assert sector["partial"] is True
     assert sector["count"] == 2
@@ -970,7 +976,7 @@ def test_old_version_reports_partial_and_unknown_counts_and_keeps_its_population
 def test_old_version_keeps_lost_words_from_the_mint_and_takes_todays_otherwise() -> None:
     """A code today's vocabulary has lost reads by its evidence label, marked `at_mint`. A
     code whose words changed reads by today's words, unmarked."""
-    sector = _dimension(_describe_version(_backfilled()), _SECTOR)
+    sector = _dimension(checked_version_description(_backfilled()), SECTOR)
     expected = [
         {"label": "retired sector", "variables": 5, "at_mint": True},
         {"label": "water supply", "variables": 3},
@@ -985,7 +991,7 @@ def test_old_version_keeps_lost_words_from_the_mint_and_takes_todays_otherwise()
 # Computed results
 
 
-def _computed_record(
+def computed_record(
     steps: list[Step],
     caveats: list[CaveatFact],
     inputs: list[VersionRef],
@@ -1004,7 +1010,7 @@ def _computed_record(
             inputs=[InputVersion.model_validate(version.model_dump()) for version in inputs],
             composed=None,
         ),
-        series=_series(
+        series=series(
             series=38,
             rows=532,
             periods=15,
@@ -1017,7 +1023,7 @@ def _computed_record(
         ),
         steps=steps,
         caveats=caveats,
-        evidence=_evidence(
+        evidence=evidence_with(
             prepared=datetime.date(2026, 10, 11),
             title="Gross ODA disbursements per gross national income",
             sources=[],
@@ -1030,14 +1036,14 @@ def _computed_record(
     )
 
 
-def _retrieve(step_id: str, version: VersionRef) -> Step:
+def retrieve(step_id: str, version: VersionRef) -> Step:
     return Step(id=step_id, op="retrieve", input=version, options={})
 
 
-def _growth_record() -> DescriptionRecord:
-    return _computed_record(
+def growth_record() -> DescriptionRecord:
+    return computed_record(
         steps=[
-            _retrieve("s1", _ODA),
+            retrieve("s1", ODA),
             Step(
                 id="s2",
                 op="growth",
@@ -1053,7 +1059,7 @@ def _growth_record() -> DescriptionRecord:
                 kind="coverage_gap", step="s2", entities=["country/SSD", "country/SOM"], count=25
             )
         ],
-        inputs=[_ODA],
+        inputs=[ODA],
     )
 
 
@@ -1064,7 +1070,7 @@ def _growth_record() -> DescriptionRecord:
         pytest.param(
             SimpleUnit(ref="Percent", label="percent"), "Percent", id="output-unit-agrees"
         ),
-        pytest.param(_USD, None, id="output-unit-disagrees"),
+        pytest.param(USD, None, id="output-unit-disagrees"),
     ],
 )
 def test_a_computed_versions_unit_is_its_frames(
@@ -1073,16 +1079,16 @@ def test_a_computed_versions_unit_is_its_frames(
     """The growth of a series retrieved in US dollars is in percent, as the frame's unit
     column says; the retrieval's unit is its own output's. A last step that states a unit
     other than the frame's leaves the unit a gap."""
-    retrieved, growth = _growth_record().steps or []
+    retrieved, growth = growth_record().steps or []
     steps = [
-        retrieved.model_copy(update={"unit": _USD}),
+        retrieved.model_copy(update={"unit": USD}),
         growth if growth_unit is None else growth.model_copy(update={"unit": growth_unit}),
     ]
-    record = _computed_record(
-        steps=steps, caveats=[], inputs=[_ODA], frame_units=[SimpleUnit(ref="Percent")]
+    record = computed_record(
+        steps=steps, caveats=[], inputs=[ODA], frame_units=[SimpleUnit(ref="Percent")]
     )
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert (served["about"]["unit"] or {}).get("ref") == unit
     assert ("about.unit" in served["gaps"]) is (unit is None)
@@ -1091,7 +1097,7 @@ def test_a_computed_versions_unit_is_its_frames(
 def test_growth_step_reports_what_it_kept_of_all_it_was_given() -> None:
     """Design acceptance case 7: a growth step over 45 entities, 25 of them without an end
     value, keeps 20 of 45."""
-    served = _describe_version(_growth_record())
+    served = checked_version_description(growth_record())
     growth = _step(served, "s2")
 
     assert served["describes"] == {
@@ -1118,7 +1124,7 @@ def test_growth_step_reports_what_it_kept_of_all_it_was_given() -> None:
     )
 
 
-def _quotient_step(op: str = "quotient") -> Step:
+def quotient_step(op: str = "quotient") -> Step:
     return Step(
         id="s3",
         op=op,
@@ -1131,22 +1137,22 @@ def _quotient_step(op: str = "quotient") -> Step:
             LeftOut(reason="period_unmatched", count=5, of="entities"),
             LeftOut(reason="zero_denominator", count=2, of="entities"),
         ],
-        unit=_PER_USD,
+        unit=PER_USD,
     )
 
 
-def _quotient_record(op: str = "quotient") -> DescriptionRecord:
+def quotient_record(op: str = "quotient") -> DescriptionRecord:
     """The design's illustrative chain: gross ODA disbursements over gross national income,
     38 of 54 countries kept, 16 left out for three reasons."""
-    return _computed_record(
-        steps=[_retrieve("s1", _ODA), _retrieve("s2", _GNI), _quotient_step(op)],
+    return computed_record(
+        steps=[retrieve("s1", ODA), retrieve("s2", GNI), quotient_step(op)],
         caveats=[
             CaveatFact(
                 kind="coverage_gap", step="s3", entities=["country/SSD", "country/SOM"], count=16
             )
         ],
-        inputs=[_ODA, _GNI],
-        frame_units=[_PER_USD_CELL],
+        inputs=[ODA, GNI],
+        frame_units=[PER_USD_CELL],
     )
 
 
@@ -1160,14 +1166,14 @@ def _version_link(version: VersionRef) -> dict[str, Any]:
 
 
 def test_quotient_chain_links_each_input_to_its_own_description() -> None:
-    served = _describe_version(_quotient_record())
+    served = checked_version_description(quotient_record())
 
-    expected = [_version_link(_ODA), _version_link(_GNI)]
+    expected = [_version_link(ODA), _version_link(GNI)]
     assert [
         _cut(source, model) for source, model in zip(served["sources"], expected, strict=True)
     ] == expected
     inputs = [
-        {"id": version.id, "content_version": version.content_version} for version in (_ODA, _GNI)
+        {"id": version.id, "content_version": version.content_version} for version in (ODA, GNI)
     ]
     for block in (served["freshness"]["inputs"], served["cite"]["inputs"]):
         assert [_cut(item, model) for item, model in zip(block, inputs, strict=True)] == inputs
@@ -1175,9 +1181,9 @@ def test_quotient_chain_links_each_input_to_its_own_description() -> None:
 
 
 def test_a_computed_versions_data_link_is_its_presentation_frame() -> None:
-    record = _quotient_record()
+    record = quotient_record()
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert (
         served["cite"]["data"] == f"/api/presentation/frames/{record.id}/{record.content_version}"
@@ -1185,7 +1191,7 @@ def test_a_computed_versions_data_link_is_its_presentation_frame() -> None:
 
 
 def test_quotient_step_names_its_denominator_policy_kept_and_left_out() -> None:
-    served = _describe_version(_quotient_record())
+    served = checked_version_description(quotient_record())
     quotient = _step(served, "s3")
 
     assert quotient["op"] == "quotient"
@@ -1210,7 +1216,7 @@ def test_quotient_chain_steps_read_as_the_designs_sentences() -> None:
     """Each served step's `text` is the design's sentence for it. The design's chain reads
     "Retrieved gross ODA disbursements. Retrieved gross national income. Divided ...", one
     sentence per step; the step records name the reasons by the kit's names."""
-    served = _describe_version(_quotient_record())
+    served = checked_version_description(quotient_record())
 
     assert [(step["id"], step["text"]) for step in served["steps"]] == [
         ("s1", "Retrieved gross ODA disbursements."),
@@ -1226,7 +1232,7 @@ def test_quotient_chain_steps_read_as_the_designs_sentences() -> None:
 
 
 def test_quotient_chain_takes_the_composed_unit_and_a_name_from_its_steps() -> None:
-    served = _describe_version(_quotient_record())
+    served = checked_version_description(quotient_record())
 
     assert served["about"]["unit"] == _PER_USD_WIRE
     assert served["about"]["name"].casefold() == (
@@ -1248,8 +1254,8 @@ def test_quotient_chain_takes_the_composed_unit_and_a_name_from_its_steps() -> N
 
 
 def _with_unknown_mint_step(op: str) -> DescriptionRecord:
-    return _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
+    return dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
         steps=[Step(id="m1", op=op, options={"weights": "population"})],
     )
 
@@ -1257,7 +1263,7 @@ def _with_unknown_mint_step(op: str) -> DescriptionRecord:
 @pytest.mark.parametrize(
     ("record", "step_id", "op"),
     [
-        pytest.param(_quotient_record("quotient_v2"), "s3", "quotient_v2", id="computed-version"),
+        pytest.param(quotient_record("quotient_v2"), "s3", "quotient_v2", id="computed-version"),
         pytest.param(_with_unknown_mint_step("reweight"), "s1", "reweight", id="dataset-version"),
     ],
 )
@@ -1266,7 +1272,7 @@ def test_unknown_operation_is_a_gap_that_carries_its_name(
 ) -> None:
     assert op not in {item["op"] for item in operations()["operations"]}
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert f"steps.{step_id}.op" in served["gaps"]
     assert _step(served, step_id)["op"] == op
@@ -1287,9 +1293,9 @@ def test_unknown_operation_is_a_gap_that_carries_its_name(
 def test_parties_are_worded_by_the_records_flow_family(
     family: str | None, recipient: str, provider: str
 ) -> None:
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS, family=family))
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS, family=family))
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     (fixed_party,) = [
         item for item in served["about"]["fixed"] if item["property"]["ref"] == "financingRecipient"
@@ -1303,7 +1309,7 @@ def test_parties_are_worded_by_the_records_flow_family(
     [
         pytest.param(None, True, id="unknown-is-null-with-a-gap"),
         pytest.param(
-            [SourceUnitCount(source=_CRS, unit=None, series=523)],
+            [SourceUnitCount(source=CRS, unit=None, series=523)],
             False,
             id="declared-none-is-null-without-a-gap",
         ),
@@ -1312,23 +1318,23 @@ def test_parties_are_worded_by_the_records_flow_family(
 def test_unknown_unit_and_no_unit_are_told_apart_by_the_gap(
     by_source_unit: list[SourceUnitCount] | None, gap: bool
 ) -> None:
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS), series=_series(by_source_unit=by_source_unit)
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS), series=series(by_source_unit=by_source_unit)
     )
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert served["about"]["unit"] is None
     assert ("about.unit" in served["gaps"]) is gap
 
 
 def test_title_takes_todays_words_and_the_citation_keeps_the_mint_title() -> None:
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
-        evidence=_evidence(title="Gross disbursements, Nigeria, Health (CRS purpose 120)"),
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
+        evidence=evidence_with(title="Gross disbursements, Nigeria, Health (CRS purpose 120)"),
     )
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert served["title"] == "Gross disbursements to Nigeria for health"
     assert served["cite"]["title"] == "Gross disbursements, Nigeria, Health (CRS purpose 120)"
@@ -1345,10 +1351,10 @@ _FRAME = VersionRef(id=_OPS_ID, content_version=_OCV)
     [pytest.param(_FRAME, id="live-render"), pytest.param(None, id="control-issued-revision")],
 )
 def test_live_render_names_its_frame(frame: VersionRef | None) -> None:
-    selection = _selection(_drawn("health", {_SECTOR: _BASIC_HEALTH[0]}))
+    selection = selection_facts(drawn_series("health", {SECTOR: BASIC_HEALTH[0]}))
 
-    served = _describe_card(
-        _dataset_record(variables=_variables(_WORKED_DIMENSIONS)), selection, frame=frame
+    served = checked_card_description(
+        dataset_record(variables=variable_facts(WORKED_DIMENSIONS)), selection, frame=frame
     )
 
     if frame is None:
@@ -1368,10 +1374,10 @@ def test_card_steps_follow_the_cards_selection() -> None:
         params={"start": "2010", "end": "2020"},
         kept={"entities": 1},
     )
-    selection = _selection(_drawn("health", {_SECTOR: _BASIC_HEALTH[0]}))
+    selection = selection_facts(drawn_series("health", {SECTOR: BASIC_HEALTH[0]}))
 
-    served = _describe_card(
-        _dataset_record(variables=_variables(_WORKED_DIMENSIONS)), selection, steps=[change]
+    served = checked_card_description(
+        dataset_record(variables=variable_facts(WORKED_DIMENSIONS)), selection, steps=[change]
     )
 
     ops = [step["op"] for step in served["steps"]]
@@ -1391,22 +1397,22 @@ def test_card_and_version_steps_serve_under_distinct_ids(first: str, second: str
     under its own id, each input and caveat naming the step it named in its own list."""
     from dfo_data_tools.description.text.compose import change_step
 
-    growth = _growth_record()
+    growth = growth_record()
     assert growth.steps is not None and growth.caveats is not None
     record = growth.model_copy(
         update={
             "steps": [
-                _retrieve(first, _ODA),
+                retrieve(first, ODA),
                 growth.steps[1].model_copy(update={"id": second, "input": first}),
             ],
             "caveats": [growth.caveats[0].model_copy(update={"step": second})],
         }
     )
-    selection = _selection(_drawn("oda", {"recipient": "country/SSD"}))
+    selection = selection_facts(drawn_series("oda", {"recipient": "country/SSD"}))
     change = change_step(derivation="difference", basis=["2015", "2024"])
 
-    version = _describe_version(record)
-    card = _describe_card(record, selection, steps=[change])
+    version = checked_version_description(record)
+    card = checked_card_description(record, selection, steps=[change])
 
     def named(served: dict[str, Any]) -> list[tuple[str, str, str | None]]:
         return [
@@ -1426,14 +1432,14 @@ def test_a_computation_at_the_publish_ceiling_serves_a_card_within_the_kits_boun
     from datasets_api.publish_models import MAX_STEPS
     from dfo_data_tools.description.text.compose import change_step
 
-    steps = [_retrieve("s1", _ODA)] + [
+    steps = [retrieve("s1", ODA)] + [
         Step(id=f"s{n}", op="filter", input=f"s{n - 1}", policy="filter_row_value_predicates")
         for n in range(2, MAX_STEPS + 1)
     ]
-    record = _computed_record(steps=steps, caveats=[], inputs=[_ODA])
-    selection = _selection(_drawn("oda", {"recipient": "country/SSD"}))
+    record = computed_record(steps=steps, caveats=[], inputs=[ODA])
+    selection = selection_facts(drawn_series("oda", {"recipient": "country/SSD"}))
 
-    served = _describe_card(
+    served = checked_card_description(
         record,
         selection,
         steps=[change_step(derivation="difference", basis=["2015", "2024"])],
@@ -1464,7 +1470,7 @@ def test_a_card_on_a_combined_computed_version_states_its_own_count_on_its_last_
     from dfo_data_tools.description.text.compose import change_step
 
     record = served_record(
-        _quotient_record(),
+        quotient_record(),
         warnings=[
             {
                 "code": "reporters_combined",
@@ -1474,11 +1480,11 @@ def test_a_card_on_a_combined_computed_version_states_its_own_count_on_its_last_
             }
         ],
     )
-    selection = _selection(_drawn("s", {STAT_VAR_COLUMN: "x"})).model_copy(
+    selection = selection_facts(drawn_series("s", {STAT_VAR_COLUMN: "x"})).model_copy(
         update={"reporting_organisations": drawn_reporters}
     )
 
-    served = _describe_card(
+    served = checked_card_description(
         record,
         selection,
         steps=[change_step(derivation="difference", basis=["2015", "2024"])]
@@ -1492,7 +1498,7 @@ def test_a_card_on_a_combined_computed_version_states_its_own_count_on_its_last_
     assert [
         caveat["count"] for caveat in served["caveats"] if caveat["kind"] == "reporters_combined"
     ] == ([] if stated is None else [stated])
-    assert _describe_version(record)["steps"][-1]["reporters_combined"] == 3
+    assert checked_version_description(record)["steps"][-1]["reporters_combined"] == 3
 
 
 # A card's measure, fixed values and drawn values
@@ -1509,13 +1515,15 @@ def test_a_card_names_its_versions_measure_fixed_values_and_the_codes_it_draws()
     """The card's measure is its version's. Its fixed values leave out the measure axes,
     which the measure names, and each carries the definition the vocabulary holds. Each
     dimension lists the codes the card draws in the order it first draws them, with theirs."""
-    selection = _selection(
-        _drawn("policy", {_SECTOR: _HEALTH_POLICY[0]}),
-        _drawn("basic", {_SECTOR: _BASIC_HEALTH[0], "financingProvider": _PROVIDERS[1][0]}),
-        _drawn("policy-again", {_SECTOR: _HEALTH_POLICY[0], "financingProvider": _PROVIDERS[0][0]}),
+    selection = selection_facts(
+        drawn_series("policy", {SECTOR: HEALTH_POLICY[0]}),
+        drawn_series("basic", {SECTOR: BASIC_HEALTH[0], "financingProvider": PROVIDERS[1][0]}),
+        drawn_series(
+            "policy-again", {SECTOR: HEALTH_POLICY[0], "financingProvider": PROVIDERS[0][0]}
+        ),
     )
 
-    served = _describe_card(_worked_example(), selection)
+    served = checked_card_description(_worked_example(), selection)
 
     assert served["about"]["measure"] == {"label": "gross disbursements", "definition": None}
     assert "about.measure.definition" in served["gaps"]
@@ -1525,17 +1533,17 @@ def test_a_card_names_its_versions_measure_fixed_values_and_the_codes_it_draws()
             "value": {"ref": "country/NGA", "label": "Nigeria"},
         }
     ]
-    assert _drawn_dimension(served, _SECTOR) == {
-        "property": {"ref": _SECTOR, "label": "sector"},
+    assert _drawn_dimension(served, SECTOR) == {
+        "property": {"ref": SECTOR, "label": "sector"},
         "count": 2,
         "of": 19,
         "values": [
             {"ref": dcid, "label": label, "definition": _DEFINED[dcid]}
-            for dcid, label in (_HEALTH_POLICY, _BASIC_HEALTH)
+            for dcid, label in (HEALTH_POLICY, BASIC_HEALTH)
         ],
     }
     assert _drawn_dimension(served, "financingProvider")["values"] == [
-        {"ref": dcid, "label": label} for dcid, label in (_PROVIDERS[1], _PROVIDERS[0])
+        {"ref": dcid, "label": label} for dcid, label in (PROVIDERS[1], PROVIDERS[0])
     ]
 
 
@@ -1543,30 +1551,30 @@ def test_a_dimension_lists_each_code_it_draws_once_or_none_when_one_is_unlabelle
     """A code drawn by several series is listed once, so `values` holds `count` distinct refs,
     as `check_description` requires. A dimension drawing a code with no label serves no
     `values`, with one gap naming the list, while the others keep theirs."""
-    unlabelled, labelled = _PROVIDERS[1][0], _PROVIDERS[0]
-    words = _words()
+    unlabelled, labelled = PROVIDERS[1][0], PROVIDERS[0]
+    words = todays_words()
     words = replace(
         words,
         labels=MappingProxyType(
             {dcid: label for dcid, label in words.labels.items() if dcid != unlabelled}
         ),
     )
-    selection = _selection(
-        _drawn("first", {"financingProvider": unlabelled}),
-        _drawn("again", {"financingProvider": unlabelled, _SECTOR: _BASIC_HEALTH[0]}),
-        _drawn("other", {"financingProvider": labelled[0], _SECTOR: _BASIC_HEALTH[0]}),
+    selection = selection_facts(
+        drawn_series("first", {"financingProvider": unlabelled}),
+        drawn_series("again", {"financingProvider": unlabelled, SECTOR: BASIC_HEALTH[0]}),
+        drawn_series("other", {"financingProvider": labelled[0], SECTOR: BASIC_HEALTH[0]}),
     )
 
-    served = _describe_card(_worked_example(), selection, words)
+    served = checked_card_description(_worked_example(), selection, words)
 
     provider = _drawn_dimension(served, "financingProvider")
     assert provider == {
         "property": {"ref": "financingProvider", "label": "provider"},
         "count": 2,
-        "of": len(_PROVIDERS),
+        "of": len(PROVIDERS),
     }
-    assert [value["ref"] for value in _drawn_dimension(served, _SECTOR)["values"]] == [
-        _BASIC_HEALTH[0]
+    assert [value["ref"] for value in _drawn_dimension(served, SECTOR)["values"]] == [
+        BASIC_HEALTH[0]
     ]
     position = served["about"]["drawn"]["dimensions"].index(provider)
     assert [gap for gap in served["gaps"] if gap.startswith("about.drawn.")] == [
@@ -1578,19 +1586,19 @@ def test_a_card_drawing_many_unlabelled_codes_keeps_its_gaps_within_the_schema()
     """Five dimensions of 24 drawn codes, none labelled, add one gap per list given up, so
     the card's gaps stay under the schema's 100."""
     props = [f"oversizeAxis{n}" for n in range(5)]
-    record = _dataset_record(
-        variables=_variables(
+    record = dataset_record(
+        variables=variable_facts(
             [_open(prop, [(f"dc/x/{prop}/{n:02d}", 1) for n in range(24)]) for prop in props]
         )
     )
-    selection = _selection(
+    selection = selection_facts(
         *[
-            _drawn(f"series-{n}", {prop: f"dc/x/{prop}/{n:02d}" for prop in props})
+            drawn_series(f"series-{n}", {prop: f"dc/x/{prop}/{n:02d}" for prop in props})
             for n in range(24)
         ]
     )
 
-    served = _describe_card(record, selection)
+    served = checked_card_description(record, selection)
 
     dimensions = served["about"]["drawn"]["dimensions"]
     assert [(dim["count"], "values" in dim) for dim in dimensions] == [(24, False)] * 5
@@ -1638,9 +1646,9 @@ def _ids_words() -> Vocabulary:
         for dcid in _IDS_CODES
     ]
     index = CodeIndex(
-        stamp=_INDEX.stamp,
-        declarations=_INDEX.declarations.values(),
-        codes=_INDEX.codes,
+        stamp=INDEX.stamp,
+        declarations=INDEX.declarations.values(),
+        codes=INDEX.codes,
         statvars=(),
         listed_statvars=rows,
         source_codes=[
@@ -1650,11 +1658,11 @@ def _ids_words() -> Vocabulary:
         ],
     )
     return replace(
-        _words(),
+        todays_words(),
         index=index,
         labels=MappingProxyType(
             {
-                **_words().labels,
+                **todays_words().labels,
                 _CREDITOR: "creditor type",
                 **{row.constraint_properties[_CREDITOR]: "creditor" for row in rows},
             }
@@ -1664,8 +1672,8 @@ def _ids_words() -> Vocabulary:
 
 def _ids_record(variables: Sequence[str]) -> DescriptionRecord:
     """A `spec_` record holding `variables` of IDS, open on the creditor type."""
-    return _dataset_record(
-        variables=_variables(
+    return dataset_record(
+        variables=variable_facts(
             [
                 _open(
                     _CREDITOR,
@@ -1675,16 +1683,16 @@ def _ids_record(variables: Sequence[str]) -> DescriptionRecord:
             fixed=[],
             variable=variables[0] if len(variables) == 1 else None,
         ),
-        series=_series(
-            by_source_unit=[SourceUnitCount(source=_IDS, unit=_USD, series=len(variables))]
+        series=series(
+            by_source_unit=[SourceUnitCount(source=_IDS, unit=USD, series=len(variables))]
         ),
     )
 
 
 def _ids_selection(variables: Sequence[str]) -> SelectionFacts:
-    return _selection(
+    return selection_facts(
         *[
-            _drawn(variable, {STAT_VAR_COLUMN: variable}).model_copy(update={"source": _IDS})
+            drawn_series(variable, {STAT_VAR_COLUMN: variable}).model_copy(update={"source": _IDS})
             for variable in variables
         ]
     )
@@ -1740,17 +1748,17 @@ def _weo_words() -> Vocabulary:
 
 def _weo_version(unit: SimpleUnit) -> dict[str, Any]:
     """The description of a dataset version of WEO GDP whose series are served in `unit`."""
-    record = _dataset_record(
-        variables=_variables([], fixed=[], variable=_WEO_GDP),
-        series=_series(by_source_unit=[SourceUnitCount(source=_WEO, unit=unit, series=2)]),
+    record = dataset_record(
+        variables=variable_facts([], fixed=[], variable=_WEO_GDP),
+        series=series(by_source_unit=[SourceUnitCount(source=_WEO, unit=unit, series=2)]),
     )
-    return _describe_version(record, _weo_words())
+    return checked_version_description(record, _weo_words())
 
 
 def _per_person_record() -> DescriptionRecord:
     """A computed version that divides IDS bilateral disbursements by population, with the
     composed variable it wrote."""
-    record = _quotient_record()
+    record = quotient_record()
     assert record.computed is not None
     composed = ComposedVariable(
         variable=_RATIO, relation="quotient", first=[_BLAT], second=["Count_Person"]
@@ -1767,7 +1775,7 @@ _FIFTY = [f"dc/ids/sv{n:02d}" for n in range(50)]
     ("described", "about", "values"),
     [
         pytest.param(
-            lambda: _describe_card(
+            lambda: checked_card_description(
                 _ids_record([_BLAT, _MLAT]), _ids_selection([_BLAT, _MLAT]), _ids_words()
             ),
             [_code("DT.DIS.BLAT.CB.CD"), _code("DT.DIS.MLAT.CB.CD")],
@@ -1778,25 +1786,29 @@ _FIFTY = [f"dc/ids/sv{n:02d}" for n in range(50)]
             id="each-value-its-own-code-the-card-built-from-both",
         ),
         pytest.param(
-            lambda: _describe_card(_ids_record([_BLAT]), _ids_selection([_BLAT]), _ids_words()),
+            lambda: checked_card_description(
+                _ids_record([_BLAT]), _ids_selection([_BLAT]), _ids_words()
+            ),
             [_code("DT.DIS.BLAT.CB.CD", exact=True)],
             [[_code("DT.DIS.BLAT.CB.CD", exact=True)]],
             id="one-variable-card-is-its-code",
         ),
         pytest.param(
-            lambda: _describe_card(_ids_record([_NET]), _ids_selection([_NET]), _ids_words()),
+            lambda: checked_card_description(
+                _ids_record([_NET]), _ids_selection([_NET]), _ids_words()
+            ),
             [_code("DT.NFL.IMFC.CD"), _code("DT.NFL.MIDA.CD")],
             [[_code("DT.NFL.IMFC.CD"), _code("DT.NFL.MIDA.CD")]],
             id="a-variable-with-two-codes-stands-for-neither",
         ),
         pytest.param(
-            lambda: _describe_version(_ids_record([_BLAT]), _ids_words()),
+            lambda: checked_version_description(_ids_record([_BLAT]), _ids_words()),
             [_code("DT.DIS.BLAT.CB.CD", exact=True)],
             [],
             id="one-variable-dataset-version-is-its-code",
         ),
         pytest.param(
-            lambda: _weo_version(_USD),
+            lambda: _weo_version(USD),
             [
                 _code("NGDP", provenance=_WEO),
                 _code("NGDPD", exact=True, provenance=_WEO),
@@ -1811,9 +1823,9 @@ _FIFTY = [f"dc/ids/sv{n:02d}" for n in range(50)]
             id="a-version-converted-to-euros-is-neither-pinned-code",
         ),
         pytest.param(
-            lambda: _describe_card(
+            lambda: checked_card_description(
                 _per_person_record(),
-                _selection(_drawn("ratio", {STAT_VAR_COLUMN: _RATIO})),
+                selection_facts(drawn_series("ratio", {STAT_VAR_COLUMN: _RATIO})),
                 _ids_words(),
             ),
             [_code("DT.DIS.BLAT.CB.CD")],
@@ -1821,21 +1833,24 @@ _FIFTY = [f"dc/ids/sv{n:02d}" for n in range(50)]
             id="computed-series-is-built-from-its-inputs-codes",
         ),
         pytest.param(
-            lambda: _describe_card(
-                _worked_example(), _selection(_drawn("policy", {_SECTOR: _HEALTH_POLICY[0]}))
+            lambda: checked_card_description(
+                _worked_example(),
+                selection_facts(drawn_series("policy", {SECTOR: HEALTH_POLICY[0]})),
             ),
             None,
             [None],
             id="crs-card-has-no-codes",
         ),
         pytest.param(
-            lambda: _describe_card(_ids_record(_FIFTY), _ids_selection(_FIFTY), _ids_words()),
+            lambda: checked_card_description(
+                _ids_record(_FIFTY), _ids_selection(_FIFTY), _ids_words()
+            ),
             [_code(f"DT.X{n:02d}.CD") for n in range(50)],
             [[_code(f"DT.X{n:02d}.CD", exact=True)] for n in range(50)],
             id="control-fifty-codes-are-listed",
         ),
         pytest.param(
-            lambda: _describe_card(
+            lambda: checked_card_description(
                 _ids_record([*_FIFTY, "dc/ids/sv50"]),
                 _ids_selection([*_FIFTY, "dc/ids/sv50"]),
                 _ids_words(),
@@ -1873,11 +1888,13 @@ def test_a_description_lists_the_publisher_codes_of_the_series_it_covers(
 def test_a_dimension_lists_its_drawn_values_only_when_it_lists_them_all(
     drawn: int, listed: bool
 ) -> None:
-    selection = _selection(
-        *[_drawn(dcid, {"financingProvider": dcid}) for dcid, _ in _PROVIDERS[:drawn]]
+    selection = selection_facts(
+        *[drawn_series(dcid, {"financingProvider": dcid}) for dcid, _ in PROVIDERS[:drawn]]
     )
 
-    provider = _drawn_dimension(_describe_card(_worked_example(), selection), "financingProvider")
+    provider = _drawn_dimension(
+        checked_card_description(_worked_example(), selection), "financingProvider"
+    )
 
     assert provider["count"] == drawn
     assert ("values" in provider) is listed
@@ -1886,17 +1903,17 @@ def test_a_dimension_lists_its_drawn_values_only_when_it_lists_them_all(
 def test_the_vocabularys_measure_definition_defines_a_versions_and_its_cards_measure() -> None:
     definition = "The resources placed at recipients' disposal, counted in full."
     labelled = replace(
-        _MEASURES,
+        MEASURES,
         partition_labels=tuple(
-            replace(label, definition=definition) for label in _MEASURES.partition_labels
+            replace(label, definition=definition) for label in MEASURES.partition_labels
         ),
     )
-    words = replace(_words(), measure_index=labelled)
-    selection = _selection(_drawn("basic", {_SECTOR: _BASIC_HEALTH[0]}))
+    words = replace(todays_words(), measure_index=labelled)
+    selection = selection_facts(drawn_series("basic", {SECTOR: BASIC_HEALTH[0]}))
 
     for served in (
-        _describe_version(_worked_example(), words),
-        _describe_card(_worked_example(), selection, words),
+        checked_version_description(_worked_example(), words),
+        checked_card_description(_worked_example(), selection, words),
     ):
         assert served["about"]["measure"] == {
             "label": "gross disbursements",
@@ -1906,7 +1923,7 @@ def test_the_vocabularys_measure_definition_defines_a_versions_and_its_cards_mea
 
 
 def test_a_card_drawn_from_a_computed_version_names_no_measure_or_fixed_values() -> None:
-    served = _describe_card(_quotient_record(), _selection(_drawn("ratio", {})))
+    served = checked_card_description(quotient_record(), selection_facts(drawn_series("ratio", {})))
 
     assert "measure" not in served["about"]
     assert "fixed" not in served["about"]
@@ -1944,8 +1961,8 @@ def test_a_card_drawing_one_world_bank_variable_takes_its_definition(
     """A measure no measure label or noun covers is the version's one variable. A card that
     draws that one World Development Indicators variable alone defines it by the variable's
     graph description, read into the vocabulary's definitions."""
-    record = _dataset_record(
-        variables=_variables(
+    record = dataset_record(
+        variables=variable_facts(
             [],
             fixed=[],
             shape=[],
@@ -1956,12 +1973,14 @@ def test_a_card_drawing_one_world_bank_variable_takes_its_definition(
         )
     )
     words = replace(
-        _words(),
-        labels=MappingProxyType({**_words().labels, variable: "GDP (current US$)"}),
+        todays_words(),
+        labels=MappingProxyType({**todays_words().labels, variable: "GDP (current US$)"}),
         definitions=MappingProxyType({variable: description}),
     )
 
-    served = _describe_card(record, _selection(_drawn("gdp", {STAT_VAR_COLUMN: variable})), words)
+    served = checked_card_description(
+        record, selection_facts(drawn_series("gdp", {STAT_VAR_COLUMN: variable})), words
+    )
 
     assert served["about"]["measure"] == {
         "ref": variable,
@@ -2063,11 +2082,11 @@ def test_a_cards_fixed_values_leave_out_those_its_measure_states(
     nothing states the measure axes, so the fixed values keep the flow type and netting
     basis."""
     words = replace(
-        _words(), measure_index=replace(_MEASURES, nouns=(_GCF, _EXTERNAL_DEBT_SERVICE))
+        todays_words(), measure_index=replace(MEASURES, nouns=(_GCF, _EXTERNAL_DEBT_SERVICE))
     )
-    record = _dataset_record(variables=_variables([], shape=shape, fixed=fixed))
+    record = dataset_record(variables=variable_facts([], shape=shape, fixed=fixed))
 
-    served = _describe_card(record, _selection(_drawn("card", {})), words)
+    served = checked_card_description(record, selection_facts(drawn_series("card", {})), words)
 
     assert served["about"]["measure"] == measure
     assert [item["property"]["ref"] for item in served["about"]["fixed"]] == kept

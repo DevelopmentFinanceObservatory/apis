@@ -5,11 +5,11 @@ from __future__ import annotations
 from tests.engine._harness import materialise_double_from_obs
 from tests.fixtures import FakeGraph
 
-_MULTI_AXIS_SV = "Count_Person"
-_PER_SERIES_SV_A = "Count_Person_Male"
-_PER_SERIES_SV_B = "Count_Person_Female"
-_SINGLE_FACET_SV = "Count_Person_Urban"
-_TWO_ENTITY_SV = "Count_Person_Rural"
+MULTI_AXIS_SV = "Count_Person"
+PER_SERIES_SV_A = "Count_Person_Male"
+PER_SERIES_SV_B = "Count_Person_Female"
+SINGLE_FACET_SV = "Count_Person_Urban"
+TWO_ENTITY_SV = "Count_Person_Rural"
 
 # unit -> a base in-window point count. Combined with the per-measurementMethod
 # bonus below, every (unit, measurementMethod) combination gets its own
@@ -49,9 +49,9 @@ def _multi_axis_group() -> list[dict]:
     return facets
 
 
-_FACET_AXIS_OBS: dict = {
-    f"{_MULTI_AXIS_SV}|country/USA": _multi_axis_group(),
-    f"{_PER_SERIES_SV_A}|country/USA": [
+FACET_AXIS_OBS: dict = {
+    f"{MULTI_AXIS_SV}|country/USA": _multi_axis_group(),
+    f"{PER_SERIES_SV_A}|country/USA": [
         {
             "earliestDate": "2020",
             "latestDate": "2022",
@@ -65,7 +65,7 @@ _FACET_AXIS_OBS: dict = {
             ],
         }
     ],
-    f"{_PER_SERIES_SV_B}|country/USA": [
+    f"{PER_SERIES_SV_B}|country/USA": [
         {
             "earliestDate": "2020",
             "latestDate": "2021",
@@ -79,7 +79,7 @@ _FACET_AXIS_OBS: dict = {
         }
     ],
     # This facet has no provenance for option-axis tests; a variant below supports materialise.
-    f"{_SINGLE_FACET_SV}|country/USA": [
+    f"{SINGLE_FACET_SV}|country/USA": [
         {
             "earliestDate": "2020",
             "latestDate": "2020",
@@ -88,7 +88,7 @@ _FACET_AXIS_OBS: dict = {
             "observations": [{"date": "2020", "value": 1.0}],
         }
     ],
-    f"{_TWO_ENTITY_SV}|country/USA": [
+    f"{TWO_ENTITY_SV}|country/USA": [
         {
             "earliestDate": "2020",
             "latestDate": "2020",
@@ -99,7 +99,7 @@ _FACET_AXIS_OBS: dict = {
             "observations": [{"date": "2020", "value": 1.0}],
         }
     ],
-    f"{_TWO_ENTITY_SV}|country/GBR": [
+    f"{TWO_ENTITY_SV}|country/GBR": [
         {
             "earliestDate": "2020",
             "latestDate": "2020",
@@ -113,14 +113,14 @@ _FACET_AXIS_OBS: dict = {
 }
 
 # Materialise preview requires a provenance facet; this variant adds one to the option-test fixture.
-_MATERIALISE_SINGLE_FACET_OBS: dict = {
-    f"{_SINGLE_FACET_SV}|country/USA": [
-        {**_FACET_AXIS_OBS[f"{_SINGLE_FACET_SV}|country/USA"][0], "provenanceId": "dc/base/testC"}
+MATERIALISE_SINGLE_FACET_OBS: dict = {
+    f"{SINGLE_FACET_SV}|country/USA": [
+        {**FACET_AXIS_OBS[f"{SINGLE_FACET_SV}|country/USA"][0], "provenanceId": "dc/base/testC"}
     ],
 }
 
 
-_FACET_AXIS_NODES: dict = {
+FACET_AXIS_NODES: dict = {
     "dc/base/GrossDisbursement": {"label": "Gross Disbursement reporting"},
     "dc/base/Commitment": {"label": "Commitment reporting"},
     "dc/base/GrantEquivalent": {"label": "Grant Equivalent reporting"},
@@ -129,9 +129,9 @@ _FACET_AXIS_NODES: dict = {
 }
 
 
-def _facet_axis_graph() -> FakeGraph:
-    return FakeGraph(nodes=_FACET_AXIS_NODES, obs=_FACET_AXIS_OBS, detect={}, resolve={})
+def facet_axis_graph() -> FakeGraph:
+    return FakeGraph(nodes=FACET_AXIS_NODES, obs=FACET_AXIS_OBS, detect={}, resolve={})
 
 
-def _facet_axis_materialise_double(obs: dict = _FACET_AXIS_OBS):
+def facet_axis_materialise_double(obs: dict = FACET_AXIS_OBS):
     return materialise_double_from_obs(obs)

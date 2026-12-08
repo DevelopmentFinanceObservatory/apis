@@ -46,21 +46,21 @@ _PROP_PURPOSE = "crsPurpose"
 _EXTRA_PURPOSE = "CRSPurposeCode12110"
 
 # Index-sourced FinancialObligation/amount alternate.
-_POP_TYPE_1 = "FinancialObligation"
-_MEAS_PROP_1 = "amount"
-_STAT_TYPE_1 = "measuredValue"
-_MEAS_QUAL_1 = "Nominal"
+POP_TYPE_1 = "FinancialObligation"
+MEAS_PROP_1 = "amount"
+STAT_TYPE_1 = "measuredValue"
+MEAS_QUAL_1 = "Nominal"
 
-_RECALLED_SV1 = (
+RECALLED_SV1 = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow30_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
 )
-_EXTRA_SV1 = (
+EXTRA_SV1 = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
 )
 # Omitting crsTypeOfFlow's value arc leaves it unbound, so the differing sibling stays eligible.
-_SHAPE1_BOUND_PROPS = (
+SHAPE1_BOUND_PROPS = (
     "crsCooperationModality",
     _PROP_PURPOSE,
     "crsTypeOfFinance",
@@ -75,12 +75,12 @@ _MEAS_QUAL_2 = "Nominal"
 _BARE_SV2 = "TestBareMeasure_TestBarePopulation_Nominal"
 
 
-def _real_row(dcid: str):
+def real_row(dcid: str):
     index = get_index()
     return next(r for r in index.statvars if r.dcid == dcid)
 
 
-def _sv_node(
+def sv_node(
     dcid: str,
     *,
     pop_type: str,
@@ -89,7 +89,7 @@ def _sv_node(
     meas_qual: str,
     constraint_props: list[str],
 ) -> dict:
-    row = _real_row(dcid)
+    row = real_row(dcid)
     return {
         "label": dcid,
         "type": "StatisticalVariable",
@@ -127,36 +127,36 @@ def _synthetic_sv_node(
     }
 
 
-_recalled1_row = _real_row(_RECALLED_SV1)
+_recalled1_row = real_row(RECALLED_SV1)
 
 _NODES = {
     _KEN_DCID: {"label": "Kenya", "type": "Country"},
-    _RECALLED_SV0: _sv_node(
+    _RECALLED_SV0: sv_node(
         _RECALLED_SV0,
         pop_type=_POP_TYPE_0,
         meas_prop=_MEAS_PROP_0,
         stat_type=_STAT_TYPE_0,
         meas_qual=_MEAS_QUAL_0,
-        constraint_props=list(_real_row(_RECALLED_SV0).constraint_properties),
+        constraint_props=list(real_row(_RECALLED_SV0).constraint_properties),
     ),
     _EXTRA_SV0: {"label": "test index-only sibling 0", "type": "StatisticalVariable"},
     _EXTRA_PURPOSE: {"label": "CRS purpose 12110"},
-    _RECALLED_SV1: _sv_node(
-        _RECALLED_SV1,
-        pop_type=_POP_TYPE_1,
-        meas_prop=_MEAS_PROP_1,
-        stat_type=_STAT_TYPE_1,
-        meas_qual=_MEAS_QUAL_1,
-        constraint_props=list(_SHAPE1_BOUND_PROPS),
+    RECALLED_SV1: sv_node(
+        RECALLED_SV1,
+        pop_type=POP_TYPE_1,
+        meas_prop=MEAS_PROP_1,
+        stat_type=STAT_TYPE_1,
+        meas_qual=MEAS_QUAL_1,
+        constraint_props=list(SHAPE1_BOUND_PROPS),
     ),
-    _EXTRA_SV1: {"label": "test index-only sibling 1", "type": "StatisticalVariable"},
+    EXTRA_SV1: {"label": "test index-only sibling 1", "type": "StatisticalVariable"},
     # standard_bindings_from_arcs' own "value" bindings need each bound
     # value dcid to resolve too (build_slot falls back to unbound
     # otherwise) -- one node per _SHAPE1_BOUND_PROPS value, all real.
     **{
         v: {"label": v}
         for p, v in _recalled1_row.constraint_properties.items()
-        if p in _SHAPE1_BOUND_PROPS
+        if p in SHAPE1_BOUND_PROPS
     },
     # The query names this reading's words, so its nomination is a rival (status rule 2(b)).
     _BARE_SV2: _synthetic_sv_node(
@@ -171,14 +171,14 @@ _NODES = {
 
 _DETECT = {
     _QUERY: {
-        "svs": [_RECALLED_SV0, _RECALLED_SV1, _BARE_SV2],
+        "svs": [_RECALLED_SV0, RECALLED_SV1, _BARE_SV2],
         "cosine_scores": [0.9, 0.85, 0.8],
     }
 }
 
 _OBS = {
     f"{_EXTRA_SV0}|{_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}],
-    f"{_EXTRA_SV1}|{_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}],
+    f"{EXTRA_SV1}|{_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}],
     f"{_BARE_SV2}|{_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}],
 }
 
@@ -248,7 +248,7 @@ def test_broad_candidate_reports_its_real_population_in_menu_order():
     specs = result.specs
     assert len(specs) == 3
 
-    broad_spec = _spec_for(specs, _EXTRA_SV1)
+    broad_spec = _spec_for(specs, EXTRA_SV1)
     narrow_spec = _spec_for(specs, _BARE_SV2)
 
     broad_count = broad_spec.resolved.shape.member_count
@@ -258,8 +258,8 @@ def test_broad_candidate_reports_its_real_population_in_menu_order():
         row
         for row in get_index().statvars
         if (row.population_type, row.measured_property, row.stat_type)
-        == (_POP_TYPE_1, _MEAS_PROP_1, _STAT_TYPE_1)
-        and row.measurement_qualifier == _MEAS_QUAL_1
+        == (POP_TYPE_1, MEAS_PROP_1, STAT_TYPE_1)
+        and row.measurement_qualifier == MEAS_QUAL_1
         and row.constraint_properties.get(_PROP_PURPOSE) == _EXTRA_PURPOSE
         and row.constraint_properties.get("financialObligationType") == "Commitment"
         and row.datasets == ("provenance/OECDCreditorReportingSystem",)

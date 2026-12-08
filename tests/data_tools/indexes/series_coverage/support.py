@@ -77,7 +77,7 @@ FACET_METADATA: dict[str, FacetMetadata] = {
 }
 
 # (variable, facet_id, donor, recipient, years)
-_ROWS: list[tuple[str, str, str, str, list[int]]] = [
+ROWS: list[tuple[str, str, str, str, list[int]]] = [
     (V1, FACET_ACTUALS, FRA, KEN, [2018, 2019, 2020, 2021, 2022]),
     (V1, FACET_ACTUALS, DEU, KEN, [2020, 2021, 2022]),
     (V1, FACET_ACTUALS, FRA, ETH, [2019, 2020]),
@@ -181,7 +181,7 @@ def build_test_index(
     """The `CoverageIndex` of this module's rows, `ROLE_NAMES` and `FACET_METADATA`.
     `provenance`, when set, replaces every facet's provenance. `variables`, when set, keeps
     only the rows of those variables."""
-    rows = _ROWS if variables is None else [row for row in _ROWS if row[0] in variables]
+    rows = ROWS if variables is None else [row for row in ROWS if row[0] in variables]
     table, horizon = coverage_table(rows)
     facet_metadata = (
         FACET_METADATA

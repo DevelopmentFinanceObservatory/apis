@@ -373,14 +373,18 @@ def test_a_joined_candidates_choice_reports_the_figures_the_ranking_compared():
 def test_each_series_continues_past_its_own_last_reported_year(
     call, national_currency, end_year, estimated
 ):
-    from tests.data_tools.materialise.facets.test_accept_national_currency import _national_currency
+    from tests.data_tools.materialise.facets.test_accept_national_currency import (
+        national_currency_bindings,
+    )
 
     window = RequestedWindow(
         kind="range", start_year=2020, end_year=end_year, include=frozenset({"projected"})
     )
 
     result = call(
-        PLACES, window=window, facet_bindings=_national_currency() if national_currency else None
+        PLACES,
+        window=window,
+        facet_bindings=national_currency_bindings() if national_currency else None,
     )
 
     methods = {

@@ -13,7 +13,7 @@ from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.render import render_component
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
-from tests.data_tools.assembler._pipeline_support import _stat_card_intent
+from tests.data_tools.assembler._pipeline_support import stat_card_intent
 
 
 def _zero_from_value_frame():
@@ -117,7 +117,7 @@ def test_change_over_an_unobserved_basis_period_is_left_out(
 ):
     """The malaria series holds no 2018 row. The card draws its 2024 value with no change and
     warns that 2018 has no value."""
-    frame, intent = _stat_card_intent(change=change)
+    frame, intent = stat_card_intent(change=change)
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -146,7 +146,7 @@ def test_change_over_two_observed_periods_resolves_under_difference(
     frame_store, revision_store, release_registry
 ):
     """An omitted derivation defaults to `difference` over the observed 2023 and 2024 points."""
-    frame, intent = _stat_card_intent(change={"basis": ["2023", "2024"]})
+    frame, intent = stat_card_intent(change={"basis": ["2023", "2024"]})
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -167,7 +167,7 @@ def test_change_over_two_observed_periods_resolves_under_percent_change(
     frame_store, revision_store, release_registry
 ):
     """The literal `1.8907078625778162` catches swapping the `percent_change` divisor."""
-    frame, intent = _stat_card_intent(
+    frame, intent = stat_card_intent(
         change={"basis": ["2023", "2024"], "derivation": "percent_change"}
     )
     frame_store.put(resolved_frame=frame)
@@ -382,7 +382,7 @@ def test_change_basis_outside_the_window_is_left_out(frame_store, revision_store
     """`malaria_ethiopia_rows` observes 2016 (455.1); a `window` of
     2020..2024 excludes it from the bound primary series' own points, so
     a basis naming 2016 has no observed point and the change is left out."""
-    frame, intent = _stat_card_intent(
+    frame, intent = stat_card_intent(
         window={"start": "2020", "end": "2024"}, change={"basis": ["2016", "2024"]}
     )
     frame_store.put(resolved_frame=frame)
@@ -411,7 +411,7 @@ def test_a_label_basis_whose_end_is_unobserved_draws_the_nearest_earlier_point(
     """The malaria series holds no 2018 row. A basis ending at 2018 shows 2017's value, the
     latest at or before it, and its period fields name 2017. A 2018 value filling the gap
     would move the card to 2018 and draw the change, so it is `rolling`."""
-    frame, intent = _stat_card_intent(change={"basis": ["2015", "2018"]})
+    frame, intent = stat_card_intent(change={"basis": ["2015", "2018"]})
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -530,7 +530,7 @@ def test_a_basis_ending_before_every_observed_point_refuses_at_select(
 ):
     """The window holds 2020 to 2024 and the basis ends at 2016, so no point sits at or before
     its end and the card has no value to show."""
-    frame, intent = _stat_card_intent(
+    frame, intent = stat_card_intent(
         window={"start": "2020", "end": "2024"}, change={"basis": ["2015", "2016"]}
     )
     frame_store.put(resolved_frame=frame)
@@ -711,7 +711,7 @@ def test_a_revise_removing_a_left_out_change_writes_a_revision_without_the_warni
 ):
     """Removing the change leaves the component as it was drawn, the 2024 value alone, so the
     warning is all the revise changes, and it still writes a revision."""
-    frame, intent = _stat_card_intent(change={"basis": ["2018", "2024"]})
+    frame, intent = stat_card_intent(change={"basis": ["2018", "2024"]})
     frame_store.put(resolved_frame=frame)
     created = _write(
         intent,
@@ -743,7 +743,7 @@ def test_change_basis_inside_the_window_computes_from_the_windowed_points(
     """A `window` of 2020..2024 binds the primary series to its own 2020
     and 2024 points; a basis naming both mints a change computed from
     them."""
-    frame, intent = _stat_card_intent(
+    frame, intent = stat_card_intent(
         window={"start": "2020", "end": "2024"}, change={"basis": ["2020", "2024"]}
     )
     frame_store.put(resolved_frame=frame)
@@ -764,7 +764,7 @@ def test_change_basis_inside_the_window_computes_from_the_windowed_points(
 def test_intent_without_change_mints_without_a_change_key(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _stat_card_intent()
+    frame, intent = stat_card_intent()
     frame_store.put(resolved_frame=frame)
 
     created = _write(
@@ -781,7 +781,7 @@ def test_intent_without_change_mints_without_a_change_key(
 def test_minted_stat_card_change_validates_against_the_pinned_schema(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _stat_card_intent(
+    frame, intent = stat_card_intent(
         change={"basis": ["2023", "2024"], "derivation": "percent_change"}
     )
     frame_store.put(resolved_frame=frame)

@@ -63,7 +63,7 @@ from tests.engine._harness import (
     member_walk_reader,
     offline_events,
 )
-from tests.engine.test_place_options_trailing import _fertility_kenya_materialise_with_population
+from tests.engine.test_place_options_trailing import fertility_kenya_materialise_with_population
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _CASES = [c for c in load_cases() if c.door in ("raw_text", "parsed")]
@@ -238,7 +238,7 @@ def _one_kenya_materialise() -> Iterator[None]:
     """One materialise reader and SDMX client for every Kenya run of a test, as a surface holds
     one: each `FakeGraphReader` reports a generation of its own, which the options caches key
     on (`dfo_data_tools.indexes.binding.read_identity`), so a reader per run would key every run apart."""
-    _KENYA_MATERIALISE["pair"] = _fertility_kenya_materialise_with_population()
+    _KENYA_MATERIALISE["pair"] = fertility_kenya_materialise_with_population()
     yield
     _KENYA_MATERIALISE.clear()
 
@@ -304,7 +304,7 @@ def test_a_stream_closed_before_done_stores_nothing_and_releases_its_lease(
     """A client that disconnects before `done` leaves no entry, and the next identical
     request leads its own run rather than waiting on the abandoned one."""
     cache = ResponseCache()
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
     closed = offline_events(
         _kenya_request(_SUBMIT_OPTIONS),
         sdmx=FakeSdmxClient(),
@@ -842,7 +842,7 @@ def _merged_places_events(cache: ResponseCache) -> list[dict]:
         ),
         response_options=ResolveOptions(**_SUBMIT_OPTIONS),
     )
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
     # Enough permits that no Spec's stages meet a full pool.
     pool = PlaceOptionsPool.build(max_workers=6)
     try:
@@ -892,7 +892,7 @@ class _FailingRelatedSubjects(FakeGraph):
 def test_an_sse_answer_that_swallowed_a_read_is_not_stored(graph_type, stored: bool) -> None:
     """The degraded-leg flag rides on no event, so the scope's own health note decides."""
     cache = ResponseCache()
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
     for _ in range(2):
         offline_events(
             _kenya_request(_SUBMIT_OPTIONS),
@@ -919,7 +919,7 @@ def _sse_frames(text: str) -> list[dict]:
 
 
 def test_the_sse_route_serves_an_identical_request_from_the_cache() -> None:
-    materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+    materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
     graph = FakeGraph()
     app = create_app(
         graph=graph,

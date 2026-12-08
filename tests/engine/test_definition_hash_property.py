@@ -29,7 +29,7 @@ from tests.engine._harness import (
     offline_resolve,
     walk_options,
 )
-from tests.engine._options_fixtures import _gdp_sv_node
+from tests.engine._options_fixtures import gdp_sv_node
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
 
@@ -137,7 +137,7 @@ def _group_graph(*, g7_node: bool = False) -> FakeGraph:
     contained = {"arcs": {"containedInPlace": {"nodes": [{"dcid": _G7_NODE}]}}} if g7_node else {}
     return FakeGraph(
         nodes={
-            _GDP_SV_DCID: _gdp_sv_node(),
+            _GDP_SV_DCID: gdp_sv_node(),
             **{dcid: {"label": dcid, "type": "Country", **contained} for dcid in _G7_DCIDS},
             "EuropeanUnion": {"label": "European Union", "type": "Place"},
             **({_G7_NODE: {"label": "Group of Seven"}} if g7_node else {}),

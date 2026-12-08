@@ -15,7 +15,7 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.shape import ShapeDraft
 from tests.engine._index_slots import crs_flow_slot_keys, query_for
-from tests.engine.test_measure_observed import _members_for
+from tests.engine.test_measure_observed import members_for
 
 
 def _crs_shape() -> ShapeDraft:
@@ -165,7 +165,7 @@ def test_observed_measure_family_forwards_its_cache_and_still_finds_siblings():
 
     cache: dict = {}
     for partition in partitions:
-        members = _members_for(partition.members)
+        members = members_for(partition.members)
         observed, siblings = observed_measure_family(
             shape, index, axes, query_for(shape, {}), members, cache=cache
         )
@@ -188,7 +188,7 @@ def test_disagreeing_members_publish_none_without_ever_populating_the_cache():
     shape = _crs_shape()
     partitions = measure_family_partitions(shape, index, axes, query_for(shape, {}))
     a, b = partitions[0], partitions[1]
-    members = _members_for((a.members[0], b.members[0]))
+    members = members_for((a.members[0], b.members[0]))
     cache: dict = {}
 
     assert observed_measure_family(

@@ -35,7 +35,7 @@ from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
     malaria_ethiopia_resolved_frame,
 )
-from tests.data_tools.assembler._pipeline_support import _malaria_intent, _stat_card_intent
+from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
 
 _SPEC_ID = "spec_" + "a" * 32
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
@@ -130,7 +130,7 @@ _TWO_YEARS = ("2022", "2023")
 
 
 def test_a_relative_window_is_drawn_as_labels_and_stored_as_written(write, revision_store, release):
-    frame, intent = _malaria_intent(window={"start": _back(-4), "end": _LATEST})
+    frame, intent = malaria_intent(window={"start": _back(-4), "end": _LATEST})
 
     reply = write(frame, intent)
 
@@ -152,7 +152,7 @@ def test_a_relative_window_is_drawn_as_labels_and_stored_as_written(write, revis
 
 
 def test_a_window_mixes_a_stated_start_with_a_relative_end(write):
-    frame, intent = _malaria_intent(window={"start": "2019", "end": _back(-1)})
+    frame, intent = malaria_intent(window={"start": "2019", "end": _back(-1)})
 
     reply = write(frame, intent)
 
@@ -161,7 +161,7 @@ def test_a_window_mixes_a_stated_start_with_a_relative_end(write):
 
 @pytest.mark.parametrize("window", [{"end": _LATEST}, {"start": _back(-3)}])
 def test_a_relative_side_beside_an_omitted_side_is_refused_at_window(write, window):
-    frame, intent = _malaria_intent(window=window)
+    frame, intent = malaria_intent(window=window)
 
     with pytest.raises(RollingPeriodInvalid) as excinfo:
         write(frame, intent)
@@ -284,7 +284,7 @@ def test_a_day_frame_resolves_the_anchor_itself(write):
 
 def test_a_stat_card_with_a_change_shows_the_value_its_change_ends_at(write):
     """The malaria series runs to 2024. A basis ending at 2022 puts the headline there."""
-    frame, intent = _stat_card_intent(change={"basis": ["2021", "2022"]})
+    frame, intent = stat_card_intent(change={"basis": ["2021", "2022"]})
 
     component = _component(write(frame, intent))
 
@@ -296,7 +296,7 @@ def test_a_stat_card_with_a_change_shows_the_value_its_change_ends_at(write):
 def test_a_relative_change_basis_resolves_to_labels_the_headline_follows(
     write, revision_store, release
 ):
-    frame, intent = _stat_card_intent(change={"basis": [_back(-2), _back(-1)]})
+    frame, intent = stat_card_intent(change={"basis": [_back(-2), _back(-1)]})
 
     reply = write(frame, intent)
 
@@ -314,7 +314,7 @@ def test_a_relative_change_basis_resolves_to_labels_the_headline_follows(
 def test_a_relative_basis_period_without_a_value_leaves_the_change_out(write):
     """The malaria series holds no 2018 row, six periods back from 2024. The card draws its
     2024 value with no change and names 2018 in a `change_left_out` warning."""
-    frame, intent = _stat_card_intent(change={"basis": [_back(-6), _LATEST]})
+    frame, intent = stat_card_intent(change={"basis": [_back(-6), _LATEST]})
 
     reply = write(frame, intent)
 
@@ -652,7 +652,7 @@ def test_a_revise_between_a_label_and_the_relative_period_it_resolves_to_appends
     write, revision_store, first, second
 ):
     """Both forms mint the same envelope on this frame, and the stored intent must change."""
-    frame, intent = _malaria_intent(**first)
+    frame, intent = malaria_intent(**first)
     if intent["type"] == "stat_card":
         del intent["window"]
     created = write(frame, intent)
@@ -714,7 +714,7 @@ def test_an_intent_without_a_relative_period_keeps_its_frame_anchor_out_of_the_c
             left_out=(LeftOutSeries(root=0, coordinates={}, label="Chad"),),
         ),
     )
-    _, intent = _malaria_intent()
+    _, intent = malaria_intent()
 
     reply = write(frame, intent)
 

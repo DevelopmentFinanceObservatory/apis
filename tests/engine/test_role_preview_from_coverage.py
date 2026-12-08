@@ -283,7 +283,7 @@ def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
     from tests.engine import test_held_back_answer as held_back_answer
 
-    crs = held_back_answer._CRS
+    crs = held_back_answer.CRS
     years = ["2023", "2024", "2025"]
     index = patch_coverage(
         monkeypatch,
@@ -299,7 +299,7 @@ def test_a_bulk_role_preview_holds_back_its_source_partial_year(monkeypatch):
             }
         }
     )
-    with bound_catalogue(held_back_answer._catalogue()):
+    with bound_catalogue(held_back_answer.catalogue()):
         observations, _warn = build_observations_planned(
             [_TOTAL_SV],
             _obs_entities(_RECIPIENTS),

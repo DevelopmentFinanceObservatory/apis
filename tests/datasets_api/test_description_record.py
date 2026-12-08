@@ -85,8 +85,8 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.data_tools.description._kit import validate_description
-from tests.data_tools.description.text.test_accept_compose import _PROVIDERS as _WORKED_PROVIDERS
-from tests.data_tools.description.text.test_accept_compose import _WORKED_DIMENSIONS
+from tests.data_tools.description.text.test_accept_compose import PROVIDERS as _WORKED_PROVIDERS
+from tests.data_tools.description.text.test_accept_compose import WORKED_DIMENSIONS
 
 from . import test_serve_groupby_collapse as family_fixture
 from ._description_doubles import (
@@ -1699,7 +1699,7 @@ def test_the_worked_examples_providers_fold_and_mint_into_its_provider_dimension
     assert (recipient.property, recipient.value) == ("financingRecipient", "country/NGA")
     assert record.variables.dimensions is not None
     provider = record.variables.dimensions[0]
-    assert provider == _WORKED_DIMENSIONS[0]
+    assert provider == WORKED_DIMENSIONS[0]
     served = _described(
         with_labels(record, dict(_WORKED_PROVIDERS), read=datetime.date(2026, 9, 28))
     )

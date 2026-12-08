@@ -6,11 +6,11 @@ from search.engine.assemble import build_definite_part
 from search.models import Headline, HeadlineYear
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from tests.engine._assemble_fixtures import _make_spec
+from tests.engine._assemble_fixtures import make_spec
 
 
 def test_build_definite_part_renders_sentence_when_requested():
-    spec_health = _make_spec(
+    spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
@@ -31,7 +31,7 @@ def test_build_definite_part_renders_sentence_when_requested():
 def test_a_definite_spec_sentence_is_its_heading_and_byline_alone():
     """The departures belong to the part, so the spec's own plan is the rendered plan with
     no note after it. The coverage headline stays on `resolved.headline`."""
-    spec_health = _make_spec(
+    spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",

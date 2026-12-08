@@ -39,19 +39,19 @@ from dfo_data_tools.materialise.run.request import (
 from dfo_data_tools.materialise.vocabulary.errors import CollectionProbeCeilingExceededError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _BARE_C,
-    _BOUND_FACETS,
-    _CSV_HEADER,
-    _ENTITY,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _STAT_VAR_C,
-    _coverage_for,
-    _csv_row,
-    _request,
-    _sdmx_client_for,
+    BARE_A,
+    BARE_B,
+    BARE_C,
+    BOUND_FACETS,
+    CSV_HEADER,
+    ENTITY,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    STAT_VAR_C,
+    coverage_for,
+    csv_row,
+    group_request,
+    sdmx_client_for,
 )
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ, ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -217,17 +217,17 @@ def _fetch_wire(requests: list[httpx.Request]) -> dict[frozenset[str], tuple[str
 
 def test_subject_only_group_issues_one_batched_graph_probe_and_no_per_member_probe():
     graph = _RecordingGraph(
-        facets={(bare, _COUNTRY_X): [_facet("f-shared")] for bare in (_BARE_A, _BARE_B, _BARE_C)}
+        facets={(bare, _COUNTRY_X): [_facet("f-shared")] for bare in (BARE_A, BARE_B, BARE_C)}
     )
-    sdmx, _sdmx_requests = _about_sdmx(dict.fromkeys((_BARE_A, _BARE_B, _BARE_C), _COUNTRY_X))
+    sdmx, _sdmx_requests = _about_sdmx(dict.fromkeys((BARE_A, BARE_B, BARE_C), _COUNTRY_X))
 
     result = _group(
-        [_about_request(bare, _COUNTRY_X) for bare in (_BARE_A, _BARE_B, _BARE_C)],
+        [_about_request(bare, _COUNTRY_X) for bare in (BARE_A, BARE_B, BARE_C)],
         sdmx=sdmx,
         graph=graph,
     )
 
-    assert graph.batch_many_args == [((_BARE_A, _BARE_B, _BARE_C), (_COUNTRY_X,))]
+    assert graph.batch_many_args == [((BARE_A, BARE_B, BARE_C), (_COUNTRY_X,))]
     assert graph.calls["observation_facets_batch_many"] == 1
     assert graph.calls["variable_facets_batch"] == 0
     assert result.coverage.rows == 3
@@ -236,8 +236,8 @@ def test_subject_only_group_issues_one_batched_graph_probe_and_no_per_member_pro
 def test_role_bearing_group_reads_facets_from_coverage_and_issues_no_probe_request():
     graph = FakeGraphReader()
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=stat_var,
             year="2015",
             value="10",
@@ -247,18 +247,18 @@ def test_role_bearing_group_reads_facets_from_coverage_and_issues_no_probe_reque
             facet_id="facet1",
         )
         for bare, stat_var in (
-            (_BARE_A, _STAT_VAR_A),
-            (_BARE_B, _STAT_VAR_B),
-            (_BARE_C, _STAT_VAR_C),
+            (BARE_A, STAT_VAR_A),
+            (BARE_B, STAT_VAR_B),
+            (BARE_C, STAT_VAR_C),
         )
     }
-    sdmx, requests = _sdmx_client_for(bodies)
-    coverage = _coverage_for([(_BARE_A, "facet1"), (_BARE_B, "facet1"), (_BARE_C, "facet1")])
+    sdmx, requests = sdmx_client_for(bodies)
+    coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet1"), (BARE_C, "facet1")])
 
     result = _group(
         [
-            _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS)
-            for stat_var in (_STAT_VAR_A, _STAT_VAR_B, _STAT_VAR_C)
+            group_request(stat_var=stat_var, facet_bindings=BOUND_FACETS)
+            for stat_var in (STAT_VAR_A, STAT_VAR_B, STAT_VAR_C)
         ],
         sdmx=sdmx,
         graph=graph,
@@ -295,21 +295,19 @@ def test_each_members_own_candidates_reach_its_own_fetch_wire_across_interleaved
     """
     graph = _RecordingGraph(
         facets={
-            (_BARE_A, _COUNTRY_X): [_facet("f-shared"), _facet("f-a")],
-            (_BARE_B, _COUNTRY_Y): [_facet("f-shared"), _facet("f-b")],
-            (_BARE_C, _COUNTRY_X): [_facet("f-shared"), _facet("f-c")],
+            (BARE_A, _COUNTRY_X): [_facet("f-shared"), _facet("f-a")],
+            (BARE_B, _COUNTRY_Y): [_facet("f-shared"), _facet("f-b")],
+            (BARE_C, _COUNTRY_X): [_facet("f-shared"), _facet("f-c")],
         }
     )
-    sdmx, sdmx_requests = _about_sdmx(
-        {_BARE_A: _COUNTRY_X, _BARE_B: _COUNTRY_Y, _BARE_C: _COUNTRY_X}
-    )
+    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_X, BARE_B: _COUNTRY_Y, BARE_C: _COUNTRY_X})
 
     result = _group(
         [
-            _about_request(_BARE_A, _COUNTRY_X),
-            _about_request(_BARE_B, _COUNTRY_Y),
+            _about_request(BARE_A, _COUNTRY_X),
+            _about_request(BARE_B, _COUNTRY_Y),
             dataclasses.replace(
-                _about_request(_BARE_C, _COUNTRY_X), window=RequestedWindow(kind="latest")
+                _about_request(BARE_C, _COUNTRY_X), window=RequestedWindow(kind="latest")
             ),
         ],
         sdmx=sdmx,
@@ -317,13 +315,13 @@ def test_each_members_own_candidates_reach_its_own_fetch_wire_across_interleaved
     )
 
     assert graph.batch_many_args == [
-        ((_BARE_A, _BARE_C), (_COUNTRY_X,)),
-        ((_BARE_B,), (_COUNTRY_Y,)),
+        ((BARE_A, BARE_C), (_COUNTRY_X,)),
+        ((BARE_B,), (_COUNTRY_Y,)),
     ]
     assert _fetch_wire(sdmx_requests) == {
-        frozenset({_BARE_A}): ("f-a", "f-shared"),
-        frozenset({_BARE_C}): ("f-c", "f-shared"),
-        frozenset({_BARE_B}): ("f-b", "f-shared"),
+        frozenset({BARE_A}): ("f-a", "f-shared"),
+        frozenset({BARE_C}): ("f-c", "f-shared"),
+        frozenset({BARE_B}): ("f-b", "f-shared"),
     }
     assert result.coverage.rows == 3
 
@@ -354,22 +352,22 @@ def test_unbound_members_are_each_probed_and_fetched_at_their_own_countries_with
     # A holds data at X, C at Y, and neither at Z. B binds X itself.
     graph = _RecordingGraph(
         facets={
-            (_BARE_A, _COUNTRY_X): [_facet("f-shared")],
-            (_BARE_C, _COUNTRY_Y): [_facet("f-shared")],
-            (_BARE_B, _COUNTRY_X): [_facet("f-shared")],
+            (BARE_A, _COUNTRY_X): [_facet("f-shared")],
+            (BARE_C, _COUNTRY_Y): [_facet("f-shared")],
+            (BARE_B, _COUNTRY_X): [_facet("f-shared")],
         },
         child_places=_EARTH_COUNTRIES,
     )
     sdmx, sdmx_requests = _about_sdmx(
-        {_BARE_A: _COUNTRY_X, _BARE_B: _COUNTRY_X, _BARE_C: _COUNTRY_Y},
+        {BARE_A: _COUNTRY_X, BARE_B: _COUNTRY_X, BARE_C: _COUNTRY_Y},
         availability=graph.scope_availability(),
     )
 
     result = _group(
         [
-            _unbound(_about_request(_BARE_A, _COUNTRY_X)),
-            _about_request(_BARE_B, _COUNTRY_X),
-            _unbound(_about_request(_BARE_C, _COUNTRY_X)),
+            _unbound(_about_request(BARE_A, _COUNTRY_X)),
+            _about_request(BARE_B, _COUNTRY_X),
+            _unbound(_about_request(BARE_C, _COUNTRY_X)),
         ],
         sdmx=sdmx,
         graph=graph,
@@ -381,39 +379,39 @@ def test_unbound_members_are_each_probed_and_fetched_at_their_own_countries_with
     # each unbound member at its own places, and one for the bound member.
     assert graph.calls["child_places_batch"] == 0
     assert graph.batch_many_args == [
-        ((_BARE_A,), (_COUNTRY_X,)),
-        ((_BARE_C,), (_COUNTRY_Y,)),
-        ((_BARE_B,), (_COUNTRY_X,)),
+        ((BARE_A,), (_COUNTRY_X,)),
+        ((BARE_C,), (_COUNTRY_Y,)),
+        ((BARE_B,), (_COUNTRY_X,)),
     ]
     # The fetch names the countries the probe found data at, each member's own.
     assert _fetched_places(sdmx_requests) == {
-        frozenset({_BARE_A}): (_COUNTRY_X,),
-        frozenset({_BARE_B}): (_COUNTRY_X,),
-        frozenset({_BARE_C}): (_COUNTRY_Y,),
+        frozenset({BARE_A}): (_COUNTRY_X,),
+        frozenset({BARE_B}): (_COUNTRY_X,),
+        frozenset({BARE_C}): (_COUNTRY_Y,),
     }
     assert result.coverage.rows == 3
 
 
 def test_unbound_members_with_data_only_at_earth_fetch_earth():
     graph = _RecordingGraph(
-        facets={(bare, "Earth"): [_facet("f-shared")] for bare in (_BARE_A, _BARE_B)},
+        facets={(bare, "Earth"): [_facet("f-shared")] for bare in (BARE_A, BARE_B)},
         child_places=_EARTH_COUNTRIES,
     )
     sdmx, sdmx_requests = _about_sdmx(
-        {_BARE_A: "Earth", _BARE_B: "Earth"}, availability=graph.scope_availability()
+        {BARE_A: "Earth", BARE_B: "Earth"}, availability=graph.scope_availability()
     )
 
     result = _group(
         [
-            _unbound(_about_request(_BARE_A, _COUNTRY_X)),
-            _unbound(_about_request(_BARE_B, _COUNTRY_X)),
+            _unbound(_about_request(BARE_A, _COUNTRY_X)),
+            _unbound(_about_request(BARE_B, _COUNTRY_X)),
         ],
         sdmx=sdmx,
         graph=graph,
         member_concurrency=1,
     )
 
-    assert _fetched_places(sdmx_requests) == {frozenset({_BARE_A, _BARE_B}): ("Earth",)}
+    assert _fetched_places(sdmx_requests) == {frozenset({BARE_A, BARE_B}): ("Earth",)}
     assert result.coverage.rows == 2
 
 
@@ -422,7 +420,7 @@ def test_a_group_whose_every_probe_returns_no_candidate_is_the_empty_result(boun
     # No default place and no bound place holds data for either member.
     graph = _RecordingGraph(child_places=_EARTH_COUNTRIES)
     sdmx, sdmx_requests = _about_sdmx({}, availability=graph.scope_availability())
-    members = [_about_request(_BARE_A, _COUNTRY_X), _about_request(_BARE_B, _COUNTRY_X)]
+    members = [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_X)]
 
     result = _group(
         members if bound else [_unbound(member) for member in members], sdmx=sdmx, graph=graph
@@ -441,31 +439,31 @@ def test_a_member_with_a_worldwide_total_alone_adds_its_earth_row_beside_country
     # as A's country row.
     graph = _RecordingGraph(
         facets={
-            (_BARE_A, _COUNTRY_X): [_facet("f-shared")],
-            (_BARE_B, "Earth"): [_facet("f-shared")],
+            (BARE_A, _COUNTRY_X): [_facet("f-shared")],
+            (BARE_B, "Earth"): [_facet("f-shared")],
         },
         child_places=_EARTH_COUNTRIES,
     )
     sdmx, sdmx_requests = _about_sdmx(
-        {_BARE_A: _COUNTRY_X, _BARE_B: "Earth"}, availability=graph.scope_availability()
+        {BARE_A: _COUNTRY_X, BARE_B: "Earth"}, availability=graph.scope_availability()
     )
     requests = [
-        _unbound(_about_request(_BARE_A, _COUNTRY_X)),
-        _unbound(_about_request(_BARE_B, _COUNTRY_X)),
+        _unbound(_about_request(BARE_A, _COUNTRY_X)),
+        _unbound(_about_request(BARE_B, _COUNTRY_X)),
     ]
 
     result = _group(requests, sdmx=sdmx, graph=graph, member_concurrency=1)
 
     assert _fetched_places(sdmx_requests) == {
-        frozenset({_BARE_A}): (_COUNTRY_X,),
-        frozenset({_BARE_B}): ("Earth",),
+        frozenset({BARE_A}): (_COUNTRY_X,),
+        frozenset({BARE_B}): ("Earth",),
     }
     assert result.coverage.rows == 2
 
 
 def test_a_supplied_probe_carries_its_default_places_to_the_fetch():
     graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({_BARE_A: _COUNTRY_Y, _BARE_B: _COUNTRY_Y})
+    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_Y, BARE_B: _COUNTRY_Y})
     supplied = CollectionFacetProbe(
         members=(
             dataclasses.replace(_admitted_at(_COUNTRY_Y, _facet("f-shared")), places=(_COUNTRY_Y,)),
@@ -475,8 +473,8 @@ def test_a_supplied_probe_carries_its_default_places_to_the_fetch():
 
     result = _group(
         [
-            _unbound(_about_request(_BARE_A, _COUNTRY_X)),
-            _unbound(_about_request(_BARE_B, _COUNTRY_X)),
+            _unbound(_about_request(BARE_A, _COUNTRY_X)),
+            _unbound(_about_request(BARE_B, _COUNTRY_X)),
         ],
         sdmx=sdmx,
         graph=graph,
@@ -486,7 +484,7 @@ def test_a_supplied_probe_carries_its_default_places_to_the_fetch():
 
     assert graph.calls["child_places_batch"] == 0
     assert graph.batch_many_args == []
-    assert _fetched_places(sdmx_requests) == {frozenset({_BARE_A, _BARE_B}): (_COUNTRY_Y,)}
+    assert _fetched_places(sdmx_requests) == {frozenset({BARE_A, BARE_B}): (_COUNTRY_Y,)}
     assert result.coverage.rows == 2
 
 
@@ -497,14 +495,14 @@ def test_a_batched_probe_failure_surfaces_from_the_bound_member_beside_an_unboun
         arcs={_COUNTRY_Y: {"typeOf": ("Country",)}},
     )
     sdmx, sdmx_requests = _about_sdmx(
-        {}, availability=ScopeAvailability(data=[(_BARE_A, _COUNTRY_Y)])
+        {}, availability=ScopeAvailability(data=[(BARE_A, _COUNTRY_Y)])
     )
 
     with pytest.raises(_ProbeTransportError) as excinfo:
         _group(
             [
-                _unbound(_about_request(_BARE_A, _COUNTRY_X)),
-                _about_request(_BARE_B, _COUNTRY_X),
+                _unbound(_about_request(BARE_A, _COUNTRY_X)),
+                _about_request(BARE_B, _COUNTRY_X),
             ],
             sdmx=sdmx,
             graph=graph,
@@ -514,8 +512,8 @@ def test_a_batched_probe_failure_surfaces_from_the_bound_member_beside_an_unboun
     # The unbound member's probe at the country availability named ran first, then the bound
     # member's failed.
     assert graph.batch_many_args == [
-        ((_BARE_A,), (_COUNTRY_Y,)),
-        ((_BARE_B,), (_COUNTRY_X,)),
+        ((BARE_A,), (_COUNTRY_Y,)),
+        ((BARE_B,), (_COUNTRY_X,)),
     ]
     assert sdmx_requests == []
 
@@ -532,13 +530,13 @@ def test_the_earliest_failing_scope_group_in_request_order_surfaces_first(
 
     with pytest.raises(_ProbeTransportError) as excinfo:
         _group(
-            [_about_request(_BARE_A, first_entity), _about_request(_BARE_B, second_entity)],
+            [_about_request(BARE_A, first_entity), _about_request(BARE_B, second_entity)],
             sdmx=sdmx,
             graph=graph,
         )
 
     assert str(excinfo.value) == first_entity
-    assert graph.batch_many_args == [((_BARE_A,), (first_entity,))]
+    assert graph.batch_many_args == [((BARE_A,), (first_entity,))]
 
 
 # ---------------------------------------------------------------------------
@@ -548,7 +546,7 @@ def test_the_earliest_failing_scope_group_in_request_order_surfaces_first(
 
 def test_supplied_probe_reaches_the_fetch_wire_and_issues_no_probe_call():
     graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({_BARE_A: _COUNTRY_X, _BARE_B: _COUNTRY_X})
+    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_X, BARE_B: _COUNTRY_X})
     supplied = CollectionFacetProbe(
         members=(
             _admitted_at(_COUNTRY_X, _facet("f-shared"), _facet("f-a")),
@@ -557,7 +555,7 @@ def test_supplied_probe_reaches_the_fetch_wire_and_issues_no_probe_call():
     )
 
     result = _group(
-        [_about_request(_BARE_A, _COUNTRY_X), _about_request(_BARE_B, _COUNTRY_X)],
+        [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_X)],
         sdmx=sdmx,
         graph=graph,
         precomputed_probe=supplied,
@@ -569,7 +567,7 @@ def test_supplied_probe_reaches_the_fetch_wire_and_issues_no_probe_call():
     assert graph.batch_many_args == []
     assert graph.calls["observation_facets_batch_many"] == 0
     assert graph.calls["variable_facets_batch"] == 0
-    assert _fetch_wire(sdmx_requests) == {frozenset({_BARE_A, _BARE_B}): ("f-a", "f-b", "f-shared")}
+    assert _fetch_wire(sdmx_requests) == {frozenset({BARE_A, BARE_B}): ("f-a", "f-b", "f-shared")}
     assert result.coverage.rows == 2
 
 
@@ -584,10 +582,10 @@ def _refresh_graph(facets) -> FakeGraphReader:
 
 def test_candidates_match_probe_collection_facets_on_the_graph_path_without_the_refresh_call():
     facets = {
-        (_BARE_A, _COUNTRY_X): [_facet("f-shared"), _facet("f-a")],
-        (_BARE_B, _COUNTRY_Y): [_facet("f-b")],
+        (BARE_A, _COUNTRY_X): [_facet("f-shared"), _facet("f-a")],
+        (BARE_B, _COUNTRY_Y): [_facet("f-b")],
     }
-    requests = [_about_request(_BARE_A, _COUNTRY_X), _about_request(_BARE_B, _COUNTRY_Y)]
+    requests = [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_Y)]
     graph_candidates = _refresh_graph(facets)
     graph_facets = _refresh_graph(facets)
 
@@ -610,10 +608,10 @@ def test_candidates_match_probe_collection_facets_on_the_graph_path_without_the_
 
 
 def test_candidates_match_probe_collection_facets_on_the_coverage_path_without_the_refresh_call():
-    coverage = _coverage_for([(_BARE_A, f"facet-{_BARE_A}"), (_BARE_B, f"facet-{_BARE_B}")])
+    coverage = coverage_for([(BARE_A, f"facet-{BARE_A}"), (BARE_B, f"facet-{BARE_B}")])
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=_BOUND_FACETS),
-        _request(stat_var=_STAT_VAR_B, facet_bindings=_BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS),
     ]
     graph_candidates = _refresh_graph({})
     graph_facets = _refresh_graph({})
@@ -627,8 +625,8 @@ def test_candidates_match_probe_collection_facets_on_the_coverage_path_without_t
 
     assert members == probe.members
     assert [c.facet_id for member in members for c in member.candidates] == [
-        f"facet-{_BARE_A}",
-        f"facet-{_BARE_B}",
+        f"facet-{BARE_A}",
+        f"facet-{BARE_B}",
     ]
     assert graph_candidates.calls["node_arcs_many"] == 0
     assert graph_facets.calls["node_arcs_many"] == 1
@@ -651,15 +649,15 @@ def test_candidates_of_no_requests_are_empty_and_make_no_call():
 def test_candidates_give_an_unbound_member_the_default_places_and_its_facets_there():
     graph = _RecordingGraph(
         facets={
-            (_BARE_A, _COUNTRY_Y): [_facet("f-a")],
-            (_BARE_A, "Earth"): [_facet("f-world")],
-            (_BARE_B, _COUNTRY_X): [_facet("f-shared")],
+            (BARE_A, _COUNTRY_Y): [_facet("f-a")],
+            (BARE_A, "Earth"): [_facet("f-world")],
+            (BARE_B, _COUNTRY_X): [_facet("f-shared")],
         },
         child_places=_EARTH_COUNTRIES,
     )
     requests = [
-        _unbound(_about_request(_BARE_A, _COUNTRY_X)),
-        _about_request(_BARE_B, _COUNTRY_X),
+        _unbound(_about_request(BARE_A, _COUNTRY_X)),
+        _about_request(BARE_B, _COUNTRY_X),
     ]
 
     probed = probe_collection_candidates(
@@ -686,13 +684,13 @@ def test_candidates_give_an_unbound_member_the_default_places_and_its_facets_the
 
 def test_candidates_of_an_unbound_role_bearing_group_cover_every_coverage_row():
     # Each member's coverage sits at a recipient the request never names, under its own facet.
-    coverage = _coverage_for([(_BARE_A, "facet1"), (_BARE_B, "facet2")], entity="country/ANY")
+    coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet2")], entity="country/ANY")
     requests = [
         dataclasses.replace(
-            _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS, entity=_ENTITY),
+            group_request(stat_var=stat_var, facet_bindings=BOUND_FACETS, entity=ENTITY),
             role_bindings={},
         )
-        for stat_var in (_STAT_VAR_A, _STAT_VAR_B)
+        for stat_var in (STAT_VAR_A, STAT_VAR_B)
     ]
     graph = FakeGraphReader()
 
@@ -713,13 +711,13 @@ def test_candidates_of_an_unbound_role_bearing_group_cover_every_coverage_row():
 def test_candidates_of_a_role_bearing_group_bound_to_an_empty_entity_list_match_no_coverage_row():
     # A role bound to an empty entity list binds no entity, so the coverage lookup matches none
     # of the members' rows and each member has no candidates.
-    coverage = _coverage_for([(_BARE_A, "facet1"), (_BARE_B, "facet1")])
+    coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet1")])
     requests = [
         dataclasses.replace(
-            _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS, entity=_ENTITY),
+            group_request(stat_var=stat_var, facet_bindings=BOUND_FACETS, entity=ENTITY),
             role_bindings={"recipient": []},
         )
-        for stat_var in (_STAT_VAR_A, _STAT_VAR_B)
+        for stat_var in (STAT_VAR_A, STAT_VAR_B)
     ]
 
     probed = probe_collection_candidates(
@@ -743,11 +741,11 @@ def test_group_over_the_probe_pair_cap_is_refused_before_any_request_when_no_pro
 ):
     monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 1)
     graph = _RecordingGraph()
-    sdmx, sdmx_requests = _about_sdmx({_BARE_A: _COUNTRY_X, _BARE_B: _COUNTRY_X})
+    sdmx, sdmx_requests = _about_sdmx({BARE_A: _COUNTRY_X, BARE_B: _COUNTRY_X})
 
     with pytest.raises(CollectionProbeCeilingExceededError):
         _group(
-            [_about_request(_BARE_A, _COUNTRY_X), _about_request(_BARE_B, _COUNTRY_X)],
+            [_about_request(BARE_A, _COUNTRY_X), _about_request(BARE_B, _COUNTRY_X)],
             sdmx=sdmx,
             graph=graph,
         )
@@ -760,8 +758,8 @@ def test_expired_deadline_refuses_before_the_fetch_reaches_the_transport():
     # Coverage supplies facet candidates in memory, so the expired deadline
     # applies to the fetch, not a probe call.
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=stat_var,
             year="2015",
             value="10",
@@ -770,16 +768,16 @@ def test_expired_deadline_refuses_before_the_fetch_reaches_the_transport():
             provenance="PROV1",
             facet_id="facet1",
         )
-        for bare, stat_var in ((_BARE_A, _STAT_VAR_A), (_BARE_B, _STAT_VAR_B))
+        for bare, stat_var in ((BARE_A, STAT_VAR_A), (BARE_B, STAT_VAR_B))
     }
-    sdmx, requests = _sdmx_client_for(bodies)
-    coverage = _coverage_for([(_BARE_A, "facet1"), (_BARE_B, "facet1")])
+    sdmx, requests = sdmx_client_for(bodies)
+    coverage = coverage_for([(BARE_A, "facet1"), (BARE_B, "facet1")])
 
     with pytest.raises(TimeoutError):
         _group(
             [
-                _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS)
-                for stat_var in (_STAT_VAR_A, _STAT_VAR_B)
+                group_request(stat_var=stat_var, facet_bindings=BOUND_FACETS)
+                for stat_var in (STAT_VAR_A, STAT_VAR_B)
             ],
             sdmx=sdmx,
             graph=FakeGraphReader(),

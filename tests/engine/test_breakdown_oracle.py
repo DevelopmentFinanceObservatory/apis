@@ -22,29 +22,29 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine.test_standard_resolve import (
-    _UN_FEMALE_U5,
-    _UN_MALE_U5,
-    _UN_U5,
-    _resolve_child_mortality_in_chad,
-    _un_arcs,
+    UN_FEMALE_U5,
+    UN_MALE_U5,
+    UN_U5,
+    resolve_child_mortality_in_chad,
+    un_arcs,
 )
 from tests.engine.test_un_tables_serving import (
-    _EMP_MEMBERS,
-    _EMP_SERIES,
-    _FEMALE,
-    _MALE,
-    _QUINTILES,
-    _RESIDENCE,
-    _SERIES,
-    _SEX,
-    _TWO_BREAKDOWNS,
-    _URBAN,
-    _WEALTH,
-    _hold_wealth_series,
-    _resolve_by_wealth_quintile,
-    _resolve_teachers_in_nauru,
-    _resolve_two_breakdowns,
-    _two_breakdowns_graph,
+    EMP_MEMBERS,
+    EMP_SERIES,
+    FEMALE,
+    MALE,
+    QUINTILES,
+    RESIDENCE,
+    SERIES,
+    SEX,
+    TWO_BREAKDOWNS,
+    URBAN,
+    WEALTH,
+    hold_wealth_series,
+    resolve_by_wealth_quintile,
+    resolve_teachers_in_nauru,
+    resolve_two_breakdowns,
+    two_breakdowns_graph,
 )
 
 type _Constraints = Mapping[str, str]
@@ -65,16 +65,16 @@ def _arcs(population_type: str, constraints: _Constraints) -> dict[str, tuple[st
 def _who_members(*, urban: bool = False) -> dict[str, _Constraints]:
     """The WHO series `_hold_wealth_series` binds: five quintiles, each in the urban
     residence area too with `urban`, and two by-sex members."""
-    residence = {_RESIDENCE: _URBAN[0]} if urban else {}
+    residence = {RESIDENCE: URBAN[0]} if urban else {}
     return {
-        **{sv: {_WEALTH: value, **residence} for sv, (value, _label) in _QUINTILES.items()},
-        _FEMALE: {_SEX: "undata/SEX-F"},
-        _MALE: {_SEX: "undata/SEX-M"},
+        **{sv: {WEALTH: value, **residence} for sv, (value, _label) in QUINTILES.items()},
+        FEMALE: {SEX: "undata/SEX-F"},
+        MALE: {SEX: "undata/SEX-M"},
     }
 
 
 _TWO_BREAKDOWN_MEMBERS = {
-    sv: {prop: f"undata/{prop}-{value}"} for sv, (_name, prop, value) in _TWO_BREAKDOWNS.items()
+    sv: {prop: f"undata/{prop}-{value}"} for sv, (_name, prop, value) in TWO_BREAKDOWNS.items()
 }
 
 
@@ -90,15 +90,15 @@ def _chad_constraints(members: Mapping[str, Mapping]) -> dict[str, _Constraints]
 
 
 _SEX_PAIR = {
-    _UN_MALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
-    _UN_FEMALE_U5: _un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
+    UN_MALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-M"),
+    UN_FEMALE_U5: un_arcs(age="undata/AGE-Y0T4", sex="undata/SEX-F"),
 }
-_SEX_PAIR_WITH_TOTAL = {**_SEX_PAIR, _UN_U5: _un_arcs(age="undata/AGE-Y0T4", sex=None)}
+_SEX_PAIR_WITH_TOTAL = {**_SEX_PAIR, UN_U5: un_arcs(age="undata/AGE-Y0T4", sex=None)}
 
 
 def _by_wealth_quintile(bind_catalogue, *, un_pass: bool, urban: bool = False):
-    return _resolve_by_wealth_quintile(
-        _hold_wealth_series(bind_catalogue, un_pass=un_pass, urban=urban)
+    return resolve_by_wealth_quintile(
+        hold_wealth_series(bind_catalogue, un_pass=un_pass, urban=urban)
     )
 
 
@@ -116,47 +116,47 @@ class _Case:
 
 _CASES = {
     "two_breakdowns_candidates": _Case(
-        resolve=lambda bind: _resolve_two_breakdowns(
-            _two_breakdowns_graph(bind, with_data=frozenset(_TWO_BREAKDOWNS))
+        resolve=lambda bind: resolve_two_breakdowns(
+            two_breakdowns_graph(bind, with_data=frozenset(TWO_BREAKDOWNS))
         ),
-        population_type=_SERIES,
+        population_type=SERIES,
         members=_TWO_BREAKDOWN_MEMBERS,
         counted=True,
     ),
     "lone_breakdown_with_data": _Case(
-        resolve=lambda bind: _resolve_two_breakdowns(
-            _two_breakdowns_graph(bind, with_data=frozenset({_FEMALE, _MALE}))
+        resolve=lambda bind: resolve_two_breakdowns(
+            two_breakdowns_graph(bind, with_data=frozenset({FEMALE, MALE}))
         ),
-        population_type=_SERIES,
+        population_type=SERIES,
         members=_TWO_BREAKDOWN_MEMBERS,
         counted=True,
     ),
     "by_wealth_quintile_our_pass": _Case(
         resolve=lambda bind: _by_wealth_quintile(bind, un_pass=False),
-        population_type=_SERIES,
+        population_type=SERIES,
         members=_who_members(),
         counted=True,
     ),
     "by_wealth_quintile_un_pass": _Case(
         resolve=lambda bind: _by_wealth_quintile(bind, un_pass=True),
-        population_type=_SERIES,
+        population_type=SERIES,
         members=_who_members(),
         counted=True,
     ),
     "by_wealth_quintile_no_member_alone": _Case(
         resolve=lambda bind: _by_wealth_quintile(bind, un_pass=False, urban=True),
-        population_type=_SERIES,
+        population_type=SERIES,
         members=_who_members(urban=True),
         counted=True,
     ),
     "set_bound_occupation_un_pass": _Case(
-        resolve=_resolve_teachers_in_nauru,
-        population_type=_EMP_SERIES,
-        members=_EMP_MEMBERS,
+        resolve=resolve_teachers_in_nauru,
+        population_type=EMP_SERIES,
+        members=EMP_MEMBERS,
         counted=True,
     ),
     "sex_pair_walked": _Case(
-        resolve=lambda _bind: _resolve_child_mortality_in_chad(
+        resolve=lambda _bind: resolve_child_mortality_in_chad(
             _SEX_PAIR, with_data=tuple(_SEX_PAIR)
         ),
         population_type="undata/unicef/SERIES-CME_MR",
@@ -164,7 +164,7 @@ _CASES = {
         counted=False,
     ),
     "control_with_total": _Case(
-        resolve=lambda _bind: _resolve_child_mortality_in_chad(
+        resolve=lambda _bind: resolve_child_mortality_in_chad(
             _SEX_PAIR_WITH_TOTAL, with_data=tuple(_SEX_PAIR_WITH_TOTAL)
         ),
         population_type="undata/unicef/SERIES-CME_MR",

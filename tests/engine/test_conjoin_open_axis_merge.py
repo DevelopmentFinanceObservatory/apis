@@ -9,24 +9,24 @@ import pytest
 from search.engine.retrieval.bound_values import OpenAxisFact
 from search.engine.same_shape import collapse_same_shape
 from search.models import GraphRef
-from tests.engine._conjoin_fixtures import _region
-from tests.engine.test_conjoin_measure_merge import _recipient_only_shape, _where_bound_spec
+from tests.engine._conjoin_fixtures import region_result
+from tests.engine.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
 
 
 def test_a_merged_answer_derives_facts_from_the_merged_member_set_not_the_base():
     """Two members each declare a different value for the same open axis;
     the merge must union both, publishing varies=True, a read the base
     member alone (varies=False, one value) could never produce."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
-    r_a = _region(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
         open_axis_facts=(OpenAxisFact(property="crsPurpose", member_values={"sv_kenya": "A01"}),),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia,
         "aid to Ethiopia",
         earliest_index=1,
@@ -62,16 +62,16 @@ def test_every_member_declaring_nothing_agrees_and_counts_every_undeclared_membe
     all: declaring nothing is itself an agreeing value (varies=False),
     and the merged undeclared_count must count every region's undeclared
     members rather than reuse either region's own count alone."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
-    r_a = _region(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
         open_axis_facts=(OpenAxisFact(property="crsPurpose", member_values={"sv_kenya": None}),),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia,
         "aid to Ethiopia",
         earliest_index=1,
@@ -103,11 +103,11 @@ def test_every_member_declaring_nothing_agrees_and_counts_every_undeclared_membe
 def test_regions_sharing_a_statvar_count_it_once():
     """A where merge of two regions served by the same StatVar, which leaves the axis
     undeclared, publishes one undeclared member: the served member count."""
-    shape = _recipient_only_shape()
-    spec_france = _where_bound_spec(shape, "country/FRA", "sv_shared")
-    spec_germany = _where_bound_spec(shape, "country/DEU", "sv_shared")
+    shape = recipient_only_shape()
+    spec_france = where_bound_spec(shape, "country/FRA", "sv_shared")
+    spec_germany = where_bound_spec(shape, "country/DEU", "sv_shared")
     regions = [
-        _region(
+        region_result(
             spec,
             query,
             earliest_index=index,
@@ -133,16 +133,16 @@ def test_one_member_declaring_and_another_silent_still_varies():
     nothing at all: the merged read must still register as differing
     (varies=True) rather than dropping the silent member's own signal, and
     still carries its undeclared_count forward."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
-    r_a = _region(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
         open_axis_facts=(OpenAxisFact(property="crsPurpose", member_values={"sv_kenya": "A01"}),),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia,
         "aid to Ethiopia",
         earliest_index=1,
@@ -171,16 +171,16 @@ def test_both_members_agreeing_on_one_real_value_publishes_it():
     merged read still agrees (varies=False), and the agreed value survives
     the merge as a GraphRef (dcid-as-label, since no label is fetched for
     it here)."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
-    r_a = _region(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
         open_axis_facts=(OpenAxisFact(property="crsPurpose", member_values={"sv_kenya": "A01"}),),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia,
         "aid to Ethiopia",
         earliest_index=1,
@@ -200,10 +200,10 @@ def test_both_members_agreeing_on_one_real_value_publishes_it():
 
 
 def test_a_merged_agreed_value_keeps_the_graph_name_either_region_carried():
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
-    r_a = _region(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
@@ -211,7 +211,7 @@ def test_a_merged_agreed_value_keeps_the_graph_name_either_region_carried():
             OpenAxisFact(property="undataSex", member_values={"sv_kenya": "undata/SEX-M"}),
         ),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia,
         "aid to Ethiopia",
         earliest_index=1,
@@ -260,12 +260,12 @@ def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
     """A where-axis merge can serve one StatVar at both places, and a part whose served
     StatVars never assert the property has no fact for it. Each value's count and
     undeclared_count still sum to the distinct served StatVars."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_shared", also_serves=("sv_kenya",))
-    spec_ethiopia = _where_bound_spec(
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_shared", also_serves=("sv_kenya",))
+    spec_ethiopia = where_bound_spec(
         shape, "country/ETH", ethiopia_serves[0], also_serves=ethiopia_serves[1:]
     )
-    r_a = _region(
+    r_a = region_result(
         spec_kenya,
         "aid to Kenya",
         earliest_index=0,
@@ -275,7 +275,7 @@ def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
             ),
         ),
     )
-    r_b = _region(
+    r_b = region_result(
         spec_ethiopia, "aid to Ethiopia", earliest_index=1, open_axis_facts=ethiopia_facts
     )
 
@@ -294,11 +294,11 @@ def test_merged_value_counts_and_undeclared_count_sum_to_the_served_statvars(
 def test_a_group_with_no_open_axis_facts_at_all_publishes_none():
     """Neither member declares any open constraint property: the merge
     must not fabricate one, matching build_spec's own default."""
-    shape = _recipient_only_shape()
-    spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
-    spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
-    r_a = _region(spec_kenya, "aid to Kenya", earliest_index=0)
-    r_b = _region(spec_ethiopia, "aid to Ethiopia", earliest_index=1)
+    shape = recipient_only_shape()
+    spec_kenya = where_bound_spec(shape, "country/KEN", "sv_kenya")
+    spec_ethiopia = where_bound_spec(shape, "country/ETH", "sv_ethiopia")
+    r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0)
+    r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1)
 
     effective, _residual = collapse_same_shape([r_a, r_b])
 

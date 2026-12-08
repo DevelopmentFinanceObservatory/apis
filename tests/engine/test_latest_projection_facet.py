@@ -32,12 +32,12 @@ from search.models import (
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     parse_sse,
 )
 from tests.engine._search_app import search_app
@@ -88,7 +88,7 @@ def _sdmx() -> MaterialiseSdmxClient:
 
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
-        body = _csv_header(["observationAbout"])
+        body = csv_header(["observationAbout"])
         entity = params.get("c[observationAbout]", "")
         if params.get("c[variableMeasured]") == _SV and entity in _FIXTURES:
             facet_ids = params.get("c[facetId]")
@@ -97,14 +97,14 @@ def _sdmx() -> MaterialiseSdmxClient:
                 if facet_ids is not None and fixture.facet_id not in facet_ids.split(","):
                     continue
                 for date_str, value in fixture.points[-1:] if latest else fixture.points:
-                    body += _csv_row(
+                    body += csv_row(
                         stat_var=_SV,
                         role_dcids=[entity],
                         fixture=fixture,
                         date_str=date_str,
                         value=value,
                     )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     return MaterialiseSdmxClient(
         base_url=MATERIALISE_BASE_URL, transport=httpx.MockTransport(handler)
@@ -123,7 +123,7 @@ def _clients() -> tuple[FakeGraph, FakeGraphReader, MaterialiseSdmxClient]:
     )
     materialise_graph = FakeGraphReader(
         facets={
-            (_SV, entity): [_facet_from_fixture(f) for f in fixtures]
+            (_SV, entity): [facet_from_fixture(f) for f in fixtures]
             for entity, fixtures in _FIXTURES.items()
         }
     )
@@ -145,7 +145,7 @@ def _latest_request(*places: str, time_text: str | None = "latest") -> ResolveRe
     )
 
 
-def _resolve_buffered(*places: str) -> Spec:
+def resolve_buffered(*places: str) -> Spec:
     return _resolve_part(*places).spec
 
 
@@ -167,7 +167,7 @@ def _resolve_part(*places: str) -> DefinitePart:
 
 
 def test_buffered_latest_serves_the_recorded_point_and_names_its_year():
-    spec = _resolve_buffered("Kenya")
+    spec = resolve_buffered("Kenya")
 
     assert spec.definition.identity.requested_window.kind == "latest"
     observations = spec.resolved.observations

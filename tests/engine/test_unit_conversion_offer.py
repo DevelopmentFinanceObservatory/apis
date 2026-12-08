@@ -63,16 +63,16 @@ from search.models import (
     TimeWindow,
 )
 from tests.engine._builders import conjoin_spec
-from tests.engine._conjoin_fixtures import _PERSON_SHAPE
-from tests.engine._conjoin_fixtures import _region as conjoin_region
+from tests.engine._conjoin_fixtures import PERSON_SHAPE
+from tests.engine._conjoin_fixtures import region_result as conjoin_region
 from tests.engine._role_candidates import role_candidate
 from tests.render._helpers import _entity_from, _entity_subject, _entity_to, _ref, _spec
 
 _REFRESH = "2026-09-01"
-_CRS = "provenance/OECD_CRS"
+CRS = "provenance/OECD_CRS"
 _IDS = "provenance/WB_IDS"
 _WEO = "provenance/IMF_WEO"
-_NO_RECIPE = "provenance/Undeclared"
+NO_RECIPE = "provenance/Undeclared"
 _DATASET = "dc/d/ImputedSectors"
 _IN_DATASET = "provenance/ImputedSectors"
 
@@ -104,9 +104,9 @@ def _run(first: int, last: int) -> TimeWindow:
     return TimeWindow(start_year=first, end_year=last)
 
 
-_CATALOGUE = ConversionCatalogue(
+CATALOGUE = ConversionCatalogue(
     recipes=MappingProxyType(
-        {_CRS: "ConversionRecipeDAC", _IDS: "ConversionRecipeIDS", _WEO: "ConversionRecipeIMF"}
+        {CRS: "ConversionRecipeDAC", _IDS: "ConversionRecipeIDS", _WEO: "ConversionRecipeIMF"}
     ),
     tables=MappingProxyType(
         {
@@ -120,7 +120,7 @@ _CATALOGUE = ConversionCatalogue(
 )
 
 
-def _members(
+def offer_members(
     population_type: str = "FinancialFlow",
     qualifier: str | None = "Nominal",
     roles: tuple[str, ...] = ("observationAbout",),
@@ -129,7 +129,7 @@ def _members(
     return [SimpleNamespace(read_five_tuple=lambda: five, read_declared_roles=lambda: roles)]
 
 
-def _usd(provenance: str = _CRS, *, entities=None, served: tuple[int, int] | None = None) -> Spec:
+def _usd(provenance: str = CRS, *, entities=None, served: tuple[int, int] | None = None) -> Spec:
     spec = _spec(
         entities=entities,
         facets={
@@ -155,10 +155,10 @@ type _RoleTuple = tuple[tuple[str, str], ...]
 _DONORS = ("financingProvider", "financingRecipient")
 
 
-def _plan(
+def pair_plan(
     served: tuple[int, int],
     *tuples: _RoleTuple,
-    provenance: str = _CRS,
+    provenance: str = CRS,
     unit: str = "CurrencyUSD",
 ) -> PairPlan:
     """A plan serving one series per role tuple, each with one point a year over `served`
@@ -183,15 +183,15 @@ def _plan(
 
 
 def _offer(spec: Spec, members=None, plans: tuple[ReadPlan, ...] = ()):
-    members = members if members is not None else _members()
-    return unit_conversion(spec, members=members, plans=plans, catalogue=_CATALOGUE)
+    members = members if members is not None else offer_members()
+    return unit_conversion(spec, members=members, plans=plans, catalogue=CATALOGUE)
 
 
 @pytest.mark.parametrize(
     ("provenance", "first_year", "roles", "entity"),
     [
         # Guatemala has no row in the deflator table, so it reads the DAC fallback's.
-        (_CRS, 1960, ("observationAbout",), "country/GTM"),
+        (CRS, 1960, ("observationAbout",), "country/GTM"),
         # Debt deflates by the debtor's prices.
         (_IDS, 1980, ("financingRecipient",), "country/DEU"),
     ],
@@ -200,8 +200,8 @@ def _offer(spec: Spec, members=None, plans: tuple[ReadPlan, ...] = ()):
 def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
     provenance, first_year, roles, entity
 ):
-    plan = _plan((1990, 2024), ((roles[0], entity),), provenance=provenance)
-    offer = _offer(_usd(provenance, served=(1990, 2024)), _members(roles=roles), (plan,))
+    plan = pair_plan((1990, 2024), ((roles[0], entity),), provenance=provenance)
+    offer = _offer(_usd(provenance, served=(1990, 2024)), offer_members(roles=roles), (plan,))
     assert offer is not None
     assert offer.default_base_year == 2024
     served = _run(1990, 2024)
@@ -237,7 +237,7 @@ def test_a_flow_under_a_recipe_offers_its_tables_currencies_and_years(
 def test_a_currency_whose_rates_start_after_the_served_years_offers_the_years_they_cover():
     """CRS aid to Guatemala runs from 1976 and the quetzal's rates from 1980, so a
     current-price request in quetzales shows 1980 to 2024."""
-    plan = _plan((1976, 2024), (("observationAbout", "country/GTM"),))
+    plan = pair_plan((1976, 2024), (("observationAbout", "country/GTM"),))
     offer = _offer(_usd(served=(1976, 2024)), plans=(plan,))
     assert offer is not None
     gtq = next(currency for currency in offer.currencies if currency.code == "GTQ")
@@ -248,8 +248,8 @@ def test_a_currency_whose_rates_start_after_the_served_years_offers_the_years_th
     )
 
 
-_GERMAN_AID = _plan((1965, 2024), (("financingProvider", "country/DEU"),))
-_DONORS_AID = _plan(
+_GERMAN_AID = pair_plan((1965, 2024), (("financingProvider", "country/DEU"),))
+_DONORS_AID = pair_plan(
     (1965, 2024),
     (("financingProvider", "country/DEU"),),
     # France has no row in the deflator table, so it reads the DAC fallback's, from 1960.
@@ -274,7 +274,9 @@ def test_constant_years_and_base_years_follow_the_donor_whose_deflator_holds_the
     fallback deflator runs from 1960, Germany's earlier rows are left out and France's
     convert: the run starts in 1965, the first served year, and the base years in 1960."""
     first_year, first_base_year = first
-    offer = _offer(_usd(entities=entities, served=(1965, 2024)), _members(roles=_DONORS), (plan,))
+    offer = _offer(
+        _usd(entities=entities, served=(1965, 2024)), offer_members(roles=_DONORS), (plan,)
+    )
     assert offer is not None
     assert [(c.code, c.constant_years, c.base_year_min) for c in offer.currencies] == [
         ("EUR", _run(first_year, 2024), 2023),
@@ -290,7 +292,7 @@ def test_a_native_currency_without_rates_in_a_served_year_offers_the_years_it_ha
     so the offer it then states still divides by the dollar's rates."""
     offers = [
         unit_conversion(spec, members=_IDS_MEMBERS, plans=(_IDS_PLAN,), catalogue=_IDS_CATALOGUE)
-        for spec in (_usd(_IDS, served=(1970, 2024)), _requested(_usd(_IDS, served=(1970, 2024))))
+        for spec in (_usd(_IDS, served=(1970, 2024)), requested(_usd(_IDS, served=(1970, 2024))))
     ]
     assert [
         [(c.code, c.current_years, c.constant_years) for c in o.currencies] for o in offers
@@ -300,9 +302,9 @@ def test_a_native_currency_without_rates_in_a_served_year_offers_the_years_it_ha
 
 
 _IDS_CATALOGUE = ConversionCatalogue(
-    recipes=_CATALOGUE.recipes,
+    recipes=CATALOGUE.recipes,
     tables={
-        **_CATALOGUE.tables,
+        **CATALOGUE.tables,
         "ConversionRecipeIDS": RecipeTables(
             rate_years={"EUR": _years(1960, 2031), "USD": _years(1980, 2031)},
             deflator_years={"country/GTM": _years(1960, 2026)},
@@ -310,15 +312,15 @@ _IDS_CATALOGUE = ConversionCatalogue(
             base_year_max=2025,
         ),
     },
-    national_currencies=_CATALOGUE.national_currencies,
+    national_currencies=CATALOGUE.national_currencies,
     default_base_year=2024,
 )
 """IDS tables whose euro rates run from 1960 and dollar rates from 1980."""
-_IDS_PLAN = _plan((1970, 2024), (("financingRecipient", "country/GTM"),), provenance=_IDS)
-_IDS_MEMBERS = _members(roles=("financingRecipient",))
+_IDS_PLAN = pair_plan((1970, 2024), (("financingRecipient", "country/GTM"),), provenance=_IDS)
+_IDS_MEMBERS = offer_members(roles=("financingRecipient",))
 
 
-def _requested(spec: Spec, request: IdentityUnitRequest | None = None) -> Spec:
+def requested(spec: Spec, request: IdentityUnitRequest | None = None) -> Spec:
     """`spec` with its identity binding its unit through `request`, current US dollars by
     default."""
     request = request or IdentityUnitRequest(currency="USD", prices="current")
@@ -330,9 +332,9 @@ def _requested(spec: Spec, request: IdentityUnitRequest | None = None) -> Spec:
 
 
 _INR_CATALOGUE = ConversionCatalogue(
-    recipes=_CATALOGUE.recipes,
+    recipes=CATALOGUE.recipes,
     tables={
-        **_CATALOGUE.tables,
+        **CATALOGUE.tables,
         "ConversionRecipeIMF": RecipeTables(
             rate_years={"INR": _years(1980, 2031), "USD": _years(1960, 2031)},
             deflator_years={"country/IND": _years(1980, 2026)},
@@ -344,7 +346,9 @@ _INR_CATALOGUE = ConversionCatalogue(
     default_base_year=2024,
 )
 """IMF tables holding rupee and dollar rates, and India's deflator."""
-_INR_PLAN = _plan((1990, 2024), (("observationAbout", "country/IND"),), provenance=_WEO, unit="INR")
+_INR_PLAN = pair_plan(
+    (1990, 2024), (("observationAbout", "country/IND"),), provenance=_WEO, unit="INR"
+)
 
 
 def test_a_bare_iso_code_unit_offers_and_counts_its_conversions():
@@ -370,7 +374,7 @@ def test_a_bare_iso_code_unit_offers_and_counts_its_conversions():
     )
     offer = unit_conversion(
         served,
-        members=_members(population_type="EconomicProduction"),
+        members=offer_members(population_type="EconomicProduction"),
         plans=(_INR_PLAN,),
         catalogue=_INR_CATALOGUE,
     )
@@ -392,7 +396,9 @@ def test_a_bare_iso_code_unit_offers_and_counts_its_conversions():
     assert isinstance(counted("USD"), CountedConversion)
 
 
-_GTM_GDP = _plan((1990, 2024), (("observationAbout", "country/GTM"),), provenance=_WEO, unit="INR")
+_GTM_GDP = pair_plan(
+    (1990, 2024), (("observationAbout", "country/GTM"),), provenance=_WEO, unit="INR"
+)
 
 
 @pytest.mark.parametrize(
@@ -402,14 +408,14 @@ _GTM_GDP = _plan((1990, 2024), (("observationAbout", "country/GTM"),), provenanc
         pytest.param(_INR_PLAN, "INR", _INR_CATALOGUE, None, id="native-current-prices"),
         pytest.param(_INR_PLAN, "USD", None, UNDECIDED, id="no-catalogue"),
         pytest.param(
-            _plan((1990, 2024), (("observationAbout", "country/IND"),), provenance=_NO_RECIPE),
+            pair_plan((1990, 2024), (("observationAbout", "country/IND"),), provenance=NO_RECIPE),
             "EUR",
             _INR_CATALOGUE,
             UNDECIDED,
             id="no-recipe",
         ),
         pytest.param(
-            _plan((1990, 2024), (("observationAbout", "country/IND"),), unit="Count"),
+            pair_plan((1990, 2024), (("observationAbout", "country/IND"),), unit="Count"),
             "EUR",
             _INR_CATALOGUE,
             UNDECIDED,
@@ -458,18 +464,18 @@ def test_request_rate_years_at_constant_prices_read_the_targets_rate_in_the_base
     """A constant-price euro request reads the dollar rate in each year and the euro rate in
     the base year alone, so the euro table's missing 2022 bounds no year unless it is the
     base year, which then leaves no year to convert."""
-    plan = _plan((1990, 2024), (("observationAbout", "country/GTM"),))
+    plan = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),))
     request = IdentityUnitRequest(currency="EUR", prices="constant", base_year=base_year)
     facets = {"unit": IdentityFacetValueRequest(request=request)}
 
-    assert request_rate_years(plan, facets, catalogue=_CATALOGUE) == years
+    assert request_rate_years(plan, facets, catalogue=CATALOGUE) == years
 
 
 def test_request_rate_years_read_every_served_currency_and_the_one_the_request_names():
     """A dollar request over a series served in quetzales and one served in dollars reads
     the quetzal rate, held from 1980, though the dollar series converts to itself."""
-    quetzales = _plan((1990, 2024), (("observationAbout", "country/GTM"),), unit="CurrencyGTQ")
-    dollars = _plan((1990, 2024), (("observationAbout", "country/DEU"),))
+    quetzales = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),), unit="CurrencyGTQ")
+    dollars = pair_plan((1990, 2024), (("observationAbout", "country/DEU"),))
     plan = PairPlan(
         members=quetzales.members,
         years=None,
@@ -479,7 +485,7 @@ def test_request_rate_years_read_every_served_currency_and_the_one_the_request_n
     request = IdentityUnitRequest(currency="USD", prices="current")
     facets = {"unit": IdentityFacetValueRequest(request=request)}
 
-    assert request_rate_years(plan, facets, catalogue=_CATALOGUE) == _years(1980, 2031)
+    assert request_rate_years(plan, facets, catalogue=CATALOGUE) == _years(1980, 2031)
 
 
 @pytest.mark.parametrize(
@@ -501,7 +507,7 @@ def test_request_rate_years_of_a_bulk_plan_read_the_lead_s_key_as_the_door_does(
             facet_id=facet_id,
             role_tuples=[pair],
             latest_date="2021",
-            provenance_id=_CRS,
+            provenance_id=CRS,
             unit=unit,
         )
         for facet_id, unit in (("FM1", "CurrencyUSD"), ("FM2", "CurrencyEUR"))
@@ -520,7 +526,7 @@ def test_request_rate_years_of_a_bulk_plan_read_the_lead_s_key_as_the_door_does(
     request = IdentityUnitRequest(currency=currency, prices="current")
     facets = {"unit": IdentityFacetValueRequest(request=request)}
 
-    assert request_rate_years(plan, facets, catalogue=_CATALOGUE) == years
+    assert request_rate_years(plan, facets, catalogue=CATALOGUE) == years
 
 
 def test_a_converted_answer_still_offers_conversion():
@@ -529,10 +535,10 @@ def test_a_converted_answer_still_offers_conversion():
     request = IdentityUnitRequest(currency="EUR", prices="constant", base_year=2024)
     spec = _spec(
         facets={"unit": ResolvedFacet(basis="bound", ref="CurrencyEUR", currency="EUR")},
-        resolved_sources=[_ref(_CRS, "CRS")],
+        resolved_sources=[_ref(CRS, "CRS")],
         identity_facets={"unit": IdentityFacetValueRequest(request=request)},
     )
-    plan = _plan((1990, 2024), (("observationAbout", "country/GTM"),))
+    plan = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),))
     assert _offer(spec, plans=(plan,)) is not None
     assert _offer(spec) is None, "a unit request leaves the native currency to the plan"
 
@@ -567,24 +573,24 @@ def _rate_tables(catalogue: ConversionCatalogue, recipe_id: str) -> tuple[RateTa
     [
         pytest.param(
             _usd(entities=[_entity_from("country/DEU", "Germany")], served=(1965, 2024)),
-            _members(roles=_DONORS),
+            offer_members(roles=_DONORS),
             _GERMAN_AID,
-            _CATALOGUE,
+            CATALOGUE,
             "ConversionRecipeDAC",
             ("country/DEU",),
             id="german-aid",
         ),
         pytest.param(
             _usd(served=(1965, 2024)),
-            _members(roles=_DONORS),
+            offer_members(roles=_DONORS),
             _DONORS_AID,
-            _CATALOGUE,
+            CATALOGUE,
             "ConversionRecipeDAC",
             ("country/DEU", "country/FRA"),
             id="open-donors",
         ),
         pytest.param(
-            _requested(_usd(_IDS, served=(1970, 2024))),
+            requested(_usd(_IDS, served=(1970, 2024))),
             _IDS_MEMBERS,
             _IDS_PLAN,
             _IDS_CATALOGUE,
@@ -647,12 +653,12 @@ def test_the_conversion_accepts_every_year_and_base_year_the_offer_states(
 @pytest.mark.parametrize(
     ("spec", "members"),
     [
-        pytest.param(_usd(), _members("FinancialPosition"), id="stock"),
-        pytest.param(_usd(), _members(qualifier="RealValue"), id="constant-prices-series"),
-        pytest.param(_usd(_NO_RECIPE), _members(), id="provenance-without-recipe"),
+        pytest.param(_usd(), offer_members("FinancialPosition"), id="stock"),
+        pytest.param(_usd(), offer_members(qualifier="RealValue"), id="constant-prices-series"),
+        pytest.param(_usd(NO_RECIPE), offer_members(), id="provenance-without-recipe"),
         pytest.param(
             _spec(facets={"unit": ResolvedFacet(basis="fallback", ref="Percent")}),
-            _members(),
+            offer_members(),
             id="not-a-currency",
         ),
     ],
@@ -669,15 +675,15 @@ def test_a_composite_offers_the_recipe_its_component_tables_share():
         recipes=MappingProxyType(
             {recipe.dataset: "ConversionRecipeDAC" for recipe in composite.components}
         ),
-        tables=_CATALOGUE.tables,
-        national_currencies=_CATALOGUE.national_currencies,
+        tables=CATALOGUE.tables,
+        national_currencies=CATALOGUE.national_currencies,
         default_base_year=2024,
     )
-    plan = _plan((1990, 2024), (("observationAbout", "country/GTM"),))
+    plan = pair_plan((1990, 2024), (("observationAbout", "country/GTM"),))
 
     offer = unit_conversion(
         _usd(composite.provenance, served=(1990, 2024)),
-        members=_members(),
+        members=offer_members(),
         plans=(plan,),
         catalogue=catalogue,
     )
@@ -703,13 +709,13 @@ def test_a_role_currency_the_offer_leaves_out_is_absent():
         base_year_max=2025,
     )
     catalogue = ConversionCatalogue(
-        recipes=_CATALOGUE.recipes,
-        tables={**_CATALOGUE.tables, "ConversionRecipeDAC": tables},
-        national_currencies=_CATALOGUE.national_currencies,
+        recipes=CATALOGUE.recipes,
+        tables={**CATALOGUE.tables, "ConversionRecipeDAC": tables},
+        national_currencies=CATALOGUE.national_currencies,
         default_base_year=2024,
     )
     spec = _usd(entities=[_entity_from("country/DEU", "Germany")], served=(1990, 2024))
-    offer = unit_conversion(spec, members=_members(), plans=(), catalogue=catalogue)
+    offer = unit_conversion(spec, members=offer_members(), plans=(), catalogue=catalogue)
     assert offer is not None
     assert [currency.code for currency in offer.currencies] == ["USD"]
     assert offer.role_currencies == {}
@@ -725,27 +731,30 @@ def test_a_role_bound_to_a_group_offers_no_currency():
 
 def test_an_entity_with_no_national_currency_is_absent():
     spec = _usd(_WEO, entities=[_entity_subject("africa", "Africa")])
-    offer = _offer(spec, _members("EconomicProduction"))
+    offer = _offer(spec, offer_members("EconomicProduction"))
     assert offer is not None
     assert offer.role_currencies == {}
 
 
 def test_an_answer_offers_nothing_without_a_bound_catalogue():
     spec = _usd()
-    assert with_unit_conversion(spec, members=_members(), plans=()).resolved.unit_conversion is None
-    with bound_conversion_catalogue(_CATALOGUE):
-        assert with_unit_conversion(spec, members=_members(), plans=()).resolved.unit_conversion
+    assert (
+        with_unit_conversion(spec, members=offer_members(), plans=()).resolved.unit_conversion
+        is None
+    )
+    with bound_conversion_catalogue(CATALOGUE):
+        assert with_unit_conversion(
+            spec, members=offer_members(), plans=()
+        ).resolved.unit_conversion
 
 
 @pytest.mark.parametrize(
     ("provenance", "member_roles", "expected"),
     [
-        pytest.param(_CRS, (_DONORS,), "donor", id="dac-aid-by-the-donor"),
+        pytest.param(CRS, (_DONORS,), "donor", id="dac-aid-by-the-donor"),
         pytest.param(_IDS, (_DONORS,), "recipient", id="ids-debt-by-the-debtor"),
-        pytest.param(_CRS, (("observationAbout",),), "donor", id="dac-subject-by-the-dac-table"),
-        pytest.param(
-            _CRS, (_DONORS, ("observationAbout",)), "donor", id="dac-members-on-two-roles"
-        ),
+        pytest.param(CRS, (("observationAbout",),), "donor", id="dac-subject-by-the-dac-table"),
+        pytest.param(CRS, (_DONORS, ("observationAbout",)), "donor", id="dac-members-on-two-roles"),
         pytest.param(_WEO, (("observationAbout",),), "national", id="imf-subject"),
         pytest.param(_WEO, (_DONORS, ("observationAbout",)), None, id="imf-members-on-two-bases"),
     ],
@@ -757,8 +766,10 @@ def test_an_offer_states_whose_prices_deflate_it_from_its_members_declared_roles
     it (`resolve_deflator_role`), the role the conversion deflates by, so members on roles
     of two bases state none."""
     population = "EconomicProduction" if provenance == _WEO else "FinancialFlow"
-    members = [member for roles in member_roles for member in _members(population, roles=roles)]
-    with bound_conversion_catalogue(_CATALOGUE):
+    members = [
+        member for roles in member_roles for member in offer_members(population, roles=roles)
+    ]
+    with bound_conversion_catalogue(CATALOGUE):
         converted = with_unit_conversion(_usd(provenance), members=members, plans=())
     assert converted.resolved.unit_conversion is not None
     assert converted.resolved.unit_conversion.deflation_basis == expected
@@ -768,7 +779,7 @@ def test_an_offer_states_whose_prices_deflate_it_from_its_members_declared_roles
     ("spec", "bound", "warns"),
     [
         pytest.param(_usd(), None, True, id="currency-no-catalogue-loaded"),
-        pytest.param(_usd(), _CATALOGUE, False, id="currency-catalogue-loaded"),
+        pytest.param(_usd(), CATALOGUE, False, id="currency-catalogue-loaded"),
         pytest.param(
             _spec(facets={"unit": ResolvedFacet(basis="fallback", ref="Percent")}),
             None,
@@ -792,14 +803,14 @@ def test_no_warning_outside_a_request_scope():
 
 
 @pytest.mark.parametrize("status", ["definite", "candidates"])
-@pytest.mark.parametrize(("bound", "warns"), [(None, True), (_CATALOGUE, False)])
+@pytest.mark.parametrize(("bound", "warns"), [(None, True), (CATALOGUE, False)])
 def test_a_dollar_part_carries_the_warning_while_no_catalogue_is_loaded(bound, warns, status):
     """The part assembled for a dollar answer, or for a set of dollar readings, each of which
     states its own offer, as the app's request scope binds the service's catalogue or,
     before any load succeeds, none."""
 
     def dollars(constraint: str) -> Spec:
-        spec = conjoin_spec(_PERSON_SHAPE, constraint)
+        spec = conjoin_spec(PERSON_SHAPE, constraint)
         unit = ResolvedFacet(basis="fallback", ref="CurrencyUSD", currency="USD")
         facets = {**spec.resolved.facets, "unit": unit}
         resolved = spec.resolved.model_copy(update={"facets": facets})
@@ -836,7 +847,7 @@ class _Graph:
 
     def __init__(self, extra: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None) -> None:
         self._nodes: dict[str, Mapping[str, tuple[str, ...]]] = {
-            _CRS: {"typeOf": ("Provenance",), "conversionRecipe": ("ConversionRecipeDAC",)},
+            CRS: {"typeOf": ("Provenance",), "conversionRecipe": ("ConversionRecipeDAC",)},
             _DATASET: {"typeOf": ("Dataset",), "conversionRecipe": ("ConversionRecipeDAC",)},
             _IN_DATASET: {"typeOf": ("Provenance",), "isPartOf": (_DATASET,)},
             _IDS: {"typeOf": ("Provenance",), "conversionRecipe": ("ConversionRecipeIDS",)},
@@ -916,7 +927,7 @@ def _load(graph: _Graph | None = None) -> ConversionCatalogue:
 
 def test_the_catalogue_reads_each_provenances_recipe_from_it_or_its_dataset():
     assert dict(_load().recipes) == {
-        _CRS: "ConversionRecipeDAC",
+        CRS: "ConversionRecipeDAC",
         _DATASET: "ConversionRecipeDAC",
         _IN_DATASET: "ConversionRecipeDAC",
         _IDS: "ConversionRecipeIDS",
@@ -1073,7 +1084,7 @@ def test_a_failed_load_logs_an_error_and_is_retried_until_one_succeeds(caplog):
         attempts.append(1)
         if len(attempts) < 3:
             raise RuntimeError("graph unavailable")
-        return _CATALOGUE
+        return CATALOGUE
 
     # The app's `search` logger may stop propagating, so attach the capture directly.
     logger = logging.getLogger("search.engine.unit.conversion_catalogue")
@@ -1082,7 +1093,7 @@ def test_a_failed_load_logs_an_error_and_is_retried_until_one_succeeds(caplog):
         service.start(flaky)
         # The first load ends, failed, without waiting out its bound.
         assert not service.wait_first_load(5)
-        assert _until_loaded(service, _CATALOGUE)
+        assert _until_loaded(service, CATALOGUE)
     finally:
         logger.removeHandler(caplog.handler)
         service.close()
@@ -1092,7 +1103,7 @@ def test_a_failed_load_logs_an_error_and_is_retried_until_one_succeeds(caplog):
 
 def test_a_failed_reload_keeps_the_loaded_catalogue():
     service = _service()
-    service.start(lambda: _CATALOGUE)
+    service.start(lambda: CATALOGUE)
     assert service.wait_first_load(5)
     failed = threading.Event()
 
@@ -1103,7 +1114,7 @@ def test_a_failed_reload_keeps_the_loaded_catalogue():
     service.start(fail)
     assert failed.wait(5)
     service.close()
-    assert service.snapshot() is _CATALOGUE
+    assert service.snapshot() is CATALOGUE
 
 
 def test_a_reload_requested_during_a_load_runs_after_it_and_the_newest_wins():
@@ -1123,14 +1134,14 @@ def test_a_reload_requested_during_a_load_runs_after_it_and_the_newest_wins():
             running.set()
             assert release.wait(5)
             return stale
-        return _CATALOGUE
+        return CATALOGUE
 
     service.start(load)
     assert running.wait(5)
     service.reload_in_background()
     service.reload_in_background()
     release.set()
-    assert _until_loaded(service, _CATALOGUE)
+    assert _until_loaded(service, CATALOGUE)
     service.close()
     assert loads == ["load", "load"]
 
@@ -1138,7 +1149,7 @@ def test_a_reload_requested_during_a_load_runs_after_it_and_the_newest_wins():
 def test_waiting_for_a_load_that_has_not_finished_returns_false_at_its_bound():
     service = _service()
     release = threading.Event()
-    service.start(lambda: (release.wait(5), _CATALOGUE)[1])
+    service.start(lambda: (release.wait(5), CATALOGUE)[1])
     assert not service.wait_first_load(0.05)
     release.set()
     assert service.wait_first_load(5)

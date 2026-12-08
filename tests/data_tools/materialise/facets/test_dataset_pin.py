@@ -41,15 +41,15 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
 )
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _CSV_HEADER,
-    _ENTITY,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _csv_row,
-    _request,
-    _sdmx_client_for,
+    BARE_A,
+    BARE_B,
+    CSV_HEADER,
+    ENTITY,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    csv_row,
+    group_request,
+    sdmx_client_for,
 )
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -73,7 +73,7 @@ def _facet(provenance: str, *, obs_count: int = 1) -> Facet:
 
 
 def _member(stat_var: str, *, recorded: tuple[str, ...] = (_ELECTED,), pinned: bool = True):
-    request = _request(stat_var=stat_var, facet_bindings={}, index_sourced=True)
+    request = group_request(stat_var=stat_var, facet_bindings={}, index_sourced=True)
     if not pinned:
         return request
     return dataclasses.replace(
@@ -87,7 +87,7 @@ def _member(stat_var: str, *, recorded: tuple[str, ...] = (_ELECTED,), pinned: b
 def test_a_group_whose_members_span_datasets_selects_the_elected_provenance():
     """Member B holds observations at the bound entities under another dataset the index
     records for it, and none under the elected one, so it is unpopulated."""
-    requests = [_member(_STAT_VAR_A), _member(_STAT_VAR_B, recorded=(_ELECTED, _OTHER))]
+    requests = [_member(STAT_VAR_A), _member(STAT_VAR_B, recorded=(_ELECTED, _OTHER))]
     candidates = [[_facet(_ELECTED)], [_facet(_OTHER, obs_count=9)]]
 
     selections = select_group_facets(
@@ -100,7 +100,7 @@ def test_a_group_whose_members_span_datasets_selects_the_elected_provenance():
 def test_the_same_group_without_an_election_serves_the_broader_source_and_names_the_other():
     """With no elected dataset the members share no source, so the broader one serves its
     member and the mint names the other as unserved."""
-    requests = [_member(_STAT_VAR_A, pinned=False), _member(_STAT_VAR_B, pinned=False)]
+    requests = [_member(STAT_VAR_A, pinned=False), _member(STAT_VAR_B, pinned=False)]
     candidates = [[_facet(_ELECTED)], [_facet(_OTHER, obs_count=9)]]
 
     group = select_group_facets(requests, candidates, graph=FakeGraphReader())
@@ -111,11 +111,11 @@ def test_the_same_group_without_an_election_serves_the_broader_source_and_names_
 
     coverage = build_coverage_index(
         [
-            (_BARE_A, f"facet-{_ELECTED}", "country/DONOR", _ENTITY, [2015]),
-            *[(_BARE_B, f"facet-{_OTHER}", f"country/DONOR{i}", _ENTITY, [2015]) for i in range(9)],
+            (BARE_A, f"facet-{_ELECTED}", "country/DONOR", ENTITY, [2015]),
+            *[(BARE_B, f"facet-{_OTHER}", f"country/DONOR{i}", ENTITY, [2015]) for i in range(9)],
         ],
         role_names={
-            bare: RoleNames(donor="donor", recipient="recipient") for bare in (_BARE_A, _BARE_B)
+            bare: RoleNames(donor="donor", recipient="recipient") for bare in (BARE_A, BARE_B)
         },
         facet_metadata={
             f"facet-{provenance}": FacetMetadata(
@@ -127,10 +127,10 @@ def test_the_same_group_without_an_election_serves_the_broader_source_and_names_
             for provenance in (_ELECTED, _OTHER)
         },
     )
-    sdmx, _requests = _sdmx_client_for(
+    sdmx, _requests = sdmx_client_for(
         {
-            bare: _CSV_HEADER
-            + _csv_row(
+            bare: CSV_HEADER
+            + csv_row(
                 stat_var=bare,
                 year="2015",
                 value="10",
@@ -139,7 +139,7 @@ def test_the_same_group_without_an_election_serves_the_broader_source_and_names_
                 provenance=provenance,
                 facet_id=f"facet-{provenance}",
             )
-            for bare, provenance in ((_BARE_A, _ELECTED), (_BARE_B, _OTHER))
+            for bare, provenance in ((BARE_A, _ELECTED), (BARE_B, _OTHER))
         }
     )
     graph = FakeGraphReader()
@@ -155,13 +155,13 @@ def test_the_same_group_without_an_election_serves_the_broader_source_and_names_
     )
 
     counts = {entry["ref"]: entry["observation_count"] for entry in result.trace.resolved_stat_vars}
-    assert counts == {_STAT_VAR_A: 0, _STAT_VAR_B: 1}
+    assert counts == {STAT_VAR_A: 0, STAT_VAR_B: 1}
     (warning,) = [w for w in result.warnings if w["code"] == "coverage_below_scope"]
-    assert warning["unserved_members"] == {"count": 1, "refs": [_STAT_VAR_A]}
+    assert warning["unserved_members"] == {"count": 1, "refs": [STAT_VAR_A]}
 
 
 def test_a_member_selects_the_elected_provenance_over_a_larger_facet_of_another_dataset():
-    request = _member(_STAT_VAR_A, recorded=(_ELECTED, _OTHER))
+    request = _member(STAT_VAR_A, recorded=(_ELECTED, _OTHER))
     candidates = [_facet(_OTHER, obs_count=9), _facet(_ELECTED)]
 
     selections = select_member_facets(request, candidates, graph=FakeGraphReader()).selections
@@ -173,7 +173,7 @@ def test_a_member_selects_the_elected_provenance_over_a_larger_facet_of_another_
 def test_a_member_ranks_only_the_elected_dataset_however_many_places_another_covers():
     """The election leads with each facet's series count (`rank_candidates`), and it ranks
     only the elected dataset's facets, so another dataset covering more places never wins."""
-    request = _member(_STAT_VAR_A, recorded=(_ELECTED, _OTHER))
+    request = _member(STAT_VAR_A, recorded=(_ELECTED, _OTHER))
     candidates = [_facet(_OTHER, obs_count=9), _facet(_ELECTED)]
 
     selections = select_member_facets(
@@ -189,8 +189,8 @@ def test_a_member_ranks_only_the_elected_dataset_however_many_places_another_cov
 
 def test_a_group_ranks_only_the_elected_dataset_however_many_places_another_covers():
     requests = [
-        _member(_STAT_VAR_A, recorded=(_ELECTED, _OTHER)),
-        _member(_STAT_VAR_B, recorded=(_ELECTED, _OTHER)),
+        _member(STAT_VAR_A, recorded=(_ELECTED, _OTHER)),
+        _member(STAT_VAR_B, recorded=(_ELECTED, _OTHER)),
     ]
     candidates = [
         [_facet(_OTHER, obs_count=9), _facet(_ELECTED)],
@@ -209,14 +209,14 @@ def test_a_group_ranks_only_the_elected_dataset_however_many_places_another_cove
 
 
 def test_a_member_found_only_under_an_unrecorded_provenance_is_a_fault_naming_the_dataset():
-    requests = [_member(_STAT_VAR_A), _member(_STAT_VAR_B)]
+    requests = [_member(STAT_VAR_A), _member(STAT_VAR_B)]
     candidates = [[_facet(_ELECTED)], [_facet(_UNRECORDED)]]
 
     with pytest.raises(DatasetDisagreementError) as excinfo:
         select_group_facets(requests, candidates, graph=FakeGraphReader())
 
     assert excinfo.value.dataset == _ELECTED
-    assert excinfo.value.stat_var == _STAT_VAR_B
+    assert excinfo.value.stat_var == STAT_VAR_B
     assert excinfo.value.code == "internal_error"
     assert _ELECTED in str(excinfo.value)
     assert _UNRECORDED in str(excinfo.value)
@@ -226,7 +226,7 @@ def test_a_member_found_only_under_an_unrecorded_provenance_is_a_fault_naming_th
 
 
 def test_an_unrecorded_provenance_beside_the_elected_one_is_left_out():
-    request = _member(_STAT_VAR_A)
+    request = _member(STAT_VAR_A)
 
     kept = dataset_candidates(request, [_facet(_UNRECORDED, obs_count=9), _facet(_ELECTED)])
 
@@ -234,7 +234,7 @@ def test_an_unrecorded_provenance_beside_the_elected_one_is_left_out():
 
 
 def test_a_request_with_no_elected_dataset_keeps_every_candidate():
-    request = _member(_STAT_VAR_A, pinned=False)
+    request = _member(STAT_VAR_A, pinned=False)
     candidates = [_facet(_UNRECORDED), _facet(_ELECTED)]
 
     assert dataset_candidates(request, candidates) == candidates
@@ -248,17 +248,17 @@ def test_excluding_crs_on_a_role_bearing_member_serves_no_crs_facet():
     """A source-scoped role-bearing probe admits its coverage rows before it ranks facets."""
     coverage = build_coverage_index(
         [
-            (_BARE_A, "f-crs", "country/DONOR", _ENTITY, [2014, 2015]),
-            (_BARE_A, "f-dac", "country/DONOR", _ENTITY, [2015]),
+            (BARE_A, "f-crs", "country/DONOR", ENTITY, [2014, 2015]),
+            (BARE_A, "f-dac", "country/DONOR", ENTITY, [2015]),
         ],
-        role_names={_BARE_A: RoleNames(donor="donor", recipient="recipient")},
+        role_names={BARE_A: RoleNames(donor="donor", recipient="recipient")},
         facet_metadata={
             "f-crs": FacetMetadata(provenance_id=_CRS, measurement_method="M", unit="U"),
             "f-dac": FacetMetadata(provenance_id=_DAC2A, measurement_method="M", unit="U"),
         },
     )
     request = dataclasses.replace(
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
         dataset=ElectedDataset(
             provenance=_DAC2A, provenances=(_DAC2A,), recorded_provenances=(_CRS, _DAC2A)
         ),
@@ -275,7 +275,7 @@ def test_excluding_crs_on_a_role_bearing_member_serves_no_crs_facet():
         selections = select_member_facets(request, probe.candidates, graph=FakeGraphReader())
 
     assert probe.admission == CoverageAdmission(
-        pairs_by_facet={"f-dac": frozenset({("country/DONOR", _ENTITY)})},
+        pairs_by_facet={"f-dac": frozenset({("country/DONOR", ENTITY)})},
         role_names=RoleNames(donor="donor", recipient="recipient"),
     )
     assert {candidate.provenance_id for candidate in probe.candidates} == {_DAC2A}
@@ -293,12 +293,12 @@ def test_role_facet_candidates_ignore_source_scope_but_exclude_globally_unavaila
     )
     coverage = build_coverage_index(
         [
-            (_BARE_A, "f-served", "country/DONOR", _ENTITY, [2015]),
-            (_BARE_A, "f-other", "country/DONOR", _ENTITY, [2015]),
-            (_BARE_A, "f-un", "country/DONOR", _ENTITY, [2015]),
-            (_BARE_A, "f-unknown", "country/DONOR", _ENTITY, [2015]),
+            (BARE_A, "f-served", "country/DONOR", ENTITY, [2015]),
+            (BARE_A, "f-other", "country/DONOR", ENTITY, [2015]),
+            (BARE_A, "f-un", "country/DONOR", ENTITY, [2015]),
+            (BARE_A, "f-unknown", "country/DONOR", ENTITY, [2015]),
         ],
-        role_names={_BARE_A: RoleNames(donor="donor", recipient="recipient")},
+        role_names={BARE_A: RoleNames(donor="donor", recipient="recipient")},
         facet_metadata={
             "f-served": FacetMetadata(provenance_id=served),
             "f-other": FacetMetadata(provenance_id=other),
@@ -316,18 +316,18 @@ def test_role_facet_candidates_ignore_source_scope_but_exclude_globally_unavaila
     ).scoped(frozenset({served}))
 
     with bound_catalogue(catalogue):
-        served_facets = role_bearing_facets(stat_var=_BARE_A, role_bindings={}, coverage=coverage)
+        served_facets = role_bearing_facets(stat_var=BARE_A, role_bindings={}, coverage=coverage)
         candidates = role_bearing_facet_candidates(
-            stat_var=_BARE_A, role_bindings={}, coverage=coverage
+            stat_var=BARE_A, role_bindings={}, coverage=coverage
         )
         by_donor = role_bearing_facet_candidates_by_donor(
-            stat_vars=[_BARE_A], donors=["country/DONOR", "country/NONE"], coverage=coverage
+            stat_vars=[BARE_A], donors=["country/DONOR", "country/NONE"], coverage=coverage
         )
 
     assert [facet.provenance_id for facet in served_facets or []] == [served]
     assert {facet.provenance_id for facet in candidates or []} == {served, other}
     # Read by donor in one grouped pass, the choices are the same, ranked the same.
-    assert by_donor == {_BARE_A: {"country/DONOR": candidates, "country/NONE": []}}
+    assert by_donor == {BARE_A: {"country/DONOR": candidates, "country/NONE": []}}
 
 
 def test_facet_candidates_of_many_members_read_the_index_once_per_bound_roles(monkeypatch):
@@ -338,14 +338,14 @@ def test_facet_candidates_of_many_members_read_the_index_once_per_bound_roles(mo
     unlisted = "Unlisted_Bare_A"
     coverage = build_coverage_index(
         [
-            (_BARE_A, "f-served", "country/DONOR", _ENTITY, [2015, 2016]),
-            (_BARE_A, "f-other", "country/DONOR", _ENTITY, [2016]),
-            (_BARE_B, "f-other", "country/NOR", _ENTITY, [2010]),
-            (debt, "f-served", "country/NOR", _ENTITY, [2016]),
+            (BARE_A, "f-served", "country/DONOR", ENTITY, [2015, 2016]),
+            (BARE_A, "f-other", "country/DONOR", ENTITY, [2016]),
+            (BARE_B, "f-other", "country/NOR", ENTITY, [2010]),
+            (debt, "f-served", "country/NOR", ENTITY, [2016]),
         ],
         role_names={
-            _BARE_A: RoleNames(donor="donor", recipient="recipient"),
-            _BARE_B: RoleNames(donor="donor", recipient="recipient"),
+            BARE_A: RoleNames(donor="donor", recipient="recipient"),
+            BARE_B: RoleNames(donor="donor", recipient="recipient"),
             debt: RoleNames(donor="creditor", recipient="debtor"),
         },
         facet_metadata={
@@ -357,7 +357,7 @@ def test_facet_candidates_of_many_members_read_the_index_once_per_bound_roles(mo
         provenances=[provenance_row(served, BASE), provenance_row(other, BASE)]
     )
     bindings = {"donor": ["country/DONOR"], "creditor": ["country/NOR"]}
-    members = [debt, unlisted, _BARE_B, _BARE_A]
+    members = [debt, unlisted, BARE_B, BARE_A]
     reads: list[list[str]] = []
     read = type(coverage).filter_facet_candidates
 
@@ -378,17 +378,17 @@ def test_facet_candidates_of_many_members_read_the_index_once_per_bound_roles(mo
         )
 
     assert together == {sv: facets for sv, facets in one_by_one.items() if facets is not None}
-    assert list(together) == [debt, _BARE_B, _BARE_A]
-    assert together[_BARE_B] == []
+    assert list(together) == [debt, BARE_B, BARE_A]
+    assert together[BARE_B] == []
     assert together[debt] != []
-    assert sorted(reads) == [[debt], [_BARE_B, _BARE_A]]
+    assert sorted(reads) == [[debt], [BARE_B, BARE_A]]
 
 
 def test_role_facet_candidates_keep_known_provenance_less_method_and_unit():
     """A known unsourced facet remains a valid method or unit candidate."""
     coverage = build_coverage_index(
-        [(_BARE_A, "f-unsourced", "country/DONOR", _ENTITY, [2015])],
-        role_names={_BARE_A: RoleNames(donor="donor", recipient="recipient")},
+        [(BARE_A, "f-unsourced", "country/DONOR", ENTITY, [2015])],
+        role_names={BARE_A: RoleNames(donor="donor", recipient="recipient")},
         facet_metadata={
             "f-unsourced": FacetMetadata(
                 provenance_id=None,
@@ -401,7 +401,7 @@ def test_role_facet_candidates_keep_known_provenance_less_method_and_unit():
 
     with bound_catalogue(catalogue):
         candidates = role_bearing_facet_candidates(
-            stat_var=_BARE_A, role_bindings={}, coverage=coverage
+            stat_var=BARE_A, role_bindings={}, coverage=coverage
         )
 
     assert candidates is not None
@@ -417,11 +417,11 @@ def test_scoped_role_coverage_admits_every_origin_per_pair_everywhere_it_is_read
     dfo, base = "provenance/DFO", "provenance/Base"
     coverage = build_coverage_index(
         [
-            (_BARE_A, "f-dfo", "country/NOR", _ENTITY, [2015]),
-            (_BARE_A, "f-base", "country/NOR", _ENTITY, [2015]),
-            (_BARE_A, "f-base", "country/USA", _ENTITY, [2016]),
+            (BARE_A, "f-dfo", "country/NOR", ENTITY, [2015]),
+            (BARE_A, "f-base", "country/NOR", ENTITY, [2015]),
+            (BARE_A, "f-base", "country/USA", ENTITY, [2016]),
         ],
-        role_names={_BARE_A: RoleNames(donor="donor", recipient="recipient")},
+        role_names={BARE_A: RoleNames(donor="donor", recipient="recipient")},
         facet_metadata={
             "f-dfo": FacetMetadata(provenance_id=dfo, measurement_method="M", unit="U"),
             "f-base": FacetMetadata(provenance_id=base, measurement_method="M", unit="U"),
@@ -432,14 +432,14 @@ def test_scoped_role_coverage_admits_every_origin_per_pair_everywhere_it_is_read
     ).scoped(frozenset({dfo, base}))
 
     with bound_catalogue(catalogue):
-        probe = coverage_probe(stat_var=_BARE_A, bound={}, coverage=coverage)
-        options_facets = role_bearing_facets(stat_var=_BARE_A, role_bindings={}, coverage=coverage)
-        served = coverage.series_years(variables=[_BARE_A])
+        probe = coverage_probe(stat_var=BARE_A, bound={}, coverage=coverage)
+        options_facets = role_bearing_facets(stat_var=BARE_A, role_bindings={}, coverage=coverage)
+        served = coverage.series_years(variables=[BARE_A])
 
     assert probe.admission == CoverageAdmission(
         pairs_by_facet={
-            "f-dfo": frozenset({("country/NOR", _ENTITY)}),
-            "f-base": frozenset({("country/NOR", _ENTITY), ("country/USA", _ENTITY)}),
+            "f-dfo": frozenset({("country/NOR", ENTITY)}),
+            "f-base": frozenset({("country/NOR", ENTITY), ("country/USA", ENTITY)}),
         },
         role_names=RoleNames(donor="donor", recipient="recipient"),
     )
@@ -447,8 +447,8 @@ def test_scoped_role_coverage_admits_every_origin_per_pair_everywhere_it_is_read
     assert {facet.provenance_id for facet in options_facets or []} == {dfo, base}
     assert served is not None
     assert set(served.keys()) == {
-        (_BARE_A, _ENTITY, "country/NOR"),
-        (_BARE_A, _ENTITY, "country/USA"),
+        (BARE_A, ENTITY, "country/NOR"),
+        (BARE_A, ENTITY, "country/USA"),
     }
 
 
@@ -458,14 +458,14 @@ def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
     served, other = "provenance/Served", "provenance/Other"
     coverage = build_coverage_index(
         [
-            (_BARE_A, "f-served", "country/DONOR", _ENTITY, [2015, 2016]),
-            (_BARE_A, "f-other", "country/DONOR", _ENTITY, [2016]),
-            (_BARE_B, "f-other", "country/DONOR", _ENTITY, [2010]),
-            (_BARE_B, "f-served", "country/NOR", _ENTITY, [2012]),
+            (BARE_A, "f-served", "country/DONOR", ENTITY, [2015, 2016]),
+            (BARE_A, "f-other", "country/DONOR", ENTITY, [2016]),
+            (BARE_B, "f-other", "country/DONOR", ENTITY, [2010]),
+            (BARE_B, "f-served", "country/NOR", ENTITY, [2012]),
         ],
         role_names={
-            _BARE_A: RoleNames(donor="donor", recipient="recipient"),
-            _BARE_B: RoleNames(donor="donor", recipient="recipient"),
+            BARE_A: RoleNames(donor="donor", recipient="recipient"),
+            BARE_B: RoleNames(donor="donor", recipient="recipient"),
         },
         facet_metadata={
             "f-served": FacetMetadata(provenance_id=served),
@@ -476,7 +476,7 @@ def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
         provenances=[provenance_row(served, BASE), provenance_row(other, BASE)]
     ).scoped(frozenset({served}))
     bound = {"donor": frozenset({"country/DONOR"})}
-    members = [_BARE_B, "Unlisted_Bare_A", _BARE_A]
+    members = [BARE_B, "Unlisted_Bare_A", BARE_A]
     reads: list[list[str]] = []
     read = type(coverage).filter_candidates
 
@@ -492,6 +492,6 @@ def test_coverage_facets_of_many_members_read_the_index_once(monkeypatch):
         together = bound_coverage_facets_of(stat_vars=members, bound=bound, coverage=coverage)
 
     assert together == one_by_one
-    assert [f.provenance_id for f in together[_BARE_A]] == [served]
-    assert together[_BARE_B] == []
+    assert [f.provenance_id for f in together[BARE_A]] == [served]
+    assert together[BARE_B] == []
     assert reads == [members]

@@ -41,7 +41,7 @@ from search.engine.unit.lexicon import (
     PRICE_BASIS_PHRASES,
 )
 from search.models import IdentityCurrencyRole
-from tests.engine._assemble_fixtures import _make_spec
+from tests.engine._assemble_fixtures import make_spec
 
 # The base year the conversion tables declare in these tests.
 _DECLARED_BASE_YEAR = 2024
@@ -1179,7 +1179,7 @@ class TestLexiconVersion:
 def test_a_bound_outcome_states_its_lexicon_version_on_a_copy_of_the_spec() -> None:
     outcome = _bind("current EUR")
     assert isinstance(outcome, BoundUnitRequest)
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
 
     stated = with_unit_lexicon_version(spec, outcome)
 

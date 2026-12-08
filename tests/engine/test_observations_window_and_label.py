@@ -38,7 +38,7 @@ from search.scope.composite import (
     served_components,
     table_document,
 )
-from tests.engine._assemble_fixtures import _make_coverage, _make_spec
+from tests.engine._assemble_fixtures import make_coverage, make_spec
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
     build_observations_planned,
@@ -391,7 +391,7 @@ def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years,
         declared=NO_DECLARED_POLICIES,
     )
     narrowed = read_in_years(plan, years)
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/KEN")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/KEN")
     previewed = build_spec(
         composite=None,
         open_roles=(),
@@ -400,7 +400,7 @@ def test_a_plan_read_in_years_states_a_continuation_only_in_a_served_year(years,
         slots=[],
         stat_vars=[],
         entities=[],
-        coverage=_make_coverage(),
+        coverage=make_coverage(),
         plan=plan,
         preview_years=years,
     )
@@ -523,7 +523,7 @@ def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
         facts=facts,
         read=None if read is None else BaseIdentity.model_validate(documents[read]),
     )
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/KEN")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/KEN")
     minted = build_spec(
         composite=mint,
         open_roles=(),
@@ -532,7 +532,7 @@ def test_a_spliced_composite_states_no_continuation_from_its_table_plan(
         slots=[],
         stat_vars=[],
         entities=[],
-        coverage=_make_coverage(),
+        coverage=make_coverage(),
         plan=replace(plan, request_filtered=True) if filtered else plan,
         coverage_index=facts.coverage.index,
     )
@@ -614,7 +614,7 @@ def test_served_years_are_counted_with_their_noun(years, counted):
     assert year_count(frozenset(years)) == counted
 
 
-def _recorded_and_estimated_obs() -> dict:
+def recorded_and_estimated_obs() -> dict:
     """Recorded values to 2024 with no method, and projections from 2024 to 2032 in an
     `Estimated` facet. Each projection is its year plus 0.5, so a point shows which facet
     served it, and both facets hold 2024."""
@@ -643,7 +643,7 @@ def _recorded_and_estimated_obs() -> dict:
 
 def test_build_observations_window_reaching_only_projections_serves_the_estimated_facet():
     """A 2027 window reaches only the `Estimated` facet, so its 2027 point is served."""
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(_recorded_and_estimated_obs())
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(recorded_and_estimated_obs())
 
     observations, warn = build_observations_planned(
         ["Count_Person"],
@@ -666,7 +666,7 @@ def test_build_observations_window_past_the_recorded_years_continues_with_the_es
     """A 2020-2027 window runs past the recorded series' last year, so the recorded facet
     serves 2020 to 2024 and the `Estimated` facet continuing it serves 2025 to 2027. The
     recorded value wins 2024, which both hold, and the series carries the recorded facet."""
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(_recorded_and_estimated_obs())
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(recorded_and_estimated_obs())
 
     observations, warn = build_observations_planned(
         ["Count_Person"],

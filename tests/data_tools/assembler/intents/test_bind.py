@@ -12,7 +12,7 @@ from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.intents.bind import bind_all, bind_series
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
 from dfo_data_tools.assembler.testing.frames import FIXTURE_RETRIEVED_ON, build_resolved_frame
-from tests.data_tools.assembler._pipeline_support import _stored_resolved_frame
+from tests.data_tools.assembler._pipeline_support import stored_resolved_frame
 
 _FRAME_REF = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 
@@ -218,7 +218,7 @@ def test_converted_unit_passes_through_as_the_raw_structured_object():
     ],
 )
 def test_composed_unit_binds_each_side_as_a_catalogue_unit_part(part, labels, expected):
-    rf = _stored_resolved_frame(
+    rf = stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
         rows=[_row(period="2020", unit={"numerator": part, "denominator": part})],

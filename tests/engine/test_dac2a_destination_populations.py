@@ -79,51 +79,51 @@ from tests.engine._harness import (
     offline_events,
     offline_resolve,
 )
-from tests.engine.test_aid_dataset_bind_e2e import _arcs, _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM, arcs
 from tests.engine.test_whole_total_bind_e2e import (
-    _ALL_RECIPIENTS,
-    _DAC2A,
-    _DAC2A_ATTRIBUTED,
-    _DAC2A_MEMBER,
-    _DEU,
-    _ETH,
-    _FRA,
-    _VARIABLE,
-    _graph,
+    ALL_RECIPIENTS,
+    DAC2A,
+    DAC2A_ATTRIBUTED,
+    DAC2A_MEMBER,
+    DEU,
+    ETH,
+    FRA,
+    VARIABLE,
+    whole_total_graph,
 )
 
-_BILATERAL = "provenance/ONEDAC2aBilateral"
-_AGENCY = "EuropeanCommission"
-_KEN = "country/KEN"
+BILATERAL = "provenance/ONEDAC2aBilateral"
+AGENCY = "EuropeanCommission"
+KEN = "country/KEN"
 _OFFICIAL = "DACOfficialDonors"
-_YEARS = (2019, 2020, 2021)
-_NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient")
+YEARS = (2019, 2020, 2021)
+NAMES = RoleNames(donor="financingProvider", recipient="financingRecipient")
 # What each (stat var, donor, recipient) holds in every year.
-_HELD = {
-    (_DAC2A_MEMBER, _FRA, _ETH): 100,
-    (_DAC2A_MEMBER, _FRA, _AGENCY): 200,
-    (_DAC2A_MEMBER, _FRA, _ALL_RECIPIENTS): 500,
-    (_DAC2A_ATTRIBUTED, _FRA, _ETH): 7,
-    (_DAC2A_MEMBER, _OFFICIAL, _ETH): 900,
-    (_DAC2A_MEMBER, _OFFICIAL, _AGENCY): 300,
+HELD = {
+    (DAC2A_MEMBER, FRA, ETH): 100,
+    (DAC2A_MEMBER, FRA, AGENCY): 200,
+    (DAC2A_MEMBER, FRA, ALL_RECIPIENTS): 500,
+    (DAC2A_ATTRIBUTED, FRA, ETH): 7,
+    (DAC2A_MEMBER, _OFFICIAL, ETH): 900,
+    (DAC2A_MEMBER, _OFFICIAL, AGENCY): 300,
     # Germany's total ODA in the window went to the agency alone.
-    (_DAC2A_MEMBER, _DEU, _AGENCY): 400,
+    (DAC2A_MEMBER, DEU, AGENCY): 400,
 }
-_SPURIOUS = {_AGENCY, _ALL_RECIPIENTS}
+SPURIOUS = {AGENCY, ALL_RECIPIENTS}
 
 
 # The imputed line holds a recipient France's total ODA holds no row to, so an inclusive answer
 # lists one recipient its bilateral table lacks.
-_IMPUTED_ONLY = {**_HELD, (_DAC2A_ATTRIBUTED, _FRA, _KEN): 11}
+IMPUTED_ONLY = {**HELD, (DAC2A_ATTRIBUTED, FRA, KEN): 11}
 
 # The bilateral population's total (`RolePopulation.total`), which a composite naming no
 # destination binds in its place.
-_DEVELOPING = "DACDevelopingCountries"
+DEVELOPING = "DACDevelopingCountries"
 # Rows at the population's total in place of the total spanning both sides, so a part naming
 # no destination reads the bilateral composite at that total.
-_AT_TOTAL = {
-    **{key: value for key, value in _HELD.items() if key[2] != _ALL_RECIPIENTS},
-    (_DAC2A_MEMBER, _FRA, _DEVELOPING): 150,
+AT_TOTAL = {
+    **{key: value for key, value in HELD.items() if key[2] != ALL_RECIPIENTS},
+    (DAC2A_MEMBER, FRA, DEVELOPING): 150,
 }
 # DAC2a's net member of the gross one. The top donors are a question about the donors
 # (`Frame.asked_directions`), which DAC2a counts on its net convention
@@ -131,58 +131,54 @@ _AT_TOTAL = {
 # the gross default, so the ranking reads the net member: `_AT_TOTAL` with each gross row
 # held at net too.
 _DAC2A_NET = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
-_AT_TOTAL_NET = {
-    **_AT_TOTAL,
-    **{
-        (_DAC2A_NET, donor, to): v
-        for (sv, donor, to), v in _AT_TOTAL.items()
-        if sv == _DAC2A_MEMBER
-    },
+AT_TOTAL_NET = {
+    **AT_TOTAL,
+    **{(_DAC2A_NET, donor, to): v for (sv, donor, to), v in AT_TOTAL.items() if sv == DAC2A_MEMBER},
 }
 
 
 @pytest.fixture(autouse=True)
 def _coverage(monkeypatch: pytest.MonkeyPatch) -> CoverageIndex:
-    return _patched_coverage(monkeypatch, _HELD)
+    return patched_coverage(monkeypatch, HELD)
 
 
-def _patched_coverage(
+def patched_coverage(
     monkeypatch: pytest.MonkeyPatch, held: dict[tuple[str, str, str], int]
 ) -> CoverageIndex:
     return patch_coverage(
         monkeypatch,
-        [(sv, "dac2a", donor, recipient, list(_YEARS)) for (sv, donor, recipient) in held],
-        role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_NET, _DAC2A_ATTRIBUTED), _NAMES),
-        facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
+        [(sv, "dac2a", donor, recipient, list(YEARS)) for (sv, donor, recipient) in held],
+        role_names=dict.fromkeys((DAC2A_MEMBER, _DAC2A_NET, DAC2A_ATTRIBUTED), NAMES),
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")},
     )
 
 
-def _graph_with_parties():
+def graph_with_parties():
     """The whole-total fixture graph holding every party a population read posts, as the
     resubmit's reference check reads them."""
-    graph = _graph(variable=_VARIABLE, members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED))
-    population = destination_population(get_index(), _DAC2A)
-    parties = (*population.members, population.total, _AGENCY, _ALL_RECIPIENTS)
+    graph = whole_total_graph(variable=VARIABLE, members=(DAC2A_MEMBER, DAC2A_ATTRIBUTED))
+    population = destination_population(get_index(), DAC2A)
+    parties = (*population.members, population.total, AGENCY, ALL_RECIPIENTS)
     for dcid in parties:
         graph._nodes.setdefault(dcid, {"label": dcid, "type": "Organization"})
     graph._nodes[_DAC2A_NET] = {
         "label": _DAC2A_NET,
         "type": "StatisticalVariable",
-        "arcs": _arcs(_DAC2A_NET),
+        "arcs": arcs(_DAC2A_NET),
     }
     return graph
 
 
-def _sdmx(held: dict[tuple[str, str, str], int] = _HELD) -> FakeSdmxClient:
+def fake_sdmx(held: dict[tuple[str, str, str], int] = HELD) -> FakeSdmxClient:
     observations: dict[str, dict] = {}
     for (sv, donor, recipient), value in held.items():
         facet = Facet(
-            earliest_date=str(_YEARS[0]),
-            latest_date=str(_YEARS[-1]),
-            obs_count=len(_YEARS),
-            dates=tuple(str(y) for y in _YEARS),
-            values=(float(value),) * len(_YEARS),
-            provenance_id=_DAC2A,
+            earliest_date=str(YEARS[0]),
+            latest_date=str(YEARS[-1]),
+            obs_count=len(YEARS),
+            dates=tuple(str(y) for y in YEARS),
+            values=(float(value),) * len(YEARS),
+            provenance_id=DAC2A,
             unit="USD",
             facet_id="dac2a",
         )
@@ -191,7 +187,7 @@ def _sdmx(held: dict[tuple[str, str, str], int] = _HELD) -> FakeSdmxClient:
     return FakeSdmxClient(observations=observations, availability={})
 
 
-def _materialise() -> tuple[FakeGraphReader, MaterialiseSdmxClient]:
+def materialise() -> tuple[FakeGraphReader, MaterialiseSdmxClient]:
     """The materialise graph and SDMX doubles an open destination's preview reads per pair,
     holding the same series as `_sdmx`."""
     graph, sdmx, _requests = build_materialise_double(
@@ -199,18 +195,18 @@ def _materialise() -> tuple[FakeGraphReader, MaterialiseSdmxClient]:
             (sv, (("financingProvider", donor), ("financingRecipient", recipient))): [
                 ObsFacetFixture(
                     facet_id="dac2a",
-                    points=tuple((str(year), float(value)) for year in _YEARS),
-                    provenance_id=_DAC2A,
+                    points=tuple((str(year), float(value)) for year in YEARS),
+                    provenance_id=DAC2A,
                     unit="USD",
                 )
             ]
-            for (sv, donor, recipient), value in _HELD.items()
+            for (sv, donor, recipient), value in HELD.items()
         }
     )
     return graph, sdmx
 
 
-def _identity(provenance: str) -> BaseIdentity:
+def base_identity(provenance: str) -> BaseIdentity:
     return BaseIdentity.model_validate(
         {
             "identity_version": "spec1",
@@ -222,33 +218,33 @@ def _identity(provenance: str) -> BaseIdentity:
                 "measurement_qualifier": "Nominal",
             },
             "slots": [
-                {"property": "dac2aAidType", "binding": _ref("DAC2aAidType206")},
-                {"property": "financialFlowType", "binding": _ref("Disbursement")},
-                {"property": "nettingBasis", "binding": _ref("Gross")},
+                {"property": "dac2aAidType", "binding": ref("DAC2aAidType206")},
+                {"property": "financialFlowType", "binding": ref("Disbursement")},
+                {"property": "nettingBasis", "binding": ref("Gross")},
             ],
-            "entities": {"origin": [_FRA]},
+            "entities": {"origin": [FRA]},
             "open_roles": ["destination"],
             "requested_window": {"kind": "range", "start_year": 2019, "end_year": 2021},
-            "facets": {"provenance": _ref(provenance)},
+            "facets": {"provenance": ref(provenance)},
         }
     )
 
 
-def _ref(ref: str) -> dict[str, str]:
+def ref(ref: str) -> dict[str, str]:
     return {"state": "value", "ref": ref}
 
 
-def _resubmit(identity: BaseIdentity, *, observations: bool = False) -> ResolveRequest:
+def resubmit_request(identity: BaseIdentity, *, observations: bool = False) -> ResolveRequest:
     return ResolveRequest(
         input=DatasetResubmitInput(
-            entries=[ResubmitIdentityEntry(variable_text=_VARIABLE, identity=identity)]
+            entries=[ResubmitIdentityEntry(variable_text=VARIABLE, identity=identity)]
         ),
         response_options=ResolveOptions(include_observations=observations),
     )
 
 
 @dataclass(frozen=True)
-class _TableRead:
+class TableRead:
     """One read of a part's table: the step that made it (`answer` for a fresh part's read,
     `resubmit` for a posted identity's, `candidate` for a reading beside the answer,
     `nearest-real` for a suggestion's relaxed query), whether an open axis was discovered
@@ -272,10 +268,10 @@ _READ_SITES = {
 }
 
 
-def _table_reads(monkeypatch: pytest.MonkeyPatch) -> list[_TableRead]:
+def table_reads(monkeypatch: pytest.MonkeyPatch) -> list[TableRead]:
     """Every read of a part's table from here on, in order, recorded where each step calls
     the read (`_READ_SITES`)."""
-    reads: list[_TableRead] = []
+    reads: list[TableRead] = []
 
     def counting(step: str, read: Callable[..., Any]) -> Callable[..., Any]:
         def counted(*args: Any, within: Any, **kwargs: Any) -> Any:
@@ -284,7 +280,7 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch) -> list[_TableRead]:
             recipients = (
                 None if step == "nearest-real" else tuple(args[2].get("financingRecipient", ()))
             )
-            reads.append(_TableRead(step, bool(within), recipients))
+            reads.append(TableRead(step, bool(within), recipients))
             return read(*args, within=within, **kwargs)
 
         return counted
@@ -294,19 +290,19 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch) -> list[_TableRead]:
     return reads
 
 
-def _counted(reads: list[_TableRead]) -> list[tuple[str, bool]]:
+def counted(reads: list[TableRead]) -> list[tuple[str, bool]]:
     """Each read's step and whether it was made within a population."""
     return [(read.step, read.within) for read in reads]
 
 
-def _part(response: Any) -> DefinitePart:
+def definite_part(response: Any) -> DefinitePart:
     assert isinstance(response, Resolution), response
     (part,) = response.parts
     assert isinstance(part, DefinitePart), part
     return part
 
 
-def _ended_state(
+def ended_state(
     monkeypatch: pytest.MonkeyPatch, scenario: str, *, sdmx: FakeSdmxClient | None = None
 ) -> ResolveState:
     """The state a fresh answer of `scenario` ends its pass with, read over `sdmx`, else the
@@ -321,24 +317,24 @@ def _ended_state(
 
     monkeypatch.setattr(pipeline, "_with_composite_preview", capture)
     offline_resolve(
-        _SCENARIOS[scenario](),
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx() if sdmx is None else sdmx,
+        SCENARIOS[scenario](),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx() if sdmx is None else sdmx,
     )
     (state,) = captured
     return state
 
 
-def _resolve_resubmit(
-    identity: BaseIdentity, *, held: dict[tuple[str, str, str], int] = _HELD
+def resolve_resubmit(
+    identity: BaseIdentity, *, held: dict[tuple[str, str, str], int] = HELD
 ) -> DefinitePart:
-    return _part(
+    return definite_part(
         offline_resolve(
-            _resubmit(identity),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(held),
+            resubmit_request(identity),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(held),
         )
     )
 
@@ -346,14 +342,14 @@ def _resolve_resubmit(
 @pytest.mark.parametrize(
     ("provenance", "series"),
     [
-        pytest.param(_BILATERAL, 1, id="bilateral"),
+        pytest.param(BILATERAL, 1, id="bilateral"),
         pytest.param(DAC2A_INCLUSIVE, 2, id="inclusive"),
     ],
 )
 def test_a_resubmit_counts_no_agency_or_spanning_series_for_an_open_destination(
     provenance: str, series: int
 ) -> None:
-    spec = _resolve_resubmit(_identity(provenance)).spec
+    spec = resolve_resubmit(base_identity(provenance)).spec
 
     headline = spec.resolved.headline
     assert headline is not None
@@ -363,12 +359,12 @@ def test_a_resubmit_counts_no_agency_or_spanning_series_for_an_open_destination(
 
 def _preview(identity: BaseIdentity) -> list[tuple[str, str, float]]:
     """Each series of the streamed preview of `identity` as (stat var, destination, 2021 value)."""
-    materialise_graph, materialise_sdmx = _materialise()
+    materialise_graph, materialise_sdmx = materialise()
     events = offline_events(
-        _resubmit(identity, observations=True),
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(),
+        resubmit_request(identity, observations=True),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         stream_slot_options=True,
@@ -386,20 +382,20 @@ def _preview(identity: BaseIdentity) -> list[tuple[str, str, float]]:
 @pytest.mark.parametrize(
     ("provenance", "total"),
     [
-        pytest.param(_BILATERAL, 100.0, id="bilateral"),
+        pytest.param(BILATERAL, 100.0, id="bilateral"),
         pytest.param(DAC2A_INCLUSIVE, 100.0 + 7.0, id="inclusive"),
     ],
 )
 def test_a_composite_preview_holds_the_country_row_and_inclusive_adds_106(
     provenance: str, total: float
 ) -> None:
-    read = _preview(_identity(provenance))
+    read = _preview(base_identity(provenance))
 
-    assert {destination for _sv, destination, _value in read} == {_ETH}
+    assert {destination for _sv, destination, _value in read} == {ETH}
     assert sum(value for _sv, _destination, value in read) == total
 
 
-def _fresh_request(
+def fresh_request(
     entities: list[tuple[str, str]],
     *,
     message: str,
@@ -410,7 +406,7 @@ def _fresh_request(
         input=ParsedInput(
             parts=[
                 ParsedPart(
-                    variable_text=_VARIABLE,
+                    variable_text=VARIABLE,
                     entities=[ParsedEntity(text=text, role_text=role) for role, text in entities],
                     open_roles=[open_role] if open_role else [],
                     time_text=time_text,
@@ -421,46 +417,46 @@ def _fresh_request(
     )
 
 
-_FRANCE = ("from", "France")
+FRANCE = ("from", "France")
 # H1 to H6 of the headline set that read DAC2a: France with every recipient open, with the
 # inclusive scope stated, to all recipients, and every donor with no provider axis.
-_SCENARIOS: dict[str, Callable[[], ResolveRequest]] = {
-    "H1": lambda: _fresh_request(
-        [_FRANCE], message="official development assistance from France", open_role="recipient"
+SCENARIOS: dict[str, Callable[[], ResolveRequest]] = {
+    "H1": lambda: fresh_request(
+        [FRANCE], message="official development assistance from France", open_role="recipient"
     ),
-    "H2": lambda: _fresh_request(
-        [_FRANCE],
+    "H2": lambda: fresh_request(
+        [FRANCE],
         message="official development assistance from France including imputed multilateral",
         open_role="recipient",
     ),
-    "H5": lambda: _fresh_request(
-        [_FRANCE, ("to", "all recipients")],
+    "H5": lambda: fresh_request(
+        [FRANCE, ("to", "all recipients")],
         message="official development assistance from France to all recipients",
         open_role=None,
     ),
-    "H6": lambda: _fresh_request(
+    "H6": lambda: fresh_request(
         [("from", "All Donors, Total")],
         message="official development assistance from all donors",
         open_role="recipient",
     ),
     # H1 asking for the latest year.
-    "H1-latest": lambda: _fresh_request(
-        [_FRANCE],
+    "H1-latest": lambda: fresh_request(
+        [FRANCE],
         message="official development assistance from France",
         open_role="recipient",
         time_text="latest",
     ),
     # A part naming no destination, read over `_AT_TOTAL`: France's ODA, and the top donors.
-    "D2": lambda: _fresh_request(
-        [_FRANCE], message="official development assistance from France", open_role=None
+    "D2": lambda: fresh_request(
+        [FRANCE], message="official development assistance from France", open_role=None
     ),
-    "D2-ranking": lambda: _fresh_request(
+    "D2-ranking": lambda: fresh_request(
         [], message="top donors of official development assistance", open_role="donor"
     ),
 }
 
 
-def _answer(
+def answer(
     spec: Spec, part: DefinitePart, *, words: frozenset[str] = frozenset()
 ) -> dict[str, Any]:
     """What a fresh answer and a resubmit of its definition both state, without the warnings
@@ -476,13 +472,13 @@ def _answer(
     }
 
 
-def _resolve_fresh(scenario: str, *, held: dict[tuple[str, str, str], int] = _HELD) -> DefinitePart:
-    return _part(
+def resolve_fresh(scenario: str, *, held: dict[tuple[str, str, str], int] = HELD) -> DefinitePart:
+    return definite_part(
         offline_resolve(
-            _SCENARIOS[scenario](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(held),
+            SCENARIOS[scenario](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(held),
         )
     )
 
@@ -490,24 +486,24 @@ def _resolve_fresh(scenario: str, *, held: dict[tuple[str, str, str], int] = _HE
 @pytest.mark.parametrize(
     ("scenario", "held"),
     [
-        *((scenario, _HELD) for scenario in ("H1", "H2", "H5", "H6")),
-        pytest.param("D2", _AT_TOTAL, id="D2"),
-        pytest.param("D2-ranking", _AT_TOTAL_NET, id="D2-ranking"),
+        *((scenario, HELD) for scenario in ("H1", "H2", "H5", "H6")),
+        pytest.param("D2", AT_TOTAL, id="D2"),
+        pytest.param("D2-ranking", AT_TOTAL_NET, id="D2-ranking"),
     ],
 )
 def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
     scenario: str, held: dict[tuple[str, str, str], int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _patched_coverage(monkeypatch, held)
-    fresh = _resolve_fresh(scenario, held=held)
+    patched_coverage(monkeypatch, held)
+    fresh = resolve_fresh(scenario, held=held)
 
-    again = _resolve_resubmit(fresh.spec.definition.identity, held=held)
+    again = resolve_resubmit(fresh.spec.definition.identity, held=held)
 
     assert again.spec.spec_id == fresh.spec.spec_id
-    assert _answer(again.spec, again) == _answer(fresh.spec, fresh)
+    assert answer(again.spec, again) == answer(fresh.spec, fresh)
 
 
-def _shared_fields(part: DefinitePart) -> dict[str, Any]:
+def shared_fields(part: DefinitePart) -> dict[str, Any]:
     """What a fresh part and a resubmit of its definition must both state: its definition
     and spec_id, its scope, entities, headline, coverage, StatVar counts, measure label,
     provenance facet, data years and download, its warnings, and its departures without the
@@ -557,18 +553,18 @@ def test_a_fresh_composite_answer_reads_every_field_a_resubmit_reads(
     fresh `latest` request names no year, and a resubmit's identity carries the year its
     definition elected, so it names that year. Its figures and window of data are the
     same."""
-    fresh = _part(
+    fresh = definite_part(
         offline_resolve(
-            _SCENARIOS[scenario](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS[scenario](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
-    again = _resolve_resubmit(fresh.spec.definition.identity)
+    again = resolve_resubmit(fresh.spec.definition.identity)
 
-    shared, resubmitted = _shared_fields(fresh), _shared_fields(again)
+    shared, resubmitted = shared_fields(fresh), shared_fields(again)
     if scenario == "H1-latest":
         named = {
             door: {key: shared["headline"].pop(key) for key in _DOOR_FACTS}
@@ -599,15 +595,15 @@ def test_a_latest_composite_answer_states_its_label_at_both_doors() -> None:
     elect in place of `latest` (`provider.elect_latest_window`), since the Datasets mint
     refuses a composite's `latest` window, so only the fresh answer's trace says the request
     asked for the latest year (`heading._asks_latest`), and the resubmit states no label."""
-    fresh = _part(
+    fresh = definite_part(
         offline_resolve(
-            _SCENARIOS["H1-latest"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1-latest"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
-    again = _resolve_resubmit(fresh.spec.definition.identity)
+    again = resolve_resubmit(fresh.spec.definition.identity)
 
     labelled = {
         door: any(token.text == LATEST_YEAR_LABEL for token in render_sentence_plan(spec))
@@ -619,23 +615,23 @@ def test_a_latest_composite_answer_states_its_label_at_both_doors() -> None:
 @pytest.mark.parametrize(
     ("scenario", "source"),
     [
-        pytest.param("H1", _BILATERAL, id="H1"),
+        pytest.param("H1", BILATERAL, id="H1"),
         pytest.param("H2", DAC2A_INCLUSIVE, id="H2"),
         # All recipients spans both sides, so the default reads total ODA there.
         pytest.param("H5", None, id="H5"),
         # A ranking over every donor has no provider axis and still reads the composite.
-        pytest.param("H6", _BILATERAL, id="H6"),
+        pytest.param("H6", BILATERAL, id="H6"),
     ],
 )
 def test_a_fresh_dac2a_answer_reads_the_composite_its_destinations_allow(
     scenario: str, source: str | None
 ) -> None:
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS[scenario](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS[scenario](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
@@ -646,45 +642,45 @@ def test_a_fresh_dac2a_answer_reads_the_composite_its_destinations_allow(
 def test_a_total_read_as_the_bilateral_composite_keeps_its_table_s_origin_and_source(
     bind_catalogue: Callable[[FakeCatalogue], None],
 ) -> None:
-    bind_catalogue(FakeCatalogue(provenances={_DAC2A: provenance_row(_DAC2A, DFO)}))
+    bind_catalogue(FakeCatalogue(provenances={DAC2A: provenance_row(DAC2A, DFO)}))
 
     def answer(scenario: str) -> DefinitePart:
-        return _part(
+        return definite_part(
             offline_resolve(
-                _SCENARIOS[scenario](),
-                graph=_graph_with_parties(),
-                llm=_ScriptedLLM(_VARIABLE),
-                sdmx=_sdmx(),
+                SCENARIOS[scenario](),
+                graph=graph_with_parties(),
+                llm=ScriptedLLM(VARIABLE),
+                sdmx=fake_sdmx(),
             )
         )
 
     plain = answer("H5").spec.resolved.facets["provenance"]
     fresh = answer("H1")
-    resubmitted = _resolve_resubmit(fresh.spec.definition.identity)
+    resubmitted = resolve_resubmit(fresh.spec.definition.identity)
 
-    assert plain.ref == _DAC2A
+    assert plain.ref == DAC2A
     assert plain.data_commons is not None
     assert plain.source is not None
     for part in (fresh, resubmitted):
         facet = part.spec.resolved.facets["provenance"]
-        assert facet.ref == _BILATERAL
+        assert facet.ref == BILATERAL
         assert (facet.data_commons, facet.source) == (plain.data_commons, plain.source)
 
 
 @pytest.mark.parametrize("scenario", ["H1", "H2"])
 def test_a_fresh_bilateral_reading_lists_no_agency_in_its_scope(scenario: str) -> None:
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS[scenario](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS[scenario](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
     scope = part.spec.resolved.scope
     assert scope is not None
-    assert not {member.ref for member in scope.members} & _SPURIOUS
+    assert not {member.ref for member in scope.members} & SPURIOUS
 
 
 def test_a_composite_whose_population_holds_no_row_answers_no_data_with_the_request_s_words(
@@ -695,21 +691,21 @@ def test_a_composite_whose_population_holds_no_row_answers_no_data_with_the_requ
     request's own words, and never the whole table's read of the agency. The coverage the
     decision reads offers the composite only where it serves a year, so the decision is made
     to elect it here, as a coverage snapshot the read disagrees with would."""
-    _offer_the_bilateral_composite(monkeypatch)
-    request = _fresh_request(
+    offer_the_bilateral_composite(monkeypatch)
+    request = fresh_request(
         [("from", "Germany")],
         message="official development assistance from Germany",
         open_role="recipient",
     )
 
     response = offline_resolve(
-        request, graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=_sdmx()
+        request, graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )
 
     assert isinstance(response, Resolution), response
     (part,) = response.parts
     assert isinstance(part, NoDataPart), part
-    assert part.variable_text == _VARIABLE
+    assert part.variable_text == VARIABLE
     assert part.no_data.reason == "no_observations"
 
 
@@ -747,10 +743,10 @@ def test_a_read_within_the_population_that_raises_is_handled_as_any_table_read(
 
     with pytest.raises(type(error)):
         offline_resolve(
-            _SCENARIOS[scenario](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS[scenario](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     assert read_within == [within]
@@ -771,12 +767,12 @@ def test_a_composite_answer_keeps_the_warnings_raised_before_its_read(
 
     monkeypatch.setattr(phase_place_materialise, "_run_materialise_task", raising_first)
 
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
@@ -789,7 +785,7 @@ def test_a_composite_answer_keeps_the_warnings_raised_before_its_read(
     ]
 
 
-def _offer_the_bilateral_composite(monkeypatch: pytest.MonkeyPatch) -> None:
+def offer_the_bilateral_composite(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make the coverage a scope reads offer the bilateral composite whatever years it
     serves, as a snapshot the read disagrees with would."""
     bilateral_option = provider._bilateral_option
@@ -817,17 +813,17 @@ def test_a_composite_answer_keeps_a_denominator_its_words_name_unverified(
     monkeypatch.setattr(phase_answer, "note_denominator_unverified", naming_a_base)
     monkeypatch.setattr(phase_place_materialise, "check_denominator", lambda *_: "unverified")
 
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
     assert (part.spec.definition.identity.facets or {}).get("provenance") == (
-        IdentityBindingValue(ref=_BILATERAL)
+        IdentityBindingValue(ref=BILATERAL)
     )
     assert [w.spec_id for w in part.warnings if w.code == "denominator_unverified"] == [
         part.spec.spec_id
@@ -841,14 +837,14 @@ def test_an_inclusive_answer_counts_the_recipients_of_both_lines(
     recipients of the bilateral and imputed lines together, as its headline and the mint's
     frame do: the table identity it was resolved for reads total ODA alone, which holds no row
     to Kenya."""
-    _patched_coverage(monkeypatch, _IMPUTED_ONLY)
+    patched_coverage(monkeypatch, IMPUTED_ONLY)
 
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS["H2"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(_IMPUTED_ONLY),
+            SCENARIOS["H2"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(IMPUTED_ONLY),
         )
     )
 
@@ -856,7 +852,7 @@ def test_an_inclusive_answer_counts_the_recipients_of_both_lines(
     assert resolved.headline is not None
     assert resolved.headline.role_counts["financingRecipient"] == 2
     assert resolved.scope is not None
-    assert [member.ref for member in resolved.scope.members] == [_ETH, _KEN]
+    assert [member.ref for member in resolved.scope.members] == [ETH, KEN]
     assert [(f.role, f.member_count) for f in resolved.role_axis_facts or ()] == [
         ("destination", 2)
     ]
@@ -866,7 +862,7 @@ def test_an_inclusive_answer_counts_the_recipients_of_both_lines(
 
 
 _RESIDUALS = ("DACAfricaUnallocated", "DACAsiaUnallocated")
-_WITH_RESIDUALS = {**_HELD, **{(_DAC2A_MEMBER, _FRA, residual): 5 for residual in _RESIDUALS}}
+_WITH_RESIDUALS = {**HELD, **{(DAC2A_MEMBER, FRA, residual): 5 for residual in _RESIDUALS}}
 """France's rows beside two regional lines unallocated by country, which the code index
 declares `residual` on DAC2a's recipient side."""
 
@@ -880,16 +876,16 @@ def test_an_answer_counts_its_residual_recipients_apart_from_its_parties(
     defaulted-scope warning names Ethiopia as the one recipient beside the two unallocated
     amounts, and the heading names Ethiopia beside them. The scope lists all three, sorted
     by ref in both answers, as the frame holds them."""
-    _patched_coverage(monkeypatch, _WITH_RESIDUALS)
+    patched_coverage(monkeypatch, _WITH_RESIDUALS)
 
-    part = _resolve_fresh(scenario, held=_WITH_RESIDUALS)
+    part = resolve_fresh(scenario, held=_WITH_RESIDUALS)
 
     resolved = part.spec.resolved
     assert [(f.role, f.member_count, f.residual_count) for f in resolved.role_axis_facts or ()] == [
         ("destination", 3, 2)
     ]
     assert resolved.scope is not None
-    assert [member.ref for member in resolved.scope.members] == sorted((_ETH, *_RESIDUALS))
+    assert [member.ref for member in resolved.scope.members] == sorted((ETH, *_RESIDUALS))
     (defaulted,) = [w.message for w in part.warnings if w.code == "role_scope_defaulted"]
     assert "covers the one recipient and 2 unallocated amounts with data" in defaulted
     assert resolved.rendered_sentence is not None
@@ -902,20 +898,20 @@ def test_an_inclusive_answer_lists_the_parties_its_role_axis_fact_counts(
     """Where a component's series reach a total on the open axis, here `DACAllRecipients`,
     an inclusive answer's scope lists the recipients its role axis fact counts, so the total
     the count leaves out is no member either."""
-    _patched_coverage(monkeypatch, _IMPUTED_ONLY)
+    patched_coverage(monkeypatch, IMPUTED_ONLY)
     served_parties = scope_composite._served_parties
 
     def reaching_a_total(served: Any, coverage: Any) -> Any:
         held = served_parties(served, coverage)
-        return {**held, "recipient": held["recipient"] | {_ALL_RECIPIENTS}}
+        return {**held, "recipient": held["recipient"] | {ALL_RECIPIENTS}}
 
     monkeypatch.setattr(scope_composite, "_served_parties", reaching_a_total)
 
-    part = _resolve_fresh("H2", held=_IMPUTED_ONLY)
+    part = resolve_fresh("H2", held=IMPUTED_ONLY)
 
     resolved = part.spec.resolved
     assert resolved.scope is not None
-    assert [member.ref for member in resolved.scope.members] == [_ETH, _KEN]
+    assert [member.ref for member in resolved.scope.members] == [ETH, KEN]
     assert [(f.role, f.member_count) for f in resolved.role_axis_facts or ()] == [
         ("destination", 2)
     ]
@@ -931,7 +927,7 @@ def test_a_component_counts_the_places_every_role_key_binds(
     """A component's years count the series under the places its entities bind whatever
     key names the role (`role_key_axis`), as its destinations are bound: Germany's ODA to
     Ethiopia holds no series, however the identity spells its roles."""
-    identity = _identity(_DAC2A).model_dump(mode="json", exclude_none=True)
+    identity = base_identity(DAC2A).model_dump(mode="json", exclude_none=True)
     del identity["facets"]
     del identity["open_roles"]
     facts = ScopeFacts(index=get_index(), coverage=FakeCoverageService(_coverage).snapshot())
@@ -941,8 +937,8 @@ def test_a_component_counts_the_places_every_role_key_binds(
             scope_composite.component_years({**identity, "entities": entities}, facts=facts).counts
         )
 
-    named = years({"origin": [_DEU], "destination": [_ETH]})
-    assert named == years({origin: [_DEU], destination: [_ETH]})
+    named = years({"origin": [DEU], "destination": [ETH]})
+    assert named == years({origin: [DEU], destination: [ETH]})
     assert not any(named.values())
 
 
@@ -952,7 +948,7 @@ def test_an_inclusive_answer_whose_component_parties_cannot_be_listed_says_so(
     """Where the snapshot cannot list the parties of a component serving a year, an
     inclusive answer keeps the open axes of its table read, which count the bilateral line's
     recipients alone, and logs a WARNING naming the composite and the component."""
-    _patched_coverage(monkeypatch, _IMPUTED_ONLY)
+    patched_coverage(monkeypatch, IMPUTED_ONLY)
     lists_parties = scope_composite._lists_parties
 
     def unsettled(item: scope_composite.ServedComponent, coverage: CoverageIndex) -> bool:
@@ -961,10 +957,10 @@ def test_an_inclusive_answer_whose_component_parties_cannot_be_listed_says_so(
     monkeypatch.setattr(scope_composite, "_lists_parties", unsettled)
 
     with caplog.at_level(logging.WARNING, logger=scope_composite.__name__):
-        part = _resolve_fresh("H2", held=_IMPUTED_ONLY)
+        part = resolve_fresh("H2", held=IMPUTED_ONLY)
 
     scope = part.spec.resolved.scope
-    assert scope is not None and [member.ref for member in scope.members] == [_ETH]
+    assert scope is not None and [member.ref for member in scope.members] == [ETH]
     (record,) = [r for r in caplog.records if r.name == scope_composite.__name__]
     assert (record.levelno, record.args[0]) == (logging.WARNING, DAC2A_INCLUSIVE)
 
@@ -974,14 +970,14 @@ def test_an_inclusive_answer_whose_component_parties_cannot_be_listed_says_so(
     [
         pytest.param(
             "D2",
-            _AT_TOTAL,
+            AT_TOTAL,
             {
                 "measure_basis": "measure_basis:gross",
                 "provider": "provider:bilateral",
             },
             id="D2",
         ),
-        pytest.param("D2-ranking", _AT_TOTAL_NET, {}, id="D2-ranking"),
+        pytest.param("D2-ranking", AT_TOTAL_NET, {}, id="D2-ranking"),
     ],
 )
 def test_a_fresh_answer_naming_no_destination_states_the_scope_of_its_own_identity(
@@ -995,15 +991,15 @@ def test_a_fresh_answer_naming_no_destination_states_the_scope_of_its_own_identi
     answer and its scope's base name no destination, and France's part keeps its provider
     switch to total ODA, contributions included. The one read names the population's
     total, `DACDevelopingCountries`, and the composite identity names none."""
-    _patched_coverage(monkeypatch, held)
-    recorded = _table_reads(monkeypatch)
+    patched_coverage(monkeypatch, held)
+    recorded = table_reads(monkeypatch)
 
-    part = _resolve_fresh(scenario, held=held)
+    part = resolve_fresh(scenario, held=held)
 
-    assert recorded == [_TableRead("answer", False, (_DEVELOPING,))]
+    assert recorded == [TableRead("answer", False, (DEVELOPING,))]
     identity = part.spec.definition.identity
     assert "destination" not in identity.entities
-    assert (identity.facets or {}).get("provenance") == IdentityBindingValue(ref=_BILATERAL)
+    assert (identity.facets or {}).get("provenance") == IdentityBindingValue(ref=BILATERAL)
     choices = part.spec.resolved.scope_choices
     assert choices is not None
     assert "destination" not in choices.base.identity.entities
@@ -1020,19 +1016,19 @@ def test_a_fresh_answer_naming_no_destination_states_the_scope_of_its_own_identi
 def test_a_fresh_bilateral_answer_s_component_carries_the_bound_population() -> None:
     """The compiled scope's component identity is the one the mint reads: its destination
     bound to the population's members, the list a client posting the component reads."""
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
     choices = part.spec.resolved.scope_choices
     assert choices is not None and choices.compiled.components is not None
     (component,) = choices.compiled.components
-    population = destination_population(get_index(), _DAC2A)
+    population = destination_population(get_index(), DAC2A)
     assert component.identity.entities["destination"] == list(population.members)
     assert not component.identity.open_roles
 
@@ -1042,25 +1038,25 @@ def test_a_fresh_bilateral_answer_s_component_carries_the_bound_population() -> 
 _UNCLASSIFIED = "DACRecipientOnNoSide"
 
 
-def _withheld(part: DefinitePart) -> list[tuple[str | None, dict[str, Any] | None]]:
+def withheld_readings(part: DefinitePart) -> list[tuple[str | None, dict[str, Any] | None]]:
     """The spec_id and params of each `bilateral_reading_unavailable` warning `part` holds."""
     return [
         (w.spec_id, w.params) for w in part.warnings if w.code == "bilateral_reading_unavailable"
     ]
 
 
-def _years_short(monkeypatch: pytest.MonkeyPatch) -> None:
+def years_short(monkeypatch: pytest.MonkeyPatch) -> None:
     """Coverage where the bilateral destinations hold every donor's rows in 2019 and 2020
     alone, while the agency's rows run to 2021, so the composite covers fewer years than the
     table."""
     patch_coverage(
         monkeypatch,
         [
-            (sv, "dac2a", donor, recipient, [2019, 2020] if recipient == _ETH else list(_YEARS))
-            for (sv, donor, recipient) in _HELD
+            (sv, "dac2a", donor, recipient, [2019, 2020] if recipient == ETH else list(YEARS))
+            for (sv, donor, recipient) in HELD
         ],
-        role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), _NAMES),
-        facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
+        role_names=dict.fromkeys((DAC2A_MEMBER, DAC2A_ATTRIBUTED), NAMES),
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")},
     )
 
 
@@ -1072,8 +1068,8 @@ def _composite_refuses(pointer: str) -> Callable[[pytest.MonkeyPatch], None]:
         served_components = provider.served_components
 
         def refusing(document: dict[str, Any], *, facts: Any) -> Any:
-            if document.get("facets", {}).get("provenance", {}).get("ref") == _BILATERAL:
-                raise CompositeNotServable("refused", ref=_BILATERAL, pointer=pointer)
+            if document.get("facets", {}).get("provenance", {}).get("ref") == BILATERAL:
+                raise CompositeNotServable("refused", ref=BILATERAL, pointer=pointer)
             return served_components(document, facts=facts)
 
         monkeypatch.setattr(provider, "served_components", refusing)
@@ -1094,13 +1090,13 @@ def _decision_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     ("drift", "params"),
     [
         pytest.param(
-            lambda monkeypatch: _patched_coverage(
-                monkeypatch, {**_HELD, (_DAC2A_MEMBER, _OFFICIAL, _UNCLASSIFIED): 50}
+            lambda monkeypatch: patched_coverage(
+                monkeypatch, {**HELD, (DAC2A_MEMBER, _OFFICIAL, _UNCLASSIFIED): 50}
             ),
             {"why": "destination_unclassified"},
             id="population-unavailable",
         ),
-        pytest.param(_years_short, {"why": "option_not_covered"}, id="years-not-covered"),
+        pytest.param(years_short, {"why": "option_not_covered"}, id="years-not-covered"),
         pytest.param(
             _composite_refuses("/slots/0"),
             {"why": "slot_not_served", "slot": "dac2aAidType"},
@@ -1127,17 +1123,17 @@ def test_a_ranking_over_every_donor_says_when_it_cannot_read_bilateral_destinati
     slot's property for a slot it cannot serve."""
     drift(monkeypatch)
 
-    part = _part(
+    part = definite_part(
         offline_resolve(
-            _SCENARIOS["H6"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H6"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
     assert (part.spec.definition.identity.facets or {}).get("provenance") is None
-    assert _withheld(part) == [(part.spec.spec_id, params)]
+    assert withheld_readings(part) == [(part.spec.spec_id, params)]
 
 
 def test_a_part_with_a_provider_axis_states_an_unavailable_population_on_its_scope(
@@ -1146,22 +1142,22 @@ def test_a_part_with_a_provider_axis_states_an_unavailable_population_on_its_sco
     """A donor's part has a provider axis, whose bilateral option already says why it is not
     offered, so it carries no `bilateral_reading_unavailable` warning; a ranking over every
     donor that reads the composite carries none either."""
-    every_donor = _part(
+    every_donor = definite_part(
         offline_resolve(
-            _SCENARIOS["H6"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H6"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
-    _patched_coverage(monkeypatch, {**_HELD, (_DAC2A_MEMBER, _FRA, _UNCLASSIFIED): 50})
+    patched_coverage(monkeypatch, {**HELD, (DAC2A_MEMBER, FRA, _UNCLASSIFIED): 50})
 
-    donor = _part(
+    donor = definite_part(
         offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     )
 
@@ -1170,23 +1166,22 @@ def test_a_part_with_a_provider_axis_states_an_unavailable_population_on_its_sco
     (provider_choice,) = (c for c in choices.choices if c.axis == "provider")
     bilateral = next(o for o in provider_choice.options if o.option_id == "provider:bilateral")
     assert bilateral.availability.detail == {"why": "destination_unclassified"}
-    assert (_withheld(donor), _withheld(every_donor)) == ([], [])
+    assert (withheld_readings(donor), withheld_readings(every_donor)) == ([], [])
 
 
-_TOTAL_YEARS = tuple(range(2017, 2022))
+TOTAL_YEARS = tuple(range(2017, 2022))
 # What each series holds when the bilateral destinations' rows end a year before the rows
 # of the total spanning both sides, and the agency's, so the composite lacks the table's
 # newest year.
-_COMPOSITE_BEHIND = {key: _TOTAL_YEARS[:-1] if key[2] == _ETH else _TOTAL_YEARS for key in _HELD}
+COMPOSITE_BEHIND = {key: TOTAL_YEARS[:-1] if key[2] == ETH else TOTAL_YEARS for key in HELD}
 # The reverse. The total spanning both sides ends a year before the destinations, so the
 # composite holds every year the table's newest five do.
-_COMPOSITE_AHEAD = {
-    key: _TOTAL_YEARS[:-1] if key[2] in (_AGENCY, _ALL_RECIPIENTS) else _TOTAL_YEARS
-    for key in _HELD
+COMPOSITE_AHEAD = {
+    key: TOTAL_YEARS[:-1] if key[2] in (AGENCY, ALL_RECIPIENTS) else TOTAL_YEARS for key in HELD
 }
 
 
-def _ragged(
+def ragged(
     monkeypatch: pytest.MonkeyPatch, years: dict[tuple[str, str, str], tuple[int, ...]]
 ) -> FakeSdmxClient:
     """Coverage and an SDMX double where each series holds the years `years` gives it."""
@@ -1196,8 +1191,8 @@ def _ragged(
             (sv, "dac2a", donor, recipient, list(span))
             for (sv, donor, recipient), span in years.items()
         ],
-        role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), _NAMES),
-        facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
+        role_names=dict.fromkeys((DAC2A_MEMBER, DAC2A_ATTRIBUTED), NAMES),
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")},
     )
     observations: dict[str, dict] = {}
     for (sv, donor, recipient), span in years.items():
@@ -1206,8 +1201,8 @@ def _ragged(
             latest_date=str(span[-1]),
             obs_count=len(span),
             dates=tuple(str(y) for y in span),
-            values=(float(_HELD[sv, donor, recipient]),) * len(span),
-            provenance_id=_DAC2A,
+            values=(float(HELD[sv, donor, recipient]),) * len(span),
+            provenance_id=DAC2A,
             unit="USD",
             facet_id="dac2a",
         )
@@ -1216,12 +1211,12 @@ def _ragged(
     return FakeSdmxClient(observations=observations, availability={})
 
 
-def _trailing(scenario: str) -> ResolveRequest:
-    (part,) = _SCENARIOS[scenario]().input.parts
+def trailing(scenario: str) -> ResolveRequest:
+    (part,) = SCENARIOS[scenario]().input.parts
     return ResolveRequest(
         input=ParsedInput(
             parts=[part.model_copy(update={"time_text": "the last five years"})],
-            user_message=_SCENARIOS[scenario]().input.user_message,
+            user_message=SCENARIOS[scenario]().input.user_message,
         )
     )
 
@@ -1230,8 +1225,8 @@ def _trailing(scenario: str) -> ResolveRequest:
     ("years", "composite"),
     [
         # The settled range ends in 2021, a year the bilateral destinations lack.
-        pytest.param(_COMPOSITE_BEHIND, False, id="composite-behind"),
-        pytest.param(_COMPOSITE_AHEAD, True, id="composite-ahead"),
+        pytest.param(COMPOSITE_BEHIND, False, id="composite-behind"),
+        pytest.param(COMPOSITE_AHEAD, True, id="composite-ahead"),
     ],
 )
 @pytest.mark.parametrize("scenario", ["H1", "H6"])
@@ -1245,32 +1240,32 @@ def test_a_trailing_request_reads_the_reading_its_settled_range_allows(
     the table holds, and the answer names the bilateral composite exactly when the
     composite holds every year of that range; otherwise it states
     `bilateral_reading_unavailable`. A resubmit of its definition answers the same."""
-    sdmx = _ragged(monkeypatch, years)
+    sdmx = ragged(monkeypatch, years)
 
-    fresh = _part(
+    fresh = definite_part(
         offline_resolve(
-            _trailing(scenario),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
+            trailing(scenario),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
             sdmx=sdmx,
         )
     )
-    again = _part(
+    again = definite_part(
         offline_resolve(
-            _resubmit(fresh.spec.definition.identity),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
+            resubmit_request(fresh.spec.definition.identity),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
             sdmx=sdmx,
         )
     )
 
     pin = (fresh.spec.definition.identity.facets or {}).get("provenance")
-    assert (pin == IdentityBindingValue(ref=_BILATERAL)) == composite
+    assert (pin == IdentityBindingValue(ref=BILATERAL)) == composite
     choices = fresh.spec.resolved.scope_choices
     assert choices is not None
     if scenario == "H6":
         # A ranking over every donor has no provider axis to state the reason on.
-        assert [params for _spec_id, params in _withheld(fresh)] == (
+        assert [params for _spec_id, params in withheld_readings(fresh)] == (
             [] if composite else [{"why": "option_not_covered"}]
         )
     else:
@@ -1281,7 +1276,7 @@ def test_a_trailing_request_reads_the_reading_its_settled_range_allows(
     # raise, is left out.
     words = frozenset({"date_coverage_partial"})
     assert again.spec.spec_id == fresh.spec.spec_id
-    assert _answer(again.spec, again, words=words) == _answer(fresh.spec, fresh, words=words)
+    assert answer(again.spec, again, words=words) == answer(fresh.spec, fresh, words=words)
 
 
 # A row of the read-count test: given the test's monkeypatch, the reads its answer needs
@@ -1295,11 +1290,11 @@ def _answered(request_of: Callable[[], ResolveRequest]) -> _AnswerOf:
 
     def prepare(_monkeypatch: pytest.MonkeyPatch) -> Callable[[FakeSdmxClient], Spec]:
         def answer(sdmx: FakeSdmxClient) -> Spec:
-            return _part(
+            return definite_part(
                 offline_resolve(
                     request_of(),
-                    graph=_graph_with_parties(),
-                    llm=_ScriptedLLM(_VARIABLE),
+                    graph=graph_with_parties(),
+                    llm=ScriptedLLM(VARIABLE),
                     sdmx=sdmx,
                 )
             ).spec
@@ -1317,7 +1312,7 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch) -> Callable[[FakeSdmxClient],
     monkeypatch.setattr(role_resolve, "graph_confirm_resolve", lambda **_kwargs: answered[0])
 
     def suggest(sdmx: FakeSdmxClient) -> Spec:
-        state = _ended_state(monkeypatch, "H1", sdmx=sdmx)
+        state = ended_state(monkeypatch, "H1", sdmx=sdmx)
         answered.append(state.mat_result)
         level = (
             state.shape_draft,
@@ -1338,42 +1333,42 @@ def _nearest_real(monkeypatch: pytest.MonkeyPatch) -> Callable[[FakeSdmxClient],
     [
         *(
             pytest.param(
-                _answered(_SCENARIOS[scenario]), None, source, [("answer", True)], id=scenario
+                _answered(SCENARIOS[scenario]), None, source, [("answer", True)], id=scenario
             )
             for scenario, source in (
-                ("H1", _BILATERAL),
-                ("H6", _BILATERAL),
+                ("H1", BILATERAL),
+                ("H6", BILATERAL),
             )
         ),
         # A default request resolves the imputed component once, with no preview.
         pytest.param(
-            _answered(_SCENARIOS["H2"]),
+            _answered(SCENARIOS["H2"]),
             None,
             DAC2A_INCLUSIVE,
             [("answer", True), ("resubmit", True)],
             id="H2",
         ),
         pytest.param(
-            _answered(lambda: _trailing("H1")),
-            _COMPOSITE_AHEAD,
-            _BILATERAL,
+            _answered(lambda: trailing("H1")),
+            COMPOSITE_AHEAD,
+            BILATERAL,
             [("answer", True)],
             id="trailing",
         ),
         pytest.param(
-            _answered(lambda: _resubmit(_identity(_BILATERAL))),
+            _answered(lambda: resubmit_request(base_identity(BILATERAL))),
             None,
-            _BILATERAL,
+            BILATERAL,
             [("resubmit", True)],
             id="resubmit",
         ),
         # The plain table answer, the control, makes one read of the whole table.
-        pytest.param(_answered(_SCENARIOS["H5"]), None, None, [("answer", False)], id="H5"),
+        pytest.param(_answered(SCENARIOS["H5"]), None, None, [("answer", False)], id="H5"),
         # A suggestion beside the answer reads its relaxed query once, within the population.
         pytest.param(
             _nearest_real,
             None,
-            _BILATERAL,
+            BILATERAL,
             [("answer", True), ("nearest-real", True)],
             id="nearest-real",
         ),
@@ -1390,15 +1385,15 @@ def test_a_part_settling_on_a_population_composite_reads_its_table_once_within_i
     the population, fresh or resubmitted, as the plain table answer reads its table once
     whole. A nearest-real suggestion settling on the composite reads its own query once,
     within the population, beside the answer's read."""
-    sdmx = _sdmx() if years is None else _ragged(monkeypatch, years)
+    sdmx = fake_sdmx() if years is None else ragged(monkeypatch, years)
     answer = answer_of(monkeypatch)
-    recorded = _table_reads(monkeypatch)
+    recorded = table_reads(monkeypatch)
 
     spec = answer(sdmx)
 
     pin = (spec.definition.identity.facets or {}).get("provenance")
     assert (pin.ref if isinstance(pin, IdentityBindingValue) else None) == source
-    assert _counted(recorded) == reads
+    assert counted(recorded) == reads
 
 
 def test_a_donor_with_no_total_oda_rows_answers_no_observations(
@@ -1408,14 +1403,14 @@ def test_a_donor_with_no_total_oda_rows_answers_no_observations(
     no_data with `no_observations`, as the table read alone would, where the composite's
     population read has no row to hold either. The fixture offers no sibling reading, so
     `_reelect_zero_observation_sibling` has nothing to elect."""
-    held = {key: value for key, value in _HELD.items() if key[1] != _FRA}
-    held[_DAC2A_ATTRIBUTED, _FRA, _ETH] = 7
-    _patched_coverage(monkeypatch, held)
+    held = {key: value for key, value in HELD.items() if key[1] != FRA}
+    held[DAC2A_ATTRIBUTED, FRA, ETH] = 7
+    patched_coverage(monkeypatch, held)
     response = offline_resolve(
-        _SCENARIOS["H1"](),
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(held),
+        SCENARIOS["H1"](),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(held),
     )
 
     assert isinstance(response, Resolution), response
@@ -1425,21 +1420,21 @@ def test_a_donor_with_no_total_oda_rows_answers_no_observations(
 
 
 # The bilateral line from France at the developing countries' total, beside `_AT_TOTAL`.
-_AT_DEVELOPING = {**_AT_TOTAL, (_DAC2A_ATTRIBUTED, _FRA, _DEVELOPING): 9}
+_AT_DEVELOPING = {**AT_TOTAL, (DAC2A_ATTRIBUTED, FRA, DEVELOPING): 9}
 
 
 def _france_answer(recipient: str | None) -> DefinitePart:
     """The fresh answer for ODA from France, to `recipient` or to no recipient named."""
-    entities = [_FRANCE, *([("to", recipient)] if recipient else [])]
+    entities = [FRANCE, *([("to", recipient)] if recipient else [])]
     message = "official development assistance from France" + (
         f" to {recipient}" if recipient else ""
     )
-    return _part(
+    return definite_part(
         offline_resolve(
-            _fresh_request(entities, message=message, open_role=None),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(_AT_DEVELOPING),
+            fresh_request(entities, message=message, open_role=None),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(_AT_DEVELOPING),
         )
     )
 
@@ -1457,22 +1452,22 @@ def _under_total_oda(
         provenance="explicit",
         origin=ChoiceOrigin(choice_id=f"{part.spec.spec_id}:provider"),
     )
-    return _part(
+    return definite_part(
         offline_resolve(
             ResolveRequest(
                 input=DatasetResubmitInput(
                     entries=[
                         ResubmitIdentityEntry(
-                            variable_text=_VARIABLE,
+                            variable_text=VARIABLE,
                             identity=choices.base.identity,
                             scope_entries=[switch],
                         )
                     ]
                 )
             ),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(held),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(held),
         )
     )
 
@@ -1486,16 +1481,16 @@ def test_developing_countries_keep_their_recipient_through_the_bilateral_composi
     its scope offers no switch to total ODA (`destination_bilateral`) and a resubmit asking
     for one refuses, where France's ODA to no recipient named switches to total ODA to all
     recipients, the published total of both sides."""
-    _patched_coverage(monkeypatch, _AT_DEVELOPING)
+    patched_coverage(monkeypatch, _AT_DEVELOPING)
 
     named = _france_answer("developing countries")
     unnamed = _france_answer(None)
 
     choices = named.spec.resolved.scope_choices
     assert choices is not None
-    assert named.spec.definition.identity.entities["destination"] == [_DEVELOPING]
-    assert choices.base.identity.entities["destination"] == [_DEVELOPING]
-    assert _resolve_resubmit(named.spec.definition.identity, held=_AT_DEVELOPING).spec.spec_id == (
+    assert named.spec.definition.identity.entities["destination"] == [DEVELOPING]
+    assert choices.base.identity.entities["destination"] == [DEVELOPING]
+    assert resolve_resubmit(named.spec.definition.identity, held=_AT_DEVELOPING).spec.spec_id == (
         named.spec.spec_id
     )
     (total,) = [
@@ -1511,10 +1506,10 @@ def test_developing_countries_keep_their_recipient_through_the_bilateral_composi
     with pytest.raises(EngineInputError) as refused:
         _under_total_oda(named)
     assert refused.value.code == "requested_option_unavailable"
-    at_all = {**_AT_DEVELOPING, (_DAC2A_MEMBER, _FRA, _ALL_RECIPIENTS): 500}
-    _patched_coverage(monkeypatch, at_all)
+    at_all = {**_AT_DEVELOPING, (DAC2A_MEMBER, FRA, ALL_RECIPIENTS): 500}
+    patched_coverage(monkeypatch, at_all)
     switched = _under_total_oda(unnamed, at_all).spec.definition.identity
-    assert switched.entities["destination"] == [_ALL_RECIPIENTS]
+    assert switched.entities["destination"] == [ALL_RECIPIENTS]
     assert not switched.open_roles
     assert (switched.facets or {}).get("provenance") is None
 
@@ -1524,13 +1519,13 @@ def _whole_of(part: DefinitePart, held: dict[tuple[str, str, str], int]) -> Defi
     read over `held`."""
     choices = part.spec.resolved.scope_choices
     assert choices is not None
-    return _part(
+    return definite_part(
         offline_resolve(
             ResolveRequest(
                 input=DatasetResubmitInput(
                     entries=[
                         ResubmitIdentityEntry(
-                            variable_text=_VARIABLE,
+                            variable_text=VARIABLE,
                             identity=choices.base.identity,
                             scope_entries=choices.entries,
                             whole=WholeRequest(axis="provider"),
@@ -1538,9 +1533,9 @@ def _whole_of(part: DefinitePart, held: dict[tuple[str, str, str], int]) -> Defi
                     ]
                 )
             ),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(held),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(held),
         )
     )
 
@@ -1556,40 +1551,40 @@ def test_france_s_provider_whole_is_total_oda_to_all_recipients(
     whole's scope base and entries posted again without `whole` answer the same Spec. Compile
     judges the switch to total ODA on the identity the recipient edit produces, so the pair
     holds on the composite where the switch alone is refused."""
-    _patched_coverage(monkeypatch, _AT_DEVELOPING)
+    patched_coverage(monkeypatch, _AT_DEVELOPING)
     part = _france_answer(recipient)
-    at_all = {**_AT_DEVELOPING, (_DAC2A_MEMBER, _FRA, _ALL_RECIPIENTS): 500}
-    _patched_coverage(monkeypatch, at_all)
+    at_all = {**_AT_DEVELOPING, (DAC2A_MEMBER, FRA, ALL_RECIPIENTS): 500}
+    patched_coverage(monkeypatch, at_all)
 
     whole = _whole_of(part, at_all)
 
     identity = whole.spec.definition.identity
-    assert identity.entities["destination"] == [_ALL_RECIPIENTS]
+    assert identity.entities["destination"] == [ALL_RECIPIENTS]
     assert not identity.open_roles
     assert (identity.facets or {}).get("provenance") is None
     scope = whole.spec.resolved.scope_choices
     assert scope is not None and scope.derived is not None
     assert (scope.derived.whole.option_id, scope.derived.rebind) == (
         "provider:contributions",
-        f"recipient:{_ALL_RECIPIENTS}",
+        f"recipient:{ALL_RECIPIENTS}",
     )
     assert scope.derived.part.spec_id == part.spec.spec_id
-    again = _part(
+    again = definite_part(
         offline_resolve(
             ResolveRequest(
                 input=DatasetResubmitInput(
                     entries=[
                         ResubmitIdentityEntry(
-                            variable_text=_VARIABLE,
+                            variable_text=VARIABLE,
                             identity=scope.base.identity,
                             scope_entries=scope.entries,
                         )
                     ]
                 )
             ),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(at_all),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(at_all),
         )
     )
     assert again.spec.spec_id == whole.spec.spec_id
@@ -1601,8 +1596,8 @@ def test_a_plain_switch_to_total_oda_on_the_developing_countries_composite_still
     """With no recipient edit beside it, the switch to total ODA on France's bilateral ODA to
     developing countries is judged on the composite naming them, where total ODA holds no
     core contribution, and refuses at the entry as before."""
-    at_all = {**_AT_DEVELOPING, (_DAC2A_MEMBER, _FRA, _ALL_RECIPIENTS): 500}
-    _patched_coverage(monkeypatch, at_all)
+    at_all = {**_AT_DEVELOPING, (DAC2A_MEMBER, FRA, ALL_RECIPIENTS): 500}
+    patched_coverage(monkeypatch, at_all)
     named = _france_answer("developing countries")
 
     with pytest.raises(EngineInputError) as refused:

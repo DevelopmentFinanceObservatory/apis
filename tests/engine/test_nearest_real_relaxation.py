@@ -1020,8 +1020,8 @@ def _walked_shape() -> ShapeDraft:
 
 
 def _walk_graph(
-    graph_class: type[fixture_world._MaterialiseGraph] = fixture_world._MaterialiseGraph,
-) -> fixture_world._MaterialiseGraph:
+    graph_class: type[fixture_world.MaterialiseGraph] = fixture_world.MaterialiseGraph,
+) -> fixture_world.MaterialiseGraph:
     """The member graph the walk reads, through `graph_class`: the three members of the
     measured property."""
     members = {
@@ -1091,7 +1091,7 @@ def test_each_relaxation_answers_with_the_family_its_own_walk_settles(monkeypatc
     assert _suggest_over_walked_shape(None)[0] == []
 
     fixture_world.carry_logical_clock(monkeypatch)
-    with fixture_world._recorded() as recorder:
+    with fixture_world.recorded() as recorder:
         suggestions, _warnings, _reads, _presence = _suggest_over_walked_shape(
             RoleClassWalks(_walk_graph())
         )
@@ -1231,8 +1231,8 @@ def _recipient_place():
 @pytest.mark.parametrize(
     ("graph_class", "unverified"),
     [
-        pytest.param(fixture_world._MaterialiseGraph, False, id="the_walk_settles"),
-        pytest.param(fixture_world._UnwalkableGraph, True, id="the_walk_settles_nothing"),
+        pytest.param(fixture_world.MaterialiseGraph, False, id="the_walk_settles"),
+        pytest.param(fixture_world.UnwalkableGraph, True, id="the_walk_settles_nothing"),
     ],
 )
 def test_a_suggestion_whose_walk_settles_nothing_warns_membership_unverified(
@@ -1282,7 +1282,7 @@ def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_k
     fixture_world.carry_logical_clock(monkeypatch)
 
     def suggest(with_data: tuple[str, ...]):
-        with fixture_world._recorded() as recorder:
+        with fixture_world.recorded() as recorder:
             found = _suggest_nearest_real(
                 scope_selection=ScopeState(),
                 operations=(),

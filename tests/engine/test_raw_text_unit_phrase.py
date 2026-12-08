@@ -25,9 +25,9 @@ from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_un
 from search.models import RawTextInput
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_raw_text_handle_close_order import (
-    _fake_combined_regions,
-    _params,
-    _stub_region,
+    fake_combined_regions,
+    params,
+    stub_region,
 )
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 from tests.fixtures.keys import fixture_key
@@ -154,13 +154,13 @@ async def _legs_unit_texts(
                 kwargs["dropped_qualifier_phrases"],
             )
         )
-        return _stub_region(variable)
+        return stub_region(variable)
 
     graph = FakeGraph()
     with (
         patch("search.engine.entry.raw_text.extract", _extract),
         patch("search.engine.fanout.resolve_variable", _resolve_variable),
-        patch("search.engine.entry.raw_text._stream_combined_regions", _fake_combined_regions([])),
+        patch("search.engine.entry.raw_text._stream_combined_regions", fake_combined_regions([])),
     ):
         async with scoped_concurrency():
             async for _ in raw_text.handle(
@@ -173,7 +173,7 @@ async def _legs_unit_texts(
                 materialise_graph=None,
                 materialise_sdmx=None,
                 start_ms=0,
-                params=_params(),
+                params=params(),
             ):
                 pass
     return sorted(legs)

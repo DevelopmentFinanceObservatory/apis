@@ -28,9 +28,9 @@ from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import sdmx_double
 from tests.engine.test_observations_candidates_fanout import (
-    _LONE_SURVIVOR_MATCHED_UNIT_OBS,
-    _UNIT_CAND_QUERY,
-    _run_candidate_unit,
+    LONE_SURVIVOR_MATCHED_UNIT_OBS,
+    UNIT_CAND_QUERY,
+    run_candidate_unit,
 )
 from tests.fixtures import FakeGraph
 
@@ -169,7 +169,7 @@ class _PassEnded(Exception):
     """Ends the pass once the test body has run in place of `resolve_candidates`."""
 
 
-def _resolve_candidates_in_pass(
+def resolve_candidates_in_pass(
     monkeypatch: pytest.MonkeyPatch, body: Callable[[ResolveState], Awaitable[None]]
 ) -> None:
     """Runs the lone-survivor bound-unit candidate fixture, set to stream its preview, and
@@ -188,7 +188,7 @@ def _resolve_candidates_in_pass(
     )
     monkeypatch.setattr(region_pipeline, "_PHASES", patched_phases)
     with pytest.raises(_PassEnded):
-        _run_candidate_unit(obs=_LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars")
+        run_candidate_unit(obs=LONE_SURVIVOR_MATCHED_UNIT_OBS, unit_text="US dollars")
 
 
 def test_resolve_candidates_forwards_rate_cache_to_build_observations(monkeypatch):
@@ -204,13 +204,13 @@ def test_resolve_candidates_forwards_rate_cache_to_build_observations(monkeypatc
 
     async def _body(state: ResolveState) -> None:
         assert state.bound_unit_outcome is not None, (
-            f"{_UNIT_CAND_QUERY!r} with unit_text='US dollars' must bind a unit "
+            f"{UNIT_CAND_QUERY!r} with unit_text='US dollars' must bind a unit "
             "outcome to reach the streamed preview this test targets"
         )
         async with scoped_concurrency():
             await resolve_candidates(state, rate_cache=sentinel)
 
-    _resolve_candidates_in_pass(monkeypatch, _body)
+    resolve_candidates_in_pass(monkeypatch, _body)
 
     assert captured, "the survivor's preview never called _build_observations"
     assert all(c is sentinel for c in captured)
@@ -233,7 +233,7 @@ def test_resolve_candidates_omits_rate_cache_by_default(monkeypatch):
         with pytest.raises(MaterialisationUsageError):
             await resolve_candidates(state)
 
-    _resolve_candidates_in_pass(monkeypatch, _body)
+    resolve_candidates_in_pass(monkeypatch, _body)
 
     assert captured, "the survivor's preview never called _build_observations"
     assert all(c is None for c in captured)

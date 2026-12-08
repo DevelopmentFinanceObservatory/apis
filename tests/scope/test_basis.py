@@ -105,8 +105,8 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
     build_materialise_double,
+    csv_header,
     offline_resolve,
 )
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
@@ -1272,7 +1272,7 @@ def _materialise(
     def no_rows(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            text=_csv_header(["financingProvider"]),
+            text=csv_header(["financingProvider"]),
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
 

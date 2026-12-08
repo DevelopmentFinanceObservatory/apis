@@ -15,20 +15,20 @@ from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationResult
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _BARE_C,
-    _BOUND_FACETS,
-    _CSV_HEADER,
-    _ENTITY,
-    _OTHER_ENTITY,
-    _ROLE,
-    _SHARED_FACET,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _STAT_VAR_C,
-    _request,
-    _sdmx_client_for,
+    BARE_A,
+    BARE_B,
+    BARE_C,
+    BOUND_FACETS,
+    CSV_HEADER,
+    ENTITY,
+    OTHER_ENTITY,
+    ROLE,
+    SHARED_FACET,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    STAT_VAR_C,
+    group_request,
+    sdmx_client_for,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
@@ -40,10 +40,10 @@ _BARE_D = "Stat_D"
 # `(entity, year)` pair -- the duplicated pivot key this test exercises --
 # while C and D each carry a distinct pair of their own.
 _MEMBERS = (
-    (_BARE_A, _STAT_VAR_A, _ENTITY, "2015"),
-    (_BARE_B, _STAT_VAR_B, _ENTITY, "2015"),
-    (_BARE_C, _STAT_VAR_C, _OTHER_ENTITY, "2016"),
-    (_BARE_D, _STAT_VAR_D, _OTHER_ENTITY, "2017"),
+    (BARE_A, STAT_VAR_A, ENTITY, "2015"),
+    (BARE_B, STAT_VAR_B, ENTITY, "2015"),
+    (BARE_C, STAT_VAR_C, OTHER_ENTITY, "2016"),
+    (_BARE_D, _STAT_VAR_D, OTHER_ENTITY, "2017"),
 )
 
 
@@ -56,14 +56,14 @@ def _row(*, bare_stat_var: str, entity: str, year: str, value: str) -> str:
 
 def _bodies() -> dict[str, str]:
     return {
-        bare: _CSV_HEADER + _row(bare_stat_var=bare, entity=entity, year=year, value="100")
+        bare: CSV_HEADER + _row(bare_stat_var=bare, entity=entity, year=year, value="100")
         for bare, _stat_var, entity, year in _MEMBERS
     }
 
 
 def _coverage() -> CoverageIndex:
     """Builds coverage for members spread across `_ENTITY` and `_OTHER_ENTITY`."""
-    role_names = {bare: RoleNames(donor="donor", recipient=_ROLE) for bare, *_rest in _MEMBERS}
+    role_names = {bare: RoleNames(donor="donor", recipient=ROLE) for bare, *_rest in _MEMBERS}
     facet_metadata = {
         "facet1": FacetMetadata(provenance_id="PROV1", measurement_method="METH1", unit="UNIT1")
     }
@@ -83,11 +83,11 @@ def _run(monkeypatch, *, target_rows: int | None) -> tuple[MaterialisationResult
     if target_rows is not None:
         monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(
-        facets={(bare, entity): [_SHARED_FACET] for bare, _, entity, _ in _MEMBERS}
+        facets={(bare, entity): [SHARED_FACET] for bare, _, entity, _ in _MEMBERS}
     )
-    sdmx, _requests = _sdmx_client_for(_bodies())
+    sdmx, _requests = sdmx_client_for(_bodies())
     requests = [
-        _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS, entity=entity)
+        group_request(stat_var=stat_var, facet_bindings=BOUND_FACETS, entity=entity)
         for _, stat_var, entity, _ in _MEMBERS
     ]
     result = materialise_group(

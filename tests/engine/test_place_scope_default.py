@@ -54,13 +54,13 @@ from tests.engine._harness import (
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
 from tests.fixtures import FakeGraph, make_resolver
 
-_SV = "TEST/PlaceScopeDefault_Population"
-_DETECT_QUERY = "test place scope population"
-_EARTH_CHILDREN = {
+SV = "TEST/PlaceScopeDefault_Population"
+DETECT_QUERY = "test place scope population"
+EARTH_CHILDREN = {
     "Earth": {"Country": ["country/A1", "country/A2", "country/A3"]},
 }
 _NODES: dict = {
-    _SV: {
+    SV: {
         "label": "Test Population",
         "type": "StatisticalVariable",
         "arcs": {
@@ -72,10 +72,10 @@ _NODES: dict = {
         },
     },
 }
-_DETECT: dict = {_DETECT_QUERY: {"svs": [_SV]}}
+_DETECT: dict = {DETECT_QUERY: {"svs": [SV]}}
 
 
-class _FixedBindLLM:
+class FixedBindLLM:
     """Elects the sole candidate shape with no constraint bindings, unconditionally."""
 
     async def generate_structured(self, *, prompt, system, schema):
@@ -85,7 +85,7 @@ class _FixedBindLLM:
         return elected_reply(0, also_plausible=None), None
 
 
-class _OpenSlotsBindLLM:
+class OpenSlotsBindLLM:
     """Elects the sole candidate shape and drafts each slot of `properties` unbound, as a
     reply that names no value of them does."""
 
@@ -149,7 +149,7 @@ class _RaiseOnChildPlacesBatch(FakeGraph):
 
 
 # The graph names a provenance on every facet it serves; `select_facet` refuses one without.
-_OBS_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
+OBS_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 
 
 def _resolve(
@@ -165,15 +165,15 @@ def _resolve(
     deadline: float | None = None,
 ) -> Coroutine[Any, Any, RegionResult]:
     return resolve_variable(
-        _DETECT_QUERY,
+        DETECT_QUERY,
         entities=[],
         date_request=date_request,
-        detect_query=_DETECT_QUERY,
-        role_query=_DETECT_QUERY,
+        detect_query=DETECT_QUERY,
+        role_query=DETECT_QUERY,
         pac=True,
         graph=graph,
         resolver=resolver if resolver is not None else make_resolver(graph),
-        llm=llm if llm is not None else _FixedBindLLM(),
+        llm=llm if llm is not None else FixedBindLLM(),
         base_timing={},
         sdmx=sdmx
         if sdmx is not None
@@ -190,17 +190,17 @@ def _resolve(
     )
 
 
-def _run(**kwargs) -> RegionResult:
+def run(**kwargs) -> RegionResult:
     return asyncio.run(_resolve(**kwargs))
 
 
-def _make_graph(*, obs: dict, children: dict | None = None, cls=FakeGraph) -> FakeGraph:
+def make_graph(*, obs: dict, children: dict | None = None, cls=FakeGraph) -> FakeGraph:
     return cls(
         nodes=_NODES,
         detect=_DETECT,
         resolve={},
         obs=obs,
-        children=children if children is not None else _EARTH_CHILDREN,
+        children=children if children is not None else EARTH_CHILDREN,
     )
 
 
@@ -212,25 +212,25 @@ def _make_graph(*, obs: dict, children: dict | None = None, cls=FakeGraph) -> Fa
 def test_single_shape_with_data_is_definite_with_real_country_count():
     """Two of three countries have data; coverage counts only those two."""
     obs = {
-        f"{_SV}|country/A1": [
+        f"{SV}|country/A1": [
             {
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
-        f"{_SV}|country/A2": [
+        f"{SV}|country/A2": [
             {
                 "earliestDate": "2021",
                 "latestDate": "2021",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
     }
-    graph = _make_graph(obs=obs)
-    result = _run(graph=graph)
+    graph = make_graph(obs=obs)
+    result = run(graph=graph)
 
     assert result.status == "definite", f"expected definite, got {result.status!r}"
     spec = result.specs[0]
@@ -256,7 +256,7 @@ def test_earth_only_data_resolves_worldwide_via_per_pair_series():
     Coverage has no place-count dimension, and the scope takes one availability read and no
     presence read."""
     obs = {
-        f"{_SV}|Earth": [
+        f"{SV}|Earth": [
             {
                 "earliestDate": "2020",
                 "latestDate": "2020",
@@ -267,13 +267,13 @@ def test_earth_only_data_resolves_worldwide_via_per_pair_series():
         ],
     }
     graph = _CountingFakeGraph(
-        nodes=_NODES, detect=_DETECT, resolve={}, obs=obs, children=_EARTH_CHILDREN
+        nodes=_NODES, detect=_DETECT, resolve={}, obs=obs, children=EARTH_CHILDREN
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     sdmx = FakeSdmxClient(
         observations={}, availability={}, scope_availability=graph.scope_availability
     )
-    result = _run(
+    result = run(
         graph=graph,
         sdmx=sdmx,
         materialise_graph=materialise_graph,
@@ -288,7 +288,7 @@ def test_earth_only_data_resolves_worldwide_via_per_pair_series():
     assert spec.resolved.coverage.dimensions is not None
     assert all(d.label not in {"countries", "places"} for d in spec.resolved.coverage.dimensions)
 
-    assert (graph.availability_reads, graph.presence_calls) == ([(_SV,)], 0)
+    assert (graph.availability_reads, graph.presence_calls) == ([(SV,)], 0)
 
     assert sdmx.subject_observations_calls == []
     assert spec.resolved.observations is not None
@@ -314,35 +314,35 @@ def test_earth_data_alongside_country_data_scopes_every_place_with_earth():
     """Availability lists both countries and Earth, so the scope is every place, Earth last,
     from one availability read and no presence read."""
     obs = {
-        f"{_SV}|country/A1": [
+        f"{SV}|country/A1": [
             {
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
-        f"{_SV}|country/A2": [
+        f"{SV}|country/A2": [
             {
                 "earliestDate": "2021",
                 "latestDate": "2021",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
-        f"{_SV}|Earth": [
+        f"{SV}|Earth": [
             {
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 5,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
     }
     graph = _CountingFakeGraph(
-        nodes=_NODES, detect=_DETECT, resolve={}, obs=obs, children=_EARTH_CHILDREN
+        nodes=_NODES, detect=_DETECT, resolve={}, obs=obs, children=EARTH_CHILDREN
     )
-    result = _run(graph=graph)
+    result = run(graph=graph)
 
     assert result.status == "definite", f"expected definite, got {result.status!r}"
     spec = result.specs[0]
@@ -352,7 +352,7 @@ def test_earth_data_alongside_country_data_scopes_every_place_with_earth():
     assert spec.resolved.scope is not None
     assert [m.ref for m in spec.resolved.scope.members] == ["country/A1", "country/A2", "Earth"]
 
-    assert (graph.availability_reads, graph.presence_calls) == ([(_SV,)], 0)
+    assert (graph.availability_reads, graph.presence_calls) == ([(SV,)], 0)
 
     defaulted = [w for w in result.warnings if w.code == PLACE_SCOPE_DEFAULTED]
     assert len(defaulted) == 1
@@ -377,7 +377,7 @@ class _CandidatesBindLLM:
 _SV_A = "TEST/PlaceScopeDefault_Population"
 _SV_B = "TEST/PlaceScopeDefault_Household"
 _CANDIDATES_NODES: dict = {
-    _SV_A: _NODES[_SV],
+    _SV_A: _NODES[SV],
     # A genuinely distinct five-tuple (populationType differs) so this groups
     # into a SECOND ShapeDraft, not the same shape as _SV_A. Its label holds every word of
     # _SV_A's, so the query picks neither and the nomination is a rival (status rule 2(b)).
@@ -393,7 +393,7 @@ _CANDIDATES_NODES: dict = {
         },
     },
 }
-_CANDIDATES_DETECT: dict = {_DETECT_QUERY: {"svs": [_SV_A, _SV_B], "cosine_scores": [0.9, 0.85]}}
+_CANDIDATES_DETECT: dict = {DETECT_QUERY: {"svs": [_SV_A, _SV_B], "cosine_scores": [0.9, 0.85]}}
 
 
 def test_multiple_shapes_yield_candidates_with_probe_derived_has_data():
@@ -408,7 +408,7 @@ def test_multiple_shapes_yield_candidates_with_probe_derived_has_data():
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
         # SV_B carries no observations anywhere in the default scope.
@@ -418,9 +418,9 @@ def test_multiple_shapes_yield_candidates_with_probe_derived_has_data():
         detect=_CANDIDATES_DETECT,
         resolve={},
         obs=obs,
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
-    result = _run(graph=graph, llm=_CandidatesBindLLM())
+    result = run(graph=graph, llm=_CandidatesBindLLM())
 
     assert result.status == "definite", (
         f"SV_B has no data anywhere in the scope, so it never survives "
@@ -444,7 +444,7 @@ def test_multiple_shapes_both_with_real_data_yield_two_real_candidates():
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
         f"{_SV_B}|country/A2": [
@@ -452,7 +452,7 @@ def test_multiple_shapes_both_with_real_data_yield_two_real_candidates():
                 "earliestDate": "2021",
                 "latestDate": "2021",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
     }
@@ -461,9 +461,9 @@ def test_multiple_shapes_both_with_real_data_yield_two_real_candidates():
         detect=_CANDIDATES_DETECT,
         resolve={},
         obs=obs,
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
-    result = _run(graph=graph, llm=_CandidatesBindLLM())
+    result = run(graph=graph, llm=_CandidatesBindLLM())
 
     assert result.status == "candidates", f"expected candidates, got {result.status!r}"
     assert len(result.specs) == 2
@@ -483,8 +483,8 @@ def test_no_country_has_data_reports_no_observations_flagged_match():
     """No place named, a confirmed shape, but no Earth-listed country carries
     data for it: honest no_data (genuine data gap), never a fabricated
     definite from SV existence."""
-    graph = _make_graph(obs={})
-    result = _run(graph=graph)
+    graph = make_graph(obs={})
+    result = run(graph=graph)
 
     assert result.status == "no_data"
     assert result.no_data_reason == "no_observations"
@@ -628,7 +628,7 @@ def test_no_member_asserts_bound_property_reports_no_matching_slice_zero_probes(
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
     }
@@ -637,7 +637,7 @@ def test_no_member_asserts_bound_property_reports_no_matching_slice_zero_probes(
         detect=_BOUND_DETECT,
         resolve={},
         obs=obs,
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
     result = asyncio.run(
         resolve_variable(
@@ -677,12 +677,12 @@ def test_a_value_bound_on_an_aggregate_without_its_slot_is_disclosed():
                 "earliestDate": "2020",
                 "latestDate": "2020",
                 "obsCount": 1,
-                "provenanceId": _OBS_PROVENANCE,
+                "provenanceId": OBS_PROVENANCE,
             }
         ],
     }
     graph = _CountingFakeGraph(
-        nodes=_BOUND_NODES, detect=_BOUND_DETECT, resolve={}, obs=obs, children=_EARTH_CHILDREN
+        nodes=_BOUND_NODES, detect=_BOUND_DETECT, resolve={}, obs=obs, children=EARTH_CHILDREN
     )
     result = asyncio.run(
         resolve_variable(
@@ -716,10 +716,10 @@ def test_a_value_bound_on_an_aggregate_without_its_slot_is_disclosed():
 
 def test_scope_enumeration_failure_propagates_as_graph_infra_error():
     """An enumeration failure propagates instead of using StatVar existence as data."""
-    graph = _make_graph(obs={}, cls=_RaiseOnChildPlacesBatch)
+    graph = make_graph(obs={}, cls=_RaiseOnChildPlacesBatch)
 
     with pytest.raises(GraphInfraError):
-        _run(graph=graph)
+        run(graph=graph)
 
 
 def _dated_facet(facet_id: str, provenance: str, years: range) -> dict:
@@ -740,15 +740,15 @@ def _dated_facet(facet_id: str, provenance: str, years: range) -> dict:
     [
         (
             {
-                f"{_SV}|country/A1": [_dated_facet("fW", _OBS_PROVENANCE, range(2010, 2020))],
-                f"{_SV}|country/A2": [_dated_facet("fW", _OBS_PROVENANCE, range(2015, 2025))],
+                f"{SV}|country/A1": [_dated_facet("fW", OBS_PROVENANCE, range(2010, 2020))],
+                f"{SV}|country/A2": [_dated_facet("fW", OBS_PROVENANCE, range(2015, 2025))],
             },
             DateRequest(window=TimeWindow(start_year=2021, end_year=None), latest=False),
         ),
         (
             {
-                f"{_SV}|country/A1": [_dated_facet("fI", "dc/base/IMF_WEO", range(2010, 2015))],
-                f"{_SV}|country/A2": [_dated_facet("fW", _OBS_PROVENANCE, range(2010, 2025))],
+                f"{SV}|country/A1": [_dated_facet("fI", "dc/base/IMF_WEO", range(2010, 2015))],
+                f"{SV}|country/A2": [_dated_facet("fW", OBS_PROVENANCE, range(2010, 2025))],
             },
             None,
         ),
@@ -759,7 +759,7 @@ def test_the_scope_lists_the_places_its_plan_serves(obs: dict, date_request) -> 
     """A1's data ends in 2019 ("since 2021"), or lies on another source than the facet the
     scope read elects (dateless): either way the plan serves A2 alone, and the scope lists
     A2 alone, the place coverage counts."""
-    result = _run(graph=_make_graph(obs=obs), date_request=date_request)
+    result = run(graph=make_graph(obs=obs), date_request=date_request)
 
     assert result.status == "definite", result
     spec = result.specs[0]
@@ -777,24 +777,24 @@ _SINCE_2016 = DateRequest(window=TimeWindow(start_year=2016, end_year=None), lat
     [
         (
             {
-                f"{_SV}|country/A1": [_dated_facet("fW", _OBS_PROVENANCE, range(2010, 2020))],
-                f"{_SV}|country/A2": [
-                    _dated_facet("fW", _OBS_PROVENANCE, range(2010, 2016)),
+                f"{SV}|country/A1": [_dated_facet("fW", OBS_PROVENANCE, range(2010, 2020))],
+                f"{SV}|country/A2": [
+                    _dated_facet("fW", OBS_PROVENANCE, range(2010, 2016)),
                     _dated_facet("fU", "dc/base/UN", range(2016, 2023)),
                 ],
-                f"{_SV}|country/A3": [_dated_facet("fU", "dc/base/UN", range(2018, 2023))],
+                f"{SV}|country/A3": [_dated_facet("fU", "dc/base/UN", range(2018, 2023))],
             },
             "2016 to 2022",
         ),
         (
             {
-                f"{_SV}|country/A1": [_dated_facet("fW", _OBS_PROVENANCE, range(2010, 2023))],
-                f"{_SV}|country/A2": [
-                    _dated_facet("fW", _OBS_PROVENANCE, range(2010, 2013)),
+                f"{SV}|country/A1": [_dated_facet("fW", OBS_PROVENANCE, range(2010, 2023))],
+                f"{SV}|country/A2": [
+                    _dated_facet("fW", OBS_PROVENANCE, range(2010, 2013)),
                     _dated_facet("fU", "dc/base/UN", range(2016, 2018)),
                 ],
-                f"{_SV}|country/A3": [
-                    _dated_facet("fW", _OBS_PROVENANCE, range(2010, 2013)),
+                f"{SV}|country/A3": [
+                    _dated_facet("fW", OBS_PROVENANCE, range(2010, 2013)),
                     _dated_facet("fU", "dc/base/UN", range(2016, 2018)),
                 ],
             },
@@ -810,7 +810,7 @@ def test_a_range_elects_the_facet_covering_the_most_places_inside_it(
     A1 alone, while `fU` holds one at A2 and A3: the plan elects `fU`, and the scope,
     coverage and sentence state its two places. It does so whether `fU` holds more points
     inside the years than `fW` or fewer: places lead the election."""
-    result = _run(graph=_make_graph(obs=obs), date_request=_SINCE_2016)
+    result = run(graph=make_graph(obs=obs), date_request=_SINCE_2016)
 
     assert result.status == "definite", result
     spec = result.specs[0]
@@ -828,16 +828,16 @@ def test_a_clipped_scope_window_notes_where_the_served_series_starts() -> None:
     publishes 2015 at A1 and A2, so the sentence and its `year_unavailable` departure state
     where the served series runs."""
     obs = {
-        f"{_SV}|country/A1": [_dated_facet("fW", _OBS_PROVENANCE, range(2010, 2017))],
-        f"{_SV}|country/A2": [
-            _dated_facet("fW", _OBS_PROVENANCE, range(2010, 2016)),
+        f"{SV}|country/A1": [_dated_facet("fW", OBS_PROVENANCE, range(2010, 2017))],
+        f"{SV}|country/A2": [
+            _dated_facet("fW", OBS_PROVENANCE, range(2010, 2016)),
             _dated_facet("fU", "dc/base/UN", range(2016, 2023)),
         ],
-        f"{_SV}|country/A3": [_dated_facet("fU", "dc/base/UN", range(2018, 2023))],
+        f"{SV}|country/A3": [_dated_facet("fU", "dc/base/UN", range(2018, 2023))],
     }
     window = DateRequest(window=TimeWindow(start_year=2015, end_year=2020), latest=False)
 
-    result = _run(graph=_make_graph(obs=obs), date_request=window)
+    result = run(graph=make_graph(obs=obs), date_request=window)
 
     assert result.status == "definite", result
     spec = result.specs[0]
@@ -921,15 +921,15 @@ def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_m
             "Years15Onwards": {"label": "15 years or over"},
             "Years65Onwards": {"label": "65 years or over"},
         },
-        detect={_DETECT_QUERY: {"svs": [_RELAX_BOTH, _RELAX_SEX, _RELAX_AGE]}},
+        detect={DETECT_QUERY: {"svs": [_RELAX_BOTH, _RELAX_SEX, _RELAX_AGE]}},
         resolve={},
         obs={
-            f"{_RELAX_SEX}|Earth": [_dated_facet("fW", _OBS_PROVENANCE, range(2015, 2023))],
-            f"{_RELAX_AGE}|country/A1": [_dated_facet("fW", _OBS_PROVENANCE, range(2015, 2023))],
+            f"{_RELAX_SEX}|Earth": [_dated_facet("fW", OBS_PROVENANCE, range(2015, 2023))],
+            f"{_RELAX_AGE}|country/A1": [_dated_facet("fW", OBS_PROVENANCE, range(2015, 2023))],
         },
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
-    result = _run(graph=graph, llm=_BindFemaleAdultLLM())
+    result = run(graph=graph, llm=_BindFemaleAdultLLM())
 
     assert result.status == "no_data", result
     assert result.no_data_reason == "no_observations"
@@ -946,7 +946,7 @@ def test_a_placeless_relaxation_is_suggested_over_the_default_scope_of_its_own_m
     }
 
 
-def _scope_sdmx(graph: FakeGraph) -> FakeSdmxClient:
+def scope_sdmx(graph: FakeGraph) -> FakeSdmxClient:
     """The SDMX client of a place-less run. Its availability names the places `graph` holds
     data at, so the default scope is every place the graph's observations name."""
     return FakeSdmxClient(
@@ -979,14 +979,14 @@ def _scope_messages(result: RegionResult) -> dict[str | None, str]:
 # A shape whose members a mint serves differently from the members recall holds
 # ---------------------------------------------------------------------------
 
-_SV_FEMALE = "TEST/PlaceScopeDefault_PopulationFemale"
-_TOTAL_AND_PART_NODES: dict = {
+SV_FEMALE = "TEST/PlaceScopeDefault_PopulationFemale"
+TOTAL_AND_PART_NODES: dict = {
     **_NODES,
-    _SV_FEMALE: {
+    SV_FEMALE: {
         "label": "Test Population, female",
         "type": "StatisticalVariable",
         "arcs": {
-            **_NODES[_SV]["arcs"],
+            **_NODES[SV]["arcs"],
             "name": {"nodes": [{"value": "Test place scope population, female"}]},
             "constraintProperties": {"nodes": [{"dcid": "gender"}]},
             "gender": {"nodes": [{"dcid": "Female"}]},
@@ -1004,21 +1004,21 @@ def test_a_shape_with_a_total_and_its_part_is_scoped_over_the_total_its_mint_ser
     total dominates the part and the mint serves the total alone. The part's data in A2
     stays out of the answer's scope, which is the total's own country."""
     graph = FakeGraph(
-        nodes=_TOTAL_AND_PART_NODES,
-        detect={_DETECT_QUERY: {"svs": [_SV, _SV_FEMALE], "cosine_scores": [0.9, 0.89]}},
+        nodes=TOTAL_AND_PART_NODES,
+        detect={DETECT_QUERY: {"svs": [SV, SV_FEMALE], "cosine_scores": [0.9, 0.89]}},
         resolve={},
         obs={
-            f"{_SV}|country/A1": _one_point("2020"),
-            f"{_SV_FEMALE}|country/A2": _one_point("2021"),
+            f"{SV}|country/A1": _one_point("2020"),
+            f"{SV_FEMALE}|country/A2": _one_point("2021"),
         },
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
 
-    result = _run(graph=graph, sdmx=_scope_sdmx(graph))
+    result = run(graph=graph, sdmx=scope_sdmx(graph))
 
     assert result.status == "definite", result.no_data_reason
     (spec,) = result.specs
-    assert [sv.ref.ref for sv in spec.resolved.members] == [_SV]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [SV]
     assert spec.resolved.scope is not None
     assert [entity.ref for entity in spec.resolved.scope.members] == ["country/A1"]
     assert _scope_messages(result) == {None: _EVERY_PLACE_MESSAGE}
@@ -1026,7 +1026,7 @@ def test_a_shape_with_a_total_and_its_part_is_scoped_over_the_total_its_mint_ser
 
 @pytest.mark.parametrize(
     "llm",
-    [_FixedBindLLM(), _OpenSlotsBindLLM("gender")],
+    [FixedBindLLM(), OpenSlotsBindLLM("gender")],
     ids=["slot-left-out", "slot-drafted-unbound"],
 )
 def test_a_recalled_part_answers_as_the_total_its_mint_serves(llm):
@@ -1037,18 +1037,18 @@ def test_a_recalled_part_answers_as_the_total_its_mint_serves(llm):
     engine claims it from the sample, and the walk, which reads the family with the claim
     open, refutes it on the total."""
     graph = FakeGraph(
-        nodes=_TOTAL_AND_PART_NODES,
-        detect={_DETECT_QUERY: {"svs": [_SV_FEMALE], "cosine_scores": [0.9]}},
+        nodes=TOTAL_AND_PART_NODES,
+        detect={DETECT_QUERY: {"svs": [SV_FEMALE], "cosine_scores": [0.9]}},
         resolve={},
         obs={
-            f"{_SV}|country/A1": _one_point("2020"),
-            f"{_SV_FEMALE}|country/A2": _one_point("2021"),
+            f"{SV}|country/A1": _one_point("2020"),
+            f"{SV_FEMALE}|country/A2": _one_point("2021"),
         },
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
     member_graph = member_walk_reader(graph)
 
-    result = _run(graph=graph, llm=llm, sdmx=_scope_sdmx(graph), materialise_graph=member_graph)
+    result = run(graph=graph, llm=llm, sdmx=scope_sdmx(graph), materialise_graph=member_graph)
 
     assert result.status == "definite", result.no_data_reason
     (spec,) = result.specs
@@ -1062,7 +1062,7 @@ def test_a_recalled_part_answers_as_the_total_its_mint_serves(llm):
     )
     answered = [sv.ref.ref for sv in spec.resolved.members]
     assert answered == [shape.stat_var.removeprefix("dcid:") for shape in minted.shapes]
-    assert answered == [_SV]
+    assert answered == [SV]
     assert MEMBERSHIP_UNVERIFIED not in [w.code for w in result.warnings]
     assert spec.resolved.scope is not None
     assert [entity.ref for entity in spec.resolved.scope.members] == ["country/A1"]
@@ -1081,7 +1081,7 @@ def _member_node(name: str, prop: str, value: str) -> dict:
         "label": name,
         "type": "StatisticalVariable",
         "arcs": {
-            **_NODES[_SV]["arcs"],
+            **_NODES[SV]["arcs"],
             "name": {"nodes": [{"value": name}]},
             "constraintProperties": {"nodes": [{"dcid": prop}]},
             prop: {"nodes": [{"dcid": value}]},
@@ -1150,21 +1150,21 @@ def test_each_member_is_counted_and_grounded_at_its_own_scope(answer, monkeypatc
                 "Test place scope population, 65 and over", "age", "Years65Onwards"
             ),
         },
-        detect={_DETECT_QUERY: {"svs": svs, "cosine_scores": scores}},
+        detect={DETECT_QUERY: {"svs": svs, "cosine_scores": scores}},
         resolve={},
         obs=obs,
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph = with_member_arcs(materialise_graph, graph)
 
-    result = _run(
+    result = run(
         graph=graph,
         llm={
-            "elected": _FixedBindLLM(),
-            "elected_slots_drafted": _OpenSlotsBindLLM("gender", "age"),
+            "elected": FixedBindLLM(),
+            "elected_slots_drafted": OpenSlotsBindLLM("gender", "age"),
         }.get(answer, _CandidatesBindLLM()),
-        sdmx=_scope_sdmx(graph),
+        sdmx=scope_sdmx(graph),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         include_observations=True,
@@ -1206,10 +1206,10 @@ def test_each_candidate_counts_the_places_of_its_own_scope():
         detect=_CANDIDATES_DETECT,
         resolve={},
         obs=obs,
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
 
-    result = _run(graph=graph, llm=_CandidatesBindLLM(), sdmx=_scope_sdmx(graph))
+    result = run(graph=graph, llm=_CandidatesBindLLM(), sdmx=scope_sdmx(graph))
 
     assert result.status == "candidates", result.no_data_reason
     by_stat_var = {spec.resolved.members[0].ref.ref: spec for spec in result.specs}
@@ -1235,9 +1235,9 @@ def _alternate_only_run() -> RegionResult:
         detect=_CANDIDATES_DETECT,
         resolve={},
         obs=obs,
-        children=_EARTH_CHILDREN,
+        children=EARTH_CHILDREN,
     )
-    return _run(graph=graph, llm=_CandidatesBindLLM(), sdmx=_scope_sdmx(graph))
+    return run(graph=graph, llm=_CandidatesBindLLM(), sdmx=scope_sdmx(graph))
 
 
 def test_a_lone_alternate_match_states_its_own_scope_beside_the_elected_one():
@@ -1296,10 +1296,10 @@ class _DeadlineLogGraph(FakeGraph):
 
 def test_the_scope_reads_run_under_the_request_deadline():
     # Sooner than the place check's own window, so the request's deadline bounds that read.
-    graph = _make_graph(obs={f"{_SV}|country/A1": _one_point("2020")}, cls=_DeadlineLogGraph)
+    graph = make_graph(obs={f"{SV}|country/A1": _one_point("2020")}, cls=_DeadlineLogGraph)
     deadline = time.monotonic() + place_scope.PLACE_CHECK_SECONDS / 2
 
-    _run(graph=graph, sdmx=_scope_sdmx(graph), deadline=deadline)
+    run(graph=graph, sdmx=scope_sdmx(graph), deadline=deadline)
 
     assert graph.scope_reads == [("countries", deadline), ("places", deadline)]
 
@@ -1315,12 +1315,12 @@ class _PlaceCheckPastDeadlineGraph(FakeGraph):
 
 def test_a_scope_the_request_deadline_leaves_unread_propagates_as_a_timeout():
     # The app answers a deadline failure 504 `timeout`; no scope reads as empty.
-    graph = _make_graph(
-        obs={f"{_SV}|country/A1": _one_point("2020")}, cls=_PlaceCheckPastDeadlineGraph
+    graph = make_graph(
+        obs={f"{SV}|country/A1": _one_point("2020")}, cls=_PlaceCheckPastDeadlineGraph
     )
 
     with pytest.raises(place_scope.PlaceScopeDeadlineError):
-        _run(graph=graph, sdmx=_scope_sdmx(graph), deadline=time.monotonic() + 0.5)
+        run(graph=graph, sdmx=scope_sdmx(graph), deadline=time.monotonic() + 0.5)
 
 
 # A read that outlives the test's wait would hang it, so the hold has a ceiling.
@@ -1371,22 +1371,22 @@ def test_a_slow_scope_read_cannot_carry_the_request_past_its_deadline(answer):
     # request with it, until the read returned.
     obs = {f"{_SV_A}|country/A1": _one_point("2020"), f"{_SV_B}|country/A2": _one_point("2021")}
     if answer == "definite":
-        graph = _make_graph(obs={f"{_SV}|country/A1": _one_point("2020")}, cls=_SlowPresenceGraph)
-        llm = _FixedBindLLM()
+        graph = make_graph(obs={f"{SV}|country/A1": _one_point("2020")}, cls=_SlowPresenceGraph)
+        llm = FixedBindLLM()
     else:
         graph = _SlowPresenceGraph(
             nodes=_CANDIDATES_NODES,
             detect=_CANDIDATES_DETECT,
             resolve={},
             obs=obs,
-            children=_EARTH_CHILDREN,
+            children=EARTH_CHILDREN,
         )
         llm = _CandidatesBindLLM()
 
     availability = graph.scope_availability
 
     async def deadline_passes_during_the_read() -> None:
-        task = asyncio.ensure_future(_resolve(graph=graph, llm=llm, sdmx=_scope_sdmx(graph)))
+        task = asyncio.ensure_future(_resolve(graph=graph, llm=llm, sdmx=scope_sdmx(graph)))
         try:
             # The deadline starts counting only once the read is in progress, so no
             # scheduler delay can move it ahead of the read.

@@ -112,13 +112,13 @@ from tests.engine._presence import raw_presence
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._search_app import search_app
 from tests.engine._virtual_clock import VirtualRequests
-from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
+from tests.engine.test_dataset_resubmit import identity_entry_from_spec
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, make_resolver
 
 _GHA = "country/GHA"
 _NOR = "country/NOR"
 _GNI_IDS = "Amount_EconomicActivity_GrossNationalIncome_Nominal"
-_GNI_PPP = "Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity"
+GNI_PPP = "Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity"
 _YEARS = [2020, 2021, 2022]
 
 
@@ -143,7 +143,7 @@ def _economic_activity_arcs(
 # none leaves the price basis open and GNI PPP is a rival beside it (status rule 2(a)).
 _IDS_QUALIFIER = "CurrentPricesScenario"
 
-_NODES = {
+NODES = {
     _GNI_IDS: {
         "label": "Gross national income (current US$)",
         "type": "StatisticalVariable",
@@ -155,7 +155,7 @@ _NODES = {
             ("financingRecipient",),
         ),
     },
-    _GNI_PPP: {
+    GNI_PPP: {
         "label": "Gross national income based on purchasing power parity",
         "type": "StatisticalVariable",
         "arcs": _economic_activity_arcs(
@@ -166,7 +166,7 @@ _NODES = {
     _NOR: {"label": "Norway", "type": "Country"},
 }
 
-_PPP_OBS = {f"{_GNI_PPP}|{_GHA}": [{"earliestDate": "1990", "latestDate": "2024", "obsCount": 35}]}
+_PPP_OBS = {f"{GNI_PPP}|{_GHA}": [{"earliestDate": "1990", "latestDate": "2024", "obsCount": 35}]}
 
 
 _COVERAGE_ROWS = [(_GNI_IDS, "f_ids", "", _GHA, _YEARS)]
@@ -179,7 +179,7 @@ def _coverage() -> FakeCoverageService:
 
 def _graph(query: str, order: list[str], scores: list[float]) -> FakeGraph:
     return FakeGraph(
-        nodes=_NODES,
+        nodes=NODES,
         obs=_PPP_OBS,
         detect={query: {"svs": order, "cosine_scores": scores}},
         resolve={"Ghana": _GHA, "Norway": _NOR},
@@ -266,7 +266,7 @@ def _options_graph(
 
 def _ppp_options_graph() -> FakeGraphReader:
     return _options_graph(
-        _GNI_PPP,
+        GNI_PPP,
         qualifier="PurchasingPowerParity",
         constraints={"activitySource": "GrossNationalIncome"},
         facet_id="f_ppp",
@@ -303,19 +303,19 @@ def test_subject_only_alternate_beside_a_role_bearing_election_binds_observation
     """GNI PPP, offered beside the IDS series, mints with Ghana as its subject, and the
     minted identity resubmits and opens its place options."""
     query = "gross national income of Ghana"
-    result = _resolve(query, [_GNI_IDS, _GNI_PPP], [0.75, 0.74], ["Ghana"])
+    result = _resolve(query, [_GNI_IDS, GNI_PPP], [0.75, 0.74], ["Ghana"])
 
     assert result.status == "candidates", result
     ids_spec = _spec_serving(result, _GNI_IDS)
-    ppp_spec = _spec_serving(result, _GNI_PPP)
+    ppp_spec = _spec_serving(result, GNI_PPP)
     assert ids_spec.definition.identity.entities == {"destination": [_GHA]}
     assert ppp_spec.definition.identity.entities == {"observationAbout": [_GHA]}
     assert [entity.role for entity in ppp_spec.resolved.entities] == ["observationAbout"]
 
-    graph = _graph(query, [_GNI_IDS, _GNI_PPP], [0.75, 0.74])
+    graph = _graph(query, [_GNI_IDS, GNI_PPP], [0.75, 0.74])
     replay = offline_resolve(
         ResolveRequest(
-            input=DatasetResubmitInput(entries=[_identity_entry_from_spec(ppp_spec, query)])
+            input=DatasetResubmitInput(entries=[identity_entry_from_spec(ppp_spec, query)])
         ),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, scope_availability=graph.scope_availability),
@@ -339,19 +339,19 @@ def test_role_bearing_alternate_beside_a_subject_only_election_binds_its_require
     # The resubmit door reads the process coverage service.
     patch_coverage(monkeypatch, _COVERAGE_ROWS, role_names=_ROLE_NAMES)
     query = "gross national income of Ghana"
-    result = _resolve(query, [_GNI_PPP, _GNI_IDS], [0.75, 0.74], ["Ghana"])
+    result = _resolve(query, [GNI_PPP, _GNI_IDS], [0.75, 0.74], ["Ghana"])
 
     assert result.status == "candidates", result
-    ppp_spec = _spec_serving(result, _GNI_PPP)
+    ppp_spec = _spec_serving(result, GNI_PPP)
     ids_spec = _spec_serving(result, _GNI_IDS)
     assert ppp_spec.definition.identity.entities == {"observationAbout": [_GHA]}
     assert ids_spec.definition.identity.entities == {"destination": [_GHA]}
     assert ids_spec.resolved.scope is None
 
-    graph = _graph(query, [_GNI_PPP, _GNI_IDS], [0.75, 0.74])
+    graph = _graph(query, [GNI_PPP, _GNI_IDS], [0.75, 0.74])
     replay = offline_resolve(
         ResolveRequest(
-            input=DatasetResubmitInput(entries=[_identity_entry_from_spec(ids_spec, query)])
+            input=DatasetResubmitInput(entries=[identity_entry_from_spec(ids_spec, query)])
         ),
         graph=graph,
         sdmx=FakeSdmxClient(observations={}, scope_availability=graph.scope_availability),
@@ -381,11 +381,11 @@ _GNI_IDS_BY_CREDITOR = "Amount_EconomicActivity_GrossNationalIncome_Nominal_ByCr
 _USA = "country/USA"
 _MIXED_QUERY = "gross national income of Ghana from Norway"
 _MIXED_ENTITIES = ["Ghana", "Norway"]
-_MIXED_ORDER, _MIXED_SCORES = [_GNI_IDS, _GNI_IDS_BY_CREDITOR, _GNI_PPP], [0.85, 0.85, 0.84]
+_MIXED_ORDER, _MIXED_SCORES = [_GNI_IDS, _GNI_IDS_BY_CREDITOR, GNI_PPP], [0.85, 0.85, 0.84]
 
 
 _MIXED_NODES = {
-    **_NODES,
+    **NODES,
     _GNI_IDS_BY_CREDITOR: {
         "label": "Gross national income (current US$), by creditor",
         "type": "StatisticalVariable",
@@ -407,7 +407,7 @@ def _mixed_graph() -> FakeGraph:
     return FakeGraph(
         nodes=_MIXED_NODES,
         obs={
-            f"{_GNI_PPP}|{_GHA}": [
+            f"{GNI_PPP}|{_GHA}": [
                 {
                     "earliestDate": "2000",
                     "latestDate": "2020",
@@ -415,7 +415,7 @@ def _mixed_graph() -> FakeGraph:
                     "provenanceId": "dc/base/WorldDevelopmentIndicators",
                 }
             ],
-            f"{_GNI_PPP}|{_NOR}": [
+            f"{GNI_PPP}|{_NOR}": [
                 {
                     "earliestDate": "1990",
                     "latestDate": "2024",
@@ -560,7 +560,7 @@ def _nordia_graph(order: list[str], scores: list[float], query: str = _NORDIA_QU
                 "arcs": {"rangeIncludes": {"nodes": [{"dcid": "Country"}, {"dcid": "Continent"}]}}
             },
         },
-        obs={f"{_GNI_PPP}|{_GHA}": _GHA_OBS},
+        obs={f"{GNI_PPP}|{_GHA}": _GHA_OBS},
         detect={query: {"svs": order, "cosine_scores": scores}},
         resolve={"Ghana": _GHA, "Norway": _NOR},
         places={"Nordia": {"dcid": _NORDIA, "type_of": "Continent"}},
@@ -623,7 +623,7 @@ _RANK_RECIPIENTS = (Operation(verb="rank", phrase="highest", over="destination")
 @pytest.mark.parametrize(
     ("bound", "status", "served"),
     [
-        pytest.param(None, "candidates", [[_GNI_IDS_BY_CREDITOR], [_GNI_PPP]], id="default-bound"),
+        pytest.param(None, "candidates", [[_GNI_IDS_BY_CREDITOR], [GNI_PPP]], id="default-bound"),
         pytest.param(3, "definite", [[_GNI_IDS_BY_CREDITOR]], id="bound-of-three"),
     ],
 )
@@ -638,7 +638,7 @@ def test_alternate_over_the_place_bound_is_dropped_and_the_elected_shape_served(
     if bound is not None:
         search_settings(max_child_places=bound)
     result = _resolve_nordia(
-        [_GNI_IDS, _GNI_IDS_BY_CREDITOR, _GNI_PPP],
+        [_GNI_IDS, _GNI_IDS_BY_CREDITOR, GNI_PPP],
         [0.85, 0.85, 0.84],
         coverage_rows=_NORDIA_ROWS,
         llm=_ElectFirstWithAlternate(),
@@ -689,7 +689,7 @@ def test_an_alternate_over_the_place_bound_is_not_reported_read_and_empty(
     search_settings(max_child_places=3)
     admissions = _admissions(monkeypatch)
     result = _resolve_nordia(
-        [_GNI_IDS, _GNI_IDS_BY_CREDITOR, _GNI_PPP],
+        [_GNI_IDS, _GNI_IDS_BY_CREDITOR, GNI_PPP],
         [0.85, 0.85, 0.84],
         coverage_rows=_NORDIA_ROWS,
         llm=_ElectFirstWithAlternate(),
@@ -719,7 +719,7 @@ def test_an_elected_shape_with_no_data_at_a_node_binds_the_members_before_reelec
     if bound is not None:
         search_settings(max_child_places=bound)
     result = _resolve_nordia(
-        [_GNI_IDS, _GNI_IDS_BY_CREDITOR, _GNI_PPP],
+        [_GNI_IDS, _GNI_IDS_BY_CREDITOR, GNI_PPP],
         [0.85, 0.85, 0.84],
         coverage_rows=_ELSEWHERE_ROWS,
         llm=_ElectFirstOnly(),
@@ -740,7 +740,7 @@ def test_reelection_sibling_over_the_place_bound_is_dropped(search_settings) -> 
     query = "gross national income of Norway from Nordia"
 
     result = _resolve_nordia(
-        [_GNI_PPP, _GNI_IDS, _GNI_IDS_BY_CREDITOR],
+        [GNI_PPP, _GNI_IDS, _GNI_IDS_BY_CREDITOR],
         [0.85, 0.84, 0.84],
         coverage_rows=_ELSEWHERE_ROWS,
         llm=_ElectFirstOnly(),
@@ -760,7 +760,7 @@ def test_elected_shape_over_the_place_bound_is_not_reelected(search_settings) ->
     in its place."""
     search_settings(max_child_places=3)
     result = _resolve_nordia(
-        [_GNI_PPP, _GNI_IDS, _GNI_IDS_BY_CREDITOR],
+        [GNI_PPP, _GNI_IDS, _GNI_IDS_BY_CREDITOR],
         [0.85, 0.84, 0.84],
         coverage_rows=_NORDIA_ROWS,
         llm=_ElectFirstWithAlternate(),
@@ -784,7 +784,7 @@ def test_placeless_role_bearing_shape_takes_no_default_scope() -> None:
             return super().child_places_batch(dcids, child_type, *args, **kwargs)
 
     graph = _Graph(
-        nodes=_NODES,
+        nodes=NODES,
         obs={},
         detect={query: {"svs": [_GNI_IDS], "cosine_scores": [0.85]}},
         resolve={},
@@ -805,14 +805,14 @@ def test_alternate_whose_role_cannot_take_the_place_is_dropped() -> None:
     only a recipient, so it declares no role on the axis the query directs Norway to and is
     no candidate (`lacks_query_axis`): it never reaches bind, so no binding of it fails."""
     query = "gross national income from Norway"
-    graph = _graph(query, [_GNI_PPP, _GNI_IDS], [0.75, 0.74])
+    graph = _graph(query, [GNI_PPP, _GNI_IDS], [0.75, 0.74])
     graph_obs = {
-        f"{_GNI_PPP}|{_NOR}": [{"earliestDate": "1990", "latestDate": "2024", "obsCount": 35}]
+        f"{GNI_PPP}|{_NOR}": [{"earliestDate": "1990", "latestDate": "2024", "obsCount": 35}]
     }
     graph = FakeGraph(
-        nodes=_NODES,
+        nodes=NODES,
         obs=graph_obs,
-        detect={query: {"svs": [_GNI_PPP, _GNI_IDS], "cosine_scores": [0.75, 0.74]}},
+        detect={query: {"svs": [GNI_PPP, _GNI_IDS], "cosine_scores": [0.75, 0.74]}},
         resolve={"Norway": _NOR},
     )
 
@@ -837,9 +837,9 @@ def test_alternate_whose_role_cannot_take_the_place_is_dropped() -> None:
     )
 
     assert result.status == "definite", result
-    assert [item.ref.ref for item in result.specs[0].resolved.members] == [_GNI_PPP]
+    assert [item.ref.ref for item in result.specs[0].resolved.members] == [GNI_PPP]
     assert result.specs[0].definition.identity.entities == {"observationAbout": [_NOR]}
-    assert binder.menus == [[(_GNI_PPP,)]]
+    assert binder.menus == [[(GNI_PPP,)]]
 
 
 def _shape_for(arcs: dict) -> ShapeDraft:
@@ -2501,7 +2501,7 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
     scope of its own StatVar, Ghana, and its scope warning is installed with it."""
     atlas = "Amount_EconomicActivity_GrossNationalIncome_AtlasMethod"
     nodes = {
-        _GNI_PPP: _NODES[_GNI_PPP],
+        GNI_PPP: NODES[GNI_PPP],
         atlas: {
             "label": "Gross national income, Atlas method",
             "type": "StatisticalVariable",
@@ -2512,21 +2512,21 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
     }
     graph = FakeGraph(
         nodes=nodes,
-        obs={f"{_GNI_PPP}|{_GHA}": _GHA_OBS, f"{atlas}|{_NOR}": _GHA_OBS},
+        obs={f"{GNI_PPP}|{_GHA}": _GHA_OBS, f"{atlas}|{_NOR}": _GHA_OBS},
         detect={},
         resolve={},
         children={"Earth": {"Country": [_GHA, _NOR, _USA]}},
     )
     shapes = {
         next(iter(shape.sv_arc_facts or {})): shape
-        for shape in derive_shapes(confirmed_svs=[_GNI_PPP, atlas], graph=graph)
+        for shape in derive_shapes(confirmed_svs=[GNI_PPP, atlas], graph=graph)
     }
     state = _state(names_and_roles={}, places={})
     state.rcl = cast(Any, SimpleNamespace(resolutions={}))
     state.graph = graph
     state.sdmx = FakeSdmxClient(observations={}, scope_availability=graph.scope_availability)
-    state.capped_shapes = [shapes[_GNI_PPP], shapes[atlas]]
-    state.shape_draft = shapes[_GNI_PPP]
+    state.capped_shapes = [shapes[GNI_PPP], shapes[atlas]]
+    state.shape_draft = shapes[GNI_PPP]
     state.bind_result = elected_reply(0, bindings=[], also_plausible=[1])
     state.elected_index = 0
     state.query_place_roles = bind_place_roles(state, state.shape_draft)
@@ -2540,7 +2540,7 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
         sv: frozenset(scope.places)
         for sv, scope in raw_presence(state.default_presence).scopes.items()
     } == {
-        _GNI_PPP: frozenset({_GHA}),
+        GNI_PPP: frozenset({_GHA}),
         atlas: frozenset({_NOR}),
     }
     assert (state.place.mode, state.place.probe_dcids) == ("every_place", (_GHA,))
@@ -2550,7 +2550,7 @@ def test_placeless_election_reads_presence_for_its_flagged_alternates_too() -> N
 
 
 @pytest.mark.parametrize(
-    "order", [[_GNI_IDS, _GNI_PPP], [_GNI_PPP, _GNI_IDS]], ids=["ids_elected", "ppp_elected"]
+    "order", [[_GNI_IDS, GNI_PPP], [GNI_PPP, _GNI_IDS]], ids=["ids_elected", "ppp_elected"]
 )
 def test_each_candidates_read_plan_reads_its_own_place_role(monkeypatch, order) -> None:
     """Whichever shape is elected, each candidate's read plan, the one its coverage and
@@ -2577,7 +2577,7 @@ def test_each_candidates_read_plan_reads_its_own_place_role(monkeypatch, order) 
     }
     assert role_tuples == {
         _GNI_IDS: [(("financingRecipient", _GHA),)],
-        _GNI_PPP: [(("observationAbout", _GHA),)],
+        GNI_PPP: [(("observationAbout", _GHA),)],
     }
 
 
@@ -2585,8 +2585,8 @@ def _scenario_candidates(monkeypatch, scenario_id: str, search_settings, **chang
     """Resolve a first-answer scenario, with `changes` to it, recording where each alternate
     is materialised and each grounded candidate's spec, probe entities, place context and
     bulk read."""
-    scenario = dataclasses.replace(scenarios._SCENARIOS[scenario_id], **changes)
-    scenarios._patch_settings(scenario, search_settings)
+    scenario = dataclasses.replace(scenarios.SCENARIOS[scenario_id], **changes)
+    scenarios.patch_settings(scenario, search_settings)
     materialised: dict[str, tuple[list[str] | None, dict[str, list[str]]]] = {}
     real_materialise = candidates.materialise
 
@@ -2610,7 +2610,7 @@ def _scenario_candidates(monkeypatch, scenario_id: str, search_settings, **chang
 
     monkeypatch.setattr(candidates, "materialise", _materialise)
     monkeypatch.setattr(candidate_collapse, "ground_candidates", _ground)
-    return scenarios._resolve(scenario), materialised, grounded_by_sv
+    return scenarios.resolve(scenario), materialised, grounded_by_sv
 
 
 def _place_warnings(result) -> list[tuple[str, str | None]]:
@@ -2642,14 +2642,14 @@ def test_subject_alternate_beside_discovered_recipients_is_probed_at_its_own_pla
 
     assert result.status == status, result
     if status == "definite":
-        assert scenarios._PPP not in materialised
-        assert scenarios._PPP not in grounded
+        assert scenarios.PPP not in materialised
+        assert scenarios.PPP not in grounded
         assert _place_warnings(result) == []
         return
-    assert materialised[scenarios._PPP] == (None, {"observationAbout": [scenarios._NOR]})
-    ppp = grounded[scenarios._PPP]
-    assert ppp.spec.definition.identity.entities == {"observationAbout": [scenarios._NOR]}
-    assert ppp.probe_entities == {"observationAbout": [scenarios._NOR]}
+    assert materialised[scenarios.PPP] == (None, {"observationAbout": [scenarios.NOR]})
+    ppp = grounded[scenarios.PPP]
+    assert ppp.spec.definition.identity.entities == {"observationAbout": [scenarios.NOR]}
+    assert ppp.probe_entities == {"observationAbout": [scenarios.NOR]}
     assert _place_warnings(result) == [("direction_discarded", ppp.spec.spec_id)]
 
 
@@ -2664,10 +2664,10 @@ def test_subject_alternate_beside_a_role_bearing_election_is_probed_over_every_p
         monkeypatch, "income-role-bearing-elected-subject-alternate-at-both", search_settings
     )
 
-    both = [scenarios._GHA, scenarios._NOR]
+    both = [scenarios.GHA, scenarios.NOR]
     assert result.status == "candidates", result
-    assert materialised[scenarios._PPP] == (both, {"observationAbout": both})
-    ppp = grounded[scenarios._PPP]
+    assert materialised[scenarios.PPP] == (both, {"observationAbout": both})
+    ppp = grounded[scenarios.PPP]
     assert ppp.probe_entities == {"observationAbout": both}
     assert ppp.place.probe_dcids == tuple(both)
     countries = next(
@@ -2689,10 +2689,10 @@ def test_placeless_subject_alternate_beside_a_role_bearing_election_takes_a_defa
     )
 
     assert result.status == "candidates", result
-    assert materialised[scenarios._PPP] == ([scenarios._GHA], {})
-    ppp = grounded[scenarios._PPP]
-    assert ppp.probe_entities == {"observationAbout": [scenarios._GHA]}
-    assert (ppp.place.mode, ppp.place.probe_dcids) == ("every_place", (scenarios._GHA,))
+    assert materialised[scenarios.PPP] == ([scenarios.GHA], {})
+    ppp = grounded[scenarios.PPP]
+    assert ppp.probe_entities == {"observationAbout": [scenarios.GHA]}
+    assert (ppp.place.mode, ppp.place.probe_dcids) == ("every_place", (scenarios.GHA,))
     assert _place_warnings(result) == [("place_scope_defaulted", ppp.spec.spec_id)]
     assert [(w.code, w.spec_id) for w in result.warnings if w.code == "role_scope_defaulted"] == [
         ("role_scope_defaulted", None)
@@ -2700,7 +2700,7 @@ def test_placeless_subject_alternate_beside_a_role_bearing_election_takes_a_defa
 
 
 @pytest.mark.parametrize(
-    ("unsettled", "degraded"), [(scenarios._PPP, True), ("Count_Unread", False)], ids=str
+    ("unsettled", "degraded"), [(scenarios.PPP, True), ("Count_Unread", False)], ids=str
 )
 def test_only_an_offered_alternate_s_countries_fallback_keeps_the_answer_uncached(
     monkeypatch, search_settings, unsettled: str, degraded: bool
@@ -2729,12 +2729,12 @@ def test_placeless_subject_alternate_reads_its_default_scope_in_bulk(
         monkeypatch,
         "placeless-role-bearing-elected-subject-alternate",
         search_settings,
-        obs=scenarios._at(scenarios._PPP, scenarios._GHA, scenarios._NOR),
+        obs=scenarios.at(scenarios.PPP, scenarios.GHA, scenarios.NOR),
     )
 
     assert result.status == "candidates", result
-    assert grounded[scenarios._PPP].bulk_scope.places == (scenarios._GHA, scenarios._NOR)
-    assert grounded[scenarios._IDS].bulk_scope is None
+    assert grounded[scenarios.PPP].bulk_scope.places == (scenarios.GHA, scenarios.NOR)
+    assert grounded[scenarios.IDS].bulk_scope is None
 
 
 def test_each_candidates_slot_option_probe_binds_its_own_entities(
@@ -2761,11 +2761,11 @@ def test_each_candidates_slot_option_probe_binds_its_own_entities(
 
     assert result.status == "candidates", result
     assert probes == {
-        scenarios._IDS_BC: {
-            "financingProvider": [scenarios._NOR],
-            "financingRecipient": [scenarios._GHA],
+        scenarios.IDS_BC: {
+            "financingProvider": [scenarios.NOR],
+            "financingRecipient": [scenarios.GHA],
         },
-        scenarios._PPP: {"observationAbout": [scenarios._GHA, scenarios._NOR]},
+        scenarios.PPP: {"observationAbout": [scenarios.GHA, scenarios.NOR]},
     }
 
 
@@ -2780,24 +2780,24 @@ def test_a_candidate_whose_place_warnings_match_the_shape_in_play_adds_none(
     )
 
     assert result.status == "candidates", result
-    assert materialised[scenarios._FAR][0] == [scenarios._TZA]
+    assert materialised[scenarios.FAR][0] == [scenarios.TZA]
     assert _place_warnings(result) == [("place_scope_defaulted", None)]
 
 
 def _request_spans(monkeypatch, scenario_id: str, search_settings) -> VirtualRequests:
     """The requests of one scenario's resolve, each with its span on a virtual clock."""
-    scenario = scenarios._SCENARIOS[scenario_id]
-    scenarios._patch_settings(scenario, search_settings)
+    scenario = scenarios.SCENARIOS[scenario_id]
+    scenarios.patch_settings(scenario, search_settings)
     requests = VirtualRequests()
     requests.install(
         monkeypatch,
         doubles=(FakeGraph, FakeSdmxClient),
         # The stamp, the backends and the UN reader are read without a request.
         free=("generation_stamp", "source_key", "un_availability"),
-        pools=scenarios._POOL_MODULES,
-        executors=scenarios._EXECUTORS,
+        pools=scenarios.POOL_MODULES,
+        executors=scenarios.EXECUTORS,
     )
-    scenarios._resolve(scenario, requests.run)
+    scenarios.resolve(scenario, requests.run)
     return requests
 
 
@@ -2830,7 +2830,7 @@ def test_a_placeless_election_reads_its_siblings_presence_in_its_own_read(
     reads = _availability_reads(monkeypatch)
     spans = _request_spans(monkeypatch, "placeless-reelect-adopt", search_settings)
 
-    assert sorted(reads) == sorted([scenarios._MORT, scenarios._MORT_EST])
+    assert sorted(reads) == sorted([scenarios.MORT, scenarios.MORT_EST])
     read_end = max(end for name, _, _, end in spans.spans if name == "availability_values")
     elected_start, _ = spans.first("default_facet_policies")
     assert read_end <= elected_start
@@ -2844,8 +2844,8 @@ def test_placeless_siblings_with_separate_default_scopes_are_read_side_by_side(
     adds no step in series."""
     spans = _request_spans(monkeypatch, "placeless-reelect-two-siblings-apart", search_settings)
 
-    estimated_start, _ = spans.first("observation_facets_batch", [scenarios._MORT_EST])
-    projected_start, _ = spans.first("observation_facets_batch", [scenarios._MORT_PROJ])
+    estimated_start, _ = spans.first("observation_facets_batch", [scenarios.MORT_EST])
+    projected_start, _ = spans.first("observation_facets_batch", [scenarios.MORT_PROJ])
     assert estimated_start == projected_start
 
 
@@ -2913,23 +2913,23 @@ def test_no_presence_read_is_made_for_an_alternate_the_admission_guards_reject(
     presence read names it, so a read that would fail for it cannot fail the request, and
     the IDS series answers as it does without the alternate."""
     reads = _presence_reads_failing_for(
-        monkeypatch, scenarios._MORT, "the mortality count's presence read failed"
+        monkeypatch, scenarios.MORT, "the mortality count's presence read failed"
     )
-    scenario = scenarios._Scenario(
-        scenarios._GNI,
+    scenario = scenarios.Scenario(
+        scenarios.GNI,
         (),
-        (scenarios._IDS, scenarios._MORT),
+        (scenarios.IDS, scenarios.MORT),
         (0.85, 0.84),
-        scenarios._at(scenarios._MORT, scenarios._KEN),
+        scenarios.at(scenarios.MORT, scenarios.KEN),
         also_plausible=(1,),
-        coverage_rows=((scenarios._IDS, "f_ids", "", scenarios._USA, scenarios._YEARS),),
+        coverage_rows=((scenarios.IDS, "f_ids", "", scenarios.USA, scenarios.YEARS),),
     )
 
-    result = scenarios._resolve(scenario)
+    result = scenarios.resolve(scenario)
 
     assert result.status == "definite", result
     (spec,) = result.specs
-    assert [sv.ref.ref for sv in spec.resolved.members] == [scenarios._IDS]
+    assert [sv.ref.ref for sv in spec.resolved.members] == [scenarios.IDS]
     assert reads == []
 
 
@@ -2937,7 +2937,7 @@ def test_no_presence_read_is_made_for_an_alternate_the_admission_guards_reject(
     ("scenario_id", "read", "status"),
     [
         # The elected count holds data, so re-election does not run.
-        ("placeless-definite-beside-sibling", [scenarios._MORT, scenarios._MORT_EST], "definite"),
+        ("placeless-definite-beside-sibling", [scenarios.MORT, scenarios.MORT_EST], "definite"),
     ],
 )
 def test_no_presence_read_is_made_for_a_shape_the_answer_does_not_reach(
@@ -2950,7 +2950,7 @@ def test_no_presence_read_is_made_for_a_shape_the_answer_does_not_reach(
         _request_spans(patch, scenario_id, search_settings)
 
     assert sorted(reads) == sorted(read)
-    result = scenarios._resolve(scenarios._SCENARIOS[scenario_id])
+    result = scenarios.resolve(scenarios.SCENARIOS[scenario_id])
     assert result.status == status, result
 
 
@@ -2961,8 +2961,8 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
     on the walk pool and every presence read on the presence reads' pool, and none on the
     default executor."""
     _await_a_free_alternates_presence_pool()
-    scenario = scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
-    alone = scenarios._resolve(scenario)
+    scenario = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
+    alone = scenarios.resolve(scenario)
     threads: dict[str, list[str]] = {"walk": [], "presence": []}
     walk = phase_place_materialise.walk_alternate
     presence = phase_place_materialise._presence_after_listing
@@ -2989,14 +2989,14 @@ def test_more_requests_than_walk_workers_keep_every_alternate_evaluated(monkeypa
             return resolve
 
         return await asyncio.wait_for(
-            asyncio.gather(*[scenarios._resolve(scenario, _resolve) for _ in range(4)]),
+            asyncio.gather(*[scenarios.resolve(scenario, _resolve) for _ in range(4)]),
             timeout=10,
         )
 
     answers = asyncio.run(_four_requests())
 
-    assert [scenarios._answer_record(answer) for answer in answers] == [
-        scenarios._answer_record(alone)
+    assert [scenarios.answer_record(answer) for answer in answers] == [
+        scenarios.answer_record(alone)
     ] * 4
     assert all(
         "alternates_unevaluated" not in [w.code for w in answer.warnings] for answer in answers
@@ -3039,10 +3039,10 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
     the default executor. Once the source answers, the first requests answer as well and
     the pool is free again."""
     _await_a_free_alternates_presence_pool()
-    release, threads = _stalling_presence_reads(monkeypatch, scenarios._PPP)
+    release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
     workers = phase_place_materialise._ALTERNATES_WORKERS
-    role_elected = scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
-    named = scenarios._SCENARIOS["named-definite"]
+    role_elected = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
+    named = scenarios.SCENARIOS["named-definite"]
 
     def _resolve(resolve: Coroutine[Any, Any, Any]) -> Any:
         return resolve
@@ -3051,17 +3051,16 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
         loop = asyncio.get_running_loop()
         loop.set_default_executor(concurrent.futures.ThreadPoolExecutor(max_workers=2))
         waiting = [
-            asyncio.ensure_future(scenarios._resolve(role_elected, _resolve))
-            for _ in range(workers)
+            asyncio.ensure_future(scenarios.resolve(role_elected, _resolve)) for _ in range(workers)
         ]
         try:
             async with asyncio.timeout(5):
                 while len(threads) < workers:
                     await asyncio.sleep(0.01)
                 answered = await asyncio.gather(
-                    scenarios._resolve(role_elected, _resolve),
-                    scenarios._resolve(role_elected, _resolve),
-                    scenarios._resolve(named, _resolve),
+                    scenarios.resolve(role_elected, _resolve),
+                    scenarios.resolve(role_elected, _resolve),
+                    scenarios.resolve(named, _resolve),
                 )
             assert not any(task.done() for task in waiting)
         finally:
@@ -3071,10 +3070,10 @@ def test_a_stalled_alternates_presence_read_holds_no_worker_required_work_runs_o
     with caplog.at_level(logging.WARNING, logger=phase_place_materialise.__name__):
         answered, role_answers = asyncio.run(_requests())
 
-    without_alternate = scenarios._answer_record(
-        scenarios._resolve(scenarios._SCENARIOS["placeless-role-bearing-definite"])
+    without_alternate = scenarios.answer_record(
+        scenarios.resolve(scenarios.SCENARIOS["placeless-role-bearing-definite"])
     )
-    assert [scenarios._answer_record(result) for result in answered[:2]] == [
+    assert [scenarios.answer_record(result) for result in answered[:2]] == [
         without_alternate,
         without_alternate,
     ]
@@ -3095,7 +3094,7 @@ def test_an_alternates_presence_read_the_answer_does_not_reach_is_not_waited_for
     """The IDS series' materialisation fails while the presence read GNI PPP would need is
     stalled. The failure reaches the caller at once: nothing waits for the read."""
     _await_a_free_alternates_presence_pool()
-    release, threads = _stalling_presence_reads(monkeypatch, scenarios._PPP)
+    release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
 
     def _fails(*args: Any, **kwargs: Any) -> Any:
         # Fail only once the presence read holds its thread, so the read is in flight.
@@ -3107,8 +3106,8 @@ def test_an_alternates_presence_read_the_answer_does_not_reach_is_not_waited_for
     monkeypatch.setattr(phase_place_materialise, "run_materialise", _fails)
 
     async def _answer() -> Any:
-        resolve = scenarios._resolve(
-            scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate"],
+        resolve = scenarios.resolve(
+            scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"],
             lambda resolve: resolve,
         )
         try:
@@ -3217,19 +3216,19 @@ def test_with_no_alternates_presence_worker_free_at_the_start_admission_reads_on
     scenario_id = "placeless-role-bearing-elected-subject-alternate"
     with monkeypatch.context() as patch:
         free = _request_spans(patch, scenario_id, search_settings)
-    free_answer = scenarios._resolve(scenarios._SCENARIOS[scenario_id])
+    free_answer = scenarios.resolve(scenarios.SCENARIOS[scenario_id])
     with monkeypatch.context() as patch:
         _alternates_presence_workers_busy(patch, refusals=1)
         reads = _availability_reads(patch)
         spans = _request_spans(patch, scenario_id, search_settings)
     _alternates_presence_workers_busy(monkeypatch, refusals=1)
-    release, threads = _stalling_presence_reads(monkeypatch, scenarios._PPP)
+    release, threads = _stalling_presence_reads(monkeypatch, scenarios.PPP)
     release.set()
-    answer = scenarios._resolve(scenarios._SCENARIOS[scenario_id])
+    answer = scenarios.resolve(scenarios.SCENARIOS[scenario_id])
 
-    assert reads == [scenarios._PPP]
+    assert reads == [scenarios.PPP]
     assert spans.serial_depth() == free.serial_depth() + 1
-    assert scenarios._answer_record(answer) == scenarios._answer_record(free_answer)
+    assert scenarios.answer_record(answer) == scenarios.answer_record(free_answer)
     assert len(threads) == 1
     assert threads[0].startswith("alternates-reads"), threads
 
@@ -3248,24 +3247,24 @@ def _untraced(value: Any) -> Any:
     ("scenario", "without_alternate"),
     [
         (
-            scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate"],
-            scenarios._SCENARIOS["placeless-role-bearing-definite"],
+            scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"],
+            scenarios.SCENARIOS["placeless-role-bearing-definite"],
         ),
         (
-            scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate-at-recipient"],
-            scenarios._SCENARIOS["placeless-role-bearing-definite"],
+            scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate-at-recipient"],
+            scenarios.SCENARIOS["placeless-role-bearing-definite"],
         ),
         # The IDS series holds no data.
         (
-            scenarios._Scenario(
-                scenarios._GNI,
+            scenarios.Scenario(
+                scenarios.GNI,
                 (),
-                (scenarios._IDS, scenarios._PPP),
+                (scenarios.IDS, scenarios.PPP),
                 (0.85, 0.84),
-                scenarios._at(scenarios._PPP, scenarios._GHA),
+                scenarios.at(scenarios.PPP, scenarios.GHA),
                 also_plausible=(1,),
             ),
-            scenarios._Scenario(scenarios._GNI, (), (scenarios._IDS,), (0.85,)),
+            scenarios.Scenario(scenarios.GNI, (), (scenarios.IDS,), (0.85,)),
         ),
     ],
     ids=["ppp-elsewhere", "ppp-at-recipient", "ids-without-data"],
@@ -3278,22 +3277,22 @@ def test_an_unevaluated_alternate_leaves_the_elected_answer_standing_and_stated(
     given when only the IDS series is found, with `alternates_unevaluated` added. The
     admission result carries the reason; PPP is not offered, the answer is marked as leaving
     an alternate out, and a read that failed is not sent again."""
-    reads = _alternates_presence_read_incomplete(monkeypatch, reason, scenarios._PPP)
+    reads = _alternates_presence_read_incomplete(monkeypatch, reason, scenarios.PPP)
     reasons = _admission_reasons(monkeypatch)
 
-    answer = scenarios._resolve(scenario)
+    answer = scenarios.resolve(scenario)
 
-    assert reads == ([] if reason == "no_capacity" else [[scenarios._PPP]])
+    assert reads == ([] if reason == "no_capacity" else [[scenarios.PPP]])
     assert _states_unevaluated(answer, reason)
     assert reasons[0] == {1: reason}
     assert answer.alternates_left_out
     assert answer.degraded
-    assert _untraced(_without_unevaluated(scenarios._projection(answer))) == _untraced(
-        scenarios._projection(scenarios._resolve(without_alternate))
+    assert _untraced(_without_unevaluated(scenarios.projection(answer))) == _untraced(
+        scenarios.projection(scenarios.resolve(without_alternate))
     )
 
 
-class _GniRequestLLM(scenarios._Bind):
+class _GniRequestLLM(scenarios.Bind):
     """Extracts "gross national income" naming no place, then elects the IDS series and
     flags GNI PPP."""
 
@@ -3304,7 +3303,7 @@ class _GniRequestLLM(scenarios._Bind):
         if schema is Extraction:
             return Extraction(
                 kind="resolution",
-                variables=[scenarios._GNI],
+                variables=[scenarios.GNI],
                 entities=[],
                 dates=[],
                 dropped_qualifiers=[],
@@ -3318,17 +3317,17 @@ def _resolve_gni_request(
     """Resolve the raw query "gross national income" through `resolve_async` over the graph
     of `placeless-role-bearing-elected-subject-alternate`, with `trace_id` bound as the app
     binds a request's."""
-    scenario = scenarios._SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
-    patch_coverage(monkeypatch, scenario.coverage_rows, role_names=scenarios._ROLE_NAMES)
+    scenario = scenarios.SCENARIOS["placeless-role-bearing-elected-subject-alternate"]
+    patch_coverage(monkeypatch, scenario.coverage_rows, role_names=scenarios.ROLE_NAMES)
     graph = FakeGraph(
-        nodes=scenarios._NODES,
+        nodes=scenarios.NODES,
         obs=dict(scenario.obs),
         detect={
             scenario.query: {"svs": list(scenario.svs), "cosine_scores": list(scenario.scores)}
         },
-        resolve=scenarios._RESOLVE,
-        places=scenarios._PLACES,
-        children=scenarios._CHILDREN,
+        resolve=scenarios.RESOLVE,
+        places=scenarios.PLACES,
+        children=scenarios.CHILDREN,
     )
 
     async def _resolve() -> ResolveResponse:
@@ -3342,7 +3341,7 @@ def _resolve_gni_request(
                     observations={}, availability={}, scope_availability=graph.scope_availability
                 ),
                 # The mint's walk settles the members, so the answer may be cached.
-                materialise_graph=scenarios._materialise_graph(graph, scenario),
+                materialise_graph=scenarios.materialise_graph(graph, scenario),
                 response_cache=cache,
                 generation=UNKNOWN_GENERATION,
             )
@@ -3358,7 +3357,7 @@ def _resolve_gni_request(
 def _untimed_parts(response: ResolveResponse) -> list[dict[str, Any]]:
     """The response's parts without the step timings they and their traces hold, which vary
     between runs."""
-    return scenarios._without_timings(
+    return scenarios.without_timings(
         [part.model_dump(mode="json", exclude={"timing_ms"}) for part in response.parts]
     )
 
@@ -3376,7 +3375,7 @@ def test_an_answer_that_left_an_alternate_unevaluated_is_not_cached(
     cache = ResponseCache()
     trace_id = "1" * 32
     with monkeypatch.context() as incomplete:
-        _alternates_presence_read_incomplete(incomplete, reason, scenarios._PPP)
+        _alternates_presence_read_incomplete(incomplete, reason, scenarios.PPP)
         with caplog.at_level(logging.WARNING, logger=phase_place_materialise.__name__):
             left_out = _resolve_gni_request(monkeypatch, cache, trace_id=trace_id)
 
@@ -3439,11 +3438,11 @@ def test_a_failed_presence_read_the_elected_shape_needs_fails_the_request(monkey
     scope read. That read is required: a graph failure of its check of listed places
     reaches the caller as a graph error and no answer is served."""
     reads = _presence_reads_failing_for(
-        monkeypatch, scenarios._MORT, "the elected shape's presence read failed"
+        monkeypatch, scenarios.MORT, "the elected shape's presence read failed"
     )
 
     with pytest.raises(GraphInfraError, match="the elected shape's presence read failed"):
-        scenarios._resolve(scenarios._SCENARIOS["placeless-definite-beside-sibling"])
+        scenarios.resolve(scenarios.SCENARIOS["placeless-definite-beside-sibling"])
     assert len(reads) == 1
 
 
@@ -3466,11 +3465,11 @@ def test_a_re_election_menu_is_materialised_once(monkeypatch, search_settings) -
 
     spans = _request_spans(monkeypatch, scenario_id, search_settings)
 
-    assert materialised == [scenarios._MORT_EST, scenarios._MORT_PROJ]
+    assert materialised == [scenarios.MORT_EST, scenarios.MORT_PROJ]
     facet_reads = [
         stat_vars for name, stat_vars, _, _ in spans.spans if name == "observation_facets_batch"
     ]
-    for stat_var in (scenarios._MORT_EST, scenarios._MORT_PROJ):
+    for stat_var in (scenarios.MORT_EST, scenarios.MORT_PROJ):
         assert facet_reads.count([stat_var]) == 2, facet_reads
 
 
@@ -3482,9 +3481,9 @@ def test_a_role_bearing_elected_shape_reads_no_presence_for_its_siblings(
     closed axis and on role class, so they are neither rivals nor stand-ins (status rules 1
     and 2): no presence read and no listing of Earth's countries is sent for them, with or
     without data on the elected shape."""
-    nominal_ids = scenarios._sv(
-        scenarios._NODES[scenarios._IDS]["label"],
-        scenarios._income_arcs(
+    nominal_ids = scenarios.sv(
+        scenarios.NODES[scenarios.IDS]["label"],
+        scenarios.income_arcs(
             "Nominal", {"economicActivityType": "GrossNationalIncome"}, ("financingRecipient",)
         ),
     )
@@ -3493,7 +3492,7 @@ def test_a_role_bearing_elected_shape_reads_no_presence_for_its_siblings(
         "placeless-role-bearing-elected-with-data-subject-siblings",
     ):
         with monkeypatch.context() as patch:
-            patch.setitem(scenarios._NODES, scenarios._IDS, nominal_ids)
+            patch.setitem(scenarios.NODES, scenarios.IDS, nominal_ids)
             spans = _request_spans(patch, scenario_id, search_settings)
         names = {name for name, _, _, _ in spans.spans}
         assert not names & {
@@ -3526,7 +3525,7 @@ def test_each_option_probe_of_a_lone_candidate_binds_its_own_entities(monkeypatc
             probe_inputs=(object(), [], [], [_GHA, _NOR]),
             streamed_probe_inputs=(object(), [], [], [_GHA, _NOR]),
             role_axis_facts=(object(),),
-            sv_dcids=[_GNI_PPP],
+            sv_dcids=[GNI_PPP],
         )
     }
     state = SimpleNamespace(

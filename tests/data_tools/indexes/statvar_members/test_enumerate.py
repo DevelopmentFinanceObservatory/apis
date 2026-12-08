@@ -24,7 +24,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.reverse import MemberQueryUnanchored, SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
+    KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,
     FakeSubjectPage,
     FlakyMemberArcReader,
@@ -2112,7 +2112,7 @@ def test_a_root_a_later_read_may_confirm_holds_back_the_member_cap(
     that drops the arc too contradicts the reverse index, and a read with no probe budget
     that finds no node settles the root's absence, so the cap refuses."""
     monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
-    reader = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
+    reader = FlakyMemberArcReader(arcs=KENYA_LIFE_EXPECTANCY_ARCS, **missing)
 
     def walk():
         return enumerate_members(

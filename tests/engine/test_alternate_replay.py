@@ -50,9 +50,9 @@ from tests.engine import test_candidate_provenance as provenance
 from tests.engine import test_zero_observation_election as zero_observation
 from tests.engine._alternate_replay import (
     Answer,
-    _observed,
     assert_alternates_replay,
     bound_slots,
+    observed,
 )
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._builders import sv_arcs
@@ -70,10 +70,10 @@ def _aid_to_kenya(
 ) -> Callable[[], Answer]:
     """`variable` to Kenya, electing the shape of the first of `members` with the reply
     drafting `drafted`, and nominating the second's."""
-    return lambda: aid._resolve_scripted(
+    return lambda: aid.resolve_scripted(
         f"{variable} to Kenya",
-        aid._ScriptedLLM(variable, drafted=drafted, also_plausible=[1]),
-        graph=aid._graph(variable, members=members),
+        aid.ScriptedLLM(variable, drafted=drafted, also_plausible=[1]),
+        graph=aid.aid_graph(variable, members=members),
         binder=ReplyBinder(),
     )
 
@@ -97,11 +97,11 @@ def _female_literacy_with_two_spellings(monkeypatch: pytest.MonkeyPatch) -> Answ
     (`bind._grounded_in_taxonomy`); on the youth shape it binds Female."""
     monkeypatch.setattr(
         zero_observation,
-        "_LITERACY_NODES",
+        "LITERACY_NODES",
         {
-            **zero_observation._LITERACY_NODES,
+            **zero_observation.LITERACY_NODES,
             "FEMALE": {"label": "FEMALE", "type": "GenderType"},
-            _ADULT_UPPER_FEMALE_LITERACY_SV: zero_observation._literacy_node(
+            _ADULT_UPPER_FEMALE_LITERACY_SV: zero_observation.literacy_node(
                 "Adult female literacy rate, upper case",
                 "FEMALE",
                 denom="Count_Person_15OrMoreYears",
@@ -109,12 +109,12 @@ def _female_literacy_with_two_spellings(monkeypatch: pytest.MonkeyPatch) -> Answ
             ),
         },
     )
-    return zero_observation._resolve_stray_gender(
-        zero_observation._ADULT_FEMALE_LITERACY_SV,
+    return zero_observation.resolve_stray_gender(
+        zero_observation.ADULT_FEMALE_LITERACY_SV,
         [
             _ADULT_UPPER_FEMALE_LITERACY_SV,
-            zero_observation._YOUTH_FEMALE_LITERACY_SV,
-            zero_observation._YOUTH_MALE_LITERACY_SV,
+            zero_observation.YOUTH_FEMALE_LITERACY_SV,
+            zero_observation.YOUTH_MALE_LITERACY_SV,
         ],
         ["female"],
         # No word of the query names the gender, so only the reply's draft binds it.
@@ -137,21 +137,21 @@ def test_an_alternate_grounds_the_reply_as_written_on_its_own_shape(
     "resolve",
     [
         pytest.param(
-            _aid_to_kenya(aid._E, aid._COMMITMENTS_MEMBER, aid._IMPUTED_MEMBER),
+            _aid_to_kenya(aid.E, aid.COMMITMENTS_MEMBER, aid.IMPUTED_MEMBER),
             id="crs-commitments-beside-imputed-aid",
         ),
         pytest.param(
-            _aid_to_kenya(aid._E, aid._CRS_MEMBER, aid._IMPUTED_MEMBER),
+            _aid_to_kenya(aid.E, aid.CRS_MEMBER, aid.IMPUTED_MEMBER),
             id="crs-disbursements-beside-imputed-aid",
         ),
         pytest.param(
-            _aid_to_kenya(aid._E, aid._IMPUTED_MEMBER, aid._CRS_MEMBER),
+            _aid_to_kenya(aid.E, aid.IMPUTED_MEMBER, aid.CRS_MEMBER),
             id="imputed-aid-beside-crs-disbursements",
         ),
         pytest.param(
-            lambda: provenance._run(
-                provenance._QUERY,
-                provenance._ElectShape0AlsoPlausibleShape1LLM(),
+            lambda: provenance.run(
+                provenance.QUERY,
+                provenance.ElectShape0AlsoPlausibleShape1LLM(),
                 binder=ReplyBinder(),
             ),
             id="crs-oda-standard-grants-beside-a-financial-obligation",
@@ -197,8 +197,8 @@ def test_a_flow_type_the_reply_drafts_on_the_elected_shape_reaches_the_alternate
     first recalled member states."""
     specs = assert_alternates_replay(
         monkeypatch,
-        lambda: provenance._run(
-            provenance._NEUTRAL_QUERY, _FlowDraftingLLM(_ODA), binder=ReplyBinder()
+        lambda: provenance.run(
+            provenance.NEUTRAL_QUERY, _FlowDraftingLLM(_ODA), binder=ReplyBinder()
         ),
     )
     (spec,) = specs.values()
@@ -380,19 +380,19 @@ def test_an_alternate_whose_settling_raises_drops_and_the_others_plan(
 
 def _hold_literacy_families(bind_catalogue: Callable[[Catalogue], None]) -> None:
     """Bind a catalogue holding the unsexed, adult female and youth female literacy rates of
-    `test_zero_observation_election._resolve_stray_gender`, each the whole of its family,
+    `test_zero_observation_election.resolve_stray_gender`, each the whole of its family,
     so the nominees' gender taxonomies are exact (`ShapeDraft.held_family`)."""
     arcs = {
-        zero_observation._LITERACY_UNSEXED_SV: zero_observation._literacy_node(
-            "Literacy rate", None
-        )["arcs"],
-        zero_observation._ADULT_FEMALE_LITERACY_SV: zero_observation._literacy_node(
+        zero_observation.LITERACY_UNSEXED_SV: zero_observation.literacy_node("Literacy rate", None)[
+            "arcs"
+        ],
+        zero_observation.ADULT_FEMALE_LITERACY_SV: zero_observation.literacy_node(
             "Adult female literacy rate",
             "Female",
             denom="Count_Person_15OrMoreYears",
             meas_prop="literacy",
         )["arcs"],
-        zero_observation._YOUTH_FEMALE_LITERACY_SV: zero_observation._literacy_node(
+        zero_observation.YOUTH_FEMALE_LITERACY_SV: zero_observation.literacy_node(
             "Youth female literacy rate",
             "Female",
             denom="Count_Person_15To24Years",
@@ -447,9 +447,9 @@ def test_a_stray_value_the_question_names_drops_an_alternate_whose_taxonomy_lack
         tuple(recording if phase is facet_requests else phase for phase in pipeline_module._PHASES),
     )
 
-    result = zero_observation._resolve_stray_gender(
-        zero_observation._LITERACY_UNSEXED_SV,
-        [zero_observation._ADULT_FEMALE_LITERACY_SV, zero_observation._YOUTH_FEMALE_LITERACY_SV],
+    result = zero_observation.resolve_stray_gender(
+        zero_observation.LITERACY_UNSEXED_SV,
+        [zero_observation.ADULT_FEMALE_LITERACY_SV, zero_observation.YOUTH_FEMALE_LITERACY_SV],
         ["Male"],
         "male literacy rate",
     )
@@ -480,8 +480,8 @@ def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_
     literacy records and answers under."""
 
     def resolve() -> Answer:
-        return zero_observation._resolve_by_sex(
-            [*zero_observation._ADULT_BY_SEX, zero_observation._YOUTH_FEMALE_BY_SEX],
+        return zero_observation.resolve_by_sex(
+            [*zero_observation.ADULT_BY_SEX, zero_observation.YOUTH_FEMALE_BY_SEX],
             ["Female", "Male"],
             walk=True,
         )
@@ -492,8 +492,8 @@ def test_an_alternate_narrows_a_drafted_set_on_its_walked_family_as_electing_it_
         (index, bound_slots(spec)["gender"]["state"]) for index, spec in specs.items()
     ) == [(1, "set"), (2, "value")]
     assert bound_slots(specs[2])["gender"]["ref"] == "Female"
-    offered, _response = _observed(monkeypatch, resolve)
-    electing, answer = _observed(monkeypatch, resolve, chosen=2)
+    offered, _response = observed(monkeypatch, resolve)
+    electing, answer = observed(monkeypatch, resolve, chosen=2)
     assert offered.state is not None and electing.state is not None
     assert [(fact.code, fact.asked) for fact in answer.departure_facts.values()] == [
         ("measure_not_applied", "Male")
@@ -637,7 +637,7 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
         fork_walks.append(concurrent.futures.Future())
         state.alternate_walks[("queued by the fork",)] = fork_walks[-1]
         # A scope only the fork's reading consulted.
-        note_unsettled_scope(zero_observation._SIBLING_SV)
+        note_unsettled_scope(zero_observation.SIBLING_SV)
         if failure is not None:
             raise failure
         return state.no_data("unit_not_resolved")
@@ -645,10 +645,10 @@ def _failing_replay(monkeypatch: pytest.MonkeyPatch, failure: BaseException | No
     monkeypatch.setattr(phase_place_materialise, "_start_alternates_presence_read", queued_presence)
     monkeypatch.setattr(phase_place_materialise, "_phase_facet_requests", failing_facet_requests)
     try:
-        result: Any = zero_observation._run(
-            svs=[zero_observation._ELECTED_SV, zero_observation._SIBLING_SV],
+        result: Any = zero_observation.run(
+            svs=[zero_observation.ELECTED_SV, zero_observation.SIBLING_SV],
             scores=[0.90, 0.85],
-            obs={f"{zero_observation._SIBLING_SV}|country/KEN": zero_observation._KEN_OBS},
+            obs={f"{zero_observation.SIBLING_SV}|country/KEN": zero_observation.KEN_OBS},
         )
     except BaseException as exc:
         result = exc

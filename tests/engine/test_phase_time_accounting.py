@@ -13,7 +13,7 @@ from search.engine.conjoin import NESTED_SHAPE_STEPS
 from search.engine.region import phase_timing, pipeline
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine.test_candidates_unit_election_e2e import _run
+from tests.engine.test_candidates_unit_election_e2e import run
 from tests.fixtures import FakeGraph
 
 # Every public call on a fake client takes this long on the fake clock.
@@ -44,7 +44,7 @@ def _install_fixed_latency(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 def test_booked_steps_sum_to_the_wall_time_of_the_resolve(monkeypatch):
     clock = _install_fixed_latency(monkeypatch)
 
-    result = _run()
+    result = run()
 
     by_step = result.timing_by_step
     booked = sum(ms for step, ms in by_step.items() if step not in NESTED_SHAPE_STEPS)
@@ -80,7 +80,7 @@ def test_the_stages_inside_shape_book_no_phase_time():
 
 def test_the_pool_log_names_each_shape_s_origin(caplog):
     with caplog.at_level("INFO", logger="search.engine.region.phase_rank_bind"):
-        _run()
+        run()
 
     (record,) = [r for r in caplog.records if r.getMessage().startswith("shape pool:")]
     origins = record.pool_origins

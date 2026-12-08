@@ -10,17 +10,17 @@ import pytest
 from datasets_api.manifest import held_back_coverage
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.source_facts.test_held_back import (  # noqa: F401  (autouse fixtures: CRS marks 2025 partial)
-    _crs,
     _marked_catalogue,
-    _mint,
     _sdmx_serving_the_periods_asked,
-    _years,
+    crs_source,
+    mint_source,
+    years,
 )
 from tests.data_tools.materialise import _weo_recorded
 
 
 def _partial_runs(result: object, window: RequestedWindow, places: list[str]) -> list[dict]:
-    request = _weo_recorded._request(places, window=window, facet_bindings=None)
+    request = _weo_recorded.request(places, window=window, facet_bindings=None)
     return [
         run
         for run in held_back_coverage(result, requests=[request])  # ty: ignore[invalid-argument-type]
@@ -60,10 +60,10 @@ def _partial_runs(result: object, window: RequestedWindow, places: list[str]) ->
 def test_a_named_partial_end_without_opt_in_serves_only_complete_years_and_states_the_run(
     window: RequestedWindow, served: set[str]
 ) -> None:
-    source = _crs(ending_2024=80, reaching_2025=10)
+    source = crs_source(ending_2024=80, reaching_2025=10)
 
-    result = _mint(source, window)
+    result = mint_source(source, window)
 
-    assert _years(result) == served
+    assert years(result) == served
     runs = _partial_runs(result, window, source[0])
     assert [run["served"] for run in runs] == ["2025" in served]

@@ -68,7 +68,7 @@ _UNHELD = "country/XNC"
 """A constructed place the shilling names, holding Kenya's facets but none in shillings."""
 
 
-def _national_currency() -> dict[str, FacetBinding]:
+def national_currency_bindings() -> dict[str, FacetBinding]:
     from dfo_data_tools.materialise.facets.candidates import NationalCurrency
 
     return {
@@ -86,7 +86,7 @@ def _served_units(result: PreviewResult | MaterialisationResult) -> dict[str, se
     return units
 
 
-def _with_a_second_source_in_euros() -> tuple[dict[str, list[Facet]], dict]:
+def with_a_second_source_in_euros() -> tuple[dict[str, list[Facet]], dict]:
     """A second source holding France's euro series alone, with five more observations than
     the IMF's: its one facet outranks any one of the IMF's, each of which holds one place."""
     facets_by_place = recorded_facets()
@@ -119,11 +119,11 @@ def _with_a_second_source_in_euros() -> tuple[dict[str, list[Facet]], dict]:
 def test_each_place_is_served_in_its_own_currency_from_one_provenance(places, second_source):
     """France in euros and Kenya in shillings from the IMF, each value the place's own
     recorded series, with one provenance and one method across the places."""
-    facets_by_place, values = _with_a_second_source_in_euros() if second_source else (None, None)
+    facets_by_place, values = with_a_second_source_in_euros() if second_source else (None, None)
     result = preview(
         places,
         window=_REPORTED,
-        facet_bindings=_national_currency(),
+        facet_bindings=national_currency_bindings(),
         facets_by_place=facets_by_place,
         values=values,
     )
@@ -198,7 +198,7 @@ def test_a_place_without_a_facet_in_one_national_currency_is_a_coverage_gap(plac
     result = mint(
         places,
         window=_REPORTED,
-        facet_bindings=_national_currency(),
+        facet_bindings=national_currency_bindings(),
         facets_by_place=facets_by_place,
         values=values,
         currencies=currencies,
@@ -224,7 +224,7 @@ def test_each_series_names_its_unit_and_no_total_is_offered_across_them():
     each series' unit, and a sum across places refuses, since the unit differs within the
     group it would form."""
     places = (FRANCE, KENYA, ZIMBABWE, ECUADOR)
-    result = mint(places, window=_REPORTED, facet_bindings=_national_currency())
+    result = mint(places, window=_REPORTED, facet_bindings=national_currency_bindings())
 
     by_unit = {
         (figure.source, figure.unit): figure.series

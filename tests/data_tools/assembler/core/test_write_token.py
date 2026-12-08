@@ -17,14 +17,14 @@ from dfo_data_tools.assembler.core.errors import WriteRefused
 from dfo_data_tools.assembler.core.ports import DraftNotFound
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.write import write_component
-from tests.data_tools.assembler._pipeline_support import _malaria_intent, _stat_card_intent
+from tests.data_tools.assembler._pipeline_support import malaria_intent, stat_card_intent
 
 _TOKEN_PREFIXES = ("cmw_", "cpw_")
 
 
 @pytest.fixture
 def stores(frame_store, revision_store, release_registry):
-    frame, _intent = _malaria_intent()
+    frame, _intent = malaria_intent()
     frame_store.put(resolved_frame=frame)
     return {
         "frame_store": frame_store,
@@ -35,7 +35,7 @@ def stores(frame_store, revision_store, release_registry):
 
 def _create(stores, *, intent=None, composition_id=None, write_token=None):
     return write_component(
-        intent=intent if intent is not None else _malaria_intent()[1],
+        intent=intent if intent is not None else malaria_intent()[1],
         component_id=None,
         composition_id=composition_id,
         write_token=write_token,
@@ -180,7 +180,7 @@ def test_a_revise_of_an_unknown_component_is_still_draft_not_found(stores):
 
 def test_an_append_into_an_existing_composition_needs_the_composition_token(stores):
     first = _create(stores, composition_id="new")
-    _frame, stat_card = _stat_card_intent()
+    _frame, stat_card = stat_card_intent()
 
     appended = _create(
         stores,
@@ -207,7 +207,7 @@ def test_an_append_without_the_composition_token_is_refused_before_any_pin(
         "wrong": "cpw_" + "x" * 22,
     }[case]
     pins_before = frame_store.pins
-    _frame, stat_card = _stat_card_intent()
+    _frame, stat_card = stat_card_intent()
 
     with pytest.raises(WriteRefused) as excinfo:
         _create(

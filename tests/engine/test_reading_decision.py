@@ -58,38 +58,38 @@ from search.scope.tables import ScopeFacts
 from tests.engine._builders import slow_related_reads
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.engine.test_dac2a_destination_populations import (
-    _AGENCY,
-    _BILATERAL,
-    _COMPOSITE_AHEAD,
-    _COMPOSITE_BEHIND,
-    _DAC2A,
-    _DEVELOPING,
-    _ETH,
-    _FRA,
-    _FRANCE,
-    _HELD,
-    _SCENARIOS,
-    _TOTAL_YEARS,
-    _ended_state,
-    _fresh_request,
-    _graph_with_parties,
-    _identity,
-    _part,
-    _patched_coverage,
-    _ragged,
-    _sdmx,
-    _trailing,
-    _withheld,
-    _years_short,
+    AGENCY,
+    BILATERAL,
+    COMPOSITE_AHEAD,
+    COMPOSITE_BEHIND,
+    DAC2A,
+    DEVELOPING,
+    ETH,
+    FRA,
+    FRANCE,
+    HELD,
+    SCENARIOS,
+    TOTAL_YEARS,
+    base_identity,
+    definite_part,
+    ended_state,
+    fake_sdmx,
+    fresh_request,
+    graph_with_parties,
+    patched_coverage,
+    ragged,
+    trailing,
+    withheld_readings,
+    years_short,
 )
-from tests.engine.test_whole_total_bind_e2e import _VARIABLE
+from tests.engine.test_whole_total_bind_e2e import VARIABLE
 
 
 @pytest.fixture(autouse=True)
 def _coverage(monkeypatch: pytest.MonkeyPatch) -> None:
-    _patched_coverage(monkeypatch, _HELD)
+    patched_coverage(monkeypatch, HELD)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -150,7 +150,7 @@ def _elect_and_decide(
 
     monkeypatch.setattr(phase_place_materialise, "_materialise_task", electing_task)
     monkeypatch.setattr(reading, "_checked", recording_check)
-    offline_resolve(request, graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=sdmx)
+    offline_resolve(request, graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=sdmx)
     return elected, decided
 
 
@@ -187,8 +187,8 @@ def _composite(decision: ScopeDecision) -> str | None:
     return pin.ref if isinstance(pin, IdentityBindingValue) else None
 
 
-_TO_AGENCY = lambda: _fresh_request(  # noqa: E731
-    [_FRANCE, ("to", "European Commission")],
+_TO_AGENCY = lambda: fresh_request(  # noqa: E731
+    [FRANCE, ("to", "European Commission")],
     message="official development assistance from France to the European Commission",
     open_role=None,
 )
@@ -197,12 +197,12 @@ _TO_AGENCY = lambda: _fresh_request(  # noqa: E731
 @pytest.mark.parametrize(
     ("request_of", "source", "population"),
     [
-        pytest.param(_SCENARIOS["H1"], _BILATERAL, True, id="H1"),
-        pytest.param(_SCENARIOS["H2"], DAC2A_INCLUSIVE, True, id="H2"),
+        pytest.param(SCENARIOS["H1"], BILATERAL, True, id="H1"),
+        pytest.param(SCENARIOS["H2"], DAC2A_INCLUSIVE, True, id="H2"),
         # All recipients spans both sides, so the default reads total ODA there.
-        pytest.param(_SCENARIOS["H5"], None, False, id="H5"),
+        pytest.param(SCENARIOS["H5"], None, False, id="H5"),
         # A ranking over every donor has no provider axis and still reads the composite.
-        pytest.param(_SCENARIOS["H6"], _BILATERAL, True, id="H6"),
+        pytest.param(SCENARIOS["H6"], BILATERAL, True, id="H6"),
         # An agency is a multilateral destination, which the composite holds no row for.
         pytest.param(_TO_AGENCY, None, False, id="agency"),
     ],
@@ -210,7 +210,7 @@ _TO_AGENCY = lambda: _fresh_request(  # noqa: E731
 def test_the_reading_elected_before_the_read_states_the_scope_decided_after_it(
     request_of: Any, source: str | None, population: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    elected, decided = _elect_and_decide(request_of(), _sdmx(), monkeypatch)
+    elected, decided = _elect_and_decide(request_of(), fake_sdmx(), monkeypatch)
 
     reading = _assert_elected_scope_is_decided(elected, decided)
     (answer,) = decided
@@ -218,15 +218,15 @@ def test_the_reading_elected_before_the_read_states_the_scope_decided_after_it(
     assert (reading.table is not None) == (source is not None)
     assert bool(reading.table and reading.table.populations) == population
     if request_of is _TO_AGENCY:
-        assert answer.identity.entities.get("destination") == [_AGENCY]
+        assert answer.identity.entities.get("destination") == [AGENCY]
 
 
 @pytest.mark.parametrize(
     ("years", "source"),
     [
         # The bilateral destinations lack 2021, the newest year of the settled range.
-        pytest.param(_COMPOSITE_BEHIND, None, id="composite-behind"),
-        pytest.param(_COMPOSITE_AHEAD, _BILATERAL, id="composite-ahead"),
+        pytest.param(COMPOSITE_BEHIND, None, id="composite-behind"),
+        pytest.param(COMPOSITE_AHEAD, BILATERAL, id="composite-ahead"),
     ],
 )
 def test_a_reading_elected_over_the_read_window_states_the_settled_range_s_scope(
@@ -237,9 +237,9 @@ def test_a_reading_elected_over_the_read_window_states_the_settled_range_s_scope
     """ "The last five years" reads a window wider than the range the answer settles on
     after the read (`extract.read_window`), and the reading elected over the wider window
     states the settled range's scope."""
-    sdmx = _ragged(monkeypatch, years)
+    sdmx = ragged(monkeypatch, years)
 
-    elected, decided = _elect_and_decide(_trailing("H1"), sdmx, monkeypatch)
+    elected, decided = _elect_and_decide(trailing("H1"), sdmx, monkeypatch)
 
     _assert_elected_scope_is_decided(elected, decided)
     (answer,) = decided
@@ -267,7 +267,7 @@ def _faults(caplog: pytest.LogCaptureFixture) -> list[str]:
 # The bilateral destinations' rows start a year after the rest of the table's, so "the last
 # five years" settles on 2017 to 2021, which the composite covers, but reads 2016 too.
 _WINDOW_GAP = {
-    key: _TOTAL_YEARS if key[2] == _ETH else (_TOTAL_YEARS[0] - 1, *_TOTAL_YEARS) for key in _HELD
+    key: TOTAL_YEARS if key[2] == ETH else (TOTAL_YEARS[0] - 1, *TOTAL_YEARS) for key in HELD
 }
 
 
@@ -321,17 +321,17 @@ def test_a_reading_the_read_window_withholds_and_the_settled_range_allows_says_s
     bilateral destinations do not cover every year read, with no fault logged. An election
     of the table that withheld nothing is a different case. It is logged at ERROR and
     noted as a degraded read."""
-    sdmx = _ragged(monkeypatch, _WINDOW_GAP)
+    sdmx = ragged(monkeypatch, _WINDOW_GAP)
     if not withheld:
         _unwithheld(monkeypatch)
     degraded = _degraded(monkeypatch, reading)
 
     with caplog.at_level(logging.WARNING, logger=reading.__name__):
-        part = _part(
+        part = definite_part(
             offline_resolve(
-                _trailing(scenario),
-                graph=_graph_with_parties(),
-                llm=_ScriptedLLM(_VARIABLE),
+                trailing(scenario),
+                graph=graph_with_parties(),
+                llm=ScriptedLLM(VARIABLE),
                 sdmx=sdmx,
             )
         )
@@ -339,7 +339,7 @@ def test_a_reading_the_read_window_withholds_and_the_settled_range_allows_says_s
     window = part.spec.definition.identity.requested_window
     assert (window.kind, window.start_year, window.end_year) == ("range", 2017, 2021)
     assert _pin(part) is None
-    assert [params for _spec_id, params in _withheld(part)] == stated
+    assert [params for _spec_id, params in withheld_readings(part)] == stated
     assert bool(_faults(caplog)) is faulted
     assert degraded == (["reading election"] if faulted else [])
 
@@ -366,17 +366,17 @@ def test_an_election_that_raises_building_its_document_reads_total_oda_saying_so
     degraded = _degraded(monkeypatch, scope_decision)
 
     with caplog.at_level(logging.ERROR, logger=scope_decision.logger.name):
-        part = _part(
+        part = definite_part(
             offline_resolve(
-                _SCENARIOS["H1"](),
-                graph=_graph_with_parties(),
-                llm=_ScriptedLLM(_VARIABLE),
-                sdmx=_sdmx(),
+                SCENARIOS["H1"](),
+                graph=graph_with_parties(),
+                llm=ScriptedLLM(VARIABLE),
+                sdmx=fake_sdmx(),
             )
         )
 
     assert _pin(part) is None
-    assert [params for _spec_id, params in _withheld(part)] == [{"why": "scope_undecided"}]
+    assert [params for _spec_id, params in withheld_readings(part)] == [{"why": "scope_undecided"}]
     assert any(
         record.exc_info is not None and record.exc_info[0] is RuntimeError
         for record in caplog.records
@@ -402,18 +402,18 @@ def test_a_composite_elected_without_its_read_within_reads_as_the_table(
     degraded = _degraded(monkeypatch, reading)
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
-        part = _part(
+        part = definite_part(
             offline_resolve(
-                _SCENARIOS["H1"](),
-                graph=_graph_with_parties(),
-                llm=_ScriptedLLM(_VARIABLE),
-                sdmx=_sdmx(),
+                SCENARIOS["H1"](),
+                graph=graph_with_parties(),
+                llm=ScriptedLLM(VARIABLE),
+                sdmx=fake_sdmx(),
             )
         )
 
     assert _pin(part) is None
     assert part.spec.resolved.scope_choices is None
-    assert [params for _spec_id, params in _withheld(part)] == [{"why": "scope_undecided"}]
+    assert [params for _spec_id, params in withheld_readings(part)] == [{"why": "scope_undecided"}]
     assert _faults(caplog)
     assert degraded == ["reading election"]
 
@@ -488,10 +488,10 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
 
     with caplog.at_level(logging.ERROR, logger=scope_decision.logger.name):
         response = offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     assert isinstance(response, Resolution), response
@@ -503,7 +503,9 @@ def test_a_finished_answer_decided_again_chooses_no_composite(
         assert isinstance(part, DefinitePart), part
         assert _pin(part) is None
         assert part.spec.resolved.scope_choices is None
-        assert [params for _spec_id, params in _withheld(part)] == [{"why": "scope_undecided"}]
+        assert [params for _spec_id, params in withheld_readings(part)] == [
+            {"why": "scope_undecided"}
+        ]
     # Rows read within the population fail closed before anything is decided again.
     assert decided_again == ([] if within else [part.spec.spec_id])
     # Each read but the answer's last is replaced as its years settle, and cancelled.
@@ -562,7 +564,7 @@ def test_a_finished_answer_that_fails_closed_raises_and_judges_nothing(
     monkeypatch.setattr(phase_answer, "failed_closed", closing)
 
     offline_resolve(
-        _trailing("H1"), graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=_sdmx()
+        trailing("H1"), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )
 
     ((result, judgement),) = closed
@@ -609,7 +611,7 @@ def test_a_finished_answer_is_judged_by_the_reading_its_own_rows_were_read_under
 
     monkeypatch.setattr(phase_answer, "finished_scope", judged)
     offline_resolve(
-        _SCENARIOS["H1"](), graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=_sdmx()
+        SCENARIOS["H1"](), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )
     monkeypatch.setattr(phase_answer, "finished_scope", finished)
     ((result, state),) = captured
@@ -643,7 +645,7 @@ def test_a_definite_answer_carries_the_scope_decision_it_states(
 
     monkeypatch.setattr(pipeline, "_with_scope_choices", capture)
     response = offline_resolve(
-        _SCENARIOS["H1"](), graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=_sdmx()
+        SCENARIOS["H1"](), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )
 
     assert isinstance(response, Resolution), response
@@ -666,7 +668,7 @@ def _narrowed(start: int, end: int) -> Any:
         state: Any, mat_result: Any, filtered: Any, admission: Any, *, settled: Any
     ) -> Any:
         period = ConversionPeriod(
-            served=(_TOTAL_YEARS[0], _TOTAL_YEARS[-1]),
+            served=(TOTAL_YEARS[0], TOTAL_YEARS[-1]),
             years=(start, end),
             limited_by="exchange_rates",
         )
@@ -681,10 +683,10 @@ def _narrowed(start: int, end: int) -> Any:
 @pytest.mark.parametrize(
     ("years", "source", "withheld"),
     [
-        pytest.param(dict.fromkeys(_HELD, _TOTAL_YEARS), _BILATERAL, [], id="composite-every-year"),
+        pytest.param(dict.fromkeys(HELD, TOTAL_YEARS), BILATERAL, [], id="composite-every-year"),
         # The bilateral destinations lack 2021, the latest year, but cover 2018 to 2020.
         pytest.param(
-            _COMPOSITE_BEHIND,
+            COMPOSITE_BEHIND,
             None,
             [{"why": READ_WINDOW_NOT_COVERED}],
             id="composite-behind",
@@ -702,23 +704,23 @@ def test_a_latest_request_narrowed_to_a_range_keeps_the_reading_it_read(
     narrows its answer to a range after the read (`_narrowed_to_period`). The answer keeps
     the reading it read. Where the range would have read the composite the latest year
     withheld, it says so, and no fault is logged."""
-    sdmx = _ragged(monkeypatch, years)
+    sdmx = ragged(monkeypatch, years)
     monkeypatch.setattr(phase_answer, "_over_conversion_period", _narrowed(2018, 2020))
-    (parsed,) = _SCENARIOS["H6"]().input.parts
-    request = _SCENARIOS["H6"]().model_copy(deep=True)
+    (parsed,) = SCENARIOS["H6"]().input.parts
+    request = SCENARIOS["H6"]().model_copy(deep=True)
     request.input.parts[0] = parsed.model_copy(update={"time_text": "latest"})
 
     with caplog.at_level(logging.WARNING, logger=reading.__name__):
-        part = _part(
+        part = definite_part(
             offline_resolve(
-                request, graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=sdmx
+                request, graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=sdmx
             )
         )
 
     window = part.spec.definition.identity.requested_window
     assert (window.kind, window.start_year, window.end_year) == ("range", 2018, 2020)
     assert _pin(part) == source
-    assert [params for _spec_id, params in _withheld(part)] == withheld
+    assert [params for _spec_id, params in withheld_readings(part)] == withheld
     assert _faults(caplog) == []
 
 
@@ -728,8 +730,8 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
     """A place set read at its node and then at its members elects at each, and the read
     the set settles on, the members', carries the members' election and reads within the
     population that election names, where the node's read elected none."""
-    population = destination_population(get_index(), _DAC2A)
-    document = _identity(_DAC2A).model_dump(mode="json", exclude_none=True)
+    population = destination_population(get_index(), DAC2A)
+    document = base_identity(DAC2A).model_dump(mode="json", exclude_none=True)
     document.pop("facets")
     document.pop("open_roles")
     document["entities"] = {**document["entities"], "destination": [population.total]}
@@ -738,7 +740,7 @@ def test_a_place_set_settling_on_its_members_reads_with_their_election(
     )
     choice = ProviderChoice(
         states_scope=True,
-        bilateral=_BILATERAL,
+        bilateral=BILATERAL,
         withheld=None,
         selection=ScopeState(),
         provider=None,
@@ -841,10 +843,10 @@ def test_a_composite_that_refuses_its_table_read_answers_facet_not_available(
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
         response = offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     assert isinstance(response, Resolution), response
@@ -907,10 +909,10 @@ def test_a_composite_that_cannot_be_minted_answers_no_data_not_the_table(
 
     with caplog.at_level(logging.ERROR, logger=reading.__name__):
         response = offline_resolve(
-            _SCENARIOS["H1"](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS["H1"](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     assert isinstance(response, Resolution), response
@@ -928,7 +930,7 @@ def test_a_carve_out_flagging_a_reading_that_reads_total_oda_says_so(
     (`phase_answer._assemble_carve_outs`), here no member holding data at the place, carries
     the decision's `bilateral_reading_unavailable` keyed to the flagged match, as a definite
     answer of it does."""
-    _years_short(monkeypatch)
+    years_short(monkeypatch)
     carve_outs = phase_answer._assemble_carve_outs
 
     async def unavailable(state: Any, mat_result: Any, *args: Any, **kwargs: Any) -> Any:
@@ -942,7 +944,7 @@ def test_a_carve_out_flagging_a_reading_that_reads_total_oda_says_so(
     monkeypatch.setattr(phase_answer, "_nearest_real_for", no_suggestion)
 
     response = offline_resolve(
-        _SCENARIOS["H6"](), graph=_graph_with_parties(), llm=_ScriptedLLM(_VARIABLE), sdmx=_sdmx()
+        SCENARIOS["H6"](), graph=graph_with_parties(), llm=ScriptedLLM(VARIABLE), sdmx=fake_sdmx()
     )
 
     assert isinstance(response, Resolution), response
@@ -965,11 +967,11 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
     which the bilateral default reaches after the read. The election reads that identity
     before the read by the same rule (`provider.counted_source`), so it elects the bilateral
     composite and reads within its population, as the part's answer is minted."""
-    state = _ended_state(monkeypatch, "H1")
+    state = ended_state(monkeypatch, "H1")
     elected_invariants = members.elected_invariants
 
     def fixing_206(index: Any, query: Any) -> dict[str, str]:
-        if query.source == _DAC2A:
+        if query.source == DAC2A:
             return {"dac2aAidType": _AID_TYPE_206.value_dcids[0]}
         return elected_invariants(index, query)
 
@@ -983,7 +985,7 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
     assert not any(b.property_dcid == "dac2aAidType" and b.value_dcids for b in bindings)
 
     elected = elect_reading(
-        dataclasses.replace(state.shape_draft, named_dataset=_DAC2A),
+        dataclasses.replace(state.shape_draft, named_dataset=DAC2A),
         bindings,
         state.place,
         date_request=state.date_request,
@@ -994,7 +996,7 @@ def test_a_part_whose_dataset_fixes_the_aid_type_elects_the_bilateral_composite(
     )
 
     assert elected is not None and elected.table is not None
-    assert elected.choice.bilateral == _BILATERAL
+    assert elected.choice.bilateral == BILATERAL
 
 
 def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
@@ -1004,7 +1006,7 @@ def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
     and each nearest-real relaxation elects at its own read. All of them read one
     `ScopeFacts` per dataset (`reading.ElectionFacts`), so its family scans and coverage
     reads run once for the part."""
-    state = _ended_state(monkeypatch, "H1")
+    state = ended_state(monkeypatch, "H1")
     read: list[ScopeFacts] = []
     choose = reading.choose_provider
 
@@ -1038,23 +1040,23 @@ def test_the_elections_of_one_part_s_reads_share_one_set_of_scope_facts(
     ("roles", "listed"),
     [
         pytest.param(
-            [(_FRA, "origin")],
-            [(_DEVELOPING, "destination"), (_FRA, "origin")],
+            [(FRA, "origin")],
+            [(DEVELOPING, "destination"), (FRA, "origin")],
             id="resubmit-order",
         ),
         pytest.param(
-            [(_ETH, "observationAbout"), (_FRA, "origin")],
-            [(_ETH, "observationAbout"), (_DEVELOPING, "destination"), (_FRA, "origin")],
+            [(ETH, "observationAbout"), (FRA, "origin")],
+            [(ETH, "observationAbout"), (DEVELOPING, "destination"), (FRA, "origin")],
             id="subject-first",
         ),
         pytest.param(
-            [(_FRA, "origin"), (_ETH, "observationAbout")],
-            [(_DEVELOPING, "destination"), (_FRA, "origin"), (_ETH, "observationAbout")],
+            [(FRA, "origin"), (ETH, "observationAbout")],
+            [(DEVELOPING, "destination"), (FRA, "origin"), (ETH, "observationAbout")],
             id="subject-last",
         ),
         pytest.param(
-            [(_ETH, "observationAbout")],
-            [(_ETH, "observationAbout"), (_DEVELOPING, "destination")],
+            [(ETH, "observationAbout")],
+            [(ETH, "observationAbout"), (DEVELOPING, "destination")],
             id="no-flow-role",
         ),
     ],
@@ -1068,7 +1070,7 @@ def test_the_roles_a_read_lists_keep_every_context_role_and_add_its_totals(
     elected = ReadingDecision(
         choice=cast(Any, None),
         table=cast(Any, SimpleNamespace()),
-        totals={"destination": (_DEVELOPING,)},
+        totals={"destination": (DEVELOPING,)},
     )
 
     assert reading.roles_read(roles, elected) == listed

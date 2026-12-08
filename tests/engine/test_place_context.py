@@ -586,10 +586,10 @@ class TestDefaultScopeStatVars:
         monkeypatch.setattr(
             place_context_module, "shape_member_facts", lambda shape, bound_values: ({}, True)
         )
-        scenario = scenarios._SCENARIOS["placeless-definite-countries"]
+        scenario = scenarios.SCENARIOS["placeless-definite-countries"]
 
         with pytest.raises(DefaultScopeIndexSourcedError):
-            scenarios._resolve(scenario)
+            scenarios.resolve(scenario)
 
     def test_a_placeless_resubmit_posting_an_index_sourced_subject_shape_refuses(
         self, monkeypatch
@@ -601,7 +601,7 @@ class TestDefaultScopeStatVars:
             place_context_module, "shape_member_facts", lambda shape, bound_values: ({}, True)
         )
         graph = FakeGraph(
-            nodes=placeless_resubmit._NODES, obs={}, children=placeless_resubmit._EARTH_CHILDREN
+            nodes=placeless_resubmit.NODES, obs={}, children=placeless_resubmit.EARTH_CHILDREN
         )
         presence_reads: list[Any] = []
         monkeypatch.setattr(
@@ -610,7 +610,7 @@ class TestDefaultScopeStatVars:
 
         with pytest.raises(DefaultScopeIndexSourcedError):
             resolve_spec_resubmit(
-                inp=placeless_resubmit._entity_less_input(),
+                inp=placeless_resubmit.entity_less_input(),
                 graph=graph,
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 coverage=empty_coverage_snapshot(),

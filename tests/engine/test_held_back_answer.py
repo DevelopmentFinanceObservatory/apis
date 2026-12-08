@@ -45,7 +45,7 @@ from tests.fixtures import FakeGraph, make_resolver
 
 _PERSON = "Count_Person"
 _ZETA = "country/ZZZ"
-_CRS = "provenance/OECDCreditorReportingSystem"
+CRS = "provenance/OECDCreditorReportingSystem"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"
 
 
@@ -73,20 +73,20 @@ def _facet(facet_id: str, provenance: str, years: range, method: str | None = No
     return facet
 
 
-_PARTIAL = [_facet("fCrs", _CRS, range(2000, 2026))]
+_PARTIAL = [_facet("fCrs", CRS, range(2000, 2026))]
 _PROJECTED = [
     _facet("fIds", _IDS, range(2000, 2026)),
     _facet("fIdsE", _IDS, range(2026, 2031), "Estimated"),
 ]
 
 
-def _catalogue():
+def catalogue():
     nodes = dev_provenance_nodes()
-    catalogue = documenting({_CRS: nodes[_CRS], _IDS: {}})
+    catalogue = documenting({CRS: nodes[CRS], _IDS: {}})
     return replace(
         catalogue,
         provenances={
-            _CRS: provenance_row(_CRS, DFO, name="OECD CRS"),
+            CRS: provenance_row(CRS, DFO, name="OECD CRS"),
             _IDS: provenance_row(_IDS, DFO, name="World Bank IDS"),
         },
     )
@@ -112,7 +112,7 @@ def _answer(facets: list[dict], date_request: DateRequest | None) -> RegionResul
         detect={"population": {"svs": [_PERSON]}},
         resolve={"Zeta": _ZETA},
     )
-    with bound_catalogue(_catalogue()):
+    with bound_catalogue(catalogue()):
         return asyncio.run(
             resolve_variable(
                 "population of zeta",
@@ -168,7 +168,7 @@ def test_an_open_read_states_the_partial_year_it_holds_back():
     assert download is not None and download.window is not None
     assert download.window.end_year == 2024
     assert download.rows == 25
-    assert _held(spec) == [("partial", False, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
     assert spec.definition.identity.requested_window.include is None
 
 
@@ -181,7 +181,7 @@ def test_a_named_partial_year_opts_in_and_states_it_served():
     assert isinstance(window, IdentityWindowRange)
     assert (window.start_year, window.end_year, window.include) == (2025, 2025, ["partial"])
     assert spec.resolved.coverage.window == TimeWindow(start_year=2025, end_year=2025)
-    assert _held(spec) == [("partial", True, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", True, CRS, "OECD CRS", 2025, 2025, None)]
     # The years with data are those a request naming no window is served, without 2025.
     assert _years_with_data(spec) == (2000, 2024, None)
     unnamed = _spec(_answer(_PARTIAL, _request("2024")))
@@ -195,7 +195,7 @@ def test_a_named_window_before_the_partial_year_opts_in_to_nothing(text):
     spec = _spec(_answer(_PARTIAL, _request(text)))
 
     assert spec.definition.identity.requested_window.include is None
-    assert _held(spec) == [("partial", False, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
 
 
 def test_a_trailing_span_opts_in_to_nothing():
@@ -205,7 +205,7 @@ def test_a_trailing_span_opts_in_to_nothing():
     window = spec.definition.identity.requested_window
     assert isinstance(window, IdentityWindowRange)
     assert (window.start_year, window.end_year, window.include) == (2023, 2024, None)
-    assert _held(spec) == [("partial", False, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
 
 
 def test_an_open_read_states_the_projections_it_holds_back():
@@ -311,7 +311,7 @@ def test_a_posted_range_keeps_its_opt_in_whatever_its_window_holds():
     spec = _spec(_answer(_PARTIAL, _date_request_for_resubmit(cast(Any, inp))))
 
     assert spec.definition.identity.requested_window == posted
-    assert _held(spec) == [("partial", False, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
 
 
 def test_a_latest_window_with_an_opt_in_is_refused():
@@ -363,7 +363,7 @@ def test_held_back_is_absent_from_the_wire_when_nothing_is_held():
     held = HeldBack(
         kind="partial",
         served=False,
-        source=_CRS,
+        source=CRS,
         source_name=None,
         start_year=2025,
         end_year=2025,
@@ -391,7 +391,7 @@ def _role_answer(
     from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
     from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 
-    flow, aland, creditor = role_bearing._SV_DCID, "country/AAA", "country/CRA"
+    flow, aland, creditor = role_bearing.SV_DCID, "country/AAA", "country/CRA"
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     index = patch_coverage(
         monkeypatch,
@@ -399,16 +399,16 @@ def _role_answer(
         role_names={flow: RoleNames(donor="creditor", recipient="debtor")},
         facet_metadata=metadata,
     )
-    with bound_catalogue(_catalogue()):
-        result = role_bearing._run(
+    with bound_catalogue(catalogue()):
+        result = role_bearing.run(
             entities=["Aland"],
             sv_dcid=flow,
-            sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+            sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
             resolve={"Aland": aland},
             sv_score=0.9,
             role_query="debt flows to Aland",
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            provenance_labels={_IDS: "IDS", _CRS: "CRS"},
+            provenance_labels={_IDS: "IDS", CRS: "CRS"},
             date_request=date_request or _since(2000),
             coverage=FakeCoverageService(index).snapshot(),
             variable_text="test flow",
@@ -440,12 +440,12 @@ def test_a_role_answer_states_the_years_it_holds_back(monkeypatch, search_settin
         monkeypatch,
         search_settings,
         [("f1", range(2000, 2026))],
-        {"f1": FacetMetadata(provenance_id=_CRS)},
+        {"f1": FacetMetadata(provenance_id=CRS)},
         bulk=bulk,
     )
 
     assert _held(projected) == [("projected", False, _IDS, "World Bank IDS", 2026, 2030, None)]
-    assert _held(partial) == [("partial", False, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(partial) == [("partial", False, CRS, "OECD CRS", 2025, 2025, None)]
     # The years with data are those a request naming no window is served.
     assert _years_with_data(projected) == (2000, 2025, None)
     assert _years_with_data(partial) == (2000, 2024, None)
@@ -525,18 +525,18 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
         monkeypatch,
         search_settings,
         [("f1", _GAPPED)],
-        {"f1": FacetMetadata(provenance_id=_CRS, observation_period="P1Y")},
+        {"f1": FacetMetadata(provenance_id=CRS, observation_period="P1Y")},
         bulk=False,
         date_request=_request("2010 to 2012"),
     )
     graph = FakeGraph(
         nodes={
             "country/AAA": {"label": "Aland", "type": "Country"},
-            role_bearing._SV_DCID: {
+            role_bearing.SV_DCID: {
                 "label": "Test flow",
-                "arcs": role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
-            _CRS: {"label": "CRS"},
+            CRS: {"label": "CRS"},
         },
         detect={},
         resolve={},
@@ -544,11 +544,11 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
     )
     index = patch_coverage(
         monkeypatch,
-        [(role_bearing._SV_DCID, "f1", "country/CRA", "country/AAA", list(_GAPPED))],
-        role_names={role_bearing._SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
-        facet_metadata={"f1": FacetMetadata(provenance_id=_CRS, observation_period="P1Y")},
+        [(role_bearing.SV_DCID, "f1", "country/CRA", "country/AAA", list(_GAPPED))],
+        role_names={role_bearing.SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
+        facet_metadata={"f1": FacetMetadata(provenance_id=CRS, observation_period="P1Y")},
     )
-    with bound_catalogue(_catalogue()):
+    with bound_catalogue(catalogue()):
         result = resolve_spec_resubmit(
             inp=ResubmitIdentityPayload(identity=parsed.definition.identity),
             graph=graph,
@@ -573,13 +573,13 @@ def test_a_named_partial_year_counts_its_headline_on_that_year(monkeypatch, sear
         monkeypatch,
         search_settings,
         [("f1", range(2000, 2026))],
-        {"f1": FacetMetadata(provenance_id=_CRS)},
+        {"f1": FacetMetadata(provenance_id=CRS)},
         bulk=bulk,
         date_request=_request("2025"),
     )
 
     assert spec.definition.identity.requested_window.include == ["partial"]
-    assert _held(spec) == [("partial", True, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", True, CRS, "OECD CRS", 2025, 2025, None)]
     headline = spec.resolved.headline
     assert headline is not None
     assert (headline.year, headline.series) == (2025, 1)
@@ -635,10 +635,10 @@ def test_a_role_answer_reads_its_runs_once(monkeypatch, search_settings, bulk):
         monkeypatch,
         search_settings,
         [("f1", range(2000, 2026))],
-        {"f1": FacetMetadata(provenance_id=_CRS)},
+        {"f1": FacetMetadata(provenance_id=CRS)},
         bulk=bulk,
         date_request=_request("2025"),
     )
 
-    assert _held(spec) == [("partial", True, _CRS, "OECD CRS", 2025, 2025, None)]
+    assert _held(spec) == [("partial", True, CRS, "OECD CRS", 2025, 2025, None)]
     assert len(calls) == 1

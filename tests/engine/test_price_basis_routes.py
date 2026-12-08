@@ -33,25 +33,25 @@ from search.models import (
 )
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.engine.test_resubmit_promote_elected_unit_narrowing import (
-    _ENTITY,
-    _SV_A,
-    _SV_B,
-    _UGANDA,
-    _YEAR,
-    _catalogue,
-    _request,
+    ENTITY,
+    SV_A,
+    SV_B,
+    UGANDA,
+    YEAR,
+    conversion_catalogue,
+    conversion_resubmit,
 )
 
-_BASE_YEAR = int(_YEAR)
-_DEFLATORS = {_ENTITY: {_BASE_YEAR: 100.0}}
-_ELSEWHERE = {_UGANDA: {_BASE_YEAR: 100.0}}
+_BASE_YEAR = int(YEAR)
+_DEFLATORS = {ENTITY: {_BASE_YEAR: 100.0}}
+_ELSEWHERE = {UGANDA: {_BASE_YEAR: 100.0}}
 """A deflator table holding Uganda alone, so Kenya's rows convert to no constant price."""
 
 
 def _resolve(prices: Literal["current", "constant"] | None, *, deflated: bool) -> RegionResult:
     """The fixture resubmitted with no unit request (`prices` None) or with a US dollar
     request at `prices`, under a catalogue holding deflators when `deflated`."""
-    fixture = _request(currency="USD", deflators=_DEFLATORS if deflated else _ELSEWHERE)
+    fixture = conversion_resubmit(currency="USD", deflators=_DEFLATORS if deflated else _ELSEWHERE)
     facets = (
         None
         if prices is None
@@ -74,9 +74,9 @@ def _resolve(prices: Literal["current", "constant"] | None, *, deflated: bool) -
         coverage=fixture.coverage,
         options=fixture.options,
     )
-    catalogue = _catalogue(
+    catalogue = conversion_catalogue(
         {"USD": frozenset({_BASE_YEAR}), "EUR": frozenset({_BASE_YEAR})},
-        deflator_years={(_ENTITY if deflated else _UGANDA): frozenset({_BASE_YEAR})},
+        deflator_years={(ENTITY if deflated else UGANDA): frozenset({_BASE_YEAR})},
     )
     with bound_conversion_catalogue(catalogue):
         return resubmit.resolve()
@@ -141,7 +141,7 @@ _PRICED_INDEX = MeasureIndex(
 def _partition(qualifier: str) -> MeasurePartition:
     return MeasurePartition(
         values=(("measuredProperty", _MEASURED), ("measurementQualifier", qualifier)),
-        members=(_SV_A, _SV_B),
+        members=(SV_A, SV_B),
     )
 
 
@@ -152,7 +152,7 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     option. Resubmitting the option's definition, as Search emits it, serves constant
     prices from the fixture's members published in real terms."""
     monkeypatch.setattr(spec_build_module, "get_measure_index", lambda: _PRICED_INDEX)
-    elected = _request(currency="USD").inp.identity
+    elected = conversion_resubmit(currency="USD").inp.identity
     alternatives, _ = _measure_alternatives(
         elected, _partition("Nominal"), (_partition("RealValue"),)
     )
@@ -167,14 +167,14 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
     real = {"dcid": "RealValue"}
     monkeypatch.setattr(
         narrowing,
-        "_NODES",
+        "NODES",
         {
             dcid: (
                 {**node, "arcs": {**node["arcs"], "measurementQualifier": {"nodes": [real]}}}
                 if "arcs" in node
                 else node
             )
-            for dcid, node in narrowing._NODES.items()
+            for dcid, node in narrowing.NODES.items()
         },
     )
     monkeypatch.setattr(
@@ -182,7 +182,7 @@ def test_the_unit_option_beside_a_unit_request_serves_the_basis_it_names(
         "CONVERTIBLE_STAT_VAR_ARCS",
         {**CONVERTIBLE_STAT_VAR_ARCS, "measurementQualifier": ("RealValue",)},
     )
-    fixture = _request(currency="USD")
+    fixture = conversion_resubmit(currency="USD")
     resubmit = fixture.__class__(
         inp=ResubmitIdentityPayload(identity=option.definition.identity),
         graph=fixture.graph,

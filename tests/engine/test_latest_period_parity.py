@@ -51,20 +51,20 @@ from search.models import TimeWindow, Warning
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.data_tools.materialise._rate_table_support import recipe_table_bodies
 from tests.data_tools.materialise.conversion.test_conversion_finish import (
-    _BARE_STAT_VAR,
-    _BARE_STAT_VAR_B,
-    _EXCHANGE_VAR,
-    _MEMBER_PROVENANCE,
-    _ROLE_HEADER,
-    _STAT_VAR,
-    _STAT_VAR_B,
-    _SUBJECT_HEADER,
-    _base_arcs,
-    _graph,
-    _rate_row,
-    _request,
-    _role_row,
-    _router_sdmx,
+    BARE_STAT_VAR,
+    BARE_STAT_VAR_B,
+    EXCHANGE_VAR,
+    MEMBER_PROVENANCE,
+    ROLE_HEADER,
+    STAT_VAR,
+    STAT_VAR_B,
+    SUBJECT_HEADER,
+    base_arcs,
+    conversion_request,
+    fake_graph_reader,
+    rate_row,
+    role_row,
+    router_sdmx,
 )
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import (
@@ -740,7 +740,7 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
     def streaming(self: World, *, preview: bool) -> EngineOptions:
         return replace(buffering(self, preview=preview), stream_observations=True)
 
-    running = world_module._run_to_completion
+    running = world_module.run_to_completion
 
     def scoped[T](main: Coroutine[Any, Any, T]) -> T:
         # A streamed answer launches its trailing task in a request scope, as
@@ -752,7 +752,7 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
         return running(within())
 
     monkeypatch.setattr(World, "_options", streaming)
-    monkeypatch.setattr(world_module, "_run_to_completion", scoped)
+    monkeypatch.setattr(world_module, "run_to_completion", scoped)
     with world_module.door_loop():
         streamed = world.first([BLAND], DATES["latest"], preview=True, unit_text=None)
         region = streamed.result
@@ -764,7 +764,7 @@ def test_a_streamed_answer_states_the_fallback_headline_the_buffered_one_states(
             events, _warnings = await relaunch(spec.spec_id)
             return events
 
-        (event,) = world_module._run_to_completion(trailing())
+        (event,) = world_module.run_to_completion(trailing())
 
     assert isinstance(event, ObservationsEvent)
     assert event.headline == stated
@@ -805,7 +805,7 @@ def test_a_rate_gap_in_a_dropped_series_year_refuses_neither_surface(
     recipe = RECIPE_BODIES["ConversionRecipeDAC"]
     monkeypatch.setattr(
         world_module,
-        "_RATE_BODY",
+        "RATE_BODY",
         recipe_table_bodies(recipe.recipe_id, rates=rates)[recipe.exchange_rate_variable],
     )
     stat_var = "TESTFIXTURE/LatestParity/Flow"
@@ -866,7 +866,7 @@ def test_a_converted_latest_read_ignores_a_rate_gap_after_its_elected_year(
     recipe = RECIPE_BODIES["ConversionRecipeDAC"]
     monkeypatch.setattr(
         world_module,
-        "_RATE_BODY",
+        "RATE_BODY",
         recipe_table_bodies(recipe.recipe_id, rates=rates)[recipe.exchange_rate_variable],
     )
     stat_var = "TESTFIXTURE/LatestParity/ConvertedFlow"
@@ -1314,10 +1314,10 @@ def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_c
     series it reads, Uganda's 2023 is not a year it serves, and Tanzania's blank 2022 is not a
     value. A read of the StatVar as one member and as a group, beside a StatVar holding no
     series, state the same."""
-    bind_catalogue(documenting({_MEMBER_PROVENANCE: {"partialObservationDate": ("2023",)}}))
-    stat_vars = (_STAT_VAR, _STAT_VAR_B) if read == "group" else (_STAT_VAR,)
+    bind_catalogue(documenting({MEMBER_PROVENANCE: {"partialObservationDate": ("2023",)}}))
+    stat_vars = (STAT_VAR, STAT_VAR_B) if read == "group" else (STAT_VAR,)
     bare = [stat_var.removeprefix("dcid:") for stat_var in stat_vars]
-    arcs = _base_arcs(bare_stat_vars=tuple(bare))
+    arcs = base_arcs(bare_stat_vars=tuple(bare))
     currencies = {_KEN: "CurrencyKES", _UGA: "CurrencyUGX", _TZA: "CurrencyTZS"}
     for place, currency in currencies.items():
         arcs[currency] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": (place,)}
@@ -1328,13 +1328,13 @@ def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_c
         _REGION: {"2022": "50"},
     }
     rows = "".join(
-        _role_row(recipient=place, year=year, value=value)
+        role_row(recipient=place, year=year, value=value)
         for place, values in held.items()
         for year, value in values.items()
     )
-    rates = _SUBJECT_HEADER + "".join(
-        _rate_row(
-            stat_var=_EXCHANGE_VAR,
+    rates = SUBJECT_HEADER + "".join(
+        rate_row(
+            stat_var=EXCHANGE_VAR,
             entity=currency,
             year=str(year),
             value="1.0" if currency == "CurrencyUSD" else "2.0",
@@ -1342,13 +1342,13 @@ def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_c
         for currency in ("CurrencyUSD", *currencies.values())
         for year in range(2020, 2024)
     )
-    sdmx, _ = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + rows, _BARE_STAT_VAR_B: _ROLE_HEADER},
-        subject_bodies={_EXCHANGE_VAR: rates},
+    sdmx, _ = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + rows, BARE_STAT_VAR_B: ROLE_HEADER},
+        subject_bodies={EXCHANGE_VAR: rates},
     )
     index = build_coverage_index(
         [
-            (_BARE_STAT_VAR, "f1", "country/FRA", place, sorted(int(year) for year in values))
+            (BARE_STAT_VAR, "f1", "country/FRA", place, sorted(int(year) for year in values))
             for place, values in held.items()
         ],
         role_names=dict.fromkeys(
@@ -1356,14 +1356,14 @@ def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_c
         ),
         facet_metadata={
             "f1": FacetMetadata(
-                provenance_id=_MEMBER_PROVENANCE,
+                provenance_id=MEMBER_PROVENANCE,
                 measurement_method="GrantEquivalent",
                 unit="CurrencyUSD",
             )
         },
     )
     requests = [
-        _request(
+        conversion_request(
             stat_var=stat_var,
             unit=FacetBinding(state="request", request=UnitRequest("destination", "current")),
             window=RequestedWindow(kind="latest"),
@@ -1375,7 +1375,7 @@ def test_a_mint_counts_missing_year_against_the_rows_it_serves(read: str, bind_c
     result = materialise_group(
         requests,
         sdmx=sdmx,
-        graph=_graph(arcs),
+        graph=fake_graph_reader(arcs),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},

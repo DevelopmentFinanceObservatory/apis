@@ -35,15 +35,15 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
-_KEN = "country/KEN"
-_QUERY = "literacy rate"
+KEN = "country/KEN"
+QUERY = "literacy rate"
 _WDI = "dc/base/WorldDevelopmentIndicators"
-_OURS = "Percent_Person_Literate"
-_SDG_ROW = "undata/p/SDG"
-_WHO_ROW = "undata/p/WHO"
-_SDG = "undata/sdg/SE_ADT_LITR"
+OURS = "Percent_Person_Literate"
+SDG_ROW = "undata/p/SDG"
+WHO_ROW = "undata/p/WHO"
+SDG = "undata/sdg/SE_ADT_LITR"
 _WHO = "undata/who/LITERACY"
-_SDG_SERIES = "undata/sdg/SERIES-SE_ADT_LITR"
+SDG_SERIES = "undata/sdg/SERIES-SE_ADT_LITR"
 _WHO_SERIES = "undata/who/SERIES-LITERACY"
 _BASE = "sdg/SE_ADT_LITR"
 _BASE_VARIANT = "sdg/SE_ADT_LITR.SEX--F"
@@ -54,12 +54,12 @@ _TOPIC = "dc/topic/sdg_4.6.1"
 _TOPIC_ALONE = "dc/topic/sdg_4.6.2"
 _TOPIC_BASE = "dc/topic/sdg_4.6"
 
-_FACET = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
+FACET = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
 
 
 # The graph's names of the literacy series, which the coverage rule reads the variable by.
 _NAMES = {
-    _SDG: "Literacy rate, by sex",
+    SDG: "Literacy rate, by sex",
     _WHO: "Literacy rate",
     _SDG_FEMALE: "Literacy rate, female",
     _BASE: "Literacy rate, by sex",
@@ -67,7 +67,7 @@ _NAMES = {
 }
 
 
-def _sv_node(dcid: str, *, population_type: str, meas_prop: str) -> dict:
+def sv_node(dcid: str, *, population_type: str, meas_prop: str) -> dict:
     return {
         "label": dcid,
         "type": "StatisticalVariable",
@@ -82,7 +82,7 @@ def _sv_node(dcid: str, *, population_type: str, meas_prop: str) -> dict:
     }
 
 
-def _topic_node(*leaves: str) -> dict:
+def topic_node(*leaves: str) -> dict:
     return {
         "label": "Literacy",
         "type": "Topic",
@@ -96,18 +96,18 @@ def _topic_node(*leaves: str) -> dict:
 
 
 _NODES = {
-    _KEN: {"label": "Kenya", "type": "Country"},
-    _OURS: _sv_node(_OURS, population_type="Person", meas_prop="literacyRate"),
-    _OURS_LOW: _sv_node(_OURS_LOW, population_type="Person", meas_prop="enrollmentRate"),
-    _SDG: _sv_node(_SDG, population_type=_SDG_SERIES, meas_prop="value"),
-    _SDG_FEMALE: _sv_node(_SDG_FEMALE, population_type=_SDG_SERIES, meas_prop="value"),
-    _WHO: _sv_node(_WHO, population_type=_WHO_SERIES, meas_prop="value"),
-    _BASE: _sv_node(_BASE, population_type="SDG_SE_ADT_LITR", meas_prop="value"),
-    _BASE_VARIANT: _sv_node(_BASE_VARIANT, population_type="SDG_SE_ADT_LITR", meas_prop="value"),
-    _BASE_ALONE: _sv_node(_BASE_ALONE, population_type="SDG_SE_GONE", meas_prop="value"),
-    _TOPIC: _topic_node(_BASE, _BASE_VARIANT, _BASE_ALONE),
-    _TOPIC_ALONE: _topic_node(_BASE_ALONE),
-    _TOPIC_BASE: _topic_node(_BASE),
+    KEN: {"label": "Kenya", "type": "Country"},
+    OURS: sv_node(OURS, population_type="Person", meas_prop="literacyRate"),
+    _OURS_LOW: sv_node(_OURS_LOW, population_type="Person", meas_prop="enrollmentRate"),
+    SDG: sv_node(SDG, population_type=SDG_SERIES, meas_prop="value"),
+    _SDG_FEMALE: sv_node(_SDG_FEMALE, population_type=SDG_SERIES, meas_prop="value"),
+    _WHO: sv_node(_WHO, population_type=_WHO_SERIES, meas_prop="value"),
+    _BASE: sv_node(_BASE, population_type="SDG_SE_ADT_LITR", meas_prop="value"),
+    _BASE_VARIANT: sv_node(_BASE_VARIANT, population_type="SDG_SE_ADT_LITR", meas_prop="value"),
+    _BASE_ALONE: sv_node(_BASE_ALONE, population_type="SDG_SE_GONE", meas_prop="value"),
+    _TOPIC: topic_node(_BASE, _BASE_VARIANT, _BASE_ALONE),
+    _TOPIC_ALONE: topic_node(_BASE_ALONE),
+    _TOPIC_BASE: topic_node(_BASE),
 }
 
 
@@ -117,21 +117,21 @@ def _catalogue(*, un_system_enabled: bool = True, transfer: bool = True) -> Cata
     return restrictive_catalogue(
         provenances=[
             provenance_row(_WDI, BASE),
-            provenance_row(_SDG_ROW, UN_SYSTEM, segment="sdg"),
-            provenance_row(_WHO_ROW, UN_SYSTEM, segment="who"),
+            provenance_row(SDG_ROW, UN_SYSTEM, segment="sdg"),
+            provenance_row(WHO_ROW, UN_SYSTEM, segment="who"),
         ],
-        base_variables={_OURS: ([_WDI], [])},
+        base_variables={OURS: ([_WDI], [])},
         withheld_variables=[_BASE, _BASE_VARIANT, _BASE_ALONE],
         topics={
             _TOPIC: (_BASE, _BASE_VARIANT, _BASE_ALONE),
             _TOPIC_ALONE: (_BASE_ALONE,),
             _TOPIC_BASE: (_BASE,),
         },
-        successors={_BASE: _SDG, _BASE_VARIANT: _SDG, _BASE_ALONE: None} if transfer else {},
+        successors={_BASE: SDG, _BASE_VARIANT: SDG, _BASE_ALONE: None} if transfer else {},
         un_mirror=un_mirror(
             {
-                _SDG: un_variable(_SDG_SERIES, name=_NAMES[_SDG]),
-                _SDG_FEMALE: un_variable(_SDG_SERIES, name=_NAMES[_SDG_FEMALE]),
+                SDG: un_variable(SDG_SERIES, name=_NAMES[SDG]),
+                _SDG_FEMALE: un_variable(SDG_SERIES, name=_NAMES[_SDG_FEMALE]),
                 _WHO: un_variable(_WHO_SERIES, name=_NAMES[_WHO]),
             }
         ),
@@ -151,21 +151,21 @@ def _graph(
     *,
     ours: tuple[tuple[str, float], ...] = ((_BASE, 0.9),),
     un: tuple[tuple[str, float], ...] | None = (),
-    data: tuple[str, ...] = (_SDG,),
+    data: tuple[str, ...] = (SDG,),
     cls: type[FakeGraph] = FakeGraph,
 ) -> FakeGraph:
     """Our resolve returns `ours` and the UN's `un` (`None` fails it); the variables in `data`
     have observations at Kenya."""
     return cls(
         nodes=_NODES,
-        obs={f"{dcid}|{_KEN}": [_FACET] for dcid in data},
-        detect={_QUERY: _leg(*ours)},
-        un_detect={_QUERY: None if un is None else _leg(*un)},
-        resolve={"Kenya": _KEN},
+        obs={f"{dcid}|{KEN}": [FACET] for dcid in data},
+        detect={QUERY: _leg(*ours)},
+        un_detect={QUERY: None if un is None else _leg(*un)},
+        resolve={"Kenya": KEN},
     )
 
 
-class _ElectFirstLLM:
+class ElectFirstLLM:
     """Elects the first shape on the menu with no bindings, and records each menu it saw."""
 
     def __init__(self) -> None:
@@ -180,29 +180,29 @@ class _ElectFirstLLM:
         return elected_reply(0), usage
 
 
-async def _resolving(graph: FakeGraph, *, llm: _ElectFirstLLM | None = None) -> RegionResult:
+async def _resolving(graph: FakeGraph, *, llm: ElectFirstLLM | None = None) -> RegionResult:
     return await resolve_variable(
-        _QUERY,
+        QUERY,
         entities=["Kenya"],
         date_request=None,
-        detect_query=_QUERY,
-        role_query=_QUERY,
+        detect_query=QUERY,
+        role_query=QUERY,
         pac=True,
         graph=graph,
         resolver=make_resolver(graph),
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        llm=llm or _ElectFirstLLM(),
+        llm=llm or ElectFirstLLM(),
         base_timing={},
         coverage=empty_coverage_snapshot(),
         options=EngineOptions(deadline=None),
     )
 
 
-def _resolve(graph: FakeGraph, **kwargs) -> RegionResult:
+def resolve(graph: FakeGraph, **kwargs) -> RegionResult:
     return asyncio.run(_resolving(graph, **kwargs))
 
 
-def _elected(result: RegionResult) -> list[str]:
+def elected(result: RegionResult) -> list[str]:
     return [sv.ref.ref for spec in result.specs for sv in spec.resolved.members]
 
 
@@ -215,7 +215,7 @@ def _gap_fill_line(caplog: pytest.LogCaptureFixture) -> str:
     return line
 
 
-def _names(text: str, dcid: str) -> bool:
+def names(text: str, dcid: str) -> bool:
     """Whether `text` names `dcid` itself, apart from a UN id that ends with it."""
     return re.search(rf"(?<![\w/]){re.escape(dcid)}", text) is not None
 
@@ -231,24 +231,24 @@ def test_a_recalled_superseded_variable_answers_from_its_successor_at_our_score(
     bind_catalogue,
 ) -> None:
     bind_catalogue(_catalogue())
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
-    result = _resolve(_graph(ours=((_BASE, 0.9), (_OURS, 0.8)), data=(_SDG, _BASE, _OURS)), llm=llm)
+    result = resolve(_graph(ours=((_BASE, 0.9), (OURS, 0.8)), data=(SDG, _BASE, OURS)), llm=llm)
 
     assert result.status == "definite"
-    assert _elected(result) == [_SDG]
+    assert elected(result) == [SDG]
     (menu,) = llm.prompts
     # The successor ranks at the recalled variable's score, 0.9, ahead of ours at 0.8.
-    assert menu.index(_SDG) < menu.index(_OURS)
-    assert not _names(menu, _BASE) and not _names(repr(result), _BASE)
+    assert menu.index(SDG) < menu.index(OURS)
+    assert not names(menu, _BASE) and not names(repr(result), _BASE)
 
 
 def test_superseded_variants_with_one_successor_make_one_candidate_at_their_best_score() -> None:
-    pool = [_candidate(_BASE, 0.7), _candidate(_OURS, 0.8), _candidate(_BASE_VARIANT, 0.95)]
+    pool = [_candidate(_BASE, 0.7), _candidate(OURS, 0.8), _candidate(_BASE_VARIANT, 0.95)]
 
     admitted = admit_candidates(pool, catalogue=_catalogue(), detect_k=3)
 
-    assert [(c.dcid, c.score) for c in admitted] == [(_SDG, 0.95), (_OURS, 0.8)]
+    assert [(c.dcid, c.score) for c in admitted] == [(SDG, 0.95), (OURS, 0.8)]
 
 
 def test_supersession_brings_in_no_candidate_the_cut_left_out() -> None:
@@ -265,7 +265,7 @@ def test_supersession_brings_in_no_candidate_the_cut_left_out() -> None:
 
     admitted = admit_candidates([*below, *kept, *superseded], catalogue=_catalogue(), detect_k=80)
 
-    assert [c.dcid for c in admitted] == [_SDG, *(c.dcid for c in kept)]
+    assert [c.dcid for c in admitted] == [SDG, *(c.dcid for c in kept)]
     assert admitted[0].score == 0.95
 
 
@@ -291,21 +291,21 @@ def test_a_topic_refused_for_size_leaves_its_slot_to_the_next_hit() -> None:
 def test_a_candidate_refused_for_another_reason_leaves_its_slot() -> None:
     """`undata/who/GONE` is in no UN table and is not superseded, so the next hit takes
     its slot."""
-    pool = [_candidate("undata/who/GONE", 0.9), _candidate(_OURS, 0.8), _candidate(_WHO, 0.7)]
+    pool = [_candidate("undata/who/GONE", 0.9), _candidate(OURS, 0.8), _candidate(_WHO, 0.7)]
 
     admitted = admit_candidates(pool, catalogue=_catalogue(), detect_k=2)
 
-    assert [c.dcid for c in admitted] == [_OURS, _WHO]
+    assert [c.dcid for c in admitted] == [OURS, _WHO]
 
 
 def test_a_topic_of_superseded_leaves_yields_their_successors(bind_catalogue) -> None:
     bind_catalogue(_catalogue())
     graph = FakeGraph(nodes=_NODES, obs={}, detect={}, resolve={})
 
-    assert expand_topics([_TOPIC], graph=graph) == {_SDG: _TOPIC}
+    assert expand_topics([_TOPIC], graph=graph) == {SDG: _TOPIC}
     # The cap counts the three superseded leaves the graph holds, merged or dropped, as it
     # counted them when their base provenance was admitted.
-    assert expand_topics([_TOPIC], graph=graph, max_members=3) == {_SDG: _TOPIC}
+    assert expand_topics([_TOPIC], graph=graph, max_members=3) == {SDG: _TOPIC}
     assert expand_topics([_TOPIC], graph=graph, max_members=2) == {}
 
 
@@ -313,37 +313,35 @@ def test_a_recalled_topic_of_superseded_leaves_answers_from_their_successor(
     bind_catalogue,
 ) -> None:
     bind_catalogue(_catalogue())
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
-    result = _resolve(_graph(ours=((_TOPIC, 0.9), (_TOPIC_ALONE, 0.9))), llm=llm)
+    result = resolve(_graph(ours=((_TOPIC, 0.9), (_TOPIC_ALONE, 0.9))), llm=llm)
 
-    assert _elected(result) == [_SDG]
+    assert elected(result) == [SDG]
     (menu,) = llm.prompts
-    assert not _names(menu, _BASE) and not _names(menu, _BASE_ALONE)
+    assert not names(menu, _BASE) and not names(menu, _BASE_ALONE)
 
 
 def test_a_superseded_topic_holds_its_slot_in_the_cut() -> None:
     """Every leaf of `_TOPIC_ALONE` is superseded with no successor, so the Topic is dropped
     and the hit ranked after it stays out, as it does where the Topic is admitted."""
-    pool = [_candidate(_TOPIC_ALONE, 0.9), _candidate(_OURS, 0.8)]
+    pool = [_candidate(_TOPIC_ALONE, 0.9), _candidate(OURS, 0.8)]
 
     assert admit_candidates(pool, catalogue=_catalogue(), detect_k=1) == ()
-    assert [c.dcid for c in admit_candidates(pool, catalogue=_catalogue(), detect_k=2)] == [_OURS]
+    assert [c.dcid for c in admit_candidates(pool, catalogue=_catalogue(), detect_k=2)] == [OURS]
 
 
 def test_a_superseded_variable_with_no_successor_is_no_candidate(bind_catalogue) -> None:
     catalogue = _catalogue()
     bind_catalogue(catalogue)
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
-    result = _resolve(
-        _graph(ours=((_BASE_ALONE, 0.95), (_OURS, 0.9)), data=(_BASE_ALONE,)), llm=llm
-    )
+    result = resolve(_graph(ours=((_BASE_ALONE, 0.95), (OURS, 0.9)), data=(_BASE_ALONE,)), llm=llm)
 
     assert standing_dcid(_BASE_ALONE, catalogue=catalogue) is None
     assert result.status == "no_data"
     (menu,) = llm.prompts
-    assert _OURS in menu and _BASE_ALONE not in menu
+    assert OURS in menu and _BASE_ALONE not in menu
     assert _BASE_ALONE not in repr(result)
 
 
@@ -351,15 +349,15 @@ def test_with_the_un_origin_off_nothing_is_replaced_and_no_un_pass_runs(
     bind_catalogue, caplog
 ) -> None:
     bind_catalogue(_catalogue(un_system_enabled=False))
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph(un=((_SDG, 0.9), (_WHO, 0.8)), data=(_SDG, _WHO, _BASE)), llm=llm)
+        result = resolve(_graph(un=((SDG, 0.9), (_WHO, 0.8)), data=(SDG, _WHO, _BASE)), llm=llm)
 
     assert (result.status, result.specs) == ("no_data", ())
     assert llm.prompts == []
     assert "un_pass=skipped:no_un_shapes " in _gap_fill_line(caplog)
-    assert [dcid for dcid in (_SDG, _WHO, _BASE) if _names(repr(result), dcid)] == []
+    assert [dcid for dcid in (SDG, _WHO, _BASE) if names(repr(result), dcid)] == []
 
 
 # -- the passes --
@@ -369,16 +367,16 @@ def test_our_pass_holds_no_candidate_of_the_un_resolver(bind_catalogue) -> None:
     """The UN resolve returns two candidates that outscore ours, and one is the successor
     our recall also stands a variable as."""
     bind_catalogue(_catalogue())
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
-    result = _resolve(
-        _graph(ours=((_OURS, 0.8),), un=((_WHO, 0.95), (_SDG, 0.9)), data=(_OURS, _WHO, _SDG)),
+    result = resolve(
+        _graph(ours=((OURS, 0.8),), un=((_WHO, 0.95), (SDG, 0.9)), data=(OURS, _WHO, SDG)),
         llm=llm,
     )
 
-    assert _elected(result) == [_OURS]
+    assert elected(result) == [OURS]
     (menu,) = llm.prompts
-    assert _WHO not in menu and _SDG not in menu
+    assert _WHO not in menu and SDG not in menu
 
 
 def test_each_passs_candidates_are_scored_by_one_resolver(bind_catalogue, monkeypatch) -> None:
@@ -396,9 +394,9 @@ def test_each_passs_candidates_are_scored_by_one_resolver(bind_catalogue, monkey
 
     monkeypatch.setattr(phase_intake, "derive_shapes", recording)
 
-    _resolve(_graph(ours=((_BASE, 0.9), (_OURS, 0.8)), un=((_SDG, 0.7), (_WHO, 0.6)), data=(_WHO,)))
+    resolve(_graph(ours=((_BASE, 0.9), (OURS, 0.8)), un=((SDG, 0.7), (_WHO, 0.6)), data=(_WHO,)))
 
-    assert derived == [{_SDG: 0.9, _OURS: 0.8}, {_SDG: 0.7, _WHO: 0.6}]
+    assert derived == [{SDG: 0.9, OURS: 0.8}, {SDG: 0.7, _WHO: 0.6}]
 
 
 def test_the_un_pass_does_not_elect_the_transferred_shape_our_pass_found_empty(
@@ -407,14 +405,14 @@ def test_the_un_pass_does_not_elect_the_transferred_shape_our_pass_found_empty(
     """`_SDG` has no data. Our pass elects it through our recall; the UN resolve ranks
     it first again, and the UN pass's menu holds `_WHO` alone."""
     bind_catalogue(_catalogue())
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
-    result = _resolve(_graph(un=((_SDG, 0.9), (_WHO, 0.8)), data=(_WHO,)), llm=llm)
+    result = resolve(_graph(un=((SDG, 0.9), (_WHO, 0.8)), data=(_WHO,)), llm=llm)
 
-    assert _elected(result) == [_WHO]
+    assert elected(result) == [_WHO]
     first, second = llm.prompts
-    assert _SDG in first
-    assert _WHO in second and _SDG not in second
+    assert SDG in first
+    assert _WHO in second and SDG not in second
 
 
 def test_our_pass_answers_from_a_held_series_member_recall_did_not_find(
@@ -424,31 +422,31 @@ def test_our_pass_answers_from_a_held_series_member_recall_did_not_find(
     holds, so its population holds `_SDG_FEMALE`, which has data, though only the UN
     resolve recalls it. Our pass answers from it and no UN pass runs."""
     bind_catalogue(_catalogue())
-    llm = _ElectFirstLLM()
+    llm = ElectFirstLLM()
 
-    result = _resolve(_graph(un=((_SDG_FEMALE, 0.9),), data=(_SDG_FEMALE,)), llm=llm)
+    result = resolve(_graph(un=((_SDG_FEMALE, 0.9),), data=(_SDG_FEMALE,)), llm=llm)
 
-    assert _elected(result) == [_SDG_FEMALE]
+    assert elected(result) == [_SDG_FEMALE]
     (menu,) = llm.prompts
-    assert _SDG in menu
+    assert SDG in menu
 
 
 @pytest.mark.parametrize(
     "ours",
     [
         pytest.param(
-            ((_BASE, 0.95), (_BASE_VARIANT, 0.9), (_OURS, 0.8), (_OURS_LOW, 0.7)), id="merged"
+            ((_BASE, 0.95), (_BASE_VARIANT, 0.9), (OURS, 0.8), (_OURS_LOW, 0.7)), id="merged"
         ),
         pytest.param(
-            ((_BASE, 0.95), (_BASE_ALONE, 0.9), (_OURS, 0.8), (_OURS_LOW, 0.7)), id="dropped"
+            ((_BASE, 0.95), (_BASE_ALONE, 0.9), (OURS, 0.8), (_OURS_LOW, 0.7)), id="dropped"
         ),
-        pytest.param(((_TOPIC, 0.95), (_OURS, 0.9), (_OURS_LOW, 0.7)), id="topic-leaves"),
+        pytest.param(((_TOPIC, 0.95), (OURS, 0.9), (_OURS_LOW, 0.7)), id="topic-leaves"),
         pytest.param(
-            ((_TOPIC, 0.95), (_TOPIC_BASE, 0.95), (_OURS, 0.9), (_OURS_LOW, 0.7)),
+            ((_TOPIC, 0.95), (_TOPIC_BASE, 0.95), (OURS, 0.9), (_OURS_LOW, 0.7)),
             id="leaf-of-two-roots",
         ),
         pytest.param(
-            ((_BASE_VARIANT, 0.95), (_TOPIC_BASE, 0.95), (_OURS, 0.9), (_OURS_LOW, 0.7)),
+            ((_BASE_VARIANT, 0.95), (_TOPIC_BASE, 0.95), (OURS, 0.9), (_OURS_LOW, 0.7)),
             id="leaf-standing-as-a-recalled-successor",
         ),
     ],
@@ -457,8 +455,8 @@ def test_a_superseded_hit_is_read_only_as_its_successor(bind_catalogue, monkeypa
     """A merged or dropped hit, recalled directly or as a Topic leaf, is never read or
     drafted under its own dcid, and every other candidate, `_OURS_LOW` included, is."""
     bind_catalogue(_catalogue())
-    llm = _ElectFirstLLM()
-    graph = _graph(ours=ours, data=(_SDG, _OURS, _OURS_LOW))
+    llm = ElectFirstLLM()
+    graph = _graph(ours=ours, data=(SDG, OURS, _OURS_LOW))
     read: list[str] = []
     arcs = graph.node_arcs_batch
     monkeypatch.setattr(graph, "node_arcs_batch", lambda dcids: read.extend(dcids) or arcs(dcids))
@@ -472,15 +470,15 @@ def test_a_superseded_hit_is_read_only_as_its_successor(bind_catalogue, monkeypa
 
     monkeypatch.setattr(phase_intake, "derive_shapes", recording)
 
-    _resolve(graph, llm=llm)
+    resolve(graph, llm=llm)
 
     (menu,) = llm.prompts
-    assert _SDG in menu
+    assert SDG in menu
     assert _OURS_LOW in menu
     superseded = (_BASE, _BASE_VARIANT, _BASE_ALONE)
-    assert [d for d in superseded if d in read or d in drafted or _names(menu, d)] == []
+    assert [d for d in superseded if d in read or d in drafted or names(menu, d)] == []
     # The control: the reads did reach the confirmed variables.
-    assert _SDG in read and _SDG in drafted
+    assert SDG in read and SDG in drafted
 
 
 class _PendingUnGraph(FakeGraph):
@@ -499,7 +497,7 @@ def test_a_un_resolve_that_never_answers_leaves_a_transferred_answer_intact(
     bind_catalogue,
 ) -> None:
     bind_catalogue(_catalogue())
-    settled = _resolve(_graph())
+    settled = resolve(_graph())
     graph = _graph(cls=_PendingUnGraph)
 
     async def answer() -> RegionResult:
@@ -508,7 +506,7 @@ def test_a_un_resolve_that_never_answers_leaves_a_transferred_answer_intact(
 
     result = asyncio.run(answer())
 
-    assert _elected(result) == [_SDG]
+    assert elected(result) == [SDG]
     assert _answer(result) == _answer(settled)
     assert "un_system_unavailable" not in [w.code for w in result.warnings]
     assert isinstance(graph, _PendingUnGraph) and not graph.leg.done()
@@ -521,12 +519,12 @@ def test_the_bind_prompt_is_unchanged_when_recall_holds_no_superseded_variable(
     candidates, and under one with neither."""
     prompts = []
     for catalogue, un in (
-        (_catalogue(), ((_SDG, 0.95), (_WHO, 0.9))),
+        (_catalogue(), ((SDG, 0.95), (_WHO, 0.9))),
         (_catalogue(transfer=False, un_system_enabled=False), ()),
     ):
         bind_catalogue(catalogue)
-        llm = _ElectFirstLLM()
-        _resolve(_graph(ours=((_OURS, 0.8),), un=un, data=(_OURS,)), llm=llm)
+        llm = ElectFirstLLM()
+        resolve(_graph(ours=((OURS, 0.8),), un=un, data=(OURS,)), llm=llm)
         prompts.append(llm.prompts)
 
     assert prompts[0] == prompts[1]

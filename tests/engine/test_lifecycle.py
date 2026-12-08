@@ -32,7 +32,7 @@ from search.models import RawTextInput, Resolution, ResolveRequest
 from tests.conftest import OfflineContractViolation
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX
-from tests.engine._options_fixtures import _options_request
+from tests.engine._options_fixtures import options_request
 from tests.engine.test_llm_transport import install_scripted_models
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
@@ -858,7 +858,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             # resolve_options_target rather than refusing earlier at that guard.
             materialise_graph=FakeGraph(),
         )
-        body = _options_request(entities={"observationAbout": ["country/KEN"]}).model_dump(
+        body = options_request(entities={"observationAbout": ["country/KEN"]}).model_dump(
             by_alias=True, mode="json"
         )
         with TestClient(app, raise_server_exceptions=False) as client:

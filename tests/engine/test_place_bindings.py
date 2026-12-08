@@ -30,8 +30,8 @@ from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snap
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query, offline_resolve
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine.test_dataset_resubmit import _identity_entry_from_spec
-from tests.engine.test_role_bearing_pipeline_e2e import _declaring_arcs
+from tests.engine.test_dataset_resubmit import identity_entry_from_spec
+from tests.engine.test_role_bearing_pipeline_e2e import declaring_arcs
 from tests.fixtures import FakeGraph, make_resolver
 
 _SV_DCID = "TESTFIXTURE/PlaceBindings/Flow"
@@ -127,7 +127,7 @@ def test_solitary_axis_less_place_refuses_role_not_resolved():
     result = _run(
         entities=["Kenya"],
         resolve={"Kenya": _KEN},
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         role_query="aid Kenya",
         sdmx=sdmx,
         coverage=empty_coverage_snapshot(),
@@ -147,7 +147,7 @@ def test_two_axis_less_places_offer_each_reading_of_their_directions():
     result = _run(
         entities=["Norway", "Kenya"],
         resolve={"Norway": _NOR, "Kenya": _KEN},
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         role_query="aid Norway Kenya",
         sdmx=_sdmx({}),
     )
@@ -169,7 +169,7 @@ def test_place_with_a_door_occurrence_still_binds_on_that_axis(monkeypatch):
     result = _run(
         entities=["Kenya"],
         resolve={"Kenya": _KEN},
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         role_query="aid to Kenya",
         sdmx=_sdmx({}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -188,7 +188,7 @@ def test_two_occurrences_of_one_name_on_opposite_axes_bind_both(monkeypatch):
     result = _run(
         entities=["Kenya"],
         resolve={"Kenya": _KEN},
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         role_query="aid from Kenya to Kenya",
         sdmx=_sdmx({}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -298,7 +298,7 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
         [(_SV_DCID, "f1", _NOR, _KEN, [2018, 2019, 2020])],
         role_names={_SV_DCID: _ROLE_NAMES},
     )
-    sv_arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
+    sv_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     role_query = "aid to Kenya"
     fresh_graph = _graph(resolve={"Kenya": _KEN}, sv_arcs=sv_arcs, detect_query=role_query)
     fresh = asyncio.run(
@@ -320,7 +320,7 @@ def test_directional_binding_replays_to_the_same_status(monkeypatch):
     )
     assert fresh.status == "definite", fresh
 
-    entry = _identity_entry_from_spec(fresh.specs[0], "aid")
+    entry = identity_entry_from_spec(fresh.specs[0], "aid")
     replay_graph = _graph(resolve={"Kenya": _KEN}, sv_arcs=sv_arcs, detect_query=role_query)
     replay = offline_resolve(
         ResolveRequest(input=DatasetResubmitInput(entries=[entry])),
@@ -343,7 +343,7 @@ def test_parsed_door_roleless_place_on_a_role_bearing_shape_refuses_role_not_res
     )
     graph = _graph(
         resolve={"Kenya": _KEN},
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         detect_query="aid",
     )
     sdmx = _sdmx({_SV_DCID: {(("debtor", _KEN),): [_facet()]}})
@@ -376,7 +376,7 @@ def test_undirected_place_binds_to_the_one_required_role(monkeypatch):
     result = _run(
         entities=["Kenya"],
         resolve={"Kenya": _KEN},
-        sv_arcs=_declaring_arcs(observation_properties=["debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["debtor"]),
         role_query="debt Kenya",
         sdmx=_sdmx({}),
         coverage=FakeCoverageService(index).snapshot(),
@@ -391,7 +391,7 @@ def test_two_undirected_places_on_a_one_role_shape_refuse_role_not_resolved():
     result = _run(
         entities=["Kenya", "Uganda"],
         resolve={"Kenya": _KEN, "Uganda": _UGA},
-        sv_arcs=_declaring_arcs(observation_properties=["debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["debtor"]),
         role_query="debt Kenya Uganda",
         sdmx=sdmx,
     )
@@ -406,7 +406,7 @@ def test_undirected_place_refuses_when_a_directed_place_holds_the_required_axis(
     result = _run(
         entities=["Kenya", "Uganda"],
         resolve={"Kenya": _KEN, "Uganda": _UGA},
-        sv_arcs=_declaring_arcs(observation_properties=["debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["debtor"]),
         role_query="debt Kenya to Uganda",
         sdmx=sdmx,
     )
@@ -421,7 +421,7 @@ def test_undirected_place_beside_a_directed_one_on_a_two_role_shape_refuses():
     result = _run(
         entities=["Kenya", "Norway"],
         resolve={"Kenya": _KEN, "Norway": _NOR},
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         role_query="aid Kenya from Norway",
         sdmx=sdmx,
     )

@@ -7,7 +7,7 @@ from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureAxi
 from search.engine.retrieval.bound_values import collapse_measure_families
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 # ---------------------------------------------------------------------------
@@ -23,14 +23,14 @@ def _graph_with_topic(*, member_arcs: dict) -> FakeGraph:
     nodes: dict = {
         _TOPIC: {"arcs": {"relevantVariable": {"nodes": [{"dcid": _TOPIC_MEMBER}]}}},
         _TOPIC_MEMBER: {"label": "topic member", "arcs": member_arcs},
-        _RECALLED_SV: {"label": "recalled", "arcs": _std_sv_arcs("Household", "income")},
+        _RECALLED_SV: {"label": "recalled", "arcs": std_sv_arcs("Household", "income")},
     }
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
 
 def test_recalled_member_shape_reads_true_and_topic_only_shape_reads_false():
     """Only the directly recalled member's shape is marked recalled."""
-    graph = _graph_with_topic(member_arcs=_std_sv_arcs("Person", "count"))
+    graph = _graph_with_topic(member_arcs=std_sv_arcs("Person", "count"))
 
     shapes = derive_shapes(
         confirmed_svs=[_TOPIC, _RECALLED_SV],
@@ -50,7 +50,7 @@ def test_mixed_group_with_a_recalled_and_a_topic_expanded_member_reads_true():
     """A mixed group is recalled when one member was directly recalled."""
     # The topic member shares the recalled SV's own five-tuple (Household/
     # income) so both land in the same derive_shapes group.
-    graph = _graph_with_topic(member_arcs=_std_sv_arcs("Household", "income"))
+    graph = _graph_with_topic(member_arcs=std_sv_arcs("Household", "income"))
 
     shapes = derive_shapes(
         confirmed_svs=[_TOPIC, _RECALLED_SV],

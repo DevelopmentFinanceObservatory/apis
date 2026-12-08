@@ -164,7 +164,7 @@ def _materialise_arcs(
     return arcs
 
 
-def _obs_facet(
+def obs_facet(
     *,
     unit: str | None,
     provenance_id: str | None = _PROVENANCE,
@@ -248,8 +248,8 @@ def test_native_currency_wins_over_a_lower_ranked_non_recipe_facet():
     result = _run_text(
         unit_text="USD",
         obs_facets=[
-            _obs_facet(unit="CurrencyEUR", facet_id="f_eur", value=3.0, obs_count=1),
-            _obs_facet(unit="CurrencyUSD", facet_id="f_usd", value=1.0, obs_count=3),
+            obs_facet(unit="CurrencyEUR", facet_id="f_eur", value=3.0, obs_count=1),
+            obs_facet(unit="CurrencyUSD", facet_id="f_usd", value=1.0, obs_count=3),
         ],
         nominal=True,
         provenance_declares_recipe={_PROVENANCE: False},
@@ -264,14 +264,14 @@ def test_reverse_elected_facet_lacks_recipe_refuses_unsupported_with_cause():
     result = _run_text(
         unit_text="EUR",
         obs_facets=[
-            _obs_facet(
+            obs_facet(
                 unit="CurrencyUSD",
                 provenance_id=_PROVENANCE,
                 facet_id="f1",
                 value=10.0,
                 obs_count=3,
             ),
-            _obs_facet(
+            obs_facet(
                 unit="CurrencyUSD",
                 provenance_id=_OTHER_PROVENANCE,
                 facet_id="f2",
@@ -293,7 +293,7 @@ def test_no_qualifier_arc_resolves_definite_on_a_natively_satisfied_request():
     """A native USD match resolves without a measurementQualifier arc because no conversion runs."""
     result = _run_text(
         unit_text="USD",
-        obs_facets=[_obs_facet(unit="CurrencyUSD")],
+        obs_facets=[obs_facet(unit="CurrencyUSD")],
         nominal=False,
         provenance_declares_recipe={_PROVENANCE: False},
     )
@@ -306,7 +306,7 @@ def test_declared_non_nominal_qualifier_refuses_unsupported_with_cause():
     """
     result = _run_text(
         unit_text="USD",
-        obs_facets=[_obs_facet(unit="CurrencyUSD")],
+        obs_facets=[obs_facet(unit="CurrencyUSD")],
         nominal=False,
         qualifier="RealValue",
         provenance_declares_recipe={_PROVENANCE: False},
@@ -324,7 +324,7 @@ def test_a_native_request_answers_over_a_top_facet_carrying_no_provenance():
     measurement qualifier, which a natively satisfied request accepts."""
     result = _run_text(
         unit_text="USD",
-        obs_facets=[_obs_facet(unit="CurrencyUSD", provenance_id=None)],
+        obs_facets=[obs_facet(unit="CurrencyUSD", provenance_id=None)],
         nominal=False,
         provenance_declares_recipe={},
     )
@@ -338,7 +338,7 @@ def test_no_unit_at_all_refuses_facet_binding_unsupported():
     """
     result = _run_text(
         unit_text="USD",
-        obs_facets=[_obs_facet(unit=None)],
+        obs_facets=[obs_facet(unit=None)],
         nominal=True,
         provenance_declares_recipe={_PROVENANCE: False},
     )
@@ -396,7 +396,7 @@ def test_a_typed_unit_phrase_the_data_cannot_convert_to_answers_without_it(
     what it asks, so it departs nothing; a currency, base year or basis it lacks departs."""
     result = _run_text(
         unit_text=unit_text,
-        obs_facets=[_obs_facet(unit=unit)],
+        obs_facets=[obs_facet(unit=unit)],
         nominal=qualifier is None,
         qualifier=qualifier,
         provenance_declares_recipe={_PROVENANCE: False},
@@ -412,7 +412,7 @@ def test_a_typed_unit_phrase_the_data_cannot_convert_to_answers_without_it(
 def test_missing_materialise_graph_raises_infra_error():
     """A bound unit request with no materialise_graph at all raises
     EngineInfraError, whether or not any facet was found."""
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     graph = FakeGraph(
         nodes=_NODES,
         detect={_QUERY: {"svs": [_SV], "cosine_scores": [0.95]}},
@@ -442,7 +442,7 @@ def test_missing_materialise_graph_raises_infra_error():
 
 def test_ref_form_unit_is_unaffected():
     """A ref-form unit makes no conversion decision and resolves definite."""
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     graph = FakeGraph(
         nodes=_NODES,
         detect={_QUERY: {"svs": [_SV], "cosine_scores": [0.95]}},
@@ -510,28 +510,28 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
         door_roles_for_test_query,
     )
     from tests.engine.test_role_scope_pipeline_e2e import (
-        _coverage_seed_for,
-        _declaring_arcs,
-        _facet,
-        _FixedBindLLM,
-        _graph_for,
+        FixedBindLLM,
+        coverage_seed_for,
+        declaring_arcs,
+        facet,
+        graph_for,
     )
 
     filters = {"creditor": [_ROLE_FRA]}
-    rows, role_names = _coverage_seed_for("debtor", [_ROLE_KEN], [_ROLE_SV_DCID], filters=filters)
+    rows, role_names = coverage_seed_for("debtor", [_ROLE_KEN], [_ROLE_SV_DCID], filters=filters)
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         rows,
         role_names=role_names,
         facet_metadata={"f1": FacetMetadata(provenance_id=_PROVENANCE, unit="CurrencyUSD")},
     )
-    observations = {_ROLE_SV_DCID: {(("creditor", _ROLE_FRA), ("debtor", _ROLE_KEN)): [_facet()]}}
+    observations = {_ROLE_SV_DCID: {(("creditor", _ROLE_FRA), ("debtor", _ROLE_KEN)): [facet()]}}
     sdmx = FakeSdmxClient(observations=observations, availability={})
     sv_arcs = {
-        **_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        **declaring_arcs(observation_properties=["creditor", "debtor"]),
         "measurementQualifier": {"nodes": [{"dcid": "Nominal"}]},
     }
-    graph = _graph_for(
+    graph = graph_for(
         sv_dcid=_ROLE_SV_DCID,
         sv_arcs=sv_arcs,
         resolve={"France": _ROLE_FRA},
@@ -578,7 +578,7 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
                 graph=graph,
                 resolver=make_resolver(graph),
                 sdmx=sdmx,
-                llm=_FixedBindLLM(),
+                llm=FixedBindLLM(),
                 base_timing={},
                 unit_text="USD",
                 coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -600,7 +600,7 @@ def test_discovered_scope_role_bearing_resolve_runs_the_decision(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def _resubmit(
+def resubmit(
     *,
     request: IdentityUnitRequest | None,
     obs_facets: list[dict],
@@ -677,13 +677,11 @@ def test_resubmit_reverse_elected_facet_raises_422_with_cause():
     pointer rewritten onto the nested identity."""
     request = IdentityUnitRequest(currency="EUR", prices="current")
     with pytest.raises(EngineInputError) as exc_info:
-        _resubmit(
+        resubmit(
             request=request,
             obs_facets=[
-                _obs_facet(
-                    unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1", value=10.0
-                ),
-                _obs_facet(
+                obs_facet(unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1", value=10.0),
+                obs_facet(
                     unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f2", value=1.0
                 ),
             ],
@@ -702,11 +700,11 @@ def test_resubmit_native_currency_is_definite():
     as the text door -- USD is the true top-ranked (higher obs_count)
     candidate the real preview independently serves too."""
     request = IdentityUnitRequest(currency="USD", prices="current")
-    region = _resubmit(
+    region = resubmit(
         request=request,
         obs_facets=[
-            _obs_facet(unit="CurrencyEUR", facet_id="f_eur", value=5.0, obs_count=1),
-            _obs_facet(unit="CurrencyUSD", facet_id="f_usd", value=1.0, obs_count=3),
+            obs_facet(unit="CurrencyEUR", facet_id="f_eur", value=5.0, obs_count=1),
+            obs_facet(unit="CurrencyUSD", facet_id="f_usd", value=1.0, obs_count=3),
         ],
         nominal=True,
         provenance_declares_recipe={_PROVENANCE: False},
@@ -720,9 +718,9 @@ def test_resubmit_no_unit_request_makes_no_decision_call():
         "search.engine.region.promote_ground.decide_spec_unit",
         side_effect=AssertionError("decide_spec_unit must not be called with no unit request"),
     ) as spy:
-        region = _resubmit(
+        region = resubmit(
             request=None,
-            obs_facets=[_obs_facet(unit="CurrencyUSD")],
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
             nominal=False,
             provenance_declares_recipe={_PROVENANCE: False},
         )
@@ -737,9 +735,9 @@ def test_resubmit_missing_materialise_graph_raises_infra_error():
     too."""
     request = IdentityUnitRequest(currency="USD", prices="current")
     with pytest.raises(EngineInfraError):
-        _resubmit(
+        resubmit(
             request=request,
-            obs_facets=[_obs_facet(unit="CurrencyUSD")],
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
             nominal=True,
             provenance_declares_recipe={_PROVENANCE: False},
             include_materialise=False,
@@ -760,9 +758,9 @@ def test_resubmit_decides_a_native_request_over_a_facet_carrying_no_provenance(m
         return elected
 
     monkeypatch.setattr(promote_ground, "decide_spec_unit", spy)
-    result = _resubmit(
+    result = resubmit(
         request=IdentityUnitRequest(currency="USD", prices="current"),
-        obs_facets=[_obs_facet(unit="CurrencyUSD", provenance_id=None)],
+        obs_facets=[obs_facet(unit="CurrencyUSD", provenance_id=None)],
         nominal=False,
         provenance_declares_recipe={},
     )
@@ -781,9 +779,9 @@ def test_resubmit_no_unit_at_all_raises_facet_binding_unsupported_422():
     EngineInputError(facet_binding_unsupported, 422)."""
     request = IdentityUnitRequest(currency="USD", prices="current")
     with pytest.raises(EngineInputError) as exc_info:
-        _resubmit(
+        resubmit(
             request=request,
-            obs_facets=[_obs_facet(unit=None)],
+            obs_facets=[obs_facet(unit=None)],
             nominal=True,
             provenance_declares_recipe={_PROVENANCE: False},
         )
@@ -798,7 +796,7 @@ def test_decide_spec_unit_native_currency_returns_native_ref():
     carries one decided combination, whose `"unit"` selection is that
     facet's own ref for the sv; `elected_unit_refs` derives the same
     ref as before."""
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = _materialise_arcs(
         nominal=True, provenance_declares_recipe={_PROVENANCE: False}
@@ -823,7 +821,7 @@ def test_a_decision_over_a_countries_fallback_marks_the_answer_degraded(monkeypa
     """The member binds no place, so the decision probes it at its default scope, whose read
     ends in a gateway status: a countries fallback this request alone took. The decision
     notes that it consulted it, so the answer is degraded and no cache stores it."""
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = _materialise_arcs(
         nominal=True, provenance_declares_recipe={_PROVENANCE: False}
@@ -858,7 +856,7 @@ def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(mon
     The decision reads their scopes together, so the request waits one window for all
     three, and each takes its countries."""
     members = [_SV, f"{_SV}_Second", f"{_SV}_Third"]
-    obs = {f"{sv}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")] for sv in members}
+    obs = {f"{sv}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")] for sv in members}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     arcs = _materialise_arcs(nominal=True, provenance_declares_recipe={_PROVENANCE: False})
     materialise_graph._arcs = {**arcs, **dict.fromkeys(members, arcs[_SV])}
@@ -911,9 +909,9 @@ def test_decide_spec_unit_probes_within_the_members_elected_dataset(elected, dec
     decides on that dataset's facet, as a mint of it does."""
     obs = {
         f"{_SV}|{_ENTITY}": [
-            _obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f-other")
+            obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f-other")
             | {"obsCount": 9},
-            _obs_facet(unit="CurrencyUSD", facet_id="f-elected"),
+            obs_facet(unit="CurrencyUSD", facet_id="f-elected"),
         ]
     }
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
@@ -955,7 +953,7 @@ def test_decide_spec_unit_converting_facet_returns_its_native_ref():
     combination's `"unit"` selection still carries the elected facet's own
     native unit ref, not the requested currency -- the same ref a native
     request would elect; `elected_unit_refs` derives the same ref as before."""
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = _materialise_arcs(
         nominal=True, provenance_declares_recipe={_PROVENANCE: True}
@@ -981,7 +979,7 @@ def test_decide_spec_unit_withdrawn_native_currency_passes_the_decision():
     The decision converts it and elects its own native ref. The missing rate
     surfaces only when the tables are applied.
     """
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyFRF")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyFRF")]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = _materialise_arcs(
         nominal=True, provenance_declares_recipe={_PROVENANCE: True}
@@ -1005,8 +1003,8 @@ def test_decide_spec_unit_null_method_ref_elects_the_facet_without_a_method():
     method. The Estimated facet has more observations, so an unbound method would elect it."""
     obs = {
         f"{_SV}|{_ENTITY}": [
-            _obs_facet(unit="CurrencyUSD", facet_id="f-recorded"),
-            _obs_facet(
+            obs_facet(unit="CurrencyUSD", facet_id="f-recorded"),
+            obs_facet(
                 unit="CurrencyUSD",
                 facet_id="f-estimated",
                 measurement_method="Estimated",
@@ -1046,8 +1044,8 @@ def test_decide_spec_unit_set_second_member_refusal_raises_after_first_converts(
 
     obs = {
         f"{_SV}|{_ENTITY}": [
-            _obs_facet(unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1"),
-            _obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f2"),
+            obs_facet(unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1"),
+            obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f2"),
         ]
     }
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
@@ -1075,13 +1073,13 @@ def test_resubmit_provenance_set_both_members_lack_recipe_raises_recipe_not_decl
     """
     request = IdentityUnitRequest(currency="EUR", prices="current")
     with pytest.raises(EngineInputError) as exc_info:
-        _resubmit(
+        resubmit(
             request=request,
             obs_facets=[
-                _obs_facet(
+                obs_facet(
                     unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1", obs_count=3
                 ),
-                _obs_facet(
+                obs_facet(
                     unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f2", obs_count=1
                 ),
             ],
@@ -1099,7 +1097,7 @@ def test_decide_spec_unit_provenance_set_one_member_has_no_candidate_succeeds():
     The USD match returns the second member's unit ref. A full promote request still fails because
     `facet_refusals` requires a candidate for every posted set member.
     """
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE)]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE)]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = _materialise_arcs(
         nominal=True, provenance_declares_recipe={_OTHER_PROVENANCE: False}
@@ -1124,8 +1122,8 @@ def test_decide_spec_unit_two_member_set_returns_each_combinations_own_provenanc
     """Each set member keeps its own provenance ref in `bound_facets` order."""
     obs = {
         f"{_SV}|{_ENTITY}": [
-            _obs_facet(unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1"),
-            _obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f2"),
+            obs_facet(unit="CurrencyUSD", provenance_id=_PROVENANCE, facet_id="f1"),
+            obs_facet(unit="CurrencyUSD", provenance_id=_OTHER_PROVENANCE, facet_id="f2"),
         ]
     }
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
@@ -1170,8 +1168,8 @@ def test_decide_spec_unit_elects_one_group_across_the_members(
     serves `_SV`, a EUR request `_SV_B`, and the other member is unserved: it has no
     selections, so no unit of it is elected and none of its facets admitted."""
     obs = {
-        f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD", facet_id="f-usd")],
-        f"{_SV_B}|{_ENTITY}": [_obs_facet(unit="CurrencyEUR", facet_id="f-eur")],
+        f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD", facet_id="f-usd")],
+        f"{_SV_B}|{_ENTITY}": [obs_facet(unit="CurrencyEUR", facet_id="f-eur")],
     }
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     arcs = _materialise_arcs(nominal=True, provenance_declares_recipe={_PROVENANCE: True})
@@ -1240,8 +1238,8 @@ def test_decide_option_units_decides_each_stat_var_alone():
     where one group across them would serve `_SV` alone
     (`test_decide_spec_unit_elects_one_group_across_the_members`)."""
     obs = {
-        f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD", facet_id="f-usd")],
-        f"{_SV_B}|{_ENTITY}": [_obs_facet(unit="CurrencyEUR", facet_id="f-eur")],
+        f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD", facet_id="f-usd")],
+        f"{_SV_B}|{_ENTITY}": [obs_facet(unit="CurrencyEUR", facet_id="f-eur")],
     }
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     arcs = _materialise_arcs(nominal=True, provenance_declares_recipe={_PROVENANCE: True})
@@ -1288,10 +1286,10 @@ def test_resubmit_provenance_set_no_member_has_candidate_raises_facet_not_availa
     """Neither posted provenance has a facet, so the request raises `facet_not_available` (422)."""
     request = IdentityUnitRequest(currency="USD", prices="current")
     with pytest.raises(EngineInputError) as exc_info:
-        _resubmit(
+        resubmit(
             request=request,
             obs_facets=[
-                _obs_facet(unit="CurrencyUSD", provenance_id="dc/base/ConvertSrcThird"),
+                obs_facet(unit="CurrencyUSD", provenance_id="dc/base/ConvertSrcThird"),
             ],
             nominal=True,
             provenance_declares_recipe={},
@@ -1319,7 +1317,7 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
     from search.models import CoverageBare, IdentityCurrencyRole
     from tests.engine._builders import subject_place_roles
 
-    obs = {f"{_SV}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")]}
+    obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = _materialise_arcs(
         nominal=True, provenance_declares_recipe={_PROVENANCE: True}
@@ -1390,7 +1388,7 @@ def test_decide_spec_unit_reads_one_recipe_per_provenance_however_many_members_s
     decision's read folds in every StatVar, and every later decision is served from memory.
     """
     stat_vars = [f"{_SV}_{index}" for index in range(50)]
-    obs = {f"{sv}|{_ENTITY}": [_obs_facet(unit="CurrencyUSD")] for sv in stat_vars}
+    obs = {f"{sv}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")] for sv in stat_vars}
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
     materialise_graph._arcs = {
         **{sv: _sv_arcs(nominal=True) for sv in stat_vars},

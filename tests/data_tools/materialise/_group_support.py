@@ -20,34 +20,34 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.engine._fake_coverage import build_coverage_index
 
-_ENTITY = "country/XYZ"
+ENTITY = "country/XYZ"
 # A second entity, distinct from `_ENTITY`, for a test that needs two
 # members to land in separate `_ShapeChunk`s (`facets.entity_filter_key`
 # differs) rather than sharing one combined SDMX request.
-_OTHER_ENTITY = "country/OTHER"
-_ROLE = "recipient"
+OTHER_ENTITY = "country/OTHER"
+ROLE = "recipient"
 _ALL_WINDOW = RequestedWindow(kind="all")
 
-_STAT_VAR_A = "dcid:Stat_A"
-_STAT_VAR_B = "dcid:Stat_B"
-_STAT_VAR_C = "dcid:Stat_C"
-_BARE_A = "Stat_A"
-_BARE_B = "Stat_B"
-_BARE_C = "Stat_C"
+STAT_VAR_A = "dcid:Stat_A"
+STAT_VAR_B = "dcid:Stat_B"
+STAT_VAR_C = "dcid:Stat_C"
+BARE_A = "Stat_A"
+BARE_B = "Stat_B"
+BARE_C = "Stat_C"
 
 
-_CSV_HEADER = (
+CSV_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,recipient,unit,measurementMethod,"
     "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
 )
 
-_BOUND_FACETS = {
+BOUND_FACETS = {
     "provenance": FacetBinding(state="bound", ref="PROV1"),
     "measurementMethod": FacetBinding(state="bound", ref="METH1"),
     "unit": FacetBinding(state="bound", ref="UNIT1"),
 }
 
-_SHARED_FACET = Facet(
+SHARED_FACET = Facet(
     facet_id="facet1",
     provenance_id="PROV1",
     measurement_method="METH1",
@@ -58,23 +58,23 @@ _SHARED_FACET = Facet(
 )
 
 
-def _csv_row(
+def csv_row(
     *, stat_var: str, year: str, value: str, unit: str, method: str, provenance: str, facet_id: str
 ) -> str:
     method_cell = method if method != "" else "NotApplicable"
     bare_stat_var = stat_var.removeprefix("dcid:")
     return (
-        f"dataflow,DC:DF_OBS(1.0.0),I,{bare_stat_var},{_ENTITY},{unit},{method_cell},"
+        f"dataflow,DC:DF_OBS(1.0.0),I,{bare_stat_var},{ENTITY},{unit},{method_cell},"
         f"NotApplicable,{provenance},{year},{value},,{facet_id}\r\n"
     )
 
 
 def _data_rows(body: str) -> str:
     """Remove the shared CSV header before combining member rows."""
-    return body.removeprefix(_CSV_HEADER)
+    return body.removeprefix(CSV_HEADER)
 
 
-def _sdmx_client_for(
+def sdmx_client_for(
     bodies_by_bare_stat_var: dict[str, str],
     *,
     probe_bodies_by_bare_stat_var: dict[str, str] | None = None,
@@ -96,7 +96,7 @@ def _sdmx_client_for(
             if is_latest_probe and probe_bodies_by_bare_stat_var is not None:
                 body = probe_bodies_by_bare_stat_var.get(stat_var, body)
             rows.append(_data_rows(body))
-        combined_body = _CSV_HEADER + "".join(rows)
+        combined_body = CSV_HEADER + "".join(rows)
         return httpx.Response(
             200,
             text=combined_body,
@@ -108,18 +108,18 @@ def _sdmx_client_for(
     ), requests
 
 
-def _request(
+def group_request(
     *,
     stat_var: str,
     facet_bindings: dict[str, FacetBinding],
-    declared_roles: tuple[str, ...] = (_ROLE,),
+    declared_roles: tuple[str, ...] = (ROLE,),
     window: RequestedWindow = _ALL_WINDOW,
-    entity: str = _ENTITY,
+    entity: str = ENTITY,
     index_sourced: bool = False,
 ) -> MaterialisationRequest:
     return MaterialisationRequest(
         stat_var=stat_var,
-        role_bindings={_ROLE: [entity]},
+        role_bindings={ROLE: [entity]},
         declared_roles=declared_roles,
         facet_bindings=facet_bindings,
         window=window,
@@ -127,10 +127,10 @@ def _request(
     )
 
 
-def _coverage_for(
+def coverage_for(
     entries: Sequence[tuple[str, str]],
     *,
-    entity: str = _ENTITY,
+    entity: str = ENTITY,
     donor: str = "country/DONOR",
     provenance: str = "PROV1",
     method: str = "METH1",
@@ -142,7 +142,7 @@ def _coverage_for(
     every DFO import does, since a coverage facet stating no period is a cadence of its own
     (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
     """
-    role_names = {bare: RoleNames(donor="donor", recipient=_ROLE) for bare, _ in entries}
+    role_names = {bare: RoleNames(donor="donor", recipient=ROLE) for bare, _ in entries}
     facet_metadata = {
         facet_id: FacetMetadata(
             provenance_id=provenance,

@@ -32,11 +32,11 @@ from tests.engine._base_identity import GDP_SHAPE, make_identity, origin_entity,
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (
-    _GDP_PLACE_NODES,
-    _LIFE_EXPECTANCY_ARCS,
-    _LIFE_EXPECTANCY_SUBJECTS,
-    _LIFE_EXPECTANCY_SV,
-    _options_identity,
+    GDP_PLACE_NODES,
+    LIFE_EXPECTANCY_ARCS,
+    LIFE_EXPECTANCY_SUBJECTS,
+    LIFE_EXPECTANCY_SV,
+    options_identity,
 )
 from tests.engine._refusal_detail import assert_cut, assert_names_plainly
 from tests.engine._search_app import search_app
@@ -63,8 +63,8 @@ def _options_post(
     `declared_roles`, over a graph typing each dcid of `node_types`."""
     graph = FakeGraph(nodes={dcid: {"label": dcid, "type": t} for dcid, t in node_types.items()})
     arcs = {
-        _LIFE_EXPECTANCY_SV: {
-            **_LIFE_EXPECTANCY_ARCS[_LIFE_EXPECTANCY_SV],
+        LIFE_EXPECTANCY_SV: {
+            **LIFE_EXPECTANCY_ARCS[LIFE_EXPECTANCY_SV],
             "observationProperties": declared_roles,
         }
     }
@@ -73,10 +73,10 @@ def _options_post(
         resolver=make_resolver(graph),
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(observations={}),
-        materialise_graph=FakeGraphReader(arcs=arcs, subjects=_LIFE_EXPECTANCY_SUBJECTS),
+        materialise_graph=FakeGraphReader(arcs=arcs, subjects=LIFE_EXPECTANCY_SUBJECTS),
     )
     request = OptionsRequest(
-        identity=_options_identity(entities=entities),
+        identity=options_identity(entities=entities),
         **{"for": OptionsFor(role="observationAbout", scope=scope)},
     )
     return TestClient(app, raise_server_exceptions=False).post(
@@ -104,7 +104,7 @@ def _resubmit_post(
             raise SourceNotInFamily(source=source, candidates=source_candidates)
 
         monkeypatch.setattr(bound_values, "index_family", refuse)
-    nodes = {**_GDP_PLACE_NODES, **{dcid: {"label": dcid, "type": "Country"} for dcid in places}}
+    nodes = {**GDP_PLACE_NODES, **{dcid: {"label": dcid, "type": "Country"} for dcid in places}}
     return make_client(graph=FakeGraph(nodes=nodes)).post(
         "/api/search/resolve",
         json={
@@ -178,15 +178,15 @@ def _enumeration_raising(monkeypatch, error: Exception):
 def _candidate_with_many_constraint_values(monkeypatch):
     values = [f"Lender{chr(ord('A') + i)}" for i in range(_SEVEN)]
     error = MultiValuedConstraint(
-        stat_var=_LIFE_EXPECTANCY_SV, property="lendingEntity", values=tuple(values)
+        stat_var=LIFE_EXPECTANCY_SV, property="lendingEntity", values=tuple(values)
     )
-    return _enumeration_raising(monkeypatch, error), values, (_LIFE_EXPECTANCY_SV,)
+    return _enumeration_raising(monkeypatch, error), values, (LIFE_EXPECTANCY_SV,)
 
 
 def _candidate_of_many_types(monkeypatch):
     values = [f"Type{chr(ord('A') + i)}" for i in range(_SEVEN)]
-    error = NotAStatisticalVariable(stat_var=_LIFE_EXPECTANCY_SV, type_of=tuple(values))
-    return _enumeration_raising(monkeypatch, error), values, (_LIFE_EXPECTANCY_SV,)
+    error = NotAStatisticalVariable(stat_var=LIFE_EXPECTANCY_SV, type_of=tuple(values))
+    return _enumeration_raising(monkeypatch, error), values, (LIFE_EXPECTANCY_SV,)
 
 
 def _members_of_two_role_signatures(monkeypatch):
@@ -266,7 +266,7 @@ def _resubmit_identity(edit: Callable[[dict], object], **entry_members):
 def _options_identity_post(edit: Callable[[dict], object], **for_members):
     """POST `/api/search/options` for the life-expectancy identity after `edit` changed it."""
     request = OptionsRequest(
-        identity=_options_identity(), **{"for": OptionsFor(role="observationAbout")}
+        identity=options_identity(), **{"for": OptionsFor(role="observationAbout")}
     )
     body = request.model_dump(by_alias=True, mode="json")
     edit(body["identity"])
@@ -278,7 +278,7 @@ def _options_identity_post(edit: Callable[[dict], object], **for_members):
         llm=FakeLLM(),
         sdmx=FakeSdmxClient(observations={}),
         materialise_graph=FakeGraphReader(
-            arcs=_LIFE_EXPECTANCY_ARCS, subjects=_LIFE_EXPECTANCY_SUBJECTS
+            arcs=LIFE_EXPECTANCY_ARCS, subjects=LIFE_EXPECTANCY_SUBJECTS
         ),
     )
     return TestClient(app, raise_server_exceptions=False).post(

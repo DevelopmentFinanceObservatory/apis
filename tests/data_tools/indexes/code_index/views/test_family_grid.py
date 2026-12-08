@@ -26,32 +26,32 @@ from tests.data_tools.indexes.code_index.family_grid import (
 )
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
-    _CHANNEL,
-    _PLAIN,
-    _TABLES,
-    _dataset,
-    _index,
-    _not_declared,
-    _row,
-    _split_index,
+    CHANNEL,
+    PLAIN,
+    TABLES,
+    code_index_of,
+    dataset,
+    not_declared,
+    split_index,
+    statvar_row,
 )
 
 
 def _disjoint_split_index() -> CodeIndex:
     """`_PLAIN` publishes only a row carrying `_CHANNEL` and `_TABLES` only a `sector` row, so
     no row of `_PLAIN`'s family declares `sector` alone, and one of `_TABLES`' does."""
-    return _index(
-        _row("plain_health_ngo", {"sector": "Health", _CHANNEL: "NGO"}, _PLAIN),
-        _row("tables_health", {"sector": "Health"}, _TABLES),
-        datasets=(_dataset(_PLAIN, rank=0), _dataset(_TABLES, rank=1)),
-        declarations=(_not_declared("sector"), _not_declared(_CHANNEL)),
+    return code_index_of(
+        statvar_row("plain_health_ngo", {"sector": "Health", CHANNEL: "NGO"}, PLAIN),
+        statvar_row("tables_health", {"sector": "Health"}, TABLES),
+        datasets=(dataset(PLAIN, rank=0), dataset(TABLES, rank=1)),
+        declarations=(not_declared("sector"), not_declared(CHANNEL)),
     )
 
 
 _INDEXES = {
     "fixture": lambda: load_index(INDEX_FIXTURE),
-    "one-family": lambda: _split_index(sparse=False),
-    "split": lambda: _split_index(sparse=True),
+    "one-family": lambda: split_index(sparse=False),
+    "split": lambda: split_index(sparse=True),
     "disjoint-split": _disjoint_split_index,
 }
 

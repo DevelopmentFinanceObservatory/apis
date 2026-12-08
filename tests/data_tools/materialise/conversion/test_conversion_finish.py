@@ -45,16 +45,16 @@ from tests.engine._fake_coverage import build_coverage_index
 _BASE_URL = "https://datacommons.one.org/core/api"
 
 _ROLES = ("financingProvider", "financingRecipient")
-_STAT_VAR = "dcid:Amount_FinancialFlow_DevelopmentAssistance_Nominal"
-_BARE_STAT_VAR = "Amount_FinancialFlow_DevelopmentAssistance_Nominal"
-_STAT_VAR_B = "dcid:Amount_FinancialFlow_DevelopmentAssistance_Nominal_B"
-_BARE_STAT_VAR_B = "Amount_FinancialFlow_DevelopmentAssistance_Nominal_B"
+STAT_VAR = "dcid:Amount_FinancialFlow_DevelopmentAssistance_Nominal"
+BARE_STAT_VAR = "Amount_FinancialFlow_DevelopmentAssistance_Nominal"
+STAT_VAR_B = "dcid:Amount_FinancialFlow_DevelopmentAssistance_Nominal_B"
+BARE_STAT_VAR_B = "Amount_FinancialFlow_DevelopmentAssistance_Nominal_B"
 
-_MEMBER_PROVENANCE = "provenance/OECDCreditorReportingSystem"
+MEMBER_PROVENANCE = "provenance/OECDCreditorReportingSystem"
 _DAC_RECIPE = "ConversionRecipeDAC"
 _IDS_RECIPE = "ConversionRecipeIDS"
 _TABLE_PROVENANCE = RECIPE_BODIES[_DAC_RECIPE].table_provenance
-_EXCHANGE_VAR = RECIPE_BODIES[_DAC_RECIPE].exchange_rate_variable
+EXCHANGE_VAR = RECIPE_BODIES[_DAC_RECIPE].exchange_rate_variable
 _DEFLATOR_VAR = RECIPE_BODIES[_DAC_RECIPE].deflator_variable
 _REFRESH_DATE = "2026-01-01T00:00:00Z"
 
@@ -72,22 +72,22 @@ class _Sha256Hex:
 _TABLE_VERSION = _Sha256Hex()
 
 
-_ROLE_HEADER = (
+ROLE_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,financingProvider,financingRecipient,unit,"
     "measurementMethod,observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
 )
-_SUBJECT_HEADER = (
+SUBJECT_HEADER = (
     "STRUCTURE,STRUCTURE_ID,ACTION,variableMeasured,observationAbout,unit,measurementMethod,"
     "observationPeriod,provenance,TIME_PERIOD,OBS_VALUE,scalingFactor,facetId\r\n"
 )
 
 
-def _coverage_for(
+def coverage_for(
     entries: list[tuple[str, str]],
     *,
     donor: str = "country/FRA",
     facet_id: str = "f1",
-    provenance: str = _MEMBER_PROVENANCE,
+    provenance: str = MEMBER_PROVENANCE,
     method: str = "GrantEquivalent",
     unit: str = "CurrencyUSD",
     year: int = 2022,
@@ -107,16 +107,16 @@ def _coverage_for(
     return build_coverage_index(rows, role_names=role_names, facet_metadata=facet_metadata)
 
 
-def _role_row(
+def role_row(
     *,
-    stat_var: str = _BARE_STAT_VAR,
+    stat_var: str = BARE_STAT_VAR,
     provider: str = "country/FRA",
     recipient: str = "country/KEN",
     year: str,
     value: str,
     unit: str = "CurrencyUSD",
     facet_id: str = "f1",
-    provenance: str = _MEMBER_PROVENANCE,
+    provenance: str = MEMBER_PROVENANCE,
 ) -> str:
     return (
         f"dataflow,DC:DF_OBS(1.0.0),I,{stat_var},{provider},{recipient},{unit},"
@@ -124,7 +124,7 @@ def _role_row(
     )
 
 
-def _rate_row(
+def rate_row(
     *,
     stat_var: str,
     entity: str,
@@ -139,7 +139,7 @@ def _rate_row(
     )
 
 
-def _router_sdmx(
+def router_sdmx(
     role_bodies: dict[str, str], subject_bodies: dict[str, str] | None = None
 ) -> tuple[SdmxClient, list[httpx.Request]]:
     def role_handler(request: httpx.Request) -> httpx.Response:
@@ -148,7 +148,7 @@ def _router_sdmx(
         rows = "".join(role_bodies[name].split("\r\n", 1)[1] for name in names)
         return httpx.Response(
             200,
-            text=_ROLE_HEADER + rows,
+            text=ROLE_HEADER + rows,
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
 
@@ -156,8 +156,8 @@ def _router_sdmx(
     return server.client(base_url=_BASE_URL), server.requests
 
 
-def _base_arcs(
-    *, bare_stat_vars: tuple[str, ...] = (_BARE_STAT_VAR,), provenance: str = _MEMBER_PROVENANCE
+def base_arcs(
+    *, bare_stat_vars: tuple[str, ...] = (BARE_STAT_VAR,), provenance: str = MEMBER_PROVENANCE
 ) -> dict[str, dict[str, tuple[str, ...]]]:
     statvar_arcs: dict[str, tuple[str, ...]] = {
         "observationProperties": _ROLES,
@@ -179,17 +179,17 @@ def _base_arcs(
     return arcs
 
 
-def _graph(arcs: dict[str, dict[str, tuple[str, ...]]] | None = None) -> FakeGraphReader:
-    return FakeGraphReader(arcs=arcs if arcs is not None else _base_arcs())
+def fake_graph_reader(arcs: dict[str, dict[str, tuple[str, ...]]] | None = None) -> FakeGraphReader:
+    return FakeGraphReader(arcs=arcs if arcs is not None else base_arcs())
 
 
-def _request(
+def conversion_request(
     *,
-    stat_var: str = _STAT_VAR,
+    stat_var: str = STAT_VAR,
     unit: FacetBinding,
     window: RequestedWindow | None = None,
     role_bindings: dict[str, list[str]] | None = None,
-    provenance: str = _MEMBER_PROVENANCE,
+    provenance: str = MEMBER_PROVENANCE,
 ) -> MaterialisationRequest:
     bindings = (
         role_bindings
@@ -213,10 +213,10 @@ def _eur_exchange_rate_body(
     *, year: str = "2022", eu_measurement_method: str = "NotApplicable"
 ) -> str:
     return (
-        _SUBJECT_HEADER
-        + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year=year, value="1.0")
-        + _rate_row(
-            stat_var=_EXCHANGE_VAR,
+        SUBJECT_HEADER
+        + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year=year, value="1.0")
+        + rate_row(
+            stat_var=EXCHANGE_VAR,
             entity="CurrencyEUR",
             year=year,
             value="0.9",
@@ -231,17 +231,19 @@ def _eur_exchange_rate_body(
 
 
 def test_member_converted_trace_and_content_version_shape():
-    request = _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")))
-    sdmx, _requests = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100")},
-        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body()},
+    request = conversion_request(
+        unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+    )
+    sdmx, _requests = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100")},
+        subject_bodies={EXCHANGE_VAR: _eur_exchange_rate_body()},
     )
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")])
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN")])
     result = materialise_spec(
         request,
         sdmx=sdmx,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -253,7 +255,7 @@ def test_member_converted_trace_and_content_version_shape():
         {
             "recipe": _DAC_RECIPE,
             "rate_table_version": _TABLE_VERSION,
-            "members": [{"stat_var": _BARE_STAT_VAR, "native_unit": "CurrencyUSD"}],
+            "members": [{"stat_var": BARE_STAT_VAR, "native_unit": "CurrencyUSD"}],
             "fallback": {"count": 0, "examples": [], "truncated": False},
             "projected": {"count": 0, "examples": [], "truncated": False},
         },
@@ -261,26 +263,26 @@ def test_member_converted_trace_and_content_version_shape():
     assert result.content_version.startswith("cv_")
     assert result.conversion_record is not None
     assert result.conversion_record.table_provenance_id == _TABLE_PROVENANCE
-    assert result.member_conversion_records == {_STAT_VAR: result.conversion_record}
+    assert result.member_conversion_records == {STAT_VAR: result.conversion_record}
 
 
 def test_content_version_stays_when_only_the_native_unit_dcid_changes():
     """Two runs whose converted rows are identical are one frame and one version. The trace's
     conversion entry names each run's own native unit."""
-    request_usd = _request(
+    request_usd = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     )
-    sdmx_usd, _ = _router_sdmx(
+    sdmx_usd, _ = router_sdmx(
         role_bodies={
-            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100", unit="CurrencyUSD")
+            BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100", unit="CurrencyUSD")
         },
-        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body()},
+        subject_bodies={EXCHANGE_VAR: _eur_exchange_rate_body()},
     )
-    coverage_usd = _coverage_for([(_BARE_STAT_VAR, "country/KEN")], unit="CurrencyUSD")
+    coverage_usd = coverage_for([(BARE_STAT_VAR, "country/KEN")], unit="CurrencyUSD")
     result_usd = materialise_spec(
         request_usd,
         sdmx=sdmx_usd,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -292,28 +294,28 @@ def test_content_version_stays_when_only_the_native_unit_dcid_changes():
     # does, so the converted value below is byte-identical to the USD run's
     # -- only the native unit dcid the member's own facet resolved to moves.
     gbp_body = (
-        _SUBJECT_HEADER
+        SUBJECT_HEADER
         # `_validate_table` requires a `CurrencyUSD` anchor row on every
         # exchange-rate table, whether or not USD is this member's own
         # native or target currency.
-        + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
-        + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="1.0")
-        + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyEUR", year="2022", value="0.9")
+        + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
+        + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="1.0")
+        + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyEUR", year="2022", value="0.9")
     )
-    request_gbp = _request(
+    request_gbp = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     )
-    sdmx_gbp, _ = _router_sdmx(
+    sdmx_gbp, _ = router_sdmx(
         role_bodies={
-            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100", unit="CurrencyGBP")
+            BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100", unit="CurrencyGBP")
         },
-        subject_bodies={_EXCHANGE_VAR: gbp_body},
+        subject_bodies={EXCHANGE_VAR: gbp_body},
     )
-    coverage_gbp = _coverage_for([(_BARE_STAT_VAR, "country/KEN")], unit="CurrencyGBP")
+    coverage_gbp = coverage_for([(BARE_STAT_VAR, "country/KEN")], unit="CurrencyGBP")
     result_gbp = materialise_spec(
         request_gbp,
         sdmx=sdmx_gbp,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -327,22 +329,22 @@ def test_content_version_stays_when_only_the_native_unit_dcid_changes():
     )
     (usd_entry,) = result_usd.trace.conversion
     (gbp_entry,) = result_gbp.trace.conversion
-    assert usd_entry["members"] == [{"stat_var": _BARE_STAT_VAR, "native_unit": "CurrencyUSD"}]
-    assert gbp_entry["members"] == [{"stat_var": _BARE_STAT_VAR, "native_unit": "CurrencyGBP"}]
+    assert usd_entry["members"] == [{"stat_var": BARE_STAT_VAR, "native_unit": "CurrencyUSD"}]
+    assert gbp_entry["members"] == [{"stat_var": BARE_STAT_VAR, "native_unit": "CurrencyGBP"}]
     assert result_usd.content_version == result_gbp.content_version
 
 
 def test_ref_form_spec_carries_no_conversion():
-    request = _request(unit=FacetBinding(state="bound", ref="CurrencyUSD"))
-    sdmx, _requests = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100")},
+    request = conversion_request(unit=FacetBinding(state="bound", ref="CurrencyUSD"))
+    sdmx, _requests = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100")},
     )
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")])
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN")])
     result = materialise_spec(
         request,
         sdmx=sdmx,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -353,7 +355,7 @@ def test_ref_form_spec_carries_no_conversion():
     assert "conversion" not in result.trace.to_dict()
     assert not any(code["code"] == "deflator_projected" for code in result.warnings)
     assert result.conversion_record is None
-    assert result.member_conversion_records == {_STAT_VAR: None}
+    assert result.member_conversion_records == {STAT_VAR: None}
 
 
 # ---------------------------------------------------------------------------
@@ -364,34 +366,34 @@ def test_ref_form_spec_carries_no_conversion():
 def _constant_price_member() -> MaterialisationResult:
     """A USD constant-2024 member whose deflator role entity falls back to the recipe's
     fallback entity."""
-    request = _request(
+    request = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("USD", "constant", base_year=2024))
     )
-    sdmx, _requests = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2024", value="100")},
+    sdmx, _requests = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + role_row(year="2024", value="100")},
         subject_bodies={
-            _EXCHANGE_VAR: (
-                _SUBJECT_HEADER
-                + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year="2024", value="1.0")
+            EXCHANGE_VAR: (
+                SUBJECT_HEADER
+                + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2024", value="1.0")
             ),
             # `country/FRA` (the deflator role's own entity, the request's
             # own `financingProvider` binding) carries no row here, only
             # the recipe's own fallback entity does, so this member falls
             # back for it.
             _DEFLATOR_VAR: (
-                _SUBJECT_HEADER
-                + _rate_row(
+                SUBJECT_HEADER
+                + rate_row(
                     stat_var=_DEFLATOR_VAR, entity="DACCountriesTotal", year="2024", value="100.0"
                 )
             ),
         },
     )
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")], year=2024)
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN")], year=2024)
     return materialise_spec(
         request,
         sdmx=sdmx,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -418,27 +420,27 @@ def test_constant_price_trace_carries_deflator_version_and_fallback_marker():
 
 
 def test_group_with_two_converted_members_carries_one_conversion_entry_naming_both():
-    arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
-    sdmx, _requests = _router_sdmx(
+    arcs = base_arcs(bare_stat_vars=(BARE_STAT_VAR, BARE_STAT_VAR_B))
+    sdmx, _requests = router_sdmx(
         role_bodies={
-            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100"),
-            _BARE_STAT_VAR_B: (
-                _ROLE_HEADER + _role_row(stat_var=_BARE_STAT_VAR_B, year="2022", value="200")
+            BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100"),
+            BARE_STAT_VAR_B: (
+                ROLE_HEADER + role_row(stat_var=BARE_STAT_VAR_B, year="2022", value="200")
             ),
         },
-        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body()},
+        subject_bodies={EXCHANGE_VAR: _eur_exchange_rate_body()},
     )
     eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     members = [
-        _request(stat_var=_STAT_VAR, unit=eur_request),
-        _request(stat_var=_STAT_VAR_B, unit=eur_request),
+        conversion_request(stat_var=STAT_VAR, unit=eur_request),
+        conversion_request(stat_var=STAT_VAR_B, unit=eur_request),
     ]
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN"), (_BARE_STAT_VAR_B, "country/KEN")])
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN"), (BARE_STAT_VAR_B, "country/KEN")])
     result = materialise_group(
         members,
         sdmx=sdmx,
-        graph=_graph(arcs),
+        graph=fake_graph_reader(arcs),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -451,15 +453,15 @@ def test_group_with_two_converted_members_carries_one_conversion_entry_naming_bo
             "recipe": _DAC_RECIPE,
             "rate_table_version": _TABLE_VERSION,
             "members": [
-                {"stat_var": _BARE_STAT_VAR, "native_unit": "CurrencyUSD"},
-                {"stat_var": _BARE_STAT_VAR_B, "native_unit": "CurrencyUSD"},
+                {"stat_var": BARE_STAT_VAR, "native_unit": "CurrencyUSD"},
+                {"stat_var": BARE_STAT_VAR_B, "native_unit": "CurrencyUSD"},
             ],
             "fallback": {"count": 0, "examples": [], "truncated": False},
             "projected": {"count": 0, "examples": [], "truncated": False},
         },
     )
     assert result.conversion_record is None
-    assert result.member_conversion_records.keys() == {_STAT_VAR, _STAT_VAR_B}
+    assert result.member_conversion_records.keys() == {STAT_VAR, STAT_VAR_B}
     for record in result.member_conversion_records.values():
         assert record is not None
         assert record.table_provenance_id == _TABLE_PROVENANCE
@@ -470,41 +472,41 @@ def test_us_dollar_group_members_trace_their_facet_unit_like_the_member_path():
     member, as each member's own `materialise_spec` result does.
 
     A one-request group takes the member path, so the group here has two members."""
-    bare_stat_vars = (_BARE_STAT_VAR, _BARE_STAT_VAR_B)
-    arcs = _base_arcs(bare_stat_vars=bare_stat_vars)
+    bare_stat_vars = (BARE_STAT_VAR, BARE_STAT_VAR_B)
+    arcs = base_arcs(bare_stat_vars=bare_stat_vars)
     arcs["USDollar"] = {"typeOf": ("CurrencyUnit",)}
     eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     role_bodies = {
-        bare: _ROLE_HEADER + _role_row(stat_var=bare, year="2022", value="100", unit="USDollar")
+        bare: ROLE_HEADER + role_row(stat_var=bare, year="2022", value="100", unit="USDollar")
         for bare in bare_stat_vars
     }
 
     def _run(materialise, request, entries):
-        sdmx, _ = _router_sdmx(
-            role_bodies=role_bodies, subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body()}
+        sdmx, _ = router_sdmx(
+            role_bodies=role_bodies, subject_bodies={EXCHANGE_VAR: _eur_exchange_rate_body()}
         )
         return materialise(
             request,
             sdmx=sdmx,
-            graph=_graph(arcs),
+            graph=fake_graph_reader(arcs),
             materialiser_build="test-build",
             capability_version="v1",
             parties={},
             rate_cache=RateTableCache(),
-            coverage=_coverage_for(entries, unit="USDollar"),
+            coverage=coverage_for(entries, unit="USDollar"),
         )
 
     members = {
         stat_var: _run(
             materialise_spec,
-            _request(stat_var=stat_var, unit=eur_request),
+            conversion_request(stat_var=stat_var, unit=eur_request),
             [(bare, "country/KEN")],
         )
-        for stat_var, bare in ((_STAT_VAR, _BARE_STAT_VAR), (_STAT_VAR_B, _BARE_STAT_VAR_B))
+        for stat_var, bare in ((STAT_VAR, BARE_STAT_VAR), (STAT_VAR_B, BARE_STAT_VAR_B))
     }
     group = _run(
         materialise_group,
-        [_request(stat_var=stat_var, unit=eur_request) for stat_var in members],
+        [conversion_request(stat_var=stat_var, unit=eur_request) for stat_var in members],
         [(bare, "country/KEN") for bare in bare_stat_vars],
     )
 
@@ -528,7 +530,7 @@ def test_finish_group_raises_when_converted_members_disagree_on_recipe():
     from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 
     records = {
-        _STAT_VAR: ConversionRecord(
+        STAT_VAR: ConversionRecord(
             recipe_id="recipe/A",
             exchange_rate_table_version="v1",
             deflator_table_version=None,
@@ -541,7 +543,7 @@ def test_finish_group_raises_when_converted_members_disagree_on_recipe():
             projected_count=0,
             projected_examples=(),
         ),
-        _STAT_VAR_B: ConversionRecord(
+        STAT_VAR_B: ConversionRecord(
             recipe_id="recipe/B",
             exchange_rate_table_version="v1",
             deflator_table_version=None,
@@ -569,36 +571,36 @@ def test_finish_group_raises_when_converted_members_disagree_on_recipe():
 def _deflator_gap_member(deflator_years: tuple[str, ...]) -> MaterialisationResult:
     """France gives to Kenya in 2023 and 2024, read in constant 2024 US dollars. France's
     deflator holds `deflator_years` alone."""
-    request = _request(
+    request = conversion_request(
         unit=FacetBinding(state="request", request=UnitRequest("USD", "constant", base_year=2024))
     )
-    sdmx, _requests = _router_sdmx(
+    sdmx, _requests = router_sdmx(
         role_bodies={
-            _BARE_STAT_VAR: _ROLE_HEADER
-            + _role_row(year="2023", value="100")
-            + _role_row(year="2024", value="100")
+            BARE_STAT_VAR: ROLE_HEADER
+            + role_row(year="2023", value="100")
+            + role_row(year="2024", value="100")
         },
         subject_bodies={
-            _EXCHANGE_VAR: _SUBJECT_HEADER
+            EXCHANGE_VAR: SUBJECT_HEADER
             + "".join(
-                _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year=year, value="1.0")
+                rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year=year, value="1.0")
                 for year in ("2023", "2024")
             ),
-            _DEFLATOR_VAR: _SUBJECT_HEADER
+            _DEFLATOR_VAR: SUBJECT_HEADER
             + "".join(
-                _rate_row(stat_var=_DEFLATOR_VAR, entity="country/FRA", year=year, value="100.0")
+                rate_row(stat_var=_DEFLATOR_VAR, entity="country/FRA", year=year, value="100.0")
                 for year in deflator_years
             ),
         },
     )
     coverage = build_coverage_index(
-        [(_BARE_STAT_VAR, "f1", "country/FRA", "country/KEN", [2023, 2024])],
+        [(BARE_STAT_VAR, "f1", "country/FRA", "country/KEN", [2023, 2024])],
         role_names={
-            _BARE_STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
+            BARE_STAT_VAR: RoleNames(donor="financingProvider", recipient="financingRecipient")
         },
         facet_metadata={
             "f1": FacetMetadata(
-                provenance_id=_MEMBER_PROVENANCE,
+                provenance_id=MEMBER_PROVENANCE,
                 measurement_method="GrantEquivalent",
                 unit="CurrencyUSD",
             )
@@ -607,7 +609,7 @@ def _deflator_gap_member(deflator_years: tuple[str, ...]) -> MaterialisationResu
     return materialise_spec(
         request,
         sdmx=sdmx,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -647,19 +649,21 @@ def test_a_base_year_missing_its_deflator_refuses_when_no_row_is_left():
 
 
 def test_projected_terms_are_counted_in_the_trace_and_raise_no_warning_on_member():
-    request = _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")))
-    sdmx, _requests = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100")},
+    request = conversion_request(
+        unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+    )
+    sdmx, _requests = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100")},
         subject_bodies={
-            _EXCHANGE_VAR: _eur_exchange_rate_body(eu_measurement_method="IMFProjection")
+            EXCHANGE_VAR: _eur_exchange_rate_body(eu_measurement_method="IMFProjection")
         },
     )
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")])
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN")])
     result = materialise_spec(
         request,
         sdmx=sdmx,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -675,29 +679,29 @@ def test_projected_terms_are_counted_in_the_trace_and_raise_no_warning_on_member
 
 
 def test_projected_terms_are_counted_in_the_trace_and_raise_no_warning_on_group():
-    arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
-    sdmx, _requests = _router_sdmx(
+    arcs = base_arcs(bare_stat_vars=(BARE_STAT_VAR, BARE_STAT_VAR_B))
+    sdmx, _requests = router_sdmx(
         role_bodies={
-            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100"),
-            _BARE_STAT_VAR_B: (
-                _ROLE_HEADER + _role_row(stat_var=_BARE_STAT_VAR_B, year="2022", value="200")
+            BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100"),
+            BARE_STAT_VAR_B: (
+                ROLE_HEADER + role_row(stat_var=BARE_STAT_VAR_B, year="2022", value="200")
             ),
         },
         subject_bodies={
-            _EXCHANGE_VAR: _eur_exchange_rate_body(eu_measurement_method="IMFProjection")
+            EXCHANGE_VAR: _eur_exchange_rate_body(eu_measurement_method="IMFProjection")
         },
     )
     eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     members = [
-        _request(stat_var=_STAT_VAR, unit=eur_request),
-        _request(stat_var=_STAT_VAR_B, unit=eur_request),
+        conversion_request(stat_var=STAT_VAR, unit=eur_request),
+        conversion_request(stat_var=STAT_VAR_B, unit=eur_request),
     ]
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN"), (_BARE_STAT_VAR_B, "country/KEN")])
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN"), (BARE_STAT_VAR_B, "country/KEN")])
     result = materialise_group(
         members,
         sdmx=sdmx,
-        graph=_graph(arcs),
+        graph=fake_graph_reader(arcs),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -716,17 +720,24 @@ def test_projected_terms_are_counted_in_the_trace_and_raise_no_warning_on_group(
 
 
 def test_projected_terms_raise_no_warning_on_preview():
-    request = _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")))
-    sdmx, _requests = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100")},
+    request = conversion_request(
+        unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+    )
+    sdmx, _requests = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100")},
         subject_bodies={
-            _EXCHANGE_VAR: _eur_exchange_rate_body(eu_measurement_method="IMFProjection")
+            EXCHANGE_VAR: _eur_exchange_rate_body(eu_measurement_method="IMFProjection")
         },
     )
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")])
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN")])
     result = materialise_preview(
-        request, sdmx=sdmx, graph=_graph(), coverage=coverage, limit=10, rate_cache=RateTableCache()
+        request,
+        sdmx=sdmx,
+        graph=fake_graph_reader(),
+        coverage=coverage,
+        limit=10,
+        rate_cache=RateTableCache(),
     )
 
     assert result.conversion_record is not None
@@ -760,34 +771,34 @@ def _destination_currency_inputs(
     """`unrated` names each further recipient's national currency, typed `unrated_type`,
     which the rate table holds no rate for."""
     stat_vars = tuple(recipients_by_stat_var)
-    arcs = _base_arcs(bare_stat_vars=stat_vars)
+    arcs = base_arcs(bare_stat_vars=stat_vars)
     arcs["CurrencyKES"] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": ("country/KEN",)}
     for entity, currency in (unrated or {}).items():
         arcs[currency] = {"typeOf": (unrated_type,), "nationalCurrencyOf": (entity,)}
     rate_body = (
-        _SUBJECT_HEADER
-        + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
-        + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyKES", year="2022", value="112.0")
+        SUBJECT_HEADER
+        + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
+        + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyKES", year="2022", value="112.0")
     )
-    sdmx, _requests = _router_sdmx(
+    sdmx, _requests = router_sdmx(
         role_bodies={
-            bare: _ROLE_HEADER
+            bare: ROLE_HEADER
             + "".join(
-                _role_row(stat_var=bare, recipient=r, year="2022", value="100") for r in recipients
+                role_row(stat_var=bare, recipient=r, year="2022", value="100") for r in recipients
             )
             for bare, recipients in recipients_by_stat_var.items()
         },
-        subject_bodies={_EXCHANGE_VAR: rate_body},
+        subject_bodies={EXCHANGE_VAR: rate_body},
     )
     unit = FacetBinding(state="request", request=UnitRequest("destination", "current"))
     return _DestinationCurrencyInputs(
         sdmx=sdmx,
         arcs=arcs,
-        coverage=_coverage_for(
+        coverage=coverage_for(
             [(bare, r) for bare, recipients in recipients_by_stat_var.items() for r in recipients]
         ),
         requests=[
-            _request(
+            conversion_request(
                 stat_var=f"dcid:{bare}",
                 unit=unit,
                 role_bindings={"financingProvider": ["country/FRA"], "financingRecipient": rs},
@@ -808,15 +819,15 @@ def _destination_currency_result(
 ) -> MaterialisationResult | PreviewResult:
     """Materialise `_destination_currency_inputs` through `entry`, binding every recipient.
     A group has a second StatVar binding `second`, by default `recipients`."""
-    by_stat_var = {_BARE_STAT_VAR: recipients}
+    by_stat_var = {BARE_STAT_VAR: recipients}
     if entry == "group":
-        by_stat_var[_BARE_STAT_VAR_B] = second if second is not None else recipients
+        by_stat_var[BARE_STAT_VAR_B] = second if second is not None else recipients
     inputs = _destination_currency_inputs(by_stat_var, unrated=unrated, unrated_type=unrated_type)
     if entry == "preview":
         return materialise_preview(
             inputs.requests[0],
             sdmx=inputs.sdmx,
-            graph=_graph(inputs.arcs),
+            graph=fake_graph_reader(inputs.arcs),
             coverage=inputs.coverage,
             limit=100,
             ceiling=ceiling,
@@ -825,7 +836,7 @@ def _destination_currency_result(
     common = {
         "ceiling": ceiling,
         "sdmx": inputs.sdmx,
-        "graph": _graph(inputs.arcs),
+        "graph": fake_graph_reader(inputs.arcs),
         "materialiser_build": "test-build",
         "capability_version": "v1",
         "parties": {},
@@ -941,15 +952,15 @@ def _destination_latest(
     `blank`, converted into each recipient's own currency. `currencies` names the ones a
     currency names. The rate table holds `rate_years` alone, so a row of another year
     refuses. The coverage index holds every recipient's series but those of `unindexed`."""
-    stat_vars = (_BARE_STAT_VAR, _BARE_STAT_VAR_B) if entry == "group" else (_BARE_STAT_VAR,)
-    arcs = _base_arcs(bare_stat_vars=stat_vars)
+    stat_vars = (BARE_STAT_VAR, BARE_STAT_VAR_B) if entry == "group" else (BARE_STAT_VAR,)
+    arcs = base_arcs(bare_stat_vars=stat_vars)
     for entity, code in currencies.items():
         arcs[f"Currency{code}"] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": (entity,)}
 
     def role_handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
         period = params.get("c[TIME_PERIOD]")
-        body = _ROLE_HEADER
+        body = ROLE_HEADER
         for bare in params["c[variableMeasured]"].split(","):
             for recipient, years in held.items():
                 if period == "LATEST":
@@ -957,7 +968,7 @@ def _destination_latest(
                 elif period is not None:
                     years = tuple(year for year in years if str(year) in period.split(","))
                 for year in years:
-                    body += _role_row(
+                    body += role_row(
                         stat_var=bare,
                         recipient=recipient,
                         year=str(year),
@@ -967,12 +978,12 @@ def _destination_latest(
             200, text=body, headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"}
         )
 
-    rate_body = _SUBJECT_HEADER + "".join(
-        _rate_row(stat_var=_EXCHANGE_VAR, entity=f"Currency{code}", year=str(year), value=rate)
+    rate_body = SUBJECT_HEADER + "".join(
+        rate_row(stat_var=EXCHANGE_VAR, entity=f"Currency{code}", year=str(year), value=rate)
         for year in rate_years
         for code, rate in (("USD", "1.0"), *((code, "2.0") for code in currencies.values()))
     )
-    sdmx = RateTableServer({_EXCHANGE_VAR: rate_body}, fallback=role_handler).client(
+    sdmx = RateTableServer({EXCHANGE_VAR: rate_body}, fallback=role_handler).client(
         base_url=_BASE_URL
     )
     coverage = build_coverage_index(
@@ -987,14 +998,14 @@ def _destination_latest(
         ),
         facet_metadata={
             "f1": FacetMetadata(
-                provenance_id=_MEMBER_PROVENANCE,
+                provenance_id=MEMBER_PROVENANCE,
                 measurement_method="GrantEquivalent",
                 unit="CurrencyUSD",
             )
         },
     )
     requests = [
-        _request(
+        conversion_request(
             stat_var=f"dcid:{bare}",
             unit=FacetBinding(state="request", request=UnitRequest("destination", "current")),
             window=RequestedWindow(kind="latest"),
@@ -1002,7 +1013,7 @@ def _destination_latest(
         )
         for bare in stat_vars
     ]
-    graph = _graph(arcs)
+    graph = fake_graph_reader(arcs)
     result: MaterialisationResult | PreviewResult
     if entry == "preview":
         result = materialise_preview(
@@ -1219,7 +1230,7 @@ def _record(
 def test_one_entity_falling_back_across_two_years_is_not_truncated():
     record = _record(fallback_count=2, fallback_examples=(("country/FRA", "DACCountriesTotal"),))
 
-    (conversion,) = conversion_trace([(_STAT_VAR, record)])
+    (conversion,) = conversion_trace([(STAT_VAR, record)])
 
     assert conversion["fallback"] == {
         "count": 2,
@@ -1232,7 +1243,7 @@ def test_eleven_distinct_projected_entities_are_truncated_at_ten():
     examples = tuple(f"country/C{i:02d}@2022" for i in range(11))
     record = _record(projected_count=11, projected_examples=examples)
 
-    (conversion,) = conversion_trace([(_STAT_VAR, record)])
+    (conversion,) = conversion_trace([(STAT_VAR, record)])
 
     assert conversion["projected"]["count"] == 11
     assert len(conversion["projected"]["examples"]) == 10
@@ -1246,7 +1257,9 @@ def test_eleven_distinct_projected_entities_are_truncated_at_ten():
 
 
 def _converted_preview_and_mint(*, native_unit: str = "CurrencyUSD"):
-    request = _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current")))
+    request = conversion_request(
+        unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+    )
     # `CurrencyGBP`'s rate entity needs its own row in the exchange-rate
     # table, and carries the same 1.0 rate `CurrencyUSD`'s does, so the
     # converted value stays byte-identical while only the native unit dcid
@@ -1255,14 +1268,14 @@ def _converted_preview_and_mint(*, native_unit: str = "CurrencyUSD"):
         rate_body = _eur_exchange_rate_body()
     else:
         rate_body = (
-            _SUBJECT_HEADER
+            SUBJECT_HEADER
             # `_validate_table` requires a `CurrencyUSD` anchor row on every
             # exchange-rate table, whether or not USD is this member's own
             # native or target currency.
-            + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
-            + _rate_row(stat_var=_EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="1.0")
-            + _rate_row(
-                stat_var=_EXCHANGE_VAR,
+            + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyUSD", year="2022", value="1.0")
+            + rate_row(stat_var=EXCHANGE_VAR, entity="CurrencyGBP", year="2022", value="1.0")
+            + rate_row(
+                stat_var=EXCHANGE_VAR,
                 entity="CurrencyEUR",
                 year="2022",
                 value="0.9",
@@ -1270,19 +1283,19 @@ def _converted_preview_and_mint(*, native_unit: str = "CurrencyUSD"):
         )
 
     def _sdmx() -> SdmxClient:
-        sdmx, _ = _router_sdmx(
+        sdmx, _ = router_sdmx(
             role_bodies={
-                _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100", unit=native_unit)
+                BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100", unit=native_unit)
             },
-            subject_bodies={_EXCHANGE_VAR: rate_body},
+            subject_bodies={EXCHANGE_VAR: rate_body},
         )
         return sdmx
 
-    coverage = _coverage_for([(_BARE_STAT_VAR, "country/KEN")], unit=native_unit)
+    coverage = coverage_for([(BARE_STAT_VAR, "country/KEN")], unit=native_unit)
     minted = materialise_spec(
         request,
         sdmx=_sdmx(),
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
@@ -1292,7 +1305,7 @@ def _converted_preview_and_mint(*, native_unit: str = "CurrencyUSD"):
     previewed = materialise_preview(
         request,
         sdmx=_sdmx(),
-        graph=_graph(),
+        graph=fake_graph_reader(),
         coverage=coverage,
         with_content_version=True,
         limit=10,
@@ -1350,15 +1363,15 @@ def test_conversion_trace_lists_a_shared_stat_var_once_and_counts_every_record()
     own rows, so the counts sum over every record."""
     (entry,) = conversion_trace(
         [
-            (_STAT_VAR, _record(fallback_count=1, fallback_examples=(("KEN", "2020"),))),
-            (_STAT_VAR, _record(fallback_count=2, fallback_examples=(("UGA", "2020"),))),
-            (_STAT_VAR, _record(native_unit_ref="USDollar", projected_count=4)),
+            (STAT_VAR, _record(fallback_count=1, fallback_examples=(("KEN", "2020"),))),
+            (STAT_VAR, _record(fallback_count=2, fallback_examples=(("UGA", "2020"),))),
+            (STAT_VAR, _record(native_unit_ref="USDollar", projected_count=4)),
         ]
     )
 
     assert entry["members"] == [
-        {"stat_var": _BARE_STAT_VAR, "native_unit": "CurrencyUSD"},
-        {"stat_var": _BARE_STAT_VAR, "native_unit": "USDollar"},
+        {"stat_var": BARE_STAT_VAR, "native_unit": "CurrencyUSD"},
+        {"stat_var": BARE_STAT_VAR, "native_unit": "USDollar"},
     ]
     assert entry["fallback"] == {
         "count": 3,
@@ -1370,9 +1383,9 @@ def test_conversion_trace_lists_a_shared_stat_var_once_and_counts_every_record()
 
 def test_conversion_trace_members_do_not_depend_on_arrival_order():
     records = [
-        (_STAT_VAR, _record(native_unit_ref="USDollar")),
-        (_STAT_VAR_B, _record()),
-        (_STAT_VAR, _record()),
+        (STAT_VAR, _record(native_unit_ref="USDollar")),
+        (STAT_VAR_B, _record()),
+        (STAT_VAR, _record()),
     ]
 
     assert conversion_trace(records) == conversion_trace(list(reversed(records)))
@@ -1389,19 +1402,21 @@ def _recompute_from_frame_bytes(result: MaterialisationResult) -> str:
 
 
 def _current_price_member() -> MaterialisationResult:
-    sdmx, _requests = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100")},
-        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body()},
+    sdmx, _requests = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100")},
+        subject_bodies={EXCHANGE_VAR: _eur_exchange_rate_body()},
     )
     return materialise_spec(
-        _request(unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))),
+        conversion_request(
+            unit=FacetBinding(state="request", request=UnitRequest("EUR", "current"))
+        ),
         sdmx=sdmx,
-        graph=_graph(),
+        graph=fake_graph_reader(),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
         rate_cache=RateTableCache(),
-        coverage=_coverage_for([(_BARE_STAT_VAR, "country/KEN")]),
+        coverage=coverage_for([(BARE_STAT_VAR, "country/KEN")]),
     )
 
 
@@ -1416,31 +1431,29 @@ def test_converted_member_token_recomputes_from_its_frame_bytes_alone(build):
 
 
 def test_converted_group_token_recomputes_from_its_frame_bytes_alone():
-    arcs = _base_arcs(bare_stat_vars=(_BARE_STAT_VAR, _BARE_STAT_VAR_B))
-    sdmx, _requests = _router_sdmx(
+    arcs = base_arcs(bare_stat_vars=(BARE_STAT_VAR, BARE_STAT_VAR_B))
+    sdmx, _requests = router_sdmx(
         role_bodies={
-            _BARE_STAT_VAR: _ROLE_HEADER + _role_row(year="2022", value="100"),
-            _BARE_STAT_VAR_B: (
-                _ROLE_HEADER + _role_row(stat_var=_BARE_STAT_VAR_B, year="2022", value="200")
+            BARE_STAT_VAR: ROLE_HEADER + role_row(year="2022", value="100"),
+            BARE_STAT_VAR_B: (
+                ROLE_HEADER + role_row(stat_var=BARE_STAT_VAR_B, year="2022", value="200")
             ),
         },
-        subject_bodies={_EXCHANGE_VAR: _eur_exchange_rate_body()},
+        subject_bodies={EXCHANGE_VAR: _eur_exchange_rate_body()},
     )
     eur_request = FacetBinding(state="request", request=UnitRequest("EUR", "current"))
     result = materialise_group(
         [
-            _request(stat_var=_STAT_VAR, unit=eur_request),
-            _request(stat_var=_STAT_VAR_B, unit=eur_request),
+            conversion_request(stat_var=STAT_VAR, unit=eur_request),
+            conversion_request(stat_var=STAT_VAR_B, unit=eur_request),
         ],
         sdmx=sdmx,
-        graph=_graph(arcs),
+        graph=fake_graph_reader(arcs),
         materialiser_build="test-build",
         capability_version="v1",
         parties={},
         rate_cache=RateTableCache(),
-        coverage=_coverage_for(
-            [(_BARE_STAT_VAR, "country/KEN"), (_BARE_STAT_VAR_B, "country/KEN")]
-        ),
+        coverage=coverage_for([(BARE_STAT_VAR, "country/KEN"), (BARE_STAT_VAR_B, "country/KEN")]),
     )
 
     assert _recompute_from_frame_bytes(result) == result.content_version

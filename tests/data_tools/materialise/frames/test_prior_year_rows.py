@@ -22,19 +22,19 @@ from dfo_data_tools.materialise.run.request import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.data_tools.materialise.conversion.test_conversion_finish import (
-    _BARE_STAT_VAR,
-    _EXCHANGE_VAR,
-    _MEMBER_PROVENANCE,
-    _ROLE_HEADER,
-    _STAT_VAR,
-    _SUBJECT_HEADER,
-    _base_arcs,
-    _coverage_for,
-    _graph,
-    _rate_row,
-    _request,
-    _role_row,
-    _router_sdmx,
+    BARE_STAT_VAR,
+    EXCHANGE_VAR,
+    MEMBER_PROVENANCE,
+    ROLE_HEADER,
+    STAT_VAR,
+    SUBJECT_HEADER,
+    base_arcs,
+    conversion_request,
+    coverage_for,
+    fake_graph_reader,
+    rate_row,
+    role_row,
+    router_sdmx,
 )
 
 _KEN = "country/KEN"
@@ -46,7 +46,7 @@ _WINDOW = RequestedWindow(
 
 @pytest.fixture(autouse=True)
 def _marked_2022() -> Iterator[None]:
-    with bound_catalogue(documenting({_MEMBER_PROVENANCE: {"partialObservationDate": ("2022",)}})):
+    with bound_catalogue(documenting({MEMBER_PROVENANCE: {"partialObservationDate": ("2022",)}})):
         yield
 
 
@@ -55,24 +55,24 @@ def _minted(
 ) -> MaterialisationResult:
     """A 2022 range mint into each recipient's own currency of Kenya's 2021 and 2022 rows and
     a region's rows in `region_years`. No currency names the region."""
-    arcs = _base_arcs()
+    arcs = base_arcs()
     arcs["CurrencyKES"] = {"typeOf": ("CurrencyUnit",), "nationalCurrencyOf": (_KEN,)}
     rows = [
-        _role_row(recipient=_KEN, year="2021", value="100"),
-        _role_row(recipient=_KEN, year="2022", value="1"),
-        *(_role_row(recipient=_REGION, year=year, value="50") for year in region_years),
+        role_row(recipient=_KEN, year="2021", value="100"),
+        role_row(recipient=_KEN, year="2022", value="1"),
+        *(role_row(recipient=_REGION, year=year, value="50") for year in region_years),
     ]
-    rates = _SUBJECT_HEADER + "".join(
-        _rate_row(stat_var=_EXCHANGE_VAR, entity=entity, year=year, value=value)
+    rates = SUBJECT_HEADER + "".join(
+        rate_row(stat_var=EXCHANGE_VAR, entity=entity, year=year, value=value)
         for entity, value in (("CurrencyUSD", "1.0"), ("CurrencyKES", "100.0"))
         for year in ("2021", "2022")
     )
-    sdmx, _ = _router_sdmx(
-        role_bodies={_BARE_STAT_VAR: _ROLE_HEADER + "".join(rows)},
-        subject_bodies={_EXCHANGE_VAR: rates},
+    sdmx, _ = router_sdmx(
+        role_bodies={BARE_STAT_VAR: ROLE_HEADER + "".join(rows)},
+        subject_bodies={EXCHANGE_VAR: rates},
     )
-    request = _request(
-        stat_var=_STAT_VAR,
+    request = conversion_request(
+        stat_var=STAT_VAR,
         unit=FacetBinding(state="request", request=UnitRequest("destination", "current")),
         window=_WINDOW,
         role_bindings={"financingProvider": ["country/FRA"], "financingRecipient": [_KEN, _REGION]},
@@ -80,12 +80,12 @@ def _minted(
     common = {
         "ceiling": ceiling,
         "sdmx": sdmx,
-        "graph": _graph(arcs),
+        "graph": fake_graph_reader(arcs),
         "materialiser_build": "test-build",
         "capability_version": "v1",
         "parties": {},
         "rate_cache": RateTableCache(),
-        "coverage": _coverage_for([(_BARE_STAT_VAR, _KEN), (_BARE_STAT_VAR, _REGION)]),
+        "coverage": coverage_for([(BARE_STAT_VAR, _KEN), (BARE_STAT_VAR, _REGION)]),
     }
     if entry == "group":
         return materialise_group([request], **common)

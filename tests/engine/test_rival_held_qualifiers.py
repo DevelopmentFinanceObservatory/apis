@@ -26,27 +26,27 @@ from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._source_scopes import part_scope
 from tests.engine.test_recall_reading_families import (
-    _ADAPTATION,
-    _CLIMATE,
-    _CLIMATE_ADAPTATION,
-    _CLIMATE_TOTAL,
-    _CLIMATE_TOTAL_COMMITMENTS,
-    _CODES,
-    _CRS,
-    _CRS_HEALTH,
-    _DAC1_COMMITMENTS,
-    _code,
-    _coverage,
-    _graph,
-    _index,
+    ADAPTATION,
+    CLIMATE,
+    CLIMATE_ADAPTATION,
+    CLIMATE_TOTAL,
+    CLIMATE_TOTAL_COMMITMENTS,
+    CODES,
+    CRS,
+    CRS_HEALTH,
+    DAC1_COMMITMENTS,
+    code,
+    families_coverage,
+    families_graph,
+    families_index,
 )
 from tests.fixtures import make_resolver
 
 _WB_ENROLMENT = "TESTFIXTURE/Rival/PrimaryEnrolment"
-_PRIMARY_EDUCATION = _code("CRSPurposeCode11220", "crsPurpose", "primary education", code="11220")
+_PRIMARY_EDUCATION = code("CRSPurposeCode11220", "crsPurpose", "primary education", code="11220")
 
 
-class _Reply:
+class Reply:
     """Answers the bind call electing menu shape `chosen`, and the quantity call with no
     quantity."""
 
@@ -72,13 +72,13 @@ class _ElectHolding(GeminiBinder):
             for position, shape in enumerate(request.shapes)
             if self._dcid in (shape.sv_arc_facts or ())
         )
-        return await super().bind(request, llm=_Reply(chosen))
+        return await super().bind(request, llm=Reply(chosen))
 
 
 def _resolve(query, variable, recalled, elect, *, entities, source=None, series=None):
-    graph = _graph(query, recalled, series)
-    with serving_index(_index((*_CODES, _PRIMARY_EDUCATION))):
-        coverage = _coverage()
+    graph = families_graph(query, recalled, series)
+    with serving_index(families_index((*CODES, _PRIMARY_EDUCATION))):
+        coverage = families_coverage()
         return asyncio.run(
             resolve_variable(
                 variable,
@@ -90,7 +90,7 @@ def _resolve(query, variable, recalled, elect, *, entities, source=None, series=
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
-                llm=_Reply(0),
+                llm=Reply(0),
                 binder=_ElectHolding(elect),
                 sdmx=FakeSdmxClient(observations={}),
                 base_timing={},
@@ -106,7 +106,7 @@ def _resolve(query, variable, recalled, elect, *, entities, source=None, series=
         pytest.param(
             "CRS adaptation disbursements from Germany 2022",
             "adaptation disbursements",
-            _CRS,
+            CRS,
             id="named-crs",
         ),
         pytest.param(
@@ -126,8 +126,8 @@ def test_a_term_only_a_rival_family_records_refuses_naming_its_dataset(query, va
     result = _resolve(
         query,
         variable,
-        ((_CRS_HEALTH.dcid, 0.8),),
-        _CRS_HEALTH.dcid,
+        ((CRS_HEALTH.dcid, 0.8),),
+        CRS_HEALTH.dcid,
         entities=["Germany"],
         source=source,
     )
@@ -136,9 +136,9 @@ def test_a_term_only_a_rival_family_records_refuses_naming_its_dataset(query, va
     assert result.no_data_reason == "qualifier_not_bound", result
     (unbound,) = result.unbound_qualifiers
     assert unbound.text == "adaptation"
-    assert [ref.ref for ref in unbound.named] == [_ADAPTATION]
+    assert [ref.ref for ref in unbound.named] == [ADAPTATION]
     assert [(ref.ref, ref.label) for ref in unbound.held_by] == [
-        (_CLIMATE, "ONE Data Climate Finance")
+        (CLIMATE, "ONE Data Climate Finance")
     ]
 
 
@@ -148,12 +148,12 @@ def test_a_term_only_a_rival_family_records_refuses_naming_its_dataset(query, va
         pytest.param(
             "health disbursements to Kenya",
             "health disbursements",
-            ((_CRS_HEALTH.dcid, 0.8),),
-            _CRS_HEALTH.dcid,
+            ((CRS_HEALTH.dcid, 0.8),),
+            CRS_HEALTH.dcid,
             ["Kenya"],
             None,
             "definite",
-            _CRS_HEALTH.dcid,
+            CRS_HEALTH.dcid,
             id="crs-reads-health",
         ),
         pytest.param(
@@ -170,23 +170,23 @@ def test_a_term_only_a_rival_family_records_refuses_naming_its_dataset(query, va
         pytest.param(
             "climate finance commitments from Germany in 2022",
             "climate finance commitments",
-            ((_DAC1_COMMITMENTS.dcid, 0.8),),
-            _CLIMATE_TOTAL_COMMITMENTS.dcid,
+            ((DAC1_COMMITMENTS.dcid, 0.8),),
+            CLIMATE_TOTAL_COMMITMENTS.dcid,
             ["Germany"],
             None,
             "definite",
-            _CLIMATE_TOTAL_COMMITMENTS.dcid,
+            CLIMATE_TOTAL_COMMITMENTS.dcid,
             id="climate-reads-climate-finance",
         ),
         pytest.param(
             "germany adaptation disbursements 2022",
             "adaptation disbursements",
-            ((_CRS_HEALTH.dcid, 0.8), (_CLIMATE_TOTAL.dcid, 0.7)),
-            _CLIMATE_TOTAL.dcid,
+            ((CRS_HEALTH.dcid, 0.8), (CLIMATE_TOTAL.dcid, 0.7)),
+            CLIMATE_TOTAL.dcid,
             ["Germany"],
             None,
             "definite",
-            _CLIMATE_ADAPTATION.dcid,
+            CLIMATE_ADAPTATION.dcid,
             id="climate-reads-adaptation",
         ),
     ],
@@ -217,7 +217,7 @@ def test_a_shape_reading_its_terms_or_meeting_no_rival_records_nothing(
         pytest.param(
             "CRS adaptation disbursements from Germany 2022",
             "adaptation disbursements",
-            _CRS,
+            CRS,
             True,
             id="named-crs-refuses",
         ),
@@ -240,8 +240,8 @@ def test_a_rival_held_term_follows_the_coverage_mode_in_log_mode(
     result = _resolve(
         query,
         variable,
-        ((_CRS_HEALTH.dcid, 0.8),),
-        _CRS_HEALTH.dcid,
+        ((CRS_HEALTH.dcid, 0.8),),
+        CRS_HEALTH.dcid,
         entities=["Germany"],
         source=source,
     )

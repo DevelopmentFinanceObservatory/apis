@@ -22,7 +22,7 @@ from tests.engine._quantity import QuantityReadOnlyLLM
 _ROLES = ("financingProvider", "financingRecipient")
 
 
-def _shape(shape_id: str, *, score: float, recalled: bool) -> ShapeDraft:
+def shape(shape_id: str, *, score: float, recalled: bool) -> ShapeDraft:
     return ShapeDraft(
         shape_id=shape_id,
         label=shape_id,
@@ -38,7 +38,7 @@ def _shape(shape_id: str, *, score: float, recalled: bool) -> ShapeDraft:
     )
 
 
-def _state(shapes_found: list[ShapeDraft]) -> ResolveState:
+def reserve_state(shapes_found: list[ShapeDraft]) -> ResolveState:
     """Build minimal state. `entities` skips graph probing."""
     return ResolveState(
         variable="aid to Kenya",
@@ -72,7 +72,7 @@ def _state(shapes_found: list[ShapeDraft]) -> ResolveState:
 
 
 def _run_prune(shapes_found: list[ShapeDraft]) -> list[ShapeDraft]:
-    state = _state(shapes_found)
+    state = reserve_state(shapes_found)
     result = asyncio.run(_phase_prune_and_rank(state))
     assert result is None, "expected _phase_prune_and_rank to fall through"
     return state.capped_shapes
@@ -88,10 +88,10 @@ def _assert_score_descending(capped: list[ShapeDraft]) -> None:
 
 def test_topic_expansions_ranked_above_recalled_shapes_fill_the_menu():
     # Ten higher-ranked topics fill the menu ahead of both recalled shapes.
-    topic_only = [_shape(f"topic{i}", score=0.90 - i * 0.01, recalled=False) for i in range(10)]
+    topic_only = [shape(f"topic{i}", score=0.90 - i * 0.01, recalled=False) for i in range(10)]
     recalled = [
-        _shape("recalled_hi", score=0.70, recalled=True),
-        _shape("recalled_lo", score=0.66, recalled=True),
+        shape("recalled_hi", score=0.70, recalled=True),
+        shape("recalled_lo", score=0.66, recalled=True),
     ]
     capped = _run_prune(topic_only + recalled)
 
@@ -100,7 +100,7 @@ def test_topic_expansions_ranked_above_recalled_shapes_fill_the_menu():
 
 
 def test_none_recalled_menu_is_the_plain_cap():
-    shapes = [_shape(f"s{i}", score=0.90 - i * 0.01, recalled=False) for i in range(10)]
+    shapes = [shape(f"s{i}", score=0.90 - i * 0.01, recalled=False) for i in range(10)]
     capped = _run_prune(shapes)
 
     assert [s.shape_id for s in capped] == [f"s{i}" for i in range(settings().bind_top_k)]
@@ -109,7 +109,7 @@ def test_none_recalled_menu_is_the_plain_cap():
 
 def test_recalled_already_inside_top_k_menu_is_unchanged():
     # Both recalled shapes already fit within the top K.
-    shapes = [_shape(f"s{i}", score=0.90 - i * 0.01, recalled=(i in (1, 4))) for i in range(10)]
+    shapes = [shape(f"s{i}", score=0.90 - i * 0.01, recalled=(i in (1, 4))) for i in range(10)]
     capped = _run_prune(shapes)
 
     assert [s.shape_id for s in capped] == [f"s{i}" for i in range(settings().bind_top_k)]

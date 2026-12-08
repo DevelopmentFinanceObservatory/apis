@@ -34,7 +34,7 @@ def _leading_year(time_period: str | None) -> int | None:
         return None
 
 
-def _latest_rows(
+def latest_rows(
     rows: Sequence[SdmxObservation], *, year: int | None = None
 ) -> tuple[SdmxObservation, ...]:
     """Keep rows at the greatest parseable year and period, in input order. With `year`,

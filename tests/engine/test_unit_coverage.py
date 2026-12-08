@@ -69,25 +69,25 @@ from tests.engine._harness import lead_selected
 
 _RECIPE = "ConversionRecipeDAC"
 _PROVENANCE = "dc/base/Src"
-_SV = "TEST/UnitCoverage_Flow"
+SV = "TEST/UnitCoverage_Flow"
 _ROLES = ("financingProvider", "financingRecipient")
-_DONOR = "country/FRA"
-_KEN = "country/KEN"
-_REGIONS = ("africaRegion", "southOfSahara")
+DONOR = "country/FRA"
+KEN = "country/KEN"
+REGIONS = ("africaRegion", "southOfSahara")
 
 
 def _graph() -> FakeGraphReader:
     """Conversion arcs for `_SV` under the DAC recipe; only Kenya has a national currency."""
     return FakeGraphReader(
         arcs={
-            _SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
             **conversion_arcs(
                 recipe_id=_RECIPE,
                 provenance_id=_PROVENANCE,
                 currencies={
                     "CurrencyUSD": (),
                     "CurrencyEUR": (),
-                    "CurrencyKES": (_KEN,),
+                    "CurrencyKES": (KEN,),
                 },
             ),
         }
@@ -115,7 +115,7 @@ def _elected(currency: str) -> dict[str, tuple[Mapping[str, FacetSelection], ...
 
     request = UnitRequest(currency=currency, prices="current")
     return {
-        _SV: (
+        SV: (
             {
                 "unit": selection("unit", "CurrencyEUR", request),
                 "provenance": selection("provenance", _PROVENANCE),
@@ -147,14 +147,14 @@ def _pair_plan(
     by_recipient = recipient_years or {}
     series = tuple(
         PlanSeries(
-            stat_var=_SV,
-            role_tuple=(("financingProvider", _DONOR), ("financingRecipient", r)),
+            stat_var=SV,
+            role_tuple=(("financingProvider", DONOR), ("financingRecipient", r)),
             candidates=(_facet(*by_recipient.get(r, years)),),
             group=(_facet(*by_recipient.get(r, years)),),
         )
         for r in recipients
     )
-    return PairPlan(members=(_SV,), years=plan_years, series=series, declared=NO_DECLARED_POLICIES)
+    return PairPlan(members=(SV,), years=plan_years, series=series, declared=NO_DECLARED_POLICIES)
 
 
 def _refusal(plan, *, currency: str, rates) -> RateCoverageGapError | None:
@@ -170,7 +170,7 @@ def _refusal(plan, *, currency: str, rates) -> RateCoverageGapError | None:
     if gap is None:
         return None
     sv, exc = gap
-    assert sv == _SV
+    assert sv == SV
     assert isinstance(exc, RateCoverageGapError)
     return exc
 
@@ -181,7 +181,7 @@ _RATES = {"CurrencyUSD": {2020: 1.0, 2021: 1.0}, "CurrencyEUR": {2020: 0.9, 2021
 def test_a_covered_per_series_ask_converts_and_reads_no_observation():
     server = _server(_RATES)
     gap = unit_coverage(
-        _pair_plan(_KEN),
+        _pair_plan(KEN),
         _elected("USD"),
         declared_roles=_ROLES,
         graph=_graph(),
@@ -198,7 +198,7 @@ def test_a_covered_per_series_ask_converts_and_reads_no_observation():
 def test_a_per_series_year_outside_the_rate_table_refuses_rate_missing():
     """The series serves 2020 and 2021; the table holds no euro rate for 2021."""
     rates = {"CurrencyUSD": {2020: 1.0, 2021: 1.0}, "CurrencyEUR": {2020: 0.9}}
-    exc = _refusal(_pair_plan(_KEN), currency="USD", rates=rates)
+    exc = _refusal(_pair_plan(KEN), currency="USD", rates=rates)
     assert exc is not None
     assert exc.cause == "rate_missing"
     assert exc.entities == ("CurrencyEUR@2021",)
@@ -231,11 +231,11 @@ _NAMING_CATALOGUE = ConversionCatalogue(
     ("regions", "named", "params"),
     [
         pytest.param(
-            _REGIONS,
+            REGIONS,
             "It left out 2 entities.",
             {
                 "count": 2,
-                "entities": list(_REGIONS),
+                "entities": list(REGIONS),
                 "entity_labels": ["Africa", ""],
             },
             id="two",
@@ -258,7 +258,7 @@ def test_regional_recipients_under_a_destination_currency_are_omitted_and_counte
     """Regional recipients beside Kenya: no region has a national currency, so their rows are
     omitted, Kenya's convert, and the answer's warning counts every region. Its params carry
     the first ten with the names the conversion catalogue holds."""
-    coverage = _destination_coverage(_pair_plan(_KEN, *regions))
+    coverage = _destination_coverage(_pair_plan(KEN, *regions))
     assert coverage.refusal is None
     assert coverage.omitted_entities == tuple(sorted(regions))
     warning = coverage.omitted_warning(catalogue=_NAMING_CATALOGUE, spec_id="spec-1")
@@ -273,14 +273,14 @@ def test_regional_recipients_under_a_destination_currency_are_omitted_and_counte
 
 
 def test_only_regional_recipients_under_a_destination_currency_refuse_naming_each_one():
-    coverage = _destination_coverage(_pair_plan(*_REGIONS))
+    coverage = _destination_coverage(_pair_plan(*REGIONS))
     assert coverage.refusal is not None
     sv, exc = coverage.refusal
-    assert sv == _SV
+    assert sv == SV
     assert isinstance(exc, RateCoverageGapError)
     assert (exc.cause, exc.entities, exc.entities_truncated) == (
         "currency_unmapped",
-        _REGIONS,
+        REGIONS,
         False,
     )
     assert coverage.omitted_warning(catalogue=None) is None
@@ -290,15 +290,15 @@ def test_regional_recipients_beside_rows_no_conversion_reads_are_omitted_without
     """Kenya's series is served under a dollar facet the euro election does not convert, so
     its rows survive as served and the regions' omission warns rather than refuses."""
     kenya = PlanSeries(
-        stat_var=_SV,
-        role_tuple=(("financingProvider", _DONOR), ("financingRecipient", _KEN)),
+        stat_var=SV,
+        role_tuple=(("financingProvider", DONOR), ("financingRecipient", KEN)),
         candidates=(replace(_facet(2020), unit="CurrencyUSD"),),
         group=(replace(_facet(2020), unit="CurrencyUSD"),),
     )
-    regions = _pair_plan(*_REGIONS)
+    regions = _pair_plan(*REGIONS)
     coverage = _destination_coverage(replace(regions, series=(*regions.series, kenya)))
     assert coverage.refusal is None
-    assert coverage.omitted_entities == _REGIONS
+    assert coverage.omitted_entities == REGIONS
 
 
 _CURRENT_DESTINATION = UnitRequest(currency="destination", prices="current")
@@ -327,7 +327,7 @@ def _preview_of(
 
     def role_rows(request: httpx.Request) -> httpx.Response:
         rows = "".join(
-            f"dataflow,DC:DF_OBS(1.0.0),I,{_SV},{donor},{r},CurrencyEUR,GrantEquivalent,"
+            f"dataflow,DC:DF_OBS(1.0.0),I,{SV},{donor},{r},CurrencyEUR,GrantEquivalent,"
             f"NotApplicable,{_PROVENANCE},{year},100,,f1\r\n"
             for donor, r in pairs
             for year in years_of(r)
@@ -342,8 +342,8 @@ def _preview_of(
         recipe_table_bodies(_RECIPE, rates=rates, deflators=deflators), fallback=role_rows
     )
     coverage = build_coverage_index(
-        [(_SV, "f1", donor, r, list(years_of(r))) for donor, r in pairs],
-        role_names={_SV: RoleNames(donor="financingProvider", recipient="financingRecipient")},
+        [(SV, "f1", donor, r, list(years_of(r))) for donor, r in pairs],
+        role_names={SV: RoleNames(donor="financingProvider", recipient="financingRecipient")},
         facet_metadata={
             "f1": FacetMetadata(
                 provenance_id=_PROVENANCE, measurement_method="GrantEquivalent", unit="CurrencyEUR"
@@ -351,7 +351,7 @@ def _preview_of(
         },
     )
     request = MaterialisationRequest(
-        stat_var=f"dcid:{_SV}",
+        stat_var=f"dcid:{SV}",
         role_bindings={"financingProvider": donors, "financingRecipient": recipients},
         declared_roles=_ROLES,
         facet_bindings={
@@ -384,11 +384,11 @@ _LATEST = RequestedWindow(kind="latest")
     ("window", "plan_years", "years", "bulk"),
     [
         pytest.param(_EVERY_YEAR, None, {}, False, id="all"),
-        pytest.param(_LATEST, "latest", {_KEN: (2020,)}, False, id="latest-regions-newest"),
+        pytest.param(_LATEST, "latest", {KEN: (2020,)}, False, id="latest-regions-newest"),
         pytest.param(
-            _LATEST, "latest", dict.fromkeys(_REGIONS, (2020,)), False, id="latest-kenya-newest"
+            _LATEST, "latest", dict.fromkeys(REGIONS, (2020,)), False, id="latest-kenya-newest"
         ),
-        pytest.param(_LATEST, "latest", {_KEN: (2020,)}, True, id="bulk-latest-regions-newest"),
+        pytest.param(_LATEST, "latest", {KEN: (2020,)}, True, id="bulk-latest-regions-newest"),
     ],
 )
 def test_datasets_and_search_agree_on_the_omitted_recipients(
@@ -413,19 +413,19 @@ def test_datasets_and_search_agree_on_the_omitted_recipients(
         assert isinstance(plan, BulkPlan)
         return plan
 
-    recipients = (_KEN, *_REGIONS)
+    recipients = (KEN, *REGIONS)
     preview = _preview_of(
-        tuple((_DONOR, r) for r in recipients), recipient_years=years, window=window
+        tuple((DONOR, r) for r in recipients), recipient_years=years, window=window
     )
     search = _destination_coverage(plan_of(*recipients)).omitted_warning(catalogue=None)
     assert search is not None
     (datasets,) = [w for w in preview.warnings if w["code"] == "currency_unmapped_omitted"]
     assert (datasets["severity"], datasets["message"]) == (search.severity, search.message)
-    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {_KEN}
+    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {KEN}
 
     with pytest.raises(RateCoverageGapError) as datasets_refusal:
-        _preview_of(tuple((_DONOR, r) for r in _REGIONS), window=window)
-    search_refusal = _destination_coverage(plan_of(*_REGIONS)).refusal
+        _preview_of(tuple((DONOR, r) for r in REGIONS), window=window)
+    search_refusal = _destination_coverage(plan_of(*REGIONS)).refusal
     assert search_refusal is not None
     assert isinstance(search_refusal[1], RateCoverageGapError)
     assert (datasets_refusal.value.cause, datasets_refusal.value.entities) == (
@@ -440,26 +440,26 @@ def test_a_latest_per_series_plan_omits_before_it_takes_the_latest_period():
     both serve Kenya's 2020 series and name the region, where taking the period first would
     serve only the region and refuse."""
     plan = _pair_plan(
-        _KEN,
-        _REGIONS[0],
-        recipient_years={_KEN: (2020,), _REGIONS[0]: (2021,)},
+        KEN,
+        REGIONS[0],
+        recipient_years={KEN: (2020,), REGIONS[0]: (2021,)},
         plan_years="latest",
     )
-    kenya = tuple(s for s in plan.series if ("financingRecipient", _KEN) in s.role_tuple)
-    omitted = frozenset({(_SV, "financingRecipient", _REGIONS[0])})
+    kenya = tuple(s for s in plan.series if ("financingRecipient", KEN) in s.role_tuple)
+    omitted = frozenset({(SV, "financingRecipient", REGIONS[0])})
 
     coverage = _destination_coverage(plan)
     gate = convertibility.unit_gate(
         Materialised(
-            sv_dcids=[_SV],
+            sv_dcids=[SV],
             has_data=True,
             coverage=CoverageBare(has_data=True),
             read_plan=plan,
-            member_facts={_SV: ArcsMemberFacts(arcs=_DECLARED_ROLE_ARCS)},
+            member_facts={SV: ArcsMemberFacts(arcs=_DECLARED_ROLE_ARCS)},
         ),
         plan,
         _elected("destination"),
-        {"financingRecipient": [_KEN], "financingProvider": [_DONOR]},
+        {"financingRecipient": [KEN], "financingProvider": [DONOR]},
         graph=_graph(),
         deadline=None,
     )
@@ -483,8 +483,8 @@ def _recipient_plan(
     or with `latest` the latest: per series, or in bulk past the pair cap."""
     by_recipient = recipient_years or {}
     index = build_coverage_index(
-        [(_SV, "f1", _DONOR, r, list(by_recipient.get(r, (2020, 2021)))) for r in recipients],
-        role_names={_SV: RoleNames(donor="financingProvider", recipient="financingRecipient")},
+        [(SV, "f1", DONOR, r, list(by_recipient.get(r, (2020, 2021)))) for r in recipients],
+        role_names={SV: RoleNames(donor="financingProvider", recipient="financingRecipient")},
         facet_metadata={
             "f1": FacetMetadata(
                 provenance_id=_PROVENANCE, measurement_method="GrantEquivalent", unit="CurrencyEUR"
@@ -492,12 +492,12 @@ def _recipient_plan(
         },
     )
     plan = _role_plan(
-        [_SV],
+        [SV],
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},
         subject_dcids=list(recipients),
-        origin_dcids=[_DONOR],
-        bound_roles={"recipient": frozenset(recipients), "donor": frozenset({_DONOR})},
+        origin_dcids=[DONOR],
+        bound_roles={"recipient": frozenset(recipients), "donor": frozenset({DONOR})},
         years=read_plan.role_years(
             DateRequest(window=None, latest=True) if latest else None, index.horizon
         ),
@@ -517,18 +517,18 @@ def test_an_answer_states_only_the_rows_left_once_unmapped_recipients_are_omitte
     names them."""
     if bulk:
         search_settings(obs_preview_max_pairs=1)
-    recipients = (_KEN, *_REGIONS)
+    recipients = (KEN, *REGIONS)
     plan, index = _recipient_plan(recipients)
     assert isinstance(plan, BulkPlan if bulk else PairPlan)
     form = CoverageForm()
     mat = Materialised(
-        sv_dcids=[_SV],
+        sv_dcids=[SV],
         has_data=True,
         coverage=answer_coverage(plan, form),
         coverage_form=form,
         read_plan=plan,
         headline=answer_headline(plan, index, date_request=None),
-        member_facts={_SV: ArcsMemberFacts(arcs=_DECLARED_ROLE_ARCS)},
+        member_facts={SV: ArcsMemberFacts(arcs=_DECLARED_ROLE_ARCS)},
     )
 
     answer, coverage = convertible_answer(
@@ -544,17 +544,17 @@ def test_an_answer_states_only_the_rows_left_once_unmapped_recipients_are_omitte
         coverage_index=index,
     )
 
-    preview = _preview_of(tuple((_DONOR, r) for r in recipients))
+    preview = _preview_of(tuple((DONOR, r) for r in recipients))
     served = set(preview.frame.table["financingRecipient"].to_pylist())
-    assert coverage.omitted_entities == _REGIONS
+    assert coverage.omitted_entities == REGIONS
     assert isinstance(answer.coverage, CoverageExact)
     assert answer.coverage.observation_count == preview.total_rows == 2
     assert answer.headline is not None
     assert answer.headline.role_counts["financingRecipient"] == len(served) == 1
     assert answer.headline.observations == 1
     assert answer.plan is not None
-    assert read_plan.unserved_entities(answer.plan) == {("destination", r) for r in _REGIONS}
-    assert plan_unit_evidence(answer.plan).serves_any([_SV])
+    assert read_plan.unserved_entities(answer.plan) == {("destination", r) for r in REGIONS}
+    assert plan_unit_evidence(answer.plan).serves_any([SV])
 
 
 _DECLARED_ROLE_ARCS = {"observationProperties": {"nodes": [{"dcid": role} for role in _ROLES]}}
@@ -566,12 +566,12 @@ def two_flow_graph() -> FakeGraphReader:
     """`_graph` with `SECOND_FLOW` beside `_SV` under the same recipe."""
     return FakeGraphReader(
         arcs={
-            _SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
             SECOND_FLOW: dict(CONVERTIBLE_STAT_VAR_ARCS),
             **conversion_arcs(
                 recipe_id=_RECIPE,
                 provenance_id=_PROVENANCE,
-                currencies={"CurrencyUSD": (), "CurrencyEUR": (), "CurrencyKES": (_KEN,)},
+                currencies={"CurrencyUSD": (), "CurrencyEUR": (), "CurrencyKES": (KEN,)},
             ),
         }
     )
@@ -579,8 +579,8 @@ def two_flow_graph() -> FakeGraphReader:
 
 def two_flow_elected() -> dict[str, tuple[Mapping[str, FacetSelection], ...]]:
     """Each flow's euro facet under a destination-currency request."""
-    (combo,) = _elected("destination")[_SV]
-    return {_SV: (combo,), SECOND_FLOW: (combo,)}
+    (combo,) = _elected("destination")[SV]
+    return {SV: (combo,), SECOND_FLOW: (combo,)}
 
 
 def two_flow_bulk_plan(
@@ -589,7 +589,7 @@ def two_flow_bulk_plan(
     """France's euro flows by StatVar and recipient in `years`, planned under `latest` as
     resolve plans them, with the carrier a gate reads."""
     rows = [
-        (sv, "f1", _DONOR, recipient, list(held))
+        (sv, "f1", DONOR, recipient, list(held))
         for sv, by_recipient in years.items()
         for recipient, held in by_recipient.items()
     ]
@@ -610,8 +610,8 @@ def two_flow_bulk_plan(
         member_facts={},
         names={"destination": "financingRecipient", "origin": "financingProvider"},
         subject_dcids=recipients,
-        origin_dcids=[_DONOR],
-        bound_roles={"recipient": frozenset(recipients), "donor": frozenset({_DONOR})},
+        origin_dcids=[DONOR],
+        bound_roles={"recipient": frozenset(recipients), "donor": frozenset({DONOR})},
         years=read_plan.role_years(DateRequest(window=None, latest=True), index.horizon),
         coverage_index=index,
         declared=NO_DECLARED_POLICIES,
@@ -633,10 +633,10 @@ def test_a_bulk_latest_plan_confirms_the_members_holding_the_read_year(search_se
     the first holds no row in 2021 and serves nothing. The region's omitted rows fall
     outside the read's year, so they confirm nothing."""
     search_settings(obs_preview_max_pairs=1)
-    obs = {"financingRecipient": [_KEN], "financingProvider": [_DONOR]}
+    obs = {"financingRecipient": [KEN], "financingProvider": [DONOR]}
     for years in (
-        {_SV: {_KEN: (2020,)}, SECOND_FLOW: {_KEN: (2021,)}},
-        {_SV: {_KEN: (2020,), _REGIONS[0]: (2019,)}, SECOND_FLOW: {_KEN: (2021,)}},
+        {SV: {KEN: (2020,)}, SECOND_FLOW: {KEN: (2021,)}},
+        {SV: {KEN: (2020,), REGIONS[0]: (2019,)}, SECOND_FLOW: {KEN: (2021,)}},
     ):
         plan, _mat = two_flow_bulk_plan(years)
         assert isinstance(plan, BulkPlan)
@@ -649,11 +649,11 @@ def test_a_bulk_latest_plan_confirms_the_members_holding_the_read_year(search_se
             rate_cache=RateTableCache(),
         )
         narrowed = plan.omitting(coverage.omitted)
-        assert narrowed.member_years(_SV) == (2021, 2021)
+        assert narrowed.member_years(SV) == (2021, 2021)
         assert narrowed.member_years(SECOND_FLOW) == (2021, 2021)
         assert narrowed.omitted_served == frozenset()
         assert plan_unit_evidence(narrowed).confirmed == {SECOND_FLOW}
-        assert bound_unit_gate_reason(narrowed, obs, [_SV, SECOND_FLOW]) is None
+        assert bound_unit_gate_reason(narrowed, obs, [SV, SECOND_FLOW]) is None
 
 
 _PairRow = tuple[str, str, int, int]
@@ -745,7 +745,7 @@ def _bulk_plan_of(
 
 
 def _bulk_plan(span: tuple[int, int]) -> BulkPlan:
-    return _bulk_plan_of({_SV: ((_DONOR, _KEN, *span),)})
+    return _bulk_plan_of({SV: ((DONOR, KEN, *span),)})
 
 
 def test_a_bulk_year_outside_the_rate_table_refuses_rate_missing():
@@ -761,7 +761,7 @@ def test_a_covered_bulk_ask_converts():
     assert _refusal(_bulk_plan((2020, 2021)), currency="USD", rates=_RATES) is None
 
 
-@pytest.mark.parametrize("plan", [_pair_plan(_KEN), _bulk_plan((2020, 2021))], ids=["pair", "bulk"])
+@pytest.mark.parametrize("plan", [_pair_plan(KEN), _bulk_plan((2020, 2021))], ids=["pair", "bulk"])
 def test_a_natively_satisfied_unit_expands_no_row_and_loads_no_table(plan, monkeypatch):
     expanded: list[object] = []
 
@@ -786,7 +786,7 @@ def test_a_natively_satisfied_unit_expands_no_row_and_loads_no_table(plan, monke
 
 
 _SSD = "country/SSD"
-_TWO_RANGES = ((_DONOR, _KEN, 2018, 2021), (_DONOR, _SSD, 2020, 2021))
+_TWO_RANGES = ((DONOR, KEN, 2018, 2021), (DONOR, _SSD, 2020, 2021))
 """Kenya's rows run 2018 to 2021; South Sudan's start in 2020."""
 
 
@@ -794,14 +794,14 @@ def _ssp_graph() -> FakeGraphReader:
     """`_graph` with South Sudan's pound as its national currency."""
     return FakeGraphReader(
         arcs={
-            _SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
             **conversion_arcs(
                 recipe_id=_RECIPE,
                 provenance_id=_PROVENANCE,
                 currencies={
                     "CurrencyUSD": (),
                     "CurrencyEUR": (),
-                    "CurrencyKES": (_KEN,),
+                    "CurrencyKES": (KEN,),
                     "CurrencySSP": (_SSD,),
                 },
             ),
@@ -823,7 +823,7 @@ def _ssp_refusal(plan, *, unit_request: UnitRequest, rates, deflators=None):
     return unit_coverage(
         plan,
         {
-            _SV: (
+            SV: (
                 {
                     "unit": _selection("unit", "CurrencyEUR", unit_request),
                     "provenance": _selection("provenance", _PROVENANCE),
@@ -856,7 +856,7 @@ def test_a_bulk_member_is_checked_only_in_the_years_its_own_rows_reach():
     """South Sudan's rows start in 2020 and its pound's rates do too. The read never serves
     South Sudan before 2020, so the destination-currency ask converts."""
     gap = _ssp_refusal(
-        _bulk_plan_of({_SV: _TWO_RANGES}),
+        _bulk_plan_of({SV: _TWO_RANGES}),
         unit_request=UnitRequest(currency="destination", prices="current"),
         rates=_ssp_rates(range(2020, 2022)),
     )
@@ -866,7 +866,7 @@ def test_a_bulk_member_is_checked_only_in_the_years_its_own_rows_reach():
 def test_a_gap_inside_a_bulk_members_own_years_still_refuses():
     """The pound's 2020 rate is missing, a year South Sudan's rows reach."""
     gap = _ssp_refusal(
-        _bulk_plan_of({_SV: _TWO_RANGES}),
+        _bulk_plan_of({SV: _TWO_RANGES}),
         unit_request=UnitRequest(currency="destination", prices="current"),
         rates=_ssp_rates(range(2021, 2022)),
     )
@@ -877,13 +877,13 @@ def test_a_gap_inside_a_bulk_members_own_years_still_refuses():
 
 
 _SHORT_DONOR = "country/NOR"
-_DONOR_RANGES = ((_DONOR, _KEN, 2018, 2021), (_SHORT_DONOR, _KEN, 2020, 2021))
+_DONOR_RANGES = ((DONOR, KEN, 2018, 2021), (_SHORT_DONOR, KEN, 2020, 2021))
 """France gives from 2018; Norway's rows start in 2020."""
 
 
 def _deflators(short_years: range) -> dict[str, dict[int, float]]:
     return {
-        _DONOR: dict.fromkeys(range(2018, 2022), 100.0),
+        DONOR: dict.fromkeys(range(2018, 2022), 100.0),
         _SHORT_DONOR: dict.fromkeys(short_years, 100.0),
     }
 
@@ -892,7 +892,7 @@ def test_a_constant_price_bulk_ask_deflates_each_donor_only_in_its_own_years():
     """The DAC deflator role is the donor. Norway's deflator starts in 2020, as its rows do,
     so the constant-price ask converts."""
     gap = _ssp_refusal(
-        _bulk_plan_of({_SV: _DONOR_RANGES}),
+        _bulk_plan_of({SV: _DONOR_RANGES}),
         unit_request=UnitRequest(currency="USD", prices="constant", base_year=2021),
         rates=_ssp_rates(range(2020, 2022)),
         deflators=_deflators(range(2020, 2022)),
@@ -905,7 +905,7 @@ def test_a_constant_price_bulk_ask_deflates_each_donor_only_in_its_own_years():
     [
         pytest.param(_DONOR_RANGES, None, id="other-rows-survive"),
         pytest.param(
-            ((_SHORT_DONOR, _KEN, 2020, 2020),),
+            ((_SHORT_DONOR, KEN, 2020, 2020),),
             ("deflator_missing", (f"{_SHORT_DONOR}@2020",)),
             id="no-row-survives",
         ),
@@ -915,7 +915,7 @@ def test_a_deflator_gap_inside_a_donors_own_years_leaves_out_its_rows(ranges, re
     """Norway's deflator lacks 2020, inside its own years. The read leaves its 2020 row out
     and serves the rest; only a plan left with no row refuses."""
     gap = _ssp_refusal(
-        _bulk_plan_of({_SV: ranges}),
+        _bulk_plan_of({SV: ranges}),
         unit_request=UnitRequest(currency="USD", prices="constant", base_year=2021),
         rates=_ssp_rates(range(2020, 2022)),
         deflators=_deflators(range(2021, 2022)),
@@ -929,7 +929,7 @@ def test_a_deflator_gap_inside_a_donors_own_years_leaves_out_its_rows(ranges, re
     assert (exc.cause, exc.entities) == refused
 
 
-_NOR_UNDEFLATED = {_DONOR: {2020: 100.0, 2021: 100.0}}
+_NOR_UNDEFLATED = {DONOR: {2020: 100.0, 2021: 100.0}}
 """France's deflator for 2020 and 2021; Norway has none."""
 _CONSTANT_DESTINATION = UnitRequest(currency="destination", prices="constant", base_year=2021)
 
@@ -938,25 +938,25 @@ def _flows_plan(pairs: tuple[tuple[str, str], ...]) -> PairPlan:
     """One series per `(donor, recipient)` pair, observed in 2020 and 2021."""
     series = tuple(
         PlanSeries(
-            stat_var=_SV,
+            stat_var=SV,
             role_tuple=(("financingProvider", donor), ("financingRecipient", recipient)),
             candidates=(_facet(2020, 2021),),
             group=(_facet(2020, 2021),),
         )
         for donor, recipient in pairs
     )
-    return PairPlan(members=(_SV,), years=None, series=series, declared=NO_DECLARED_POLICIES)
+    return PairPlan(members=(SV,), years=None, series=series, declared=NO_DECLARED_POLICIES)
 
 
 def test_a_donor_whose_rows_all_went_to_omitted_recipients_needs_no_deflator():
     """France gives to Kenya, Norway only to a region no currency names. The read omits the
     region's rows, so it never deflates Norway: it serves Kenya's rows with the warning, and
     the gate answers the same way however the plan's other entities are pooled."""
-    pairs = ((_DONOR, _KEN), (_SHORT_DONOR, _REGIONS[0]))
+    pairs = ((DONOR, KEN), (_SHORT_DONOR, REGIONS[0]))
     coverage = unit_coverage(
         _flows_plan(pairs),
         {
-            _SV: (
+            SV: (
                 {
                     "unit": _selection("unit", "CurrencyEUR", _CONSTANT_DESTINATION),
                     "provenance": _selection("provenance", _PROVENANCE),
@@ -972,7 +972,7 @@ def test_a_donor_whose_rows_all_went_to_omitted_recipients_needs_no_deflator():
         ).client(),
         rate_cache=RateTableCache(),
     )
-    assert coverage == UnitCoverage(omitted=frozenset({(_SV, "financingRecipient", _REGIONS[0])}))
+    assert coverage == UnitCoverage(omitted=frozenset({(SV, "financingRecipient", REGIONS[0])}))
 
     preview = _preview_of(
         pairs,
@@ -980,7 +980,7 @@ def test_a_donor_whose_rows_all_went_to_omitted_recipients_needs_no_deflator():
         rates=_ssp_rates(range(2018, 2022)),
         deflators=_NOR_UNDEFLATED,
     )
-    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {_KEN}
+    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {KEN}
     assert {w["code"] for w in preview.warnings} >= {"currency_unmapped_omitted"}
 
 
@@ -990,7 +990,7 @@ def _constant_destination_coverage(plan: BulkPlan) -> UnitCoverage:
     return unit_coverage(
         plan,
         {
-            _SV: (
+            SV: (
                 {
                     "unit": _selection("unit", "CurrencyEUR", _CONSTANT_DESTINATION),
                     "provenance": _selection("provenance", _PROVENANCE),
@@ -1012,11 +1012,11 @@ def test_a_bulk_read_needs_no_deflator_for_a_donor_whose_rows_all_went_to_omitte
     """France gives to Kenya, Norway only to a region no currency names. The bulk plan omits
     the region's tuples before it checks, so no year's donors include Norway, and the gate
     serves Kenya's rows with the warning, as Datasets does."""
-    pairs = ((_DONOR, _KEN), (_SHORT_DONOR, _REGIONS[0]))
+    pairs = ((DONOR, KEN), (_SHORT_DONOR, REGIONS[0]))
     coverage = _constant_destination_coverage(
-        _bulk_plan_of({_SV: tuple((*pair, 2020, 2021) for pair in pairs)})
+        _bulk_plan_of({SV: tuple((*pair, 2020, 2021) for pair in pairs)})
     )
-    assert coverage == UnitCoverage(omitted=frozenset({(_SV, "financingRecipient", _REGIONS[0])}))
+    assert coverage == UnitCoverage(omitted=frozenset({(SV, "financingRecipient", REGIONS[0])}))
 
     preview = _preview_of(
         pairs,
@@ -1024,7 +1024,7 @@ def test_a_bulk_read_needs_no_deflator_for_a_donor_whose_rows_all_went_to_omitte
         rates=_ssp_rates(range(2018, 2022)),
         deflators=_NOR_UNDEFLATED,
     )
-    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {_KEN}
+    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {KEN}
     assert {w["code"] for w in preview.warnings} >= {"currency_unmapped_omitted"}
 
 
@@ -1034,37 +1034,37 @@ def test_a_windowed_bulk_read_omits_only_the_recipients_its_window_serves():
     warning names the first alone and Norway needs no deflator."""
     window = TimeWindow(start_year=2020, end_year=2021)
     rows = (
-        (_DONOR, _KEN, 2020, 2021),
-        (_SHORT_DONOR, _REGIONS[0], 2020, 2021),
-        (_DONOR, _REGIONS[1], 2018, 2018),
+        (DONOR, KEN, 2020, 2021),
+        (_SHORT_DONOR, REGIONS[0], 2020, 2021),
+        (DONOR, REGIONS[1], 2018, 2018),
     )
-    coverage = _constant_destination_coverage(_bulk_plan_of({_SV: rows}, years=window))
-    assert coverage == UnitCoverage(omitted=frozenset({(_SV, "financingRecipient", _REGIONS[0])}))
+    coverage = _constant_destination_coverage(_bulk_plan_of({SV: rows}, years=window))
+    assert coverage == UnitCoverage(omitted=frozenset({(SV, "financingRecipient", REGIONS[0])}))
 
     preview = _preview_of(
         tuple((donor, recipient) for donor, recipient, *_years in rows),
         unit=_CONSTANT_DESTINATION,
         rates=_ssp_rates(range(2018, 2022)),
         deflators=_NOR_UNDEFLATED,
-        recipient_years={_REGIONS[1]: (2018,)},
+        recipient_years={REGIONS[1]: (2018,)},
         window=RequestedWindow(kind="range", start_year=2020, end_year=2021),
     )
-    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {_KEN}
+    assert set(preview.frame.table["financingRecipient"].to_pylist()) == {KEN}
     (warning,) = (w for w in preview.warnings if w["code"] == "currency_unmapped_omitted")
-    assert _REGIONS[0] in str(warning)
-    assert _REGIONS[1] not in str(warning)
+    assert REGIONS[0] in str(warning)
+    assert REGIONS[1] not in str(warning)
 
 
 def test_a_bulk_donor_with_a_surviving_row_loses_it_to_its_missing_deflator():
     """Norway gives to the omitted region and to Kenya. Its Kenya rows survive the omission,
     so the read deflates Norway in 2020, finds no deflator and leaves those rows out. France's
     rows convert, so the answer stands; with Norway alone it refuses."""
-    norway = ((_SHORT_DONOR, _KEN, 2020, 2020), (_SHORT_DONOR, _REGIONS[0], 2020, 2020))
+    norway = ((_SHORT_DONOR, KEN, 2020, 2020), (_SHORT_DONOR, REGIONS[0], 2020, 2020))
     served = _constant_destination_coverage(
-        _bulk_plan_of({_SV: ((_DONOR, _KEN, 2020, 2020), *norway)})
+        _bulk_plan_of({SV: ((DONOR, KEN, 2020, 2020), *norway)})
     )
     assert served.refusal is None
-    gap = _constant_destination_coverage(_bulk_plan_of({_SV: norway})).refusal
+    gap = _constant_destination_coverage(_bulk_plan_of({SV: norway})).refusal
     assert gap is not None
     exc = gap[1]
     assert isinstance(exc, RateCoverageGapError)
@@ -1073,12 +1073,12 @@ def test_a_bulk_donor_with_a_surviving_row_loses_it_to_its_missing_deflator():
 
 def _latest_series(*facets: Facet) -> PairPlan:
     series = PlanSeries(
-        stat_var=_SV,
-        role_tuple=(("financingProvider", _DONOR), ("financingRecipient", _KEN)),
+        stat_var=SV,
+        role_tuple=(("financingProvider", DONOR), ("financingRecipient", KEN)),
         candidates=facets,
         group=facets,
     )
-    return PairPlan(members=(_SV,), years="latest", series=(series,), declared=NO_DECLARED_POLICIES)
+    return PairPlan(members=(SV,), years="latest", series=(series,), declared=NO_DECLARED_POLICIES)
 
 
 def test_a_latest_read_checks_only_the_facets_holding_the_groups_latest_year():
@@ -1108,8 +1108,8 @@ def test_a_latest_read_checks_only_the_facets_holding_the_groups_latest_year():
 def test_a_wide_bulk_ask_over_many_statvars_runs_one_check(monkeypatch):
     """150 recipients over 30 years under 40 StatVars that share one facet and recipe make
     one coverage check over their distinct rows, one block per year, not one per StatVar."""
-    rows = tuple((_DONOR, f"country/R{i:03d}", 1990, 2019) for i in range(150))
-    by_sv = {f"{_SV}_{n}": rows for n in range(40)}
+    rows = tuple((DONOR, f"country/R{i:03d}", 1990, 2019) for i in range(150))
+    by_sv = {f"{SV}_{n}": rows for n in range(40)}
     checks: list[int] = []
     real = convertibility.require_decision_coverage
 
@@ -1128,7 +1128,7 @@ def test_a_wide_bulk_ask_over_many_statvars_runs_one_check(monkeypatch):
             ),
         }
     )
-    elected = {sv: _elected("USD")[_SV] for sv in by_sv}
+    elected = {sv: _elected("USD")[SV] for sv in by_sv}
     rates = {
         "CurrencyUSD": dict.fromkeys(range(1990, 2020), 1.0),
         "CurrencyEUR": dict.fromkeys(range(1990, 2020), 0.9),
@@ -1166,12 +1166,12 @@ def _sparse_plan() -> PairPlan:
         unit="CurrencyEUR",
     )
     series = PlanSeries(
-        stat_var=_SV,
-        role_tuple=(("observationAbout", _KEN),),
+        stat_var=SV,
+        role_tuple=(("observationAbout", KEN),),
         candidates=(summary,),
         group=(summary,),
     )
-    return PairPlan(members=(_SV,), years=None, series=(series,), declared=NO_DECLARED_POLICIES)
+    return PairPlan(members=(SV,), years=None, series=(series,), declared=NO_DECLARED_POLICIES)
 
 
 class _DatedFacets:
@@ -1197,13 +1197,13 @@ def _mint_refusal(rates) -> RateCoverageGapError | None:
     graph, sdmx = _graph(), _server(rates).client()
     plan = plan_member_conversion(
         request=MaterialisationRequest(
-            stat_var=f"dcid:{_SV}",
-            role_bindings={"observationAbout": [_KEN]},
+            stat_var=f"dcid:{SV}",
+            role_bindings={"observationAbout": [KEN]},
             declared_roles=_PLACE_ROLES,
             facet_bindings={},
             window=RequestedWindow(kind="all"),
         ),
-        selections=_elected("USD")[_SV][0],
+        selections=_elected("USD")[SV][0],
         graph=graph,
         sdmx=sdmx,
         rate_cache=RateTableCache(),
@@ -1211,8 +1211,8 @@ def _mint_refusal(rates) -> RateCoverageGapError | None:
     rows = table_from_cells(
         [
             {
-                "variableMeasured": _SV,
-                "observationAbout": _KEN,
+                "variableMeasured": SV,
+                "observationAbout": KEN,
                 "unit": "CurrencyEUR",
                 "TIME_PERIOD": str(year),
                 "OBS_VALUE": "100",
@@ -1299,7 +1299,7 @@ def test_a_sparse_series_without_its_dates_refuses_on_its_span(dated, deadline, 
     else:
         (warning,) = warnings
         assert logged in warning
-        assert repr([_SV]) in warning and repr([_KEN]) in warning
+        assert repr([SV]) in warning and repr([KEN]) in warning
     if deadline is not None:
         assert dated is not None and dated.reads == []
 
@@ -1311,8 +1311,8 @@ def test_a_span_only_series_with_no_point_in_the_window_leaves_no_row_to_survive
     and refuses the same way, naming the region."""
     sparse = _sparse_plan()
     region = PlanSeries(
-        stat_var=_SV,
-        role_tuple=(("observationAbout", _REGIONS[0]),),
+        stat_var=SV,
+        role_tuple=(("observationAbout", REGIONS[0]),),
         candidates=(_facet(2021),),
         group=(_facet(2021),),
     )
@@ -1335,18 +1335,18 @@ def test_a_span_only_series_with_no_point_in_the_window_leaves_no_row_to_survive
     assert coverage.refusal is not None
     exc = coverage.refusal[1]
     assert isinstance(exc, RateCoverageGapError)
-    assert (exc.cause, exc.entities) == ("currency_unmapped", (_REGIONS[0],))
+    assert (exc.cause, exc.entities) == ("currency_unmapped", (REGIONS[0],))
 
     # The read of the window's one row: the region's, which conversion omits.
     conversion = plan_member_conversion(
         request=MaterialisationRequest(
-            stat_var=f"dcid:{_SV}",
-            role_bindings={"observationAbout": [_KEN, _REGIONS[0]]},
+            stat_var=f"dcid:{SV}",
+            role_bindings={"observationAbout": [KEN, REGIONS[0]]},
             declared_roles=_PLACE_ROLES,
             facet_bindings={},
             window=RequestedWindow(kind="all"),
         ),
-        selections=_elected("observationAbout")[_SV][0],
+        selections=_elected("observationAbout")[SV][0],
         graph=_graph(),
         sdmx=_server(_KES_RATES).client(),
         rate_cache=RateTableCache(),
@@ -1354,8 +1354,8 @@ def test_a_span_only_series_with_no_point_in_the_window_leaves_no_row_to_survive
     rows = table_from_cells(
         [
             {
-                "variableMeasured": _SV,
-                "observationAbout": _REGIONS[0],
+                "variableMeasured": SV,
+                "observationAbout": REGIONS[0],
                 "unit": "CurrencyEUR",
                 "TIME_PERIOD": "2021",
                 "OBS_VALUE": "100",
@@ -1385,7 +1385,7 @@ def test_a_rate_table_that_fails_to_load_refuses_an_all_omitted_ask_on_both_surf
 
     monkeypatch.setattr(member_conversion, "load_table", failing_load)
     with pytest.raises(RateTableInvalidError) as gate:
-        _destination_coverage(_pair_plan(*_REGIONS))
+        _destination_coverage(_pair_plan(*REGIONS))
     with pytest.raises(RateTableInvalidError) as read:
-        _preview_of(tuple((_DONOR, r) for r in _REGIONS))
+        _preview_of(tuple((DONOR, r) for r in REGIONS))
     assert gate.value is read.value is failure

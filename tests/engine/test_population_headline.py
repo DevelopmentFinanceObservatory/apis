@@ -21,7 +21,7 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 _LATEST = DateRequest(window=None, latest=True)
 
 
-def _yearly(years: range) -> Facet:
+def yearly(years: range) -> Facet:
     return Facet(
         facet_id="f1",
         earliest_date=str(years[0]),
@@ -40,14 +40,14 @@ def test_a_discovered_scope_headline_counts_all_100_series_while_20_are_delivere
     search_settings(obs_preview_max_pairs=1, role_bulk_series_max=20)
     debtors = [f"country/D{i:03d}" for i in range(100)]
     rows: list[CoverageRow] = [
-        (role_scope._SV_DCID, "f1", role_scope._UNBOUND_DONOR, debtor, list(range(2015, 2025)))
+        (role_scope.SV_DCID, "f1", role_scope.UNBOUND_DONOR, debtor, list(range(2015, 2025)))
         for debtor in debtors
     ]
     sdmx = FakeSdmxClient(
         observations={
-            role_scope._SV_DCID: {
-                (("creditor", role_scope._UNBOUND_DONOR), ("debtor", debtor)): [
-                    _yearly(range(2015, 2025))
+            role_scope.SV_DCID: {
+                (("creditor", role_scope.UNBOUND_DONOR), ("debtor", debtor)): [
+                    yearly(range(2015, 2025))
                 ]
                 for debtor in debtors
             }
@@ -55,10 +55,10 @@ def test_a_discovered_scope_headline_counts_all_100_series_while_20_are_delivere
         availability={},
     )
 
-    result = role_scope._run(
+    result = role_scope.run(
         entities=[],
-        sv_dcid=role_scope._SV_DCID,
-        sv_arcs=role_scope._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=role_scope.SV_DCID,
+        sv_arcs=role_scope.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -67,7 +67,7 @@ def test_a_discovered_scope_headline_counts_all_100_series_while_20_are_delivere
         include_observations=True,
         monkeypatch=monkeypatch,
         coverage_rows=rows,
-        coverage_role_names={role_scope._SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
+        coverage_role_names={role_scope.SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
     )
 
     assert result.status == "definite", result
@@ -108,24 +108,24 @@ def test_a_named_bulk_latest_answer_serves_and_counts_the_facets_latest_year(
     index = patch_coverage(
         monkeypatch,
         [
-            (role_bearing._SV_DCID, "f1", ABSENT_ENTITY, dcid, list(years))
+            (role_bearing.SV_DCID, "f1", ABSENT_ENTITY, dcid, list(years))
             for dcid, years in _NAMED.values()
         ],
-        role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
-                (("debtor", dcid),): [_yearly(years)] for dcid, years in _NAMED.values()
+            role_bearing.SV_DCID: {
+                (("debtor", dcid),): [yearly(years)] for dcid, years in _NAMED.values()
             }
         },
         availability={},
     )
 
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=list(_NAMED),
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
         resolve={name: dcid for name, (dcid, _years) in _NAMED.items()},
         sv_score=0.9,
         role_query="debt flows to " + ", ".join(_NAMED),
@@ -159,24 +159,24 @@ def test_a_bulk_latest_preview_that_delivers_every_eligible_series_does_not_warn
     index = patch_coverage(
         monkeypatch,
         [
-            (role_bearing._SV_DCID, "f1", ABSENT_ENTITY, dcid, list(years))
+            (role_bearing.SV_DCID, "f1", ABSENT_ENTITY, dcid, list(years))
             for dcid, years in _NAMED.values()
         ],
-        role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
-                (("debtor", dcid),): [_yearly(years)] for dcid, years in _NAMED.values()
+            role_bearing.SV_DCID: {
+                (("debtor", dcid),): [yearly(years)] for dcid, years in _NAMED.values()
             }
         },
         availability={},
     )
 
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=list(_NAMED),
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
         resolve={name: dcid for name, (dcid, _years) in _NAMED.items()},
         sv_score=0.9,
         role_query="debt flows to " + ", ".join(_NAMED),
@@ -212,26 +212,26 @@ def _open_origin_answer(monkeypatch, search_settings, *, series_max: int):
     index = patch_coverage(
         monkeypatch,
         [
-            (role_bearing._SV_DCID, "f1", creditor, dcid, list(years))
+            (role_bearing.SV_DCID, "f1", creditor, dcid, list(years))
             for dcid, years in _OPEN_ORIGIN.values()
             for creditor in _CREDITORS
         ],
-        role_names={role_bearing._SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
-                (("creditor", creditor), ("debtor", dcid)): [_yearly(years)]
+            role_bearing.SV_DCID: {
+                (("creditor", creditor), ("debtor", dcid)): [yearly(years)]
                 for dcid, years in _OPEN_ORIGIN.values()
                 for creditor in _CREDITORS
             }
         },
         availability={},
     )
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=list(_OPEN_ORIGIN),
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={name: dcid for name, (dcid, _years) in _OPEN_ORIGIN.items()},
         sv_score=0.9,
         role_query="debt flows to " + ", ".join(_OPEN_ORIGIN),
@@ -302,25 +302,25 @@ def test_a_windowed_bulk_read_past_the_current_year_serves_projection_years(
     index = patch_coverage(
         monkeypatch,
         [
-            (role_bearing._SV_DCID, "f1", ABSENT_ENTITY, dcid, list(years))
+            (role_bearing.SV_DCID, "f1", ABSENT_ENTITY, dcid, list(years))
             for dcid in debtors.values()
         ],
-        role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
-                (("debtor", dcid),): [_yearly(years)] for dcid in debtors.values()
+            role_bearing.SV_DCID: {
+                (("debtor", dcid),): [yearly(years)] for dcid in debtors.values()
             }
         },
         availability={},
     )
     window = TimeWindow(start_year=2028, end_year=2030)
 
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=list(debtors),
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
         resolve=debtors,
         sv_score=0.9,
         role_query="debt flows to " + ", ".join(debtors),

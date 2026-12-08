@@ -146,7 +146,7 @@ class _ElectRecalledAlsoPlausibleAltLLM:
         ), None
 
 
-def _run(
+def run(
     monkeypatch,
     obs: dict = _SDMX_OBS,
     coverage_rows: list = _COVERAGE_ROWS,
@@ -178,7 +178,7 @@ def _run(
 
 def test_no_measure_partition_neither_candidate_folds(monkeypatch):
     """Missing qualifier arcs leave both candidates separate with no alternative measures."""
-    result = _run(monkeypatch, binder=ReplyBinder())
+    result = run(monkeypatch, binder=ReplyBinder())
     assert result.status == "candidates"
     assert len(result.specs) == 2
     served_svs = {sv.ref.ref for spec in result.specs for sv in spec.resolved.members}
@@ -189,7 +189,7 @@ def test_no_measure_partition_neither_candidate_folds(monkeypatch):
 
 def test_s8_with_no_measure_partition_refuses_honestly(monkeypatch):
     """A sibling without a measure label cannot replace the data-less elected shape."""
-    result = _run(
+    result = run(
         monkeypatch,
         obs=_SDMX_OBS_ELECTED_HAS_NO_DATA,
         coverage_rows=_COVERAGE_ROWS_ELECTED_HAS_NO_DATA,

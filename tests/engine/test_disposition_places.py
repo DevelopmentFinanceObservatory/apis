@@ -12,11 +12,11 @@ from search.models import CatalogueAnswer
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._search_app import search_app
 from tests.engine.test_dispositions import (
-    _events,
-    _extraction,
-    _ExtractOnlyLLM,
-    _response,
-    _StubResolver,
+    ExtractOnlyLLM,
+    StubResolver,
+    extraction,
+    raw_text_events,
+    response_of,
 )
 from tests.fixtures import FakeGraph
 
@@ -25,8 +25,8 @@ def _places(count: int) -> list[str]:
     return [f"Place {i}" for i in range(count)]
 
 
-def _post(kind: str, entities: list[str], resolver: _StubResolver):
-    llm = _ExtractOnlyLLM(_extraction(kind, entities=entities))
+def _post(kind: str, entities: list[str], resolver: StubResolver):
+    llm = ExtractOnlyLLM(extraction(kind, entities=entities))
     client = TestClient(
         search_app(graph=FakeGraph(), resolver=resolver, llm=llm, sdmx=FakeSdmxClient()),
         raise_server_exceptions=True,
@@ -43,7 +43,7 @@ def _post(kind: str, entities: list[str], resolver: _StubResolver):
 def test_a_question_past_the_place_cap_answers_200_with_no_place_and_no_resolver_call(
     kind: str, wire_kind: str
 ):
-    resolver = _StubResolver()
+    resolver = StubResolver()
 
     resp = _post(kind, _places(settings().max_entities + 1), resolver)
 
@@ -55,7 +55,7 @@ def test_a_question_past_the_place_cap_answers_200_with_no_place_and_no_resolver
 
 
 def test_a_question_at_the_place_cap_still_sends_its_places_to_the_resolver():
-    resolver = _StubResolver()
+    resolver = StubResolver()
     places = _places(settings().max_entities)
 
     resp = _post("out_of_scope", places, resolver)
@@ -65,10 +65,10 @@ def test_a_question_at_the_place_cap_still_sends_its_places_to_the_resolver():
 
 
 def test_a_catalogue_question_naming_two_countries_has_no_place():
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya", "Uganda"]))
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya", "Uganda"]))
 
-    response = _response(
-        _events("What data do you have on Kenya and Uganda?", llm, _StubResolver())
+    response = response_of(
+        raw_text_events("What data do you have on Kenya and Uganda?", llm, StubResolver())
     )
 
     assert isinstance(response, CatalogueAnswer)

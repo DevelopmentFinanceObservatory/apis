@@ -109,11 +109,11 @@ from tests.engine._index_slots import (
 from tests.engine._quantity import NO_QUANTITY, QuantityReadOnlyLLM
 from tests.engine._requirements import depart_requirements
 from tests.engine._source_scopes import part_scope
-from tests.engine.test_two_ended_menu import _CRS_SV as _TWO_ENDED_CRS_SV
-from tests.engine.test_two_ended_menu import _DAC2A_ODA_SV as _TWO_ENDED_DAC2A_ODA_SV
-from tests.engine.test_two_ended_menu import _SUBJECT_SV as _TWO_ENDED_SUBJECT_SV
-from tests.engine.test_two_ended_menu import _index_row_node
-from tests.engine.test_two_ended_menu import _resolve as _resolve_two_ended
+from tests.engine.test_two_ended_menu import CRS_SV as _TWO_ENDED_CRS_SV
+from tests.engine.test_two_ended_menu import DAC2A_ODA_SV as _TWO_ENDED_DAC2A_ODA_SV
+from tests.engine.test_two_ended_menu import SUBJECT_SV as _TWO_ENDED_SUBJECT_SV
+from tests.engine.test_two_ended_menu import index_row_node
+from tests.engine.test_two_ended_menu import resolve_two_ended as _resolve_two_ended
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 
 _REAL_INDEX = get_index()
@@ -777,9 +777,7 @@ def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
         "AttributedAmount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_DAC2aAidType106_"
         "CRSPurposeCode11220_Nominal"
     )
-    graph = FakeGraph(
-        nodes={sectors_sv: _index_row_node(sectors_sv)}, obs={}, detect={}, resolve={}
-    )
+    graph = FakeGraph(nodes={sectors_sv: index_row_node(sectors_sv)}, obs={}, detect={}, resolve={})
     (sectors,) = derive_shapes(confirmed_svs=[sectors_sv], graph=graph)
     vocabulary = shape_vocabulary(sectors)
     own = read_text(
@@ -809,7 +807,7 @@ def test_admit_qualifier_ties_keeps_only_the_codes_the_shapes_rows_hold():
 
 # DAC2a's net members, as graph nodes built from their index rows.
 _DAC2A_NET_NODES = {
-    row.dcid: _index_row_node(row.dcid)
+    row.dcid: index_row_node(row.dcid)
     for row in _REAL_INDEX.statvars
     if "provenance/OECDDAC2A" in row.datasets
     and row.constraint_properties.get("nettingBasis") == "Net"
@@ -842,7 +840,7 @@ def test_attributed_as_a_plain_verb_names_no_measure(
     "attributed aid"). The verb alone names none, so the answer warns of no dropped
     qualifier. The graph holds DAC2a's net members beside its gross one, as DAC2a publishes
     both, so a recipient part counted on DAC2a's net receipts finds them."""
-    monkeypatch.setattr(two_ended_menu, "_NODES", {**two_ended_menu._NODES, **_DAC2A_NET_NODES})
+    monkeypatch.setattr(two_ended_menu, "NODES", {**two_ended_menu.NODES, **_DAC2A_NET_NODES})
     result, _menu = _resolve_two_ended(query, entities, variable=variable, recalled=(recalled,))
 
     assert not [
@@ -1169,7 +1167,7 @@ def test_two_nested_matches_on_one_property_force_the_descendant(variable: str):
     refugee costs (1820) lies under ODA (1010). The narrower code binds in either word
     order."""
     dac1_sv = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1010_Nominal"
-    graph = FakeGraph(nodes={dac1_sv: _index_row_node(dac1_sv)}, obs={}, detect={}, resolve={})
+    graph = FakeGraph(nodes={dac1_sv: index_row_node(dac1_sv)}, obs={}, detect={}, resolve={})
     (dac1,) = derive_shapes(confirmed_svs=[dac1_sv], graph=graph)
     matches = _admit(variable, [dac1])
     assert {m.code_dcid for m in matches if m.code_system == "dac1AidType"} == {
@@ -2262,7 +2260,7 @@ def _model_choice_state(
     recalled the shapes of the index rows `others`, which it may elect after the CRS
     shape."""
     svs = [_CRS_GROSS_SV, *others]
-    graph = FakeGraph(nodes={sv: _index_row_node(sv) for sv in svs}, obs={}, detect={}, resolve={})
+    graph = FakeGraph(nodes={sv: index_row_node(sv) for sv in svs}, obs={}, detect={}, resolve={})
     shape, *elsewhere = [
         shape_for_part(derived, None, _REAL_INDEX)
         for sv in svs

@@ -83,14 +83,14 @@ def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = Fals
     from the United States under two methods, the full value from 2010 and ONE Data's
     weighting from 2018, and declares `declared` its default method in the graph. With
     `unread` the graph fails the read of that declaration."""
-    sv = measure_election._EXTRA_SV
+    sv = measure_election.EXTRA_SV
     index = patch_coverage(
         monkeypatch,
         [
-            (sv, facet_id, "country/USA", measure_election._KEN_DCID, list(range(first, 2021)))
+            (sv, facet_id, "country/USA", measure_election.KEN_DCID, list(range(first, 2021)))
             for facet_id, first in (("fFull", 2010), ("fWeighting", 2018))
         ],
-        role_names={sv: measure_election._ROLE_NAMES},
+        role_names={sv: measure_election.ROLE_NAMES},
         facet_metadata={
             facet_id: FacetMetadata(
                 provenance_id=_CRS,
@@ -102,9 +102,9 @@ def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = Fals
         },
     )
     graph = FakeGraph(
-        nodes=measure_election._NODES,
-        detect=measure_election._DETECT,
-        resolve={"Kenya": measure_election._KEN_DCID},
+        nodes=measure_election.NODES,
+        detect=measure_election.DETECT,
+        resolve={"Kenya": measure_election.KEN_DCID},
         obs={},
         default_methods={} if declared is None else {sv: declared},
     )
@@ -114,7 +114,7 @@ def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = Fals
             raise GraphInfraError("simulated transport error")
 
         monkeypatch.setattr(graph, "default_facet_policies", failing_declaration_read)
-    query = measure_election._QUERY
+    query = measure_election.QUERY
     return asyncio.run(
         resolve_variable(
             query,
@@ -126,8 +126,8 @@ def _resolve_declaring(monkeypatch, declared: str | None, *, unread: bool = Fals
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            sdmx=FakeSdmxClient(observations=measure_election._OBS, availability={}),
-            llm=measure_election._BindPurposeToExtraLLM(),
+            sdmx=FakeSdmxClient(observations=measure_election.OBS, availability={}),
+            llm=measure_election.BindPurposeToExtraLLM(),
             base_timing={},
             coverage=FakeCoverageService(index).snapshot(),
         )

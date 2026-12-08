@@ -34,9 +34,9 @@ from tests.engine._harness import (
     stub_preview_result,
 )
 from tests.engine._observations_doubles import (
-    _MULTI_AXIS_SV,
-    _TWO_ENTITY_SV,
-    _facet_axis_materialise_double,
+    MULTI_AXIS_SV,
+    TWO_ENTITY_SV,
+    facet_axis_materialise_double,
 )
 from tests.fixtures import FakeGraph
 
@@ -189,8 +189,8 @@ def test_facet_filter_measurement_method_single_ref_steers_dispatch_to_the_bound
     """The 18-candidate fixture's default is GrossDisbursement/USD. Binding
     `GrantEquivalent` selects its richest matching candidate.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
-    sv = [_MULTI_AXIS_SV]
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
+    sv = [MULTI_AXIS_SV]
     entity = ["country/USA"]
 
     unconstrained, warn = build_observations_planned(
@@ -235,9 +235,9 @@ def test_facet_filter_single_ref_binding_absent_everywhere_still_refuses_no_matc
     """A bound method absent from the candidate pool returns
     `OBSERVATIONS_NO_MATCHING_SOURCE`, not a probe-failure warning.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -262,9 +262,9 @@ def test_facet_filter_set_binding_drops_entities_that_fail_it(years):
     """USA has the sole EUR facet; GBR has the sole USD facet. An EUR filter
     keeps the USA series, drops GBR, and reports one rejection out of two.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     observations, warn = build_observations_planned(
-        [_TWO_ENTITY_SV],
+        [TWO_ENTITY_SV],
         {"observationAbout": ["country/USA", "country/GBR"]},
         graph=FakeGraph(),
         materialise_graph=materialise_graph,
@@ -285,14 +285,14 @@ def test_facet_filter_request_form_unit_matching_the_unconstrained_pick_carries_
     """A USD/current request has no single facet ref to steer dispatch with.
     The unconstrained USD winner satisfies its post-fetch predicate.
     """
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="USD", prices="current")
     filter_ = _facet_filter_from_bindings(
         graph, [], {"unit": IdentityFacetValueRequest(request=request)}, deadline=None
     )
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         graph=graph,
         materialise_graph=materialise_graph,
@@ -307,14 +307,14 @@ def test_facet_filter_request_form_unit_matching_the_unconstrained_pick_carries_
 
 def test_facet_filter_request_form_unit_no_table_entry_yields_predicate_rejecting_everything():
     """An unmapped JPY request rejects every candidate facet."""
-    materialise_graph, materialise_sdmx = _facet_axis_materialise_double()
+    materialise_graph, materialise_sdmx = facet_axis_materialise_double()
     graph = FakeGraph(currency_units={"USD": "USD", "EUR": "EUR", "GBP": "GBP"})
     request = IdentityUnitRequest(currency="JPY", prices="current")
     filter_ = _facet_filter_from_bindings(
         graph, [], {"unit": IdentityFacetValueRequest(request=request)}, deadline=None
     )
     observations, warn = build_observations_planned(
-        [_MULTI_AXIS_SV],
+        [MULTI_AXIS_SV],
         {"observationAbout": ["country/USA"]},
         graph=graph,
         materialise_graph=materialise_graph,

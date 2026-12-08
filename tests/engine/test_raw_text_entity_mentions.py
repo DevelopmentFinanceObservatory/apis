@@ -46,7 +46,7 @@ from search.models import RawTextInput
 from search.render.assumptions import NameCorrection
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine.test_choice_options import _FERTILITY, _fertility_client, _ShapeZeroLLM
+from tests.engine.test_choice_options import FERTILITY, ShapeZeroLLM, fertility_client
 from tests.fixtures import FakeGraph, make_resolver
 
 
@@ -1030,7 +1030,7 @@ def test_a_name_corrects_typed_words_that_list_no_name_or_alias_of_its_entity(
     assert corrections == expected
 
 
-class _MeasuresFromKenia(_ShapeZeroLLM):
+class _MeasuresFromKenia(ShapeZeroLLM):
     """Reads every query as `variables` from Kenya, written "Kenia" in the query, and elects
     shape 0 with no bindings."""
 
@@ -1045,13 +1045,13 @@ class _MeasuresFromKenia(_ShapeZeroLLM):
 
 
 @pytest.mark.parametrize(
-    "variables", [[_FERTILITY], [_FERTILITY, "population"]], ids=["one measure", "two measures"]
+    "variables", [[FERTILITY], [FERTILITY, "population"]], ids=["one measure", "two measures"]
 )
 def test_a_dropped_direction_quotes_the_query_s_words(variables: list[str]) -> None:
     """A subject-only shape drops the direction the query states for a place. Every
     measure's warning and departure quote the query's words for it, which differ from the
     extracted name."""
-    client = _fertility_client(_MeasuresFromKenia(variables))
+    client = fertility_client(_MeasuresFromKenia(variables))
 
     response = client.post(
         "/api/search/resolve",

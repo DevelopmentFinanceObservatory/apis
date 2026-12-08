@@ -32,8 +32,8 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
     materialise_double_from_obs,
 )
 from tests.engine._quantity import NO_QUANTITY
@@ -129,14 +129,14 @@ def _materialise_sdmx(obs: dict) -> MaterialiseSdmxClient:
     bodies: dict[str, str] = {}
     for key, facet_dicts in obs.items():
         sv, entity = key.split("|", 1)
-        body = bodies.get(sv, _csv_header(["observationAbout"]))
+        body = bodies.get(sv, csv_header(["observationAbout"]))
         for i, facet_dict in enumerate(facet_dicts):
             fixture = ObsFacetFixture(
                 facet_id=facet_dict.get("facetId") or f"f{i}",
                 unit=facet_dict.get("unit"),
                 provenance_id=facet_dict.get("provenanceId"),
             )
-            body += _csv_row(
+            body += csv_row(
                 stat_var=sv,
                 role_dcids=[entity],
                 fixture=fixture,
@@ -147,7 +147,7 @@ def _materialise_sdmx(obs: dict) -> MaterialiseSdmxClient:
 
     def handler(request: httpx.Request) -> httpx.Response:
         sv = request.url.params.get("c[variableMeasured]", "")
-        body = bodies.get(sv, _csv_header(["observationAbout"]))
+        body = bodies.get(sv, csv_header(["observationAbout"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     return MaterialiseSdmxClient(

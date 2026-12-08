@@ -48,43 +48,43 @@ from dfo_data_tools.description.words.vocabulary import (
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.data_tools.description.text.test_accept_compose import (
-    _BASIC_HEALTH,
-    _CRS,
-    _EDUCATION,
-    _FIXED,
-    _GNI,
-    _GRANT,
-    _HEALTH,
-    _HEALTH_POLICY,
-    _INDEX,
-    _MEASURES,
-    _ODA,
-    _PER_USD,
-    _PER_USD_CELL,
-    _SECTOR,
-    _USD,
-    _WORKED_DIMENSIONS,
-    _checked,
-    _computed_record,
-    _dataset_record,
-    _describe_card,
-    _describe_version,
-    _drawn,
-    _evidence,
-    _growth_record,
-    _quotient_record,
-    _quotient_step,
-    _retrieve,
-    _selection,
-    _series,
-    _variables,
-    _words,
+    BASIC_HEALTH,
+    CRS,
+    EDUCATION,
+    FIXED,
+    GNI,
+    GRANT,
+    HEALTH,
+    HEALTH_POLICY,
+    INDEX,
+    MEASURES,
+    ODA,
+    PER_USD,
+    PER_USD_CELL,
+    SECTOR,
+    USD,
+    WORKED_DIMENSIONS,
+    checked,
+    checked_card_description,
+    checked_version_description,
+    computed_record,
+    dataset_record,
+    drawn_series,
+    evidence_with,
+    growth_record,
+    quotient_record,
+    quotient_step,
+    retrieve,
+    selection_facts,
+    series,
+    todays_words,
+    variable_facts,
 )
 
 
 def _with_short_name(dcid: str, short_name: str | None) -> Vocabulary:
     """Today's words, with `dcid`'s code row carrying `short_name`."""
-    words = _words()
+    words = todays_words()
     index = CodeIndex(
         stamp=words.index.stamp,
         declarations=words.index.declarations.values(),
@@ -102,21 +102,21 @@ def _with_short_name(dcid: str, short_name: str | None) -> Vocabulary:
     [
         pytest.param(
             "crsTypeOfFinance",
-            _GRANT[0],
+            GRANT[0],
             "standard grants",
             "Gross disbursements to Nigeria as standard grants",
             id="instrument-reads-as-by-its-short-name",
         ),
         pytest.param(
             "crsTypeOfFinance",
-            _GRANT[0],
+            GRANT[0],
             None,
             "Gross disbursements to Nigeria as standard grant",
             id="instrument-without-a-short-name-reads-its-label",
         ),
         pytest.param(
-            _SECTOR,
-            _HEALTH,
+            SECTOR,
+            HEALTH,
             None,
             "Gross disbursements to Nigeria for health",
             id="sector-reads-for",
@@ -128,7 +128,7 @@ def test_title_words_a_fixed_code_as_the_search_heading_does(
 ) -> None:
     from dfo_data_tools.description.text.compose import describe_version
 
-    variables = _variables(
+    variables = variable_facts(
         [
             DimensionFacts(
                 property="financingProvider",
@@ -138,11 +138,11 @@ def test_title_words_a_fixed_code_as_the_search_heading_does(
                 partial=False,
             )
         ],
-        fixed=[*_FIXED, FixedValue(property=prop, value=code)],
+        fixed=[*FIXED, FixedValue(property=prop, value=code)],
     )
 
     served = describe_version(
-        _dataset_record(variables=variables), _with_short_name(code, short_name)
+        dataset_record(variables=variables), _with_short_name(code, short_name)
     )
 
     assert served["title"] == title
@@ -155,19 +155,19 @@ _PROVIDER_DIMENSION = DimensionFacts(
     undeclared_variables=0,
     partial=False,
 )
-_SECTOR_VALUES = [{"value": _EDUCATION, "variables": 1}, {"value": _HEALTH, "variables": 1}]
+_SECTOR_VALUES = [{"value": EDUCATION, "variables": 1}, {"value": HEALTH, "variables": 1}]
 
 
 @pytest.mark.parametrize(
     ("sector", "title"),
     [
         pytest.param(
-            {"within_set": [_EDUCATION, _HEALTH], "values": _SECTOR_VALUES},
+            {"within_set": [EDUCATION, HEALTH], "values": _SECTOR_VALUES},
             "Gross disbursements to Nigeria for education and health",
             id="set-binding",
         ),
         pytest.param(
-            {"within_set": [_EDUCATION, _HEALTH], "values": []},
+            {"within_set": [EDUCATION, HEALTH], "values": []},
             "Gross disbursements to Nigeria for education and health",
             id="set-binding-summed-to-its-total",
         ),
@@ -185,20 +185,20 @@ def test_title_names_each_code_of_a_set_binding(sector: dict[str, Any], title: s
     from dfo_data_tools.description.text.compose import describe_version
 
     dimension = {
-        "property": _SECTOR,
+        "property": SECTOR,
         "within": None,
         "undeclared_variables": 0,
         "partial": False,
         **sector,
     }
-    stored = _dataset_record(
-        variables=_variables([_PROVIDER_DIMENSION, DimensionFacts.model_validate(dimension)])
+    stored = dataset_record(
+        variables=variable_facts([_PROVIDER_DIMENSION, DimensionFacts.model_validate(dimension)])
     ).model_dump_json()
 
     record = DescriptionRecord.model_validate_json(stored)
 
     assert ("within_set" in stored) == ("within_set" in sector)
-    assert describe_version(record, _words())["title"] == title
+    assert describe_version(record, todays_words())["title"] == title
 
 
 @pytest.mark.parametrize(
@@ -217,12 +217,12 @@ def test_a_dimension_no_variable_holds_a_value_of_is_served_only_while_partial(
         partial=partial,
     )
 
-    varies = _describe_version(_dataset_record(variables=_variables([*_WORKED_DIMENSIONS, empty])))[
-        "about"
-    ]["varies"]
+    varies = checked_version_description(
+        dataset_record(variables=variable_facts([*WORKED_DIMENSIONS, empty]))
+    )["about"]["varies"]
 
     assert [entry["property"]["ref"] for entry in varies] == [
-        dimension.property for dimension in _WORKED_DIMENSIONS
+        dimension.property for dimension in WORKED_DIMENSIONS
     ] + (["dacTypeOfFinance"] if served else [])
 
 
@@ -245,8 +245,8 @@ def test_source_pipeline_steps_lead_the_versions_steps(recorded: bool) -> None:
         PipelineStep(title=step["params"]["title"], description=step["params"]["description"])
         for step in vector["steps"]
     ]
-    (source,) = _evidence().sources
-    evidence = _evidence(
+    (source,) = evidence_with().sources
+    evidence = evidence_with(
         sources=[
             source.model_copy(
                 update={
@@ -256,13 +256,13 @@ def test_source_pipeline_steps_lead_the_versions_steps(recorded: bool) -> None:
             )
         ]
     )
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
         evidence=evidence,
         steps=[Step(id="m1", op="reweight", options={"weights": "population"})],
     )
 
-    served = describe_version(record, _words())
+    served = describe_version(record, todays_words())
 
     assert served["freshness"]["source_downloaded_at_mint"] == "2026-09-26"
     if recorded:
@@ -286,17 +286,19 @@ def test_pipeline_steps_past_a_cards_room_serve_as_unknown(over: bool) -> None:
         PipelineStep(title=f"Step {n}", description=f"Step {n} of the pipeline.")
         for n in range(room + over)
     ]
-    (source,) = _evidence().sources
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
-        evidence=_evidence(sources=[source.model_copy(update={"pipeline_steps": pipeline})]),
+    (source,) = evidence_with().sources
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
+        evidence=evidence_with(sources=[source.model_copy(update={"pipeline_steps": pipeline})]),
         steps=[Step(id="m1", op="reweight", options={"weights": "population"})],
     )
     change = Step(id="change", op="change", input="select", policy="change_between_basis_periods")
 
-    version = _describe_version(record)
-    card = _describe_card(
-        record, _selection(_drawn("s_basic_health", {"stat_var": _BASIC_HEALTH[0]})), steps=[change]
+    version = checked_version_description(record)
+    card = checked_card_description(
+        record,
+        selection_facts(drawn_series("s_basic_health", {"stat_var": BASIC_HEALTH[0]})),
+        steps=[change],
     )
 
     pipeline_served = 0 if over else room
@@ -329,17 +331,17 @@ _YEARS = [str(year) for year in range(2010, 2016)]
             id="estimated-names-what-it-covers",
         ),
         pytest.param(
-            CaveatFact(kind="provisional", series=[_BASIC_HEALTH[0]], periods=["2024"], count=7),
+            CaveatFact(kind="provisional", series=[BASIC_HEALTH[0]], periods=["2024"], count=7),
             "7 values of basic health care in 2024 are provisional.",
             id="provisional-names-its-count",
         ),
         pytest.param(
-            CaveatFact(kind="provisional", series=[_BASIC_HEALTH[0]], periods=["2024"], count=1),
+            CaveatFact(kind="provisional", series=[BASIC_HEALTH[0]], periods=["2024"], count=1),
             "1 value of basic health care in 2024 is provisional.",
             id="one-value-reads-singular",
         ),
         pytest.param(
-            CaveatFact(kind="break_in_series", series=[_BASIC_HEALTH[0]], periods=["2015"]),
+            CaveatFact(kind="break_in_series", series=[BASIC_HEALTH[0]], periods=["2015"]),
             "A break in series of basic health care in 2015.",
             id="break-in-series",
         ),
@@ -390,43 +392,43 @@ _YEARS = [str(year) for year in range(2010, 2016)]
     ],
 )
 def test_caveat_reads_as_its_kinds_sentence(caveat: CaveatFact, text: str) -> None:
-    record = _quotient_record().model_copy(update={"caveats": [caveat]})
+    record = quotient_record().model_copy(update={"caveats": [caveat]})
 
-    (served,) = _describe_version(record)["caveats"]
+    (served,) = checked_version_description(record)["caveats"]
 
     assert served["text"] == text
 
 
 def test_coverage_gap_sentence_is_the_kit_vectors() -> None:
-    (served,) = _describe_version(_quotient_record())["caveats"]
+    (served,) = checked_version_description(quotient_record())["caveats"]
 
     assert served["text"] == _kit_caveat_text("description-computed-quotient")
 
 
 def test_reporters_summed_sentence_is_the_kit_vectors() -> None:
     caveat = CaveatFact(kind="reporters_summed", step="s3")
-    record = _quotient_record().model_copy(update={"caveats": [caveat]})
+    record = quotient_record().model_copy(update={"caveats": [caveat]})
     kit = _kit_vector("description-caveat-reporters-summed")["caveats"]
 
-    (served,) = _describe_version(record)["caveats"]
+    (served,) = checked_version_description(record)["caveats"]
 
     assert served == {"kind": "reporters_summed", "step": "s3", "text": kit[-1]["text"]}
 
 
 def test_reporters_combined_sentence_is_the_kit_vectors() -> None:
     """The frame-wide caveat names nothing and counts the reporting organisations."""
-    record = _quotient_record().model_copy(
+    record = quotient_record().model_copy(
         update={"caveats": [CaveatFact(kind="reporters_combined", count=2)]}
     )
     kit = _kit_vector("description-caveat-reporters-combined")["caveats"]
 
-    (served,) = _describe_version(record)["caveats"]
+    (served,) = checked_version_description(record)["caveats"]
 
     assert served == {"kind": "reporters_combined", "count": 2, "text": kit[-1]["text"]}
 
 
 def test_coverage_gap_reads_its_steps_single_reason() -> None:
-    (served,) = _describe_version(_growth_record())["caveats"]
+    (served,) = checked_version_description(growth_record())["caveats"]
 
     assert served["text"] == (
         "25 entities, among them South Sudan and Somalia, left out of the change with no value "
@@ -436,9 +438,9 @@ def test_coverage_gap_reads_its_steps_single_reason() -> None:
 
 def test_caveat_without_a_label_is_worded_by_its_dcid_with_a_gap() -> None:
     caveat = CaveatFact(kind="coverage_gap", entities=["country/SSD", "country/XYZ"])
-    record = _quotient_record().model_copy(update={"caveats": [caveat]})
+    record = quotient_record().model_copy(update={"caveats": [caveat]})
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert served["caveats"][0]["text"] == "South Sudan and country/XYZ have no data."
     assert "caveats.0.entities.1.label" in served["gaps"]
@@ -447,12 +449,12 @@ def test_caveat_without_a_label_is_worded_by_its_dcid_with_a_gap() -> None:
 def test_card_caveat_is_worded_over_the_series_it_draws() -> None:
     """A card keeps a caveat's drawn series and words only those."""
     caveat = CaveatFact(
-        kind="provisional", series=[_BASIC_HEALTH[0], _HEALTH_POLICY[0]], periods=["2024"]
+        kind="provisional", series=[BASIC_HEALTH[0], HEALTH_POLICY[0]], periods=["2024"]
     )
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS), caveats=[caveat])
-    selection = _selection(_drawn("s_basic_health", {"stat_var": _BASIC_HEALTH[0]}))
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS), caveats=[caveat])
+    selection = selection_facts(drawn_series("s_basic_health", {"stat_var": BASIC_HEALTH[0]}))
 
-    (served,) = _describe_card(record, selection)["caveats"]
+    (served,) = checked_card_description(record, selection)["caveats"]
 
     assert served["text"] == "Values of basic health care in 2024 are provisional."
 
@@ -478,14 +480,14 @@ _HELD_RECIPIENTS = ["country/FRA", "country/KEN", "country/NGA", "country/ETH"]
         ),
         pytest.param(
             CaveatFact(
-                kind="coverage_gap", series=[_BASIC_HEALTH[0]], entities=_GAP_PLACES, count=60
+                kind="coverage_gap", series=[BASIC_HEALTH[0]], entities=_GAP_PLACES, count=60
             ),
             ["country/ZWE"],
-            [(["country/ZWE"], [_BASIC_HEALTH[0]], None)],
+            [(["country/ZWE"], [BASIC_HEALTH[0]], None)],
             id="a-withholding-loses-its-version-wide-count",
         ),
         pytest.param(
-            CaveatFact(kind="coverage_gap", series=[_HEALTH_POLICY[0]], entities=_GAP_PLACES),
+            CaveatFact(kind="coverage_gap", series=[HEALTH_POLICY[0]], entities=_GAP_PLACES),
             ["country/ZWE"],
             [],
             id="a-gap-on-a-variable-the-card-does-not-draw-is-left-out",
@@ -498,14 +500,14 @@ _HELD_RECIPIENTS = ["country/FRA", "country/KEN", "country/NGA", "country/ETH"]
         ),
         pytest.param(
             CaveatFact(
-                kind="coverage_gap", series=[_BASIC_HEALTH[0]], entities=_GAP_PLACES, count=60
+                kind="coverage_gap", series=[BASIC_HEALTH[0]], entities=_GAP_PLACES, count=60
             ),
             _HELD_RECIPIENTS,
-            [(_GAP_PLACES, [_BASIC_HEALTH[0]], 60)],
+            [(_GAP_PLACES, [BASIC_HEALTH[0]], 60)],
             id="a-whole-gap-on-a-drawn-variable-keeps-its-series-and-count",
         ),
         pytest.param(
-            CaveatFact(kind="coverage_gap", series=[_HEALTH_POLICY[0]], entities=_GAP_PLACES),
+            CaveatFact(kind="coverage_gap", series=[HEALTH_POLICY[0]], entities=_GAP_PLACES),
             _HELD_RECIPIENTS,
             [],
             id="a-whole-gap-on-a-variable-the-card-does-not-draw-is-left-out",
@@ -520,20 +522,20 @@ def test_card_caveat_names_only_the_places_it_draws(
     """A version holding four recipients has a gap on Zimbabwe and Ecuador, which hold no
     data. A card that draws only some of the recipients keeps the places it draws. A card
     that draws all four keeps the gap's places and count whole."""
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
         caveats=[caveat],
-        series=_series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
+        series=series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
         schema_version=SCHEMA_VERSION,
     )
-    selection = _selection(
+    selection = selection_facts(
         *(
-            _drawn(f"s_{n}", {"stat_var": _BASIC_HEALTH[0], "recipient": recipient})
+            drawn_series(f"s_{n}", {"stat_var": BASIC_HEALTH[0], "recipient": recipient})
             for n, recipient in enumerate(recipients)
         )
     )
 
-    caveats = _describe_card(record, selection)["caveats"]
+    caveats = checked_card_description(record, selection)["caveats"]
 
     assert [
         (
@@ -561,17 +563,17 @@ def test_card_reporters_caveat_counts_the_publishers_it_draws(
     the reporting organisations of the rows it draws (`SelectionFacts.reporting_organisations`)
     and states the caveat with that count where it draws two or more, whichever recipients it
     draws. Drawn rows with no reporter column keep the version's count."""
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
         caveats=[CaveatFact(kind="reporters_combined", count=3)],
-        series=_series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
+        series=series(entities_by_role=[RoleCount(role="recipient", entities=4)]),
         schema_version=SCHEMA_VERSION,
     )
-    selection = _selection(
-        _drawn("s_0", {"stat_var": _BASIC_HEALTH[0], "recipient": "country/KEN"})
+    selection = selection_facts(
+        drawn_series("s_0", {"stat_var": BASIC_HEALTH[0], "recipient": "country/KEN"})
     ).model_copy(update={"reporting_organisations": reporters})
 
-    caveats = _describe_card(record, selection)["caveats"]
+    caveats = checked_card_description(record, selection)["caveats"]
 
     assert [item["count"] for item in caveats] == served
     assert all(item["text"] == reporters_combined_text(item["count"]) for item in caveats)
@@ -585,17 +587,17 @@ def test_source_pipeline_steps_serve_as_the_kit_vector_does() -> None:
         PipelineStep(title=step["params"]["title"], description=step["params"]["description"])
         for step in vector["steps"]
     ]
-    (source,) = _evidence().sources
-    evidence = _evidence(
+    (source,) = evidence_with().sources
+    evidence = evidence_with(
         sources=[
             source.model_copy(
                 update={"downloaded": datetime.date(2026, 9, 26), "pipeline_steps": pipeline}
             )
         ]
     )
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS), evidence=evidence)
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS), evidence=evidence)
 
-    served = _describe_version(record)
+    served = checked_version_description(record)
 
     assert served["steps"] == vector["steps"]
     assert served["gaps"] == vector["gaps"]
@@ -626,16 +628,16 @@ def test_an_unknown_series_count_serves_null_with_its_gap(kind: str) -> None:
     """A backfilled computed version whose frame no tier holds has no series count; the
     description serves `about.series` as `null` with its gap and nothing else changes."""
     record = (
-        _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
+        dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
         if kind == "dataset"
-        else _quotient_record()
+        else quotient_record()
     )
-    known = _describe_version(record)
+    known = checked_version_description(record)
     unknown = record.model_copy(
         update={"series": record.series.model_copy(update={"series": None})}
     )
 
-    served = _describe_version(unknown)
+    served = checked_version_description(unknown)
 
     assert served["about"]["series"] is None
     assert sorted(served.pop("gaps")) == sorted([*known.pop("gaps"), "about.series"])
@@ -646,8 +648,8 @@ def test_an_unknown_series_count_serves_null_with_its_gap(kind: str) -> None:
 def test_an_open_dimension_with_unknown_values_serves_a_null_count_with_its_gap() -> None:
     """A backfilled version whose series statistics are not held records its open role with
     unknown values; the description serves its count as `null` with a gap and no values."""
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
-    known = _describe_version(record)
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
+    known = checked_version_description(record)
     assert record.variables is not None and record.variables.dimensions is not None
     unread = record.variables.dimensions[0].model_copy(update={"values": None})
     unknown = record.model_copy(
@@ -658,7 +660,7 @@ def test_an_open_dimension_with_unknown_values_serves_a_null_count_with_its_gap(
         }
     )
 
-    served = _describe_version(unknown)
+    served = checked_version_description(unknown)
 
     assert served["about"]["varies"][0] == {
         "property": known["about"]["varies"][0]["property"],
@@ -671,10 +673,10 @@ def test_an_open_dimension_with_unknown_values_serves_a_null_count_with_its_gap(
 
 def _words_labelling(labels: dict[str, str]) -> Vocabulary:
     """Today's words, with `labels` read from the graph beside them."""
-    words = _words()
+    words = todays_words()
     return build_vocabulary(
-        index=_INDEX,
-        measure_index=_MEASURES,
+        index=INDEX,
+        measure_index=MEASURES,
         labels={**words.labels, **labels},
         sources=words.sources,
         graph_generation="gen-1",
@@ -686,9 +688,9 @@ def test_a_graph_label_longer_than_a_served_label_is_clipped() -> None:
     """A label read from today's graph is served at most 512 characters long, ending in "…",
     as the kit's schema bounds it."""
     caveat = CaveatFact(kind="coverage_gap", entities=["country/NGA"])
-    record = _quotient_record().model_copy(update={"caveats": [caveat]})
+    record = quotient_record().model_copy(update={"caveats": [caveat]})
 
-    served = _describe_version(record, _words_labelling({"country/NGA": "N" * 600}))
+    served = checked_version_description(record, _words_labelling({"country/NGA": "N" * 600}))
 
     (entity,) = served["caveats"][0]["entities"]
     assert entity["label"] == "N" * (TEXT_MAX_LENGTH - 1) + "…"
@@ -712,7 +714,7 @@ _COLLAPSE = Step(
 
 
 def _crediting(*refs: str) -> Evidence:
-    return _evidence(
+    return evidence_with(
         sources=[
             SourceEvidence(ref=ref, name=None, licence=None, downloaded=None, pipeline_steps=None)
             for ref in refs
@@ -724,13 +726,13 @@ def _crediting(*refs: str) -> Evidence:
     ("record", "text"),
     [
         pytest.param(
-            _dataset_record(variables=_variables(_WORKED_DIMENSIONS)),
+            dataset_record(variables=variable_facts(WORKED_DIMENSIONS)),
             "OECD Creditor Reporting System (CRS) (2026), via the Development Finance Observatory",
             id="one-source",
         ),
         pytest.param(
-            _dataset_record(
-                variables=_variables(_WORKED_DIMENSIONS),
+            dataset_record(
+                variables=variable_facts(WORKED_DIMENSIONS),
                 evidence=_crediting("provenance/OECDCreditorReportingSystem", _WDI),
             ),
             "OECD Creditor Reporting System (CRS) and World Development Indicators (2026), via"
@@ -738,24 +740,24 @@ def _crediting(*refs: str) -> Evidence:
             id="two-sources",
         ),
         pytest.param(
-            _dataset_record(variables=_variables(_WORKED_DIMENSIONS), steps=[_CONVERSION]),
+            dataset_record(variables=variable_facts(WORKED_DIMENSIONS), steps=[_CONVERSION]),
             "OECD Creditor Reporting System (CRS) (2026), processed by the Development Finance"
             " Observatory",
             id="converted",
         ),
         pytest.param(
-            _dataset_record(variables=_variables(_WORKED_DIMENSIONS), steps=[_COLLAPSE]),
+            dataset_record(variables=variable_facts(WORKED_DIMENSIONS), steps=[_COLLAPSE]),
             "OECD Creditor Reporting System (CRS) (2026), processed by the Development Finance"
             " Observatory",
             id="collapsed",
         ),
         pytest.param(
-            _dataset_record(variables=_variables(_WORKED_DIMENSIONS), evidence=_crediting()),
+            dataset_record(variables=variable_facts(WORKED_DIMENSIONS), evidence=_crediting()),
             "Development Finance Observatory (2026)",
             id="no-source",
         ),
         pytest.param(
-            _quotient_record(),
+            quotient_record(),
             "Gross ODA disbursements and Gross national income (2026), processed by the"
             " Development Finance Observatory",
             id="computed",
@@ -769,7 +771,9 @@ def test_a_citation_line_credits_the_publishers_then_the_dfo(
     names the DFO as the route: "via" where it passes their figures through, "processed by"
     where it converted, summed or computed them. A computed version given none of its inputs'
     records credits its inputs."""
-    served = _describe_version(record, _words_labelling({_WDI: "World Development Indicators"}))
+    served = checked_version_description(
+        record, _words_labelling({_WDI: "World Development Indicators"})
+    )
 
     assert served["cite"]["text"] == text
 
@@ -788,10 +792,12 @@ def test_a_citation_line_credits_the_publishers_then_the_dfo(
 def test_a_card_cites_its_own_steps(steps: list[Step], route: str) -> None:
     """A card over a version whose figures are as published cites the DFO as the route, and
     one whose change computes a difference cites it as having processed them."""
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
 
-    card = _describe_card(
-        record, _selection(_drawn("s_basic_health", {"stat_var": _BASIC_HEALTH[0]})), steps=steps
+    card = checked_card_description(
+        record,
+        selection_facts(drawn_series("s_basic_health", {"stat_var": BASIC_HEALTH[0]})),
+        steps=steps,
     )
 
     assert card["cite"]["text"] == (
@@ -811,21 +817,21 @@ def _input_record(version: VersionRef, *refs: str) -> DescriptionRecord:
         )
         for ref in refs
     ]
-    return _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS),
+    return dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
         id=version.id,
         content_version=version.content_version,
-        evidence=_evidence(sources=sources),
+        evidence=evidence_with(sources=sources),
     )
 
 
 def _words_with_wdi() -> Vocabulary:
     """Today's words, with World Development Indicators named and published by the World
     Bank."""
-    words = _words()
+    words = todays_words()
     return build_vocabulary(
-        index=_INDEX,
-        measure_index=_MEASURES,
+        index=INDEX,
+        measure_index=MEASURES,
         labels={**words.labels, _WDI: "World Development Indicators", _WORLD_BANK: "World Bank"},
         sources={
             **words.sources,
@@ -872,21 +878,21 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
     list each source its inputs credit once, with its publisher, licence, series and
     document, ahead of the inputs and their description links, and cite those sources."""
     inputs = [
-        _input_record(_ODA, "provenance/OECDCreditorReportingSystem"),
-        _input_record(_GNI, *gni_sources),
+        _input_record(ODA, "provenance/OECDCreditorReportingSystem"),
+        _input_record(GNI, *gni_sources),
     ]
-    record = _quotient_record()
+    record = quotient_record()
     if kind == "version":
-        served = _checked(describe_version(record, _words_with_wdi(), inputs=inputs))
+        served = checked(describe_version(record, _words_with_wdi(), inputs=inputs))
     else:
         drawn = [
-            _drawn(name, {"recipient": name}).model_copy(update={"source": None})
+            drawn_series(name, {"recipient": name}).model_copy(update={"source": None})
             for name in ("country/NGA", "country/SSD")
         ]
-        served = _checked(
+        served = checked(
             describe_card(
                 record,
-                _selection(*drawn),
+                selection_facts(*drawn),
                 _words_with_wdi(),
                 component_id="cmp_Ab3dE5gH7k",
                 revision=2,
@@ -901,10 +907,10 @@ def test_a_computed_version_credits_the_sources_of_its_inputs(
         assert source["licence"] == f"{source['ref']} licence"
         assert source["series"] == series
         assert source["documentation"] == f"/api/graph/documentation/{source['ref']}"
-    assert [oda["ref"], gni["ref"]] == [_ODA.id, _GNI.id]
-    assert gni["description"] == f"/api/datasets/{_GNI.id}/{_GNI.content_version}/description"
+    assert [oda["ref"], gni["ref"]] == [ODA.id, GNI.id]
+    assert gni["description"] == f"/api/datasets/{GNI.id}/{GNI.content_version}/description"
     assert served["cite"]["text"] == text
-    assert [item["id"] for item in served["cite"]["inputs"]] == [_ODA.id, _GNI.id]
+    assert [item["id"] for item in served["cite"]["inputs"]] == [ODA.id, GNI.id]
     assert not [gap for gap in served["gaps"] if gap.startswith("sources")]
 
 
@@ -915,7 +921,7 @@ def test_a_computed_versions_credits_past_the_schemas_bound_keep_the_most_drawn(
     oda_refs = [f"provenance/Oda{n:02d}" for n in range(32)]
     gni_refs = [f"provenance/Gni{n:02d}" for n in range(32)]
     drawn_most = gni_refs[-2:]
-    record = _quotient_record()
+    record = quotient_record()
     assert record.series.by_source_unit is not None
     record = record.model_copy(
         update={
@@ -929,12 +935,12 @@ def test_a_computed_versions_credits_past_the_schemas_bound_keep_the_most_drawn(
             )
         }
     )
-    inputs = [_input_record(_ODA, *oda_refs), _input_record(_GNI, *gni_refs)]
+    inputs = [_input_record(ODA, *oda_refs), _input_record(GNI, *gni_refs)]
 
-    words = _words()
+    words = todays_words()
     named = build_vocabulary(
-        index=_INDEX,
-        measure_index=_MEASURES,
+        index=INDEX,
+        measure_index=MEASURES,
         labels={
             **words.labels,
             _WORLD_BANK: "World Bank",
@@ -948,10 +954,10 @@ def test_a_computed_versions_credits_past_the_schemas_bound_keep_the_most_drawn(
         catalogue_build="ocb_20260927",
     )
 
-    served = _checked(describe_version(record, named, inputs=inputs))
+    served = checked(describe_version(record, named, inputs=inputs))
 
     *credited, oda, gni = served["sources"]
-    assert [oda["ref"], gni["ref"]] == [_ODA.id, _GNI.id]
+    assert [oda["ref"], gni["ref"]] == [ODA.id, GNI.id]
     refs = [source["ref"] for source in credited]
     assert len(refs) == 62
     assert set(drawn_most) <= set(refs)
@@ -969,8 +975,8 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
     """A join of ODA per GNI and ODA per person: a card drawing only ODA per GNI credits the
     sources of the ODA and GNI inputs, lists those two inputs, and leaves the population
     input and its source out of its sources and citation line."""
-    per_gni = _quotient_step().model_copy(update={"stat_var": "OdaPerGni"})
-    per_person = _quotient_step().model_copy(
+    per_gni = quotient_step().model_copy(update={"stat_var": "OdaPerGni"})
+    per_person = quotient_step().model_copy(
         update={
             "id": "s5",
             "inputs": {"denominator": "s4", "numerator": "s1"},
@@ -978,31 +984,31 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
         }
     )
     join = Step(id="s6", op="join", inputs={"left": "s3", "right": "s5"}, policy="join_inner")
-    record = _computed_record(
+    record = computed_record(
         steps=[
-            _retrieve("s1", _ODA),
-            _retrieve("s2", _GNI),
+            retrieve("s1", ODA),
+            retrieve("s2", GNI),
             per_gni,
-            _retrieve("s4", _POP),
+            retrieve("s4", _POP),
             per_person,
             join,
         ],
         caveats=[],
-        inputs=[_ODA, _GNI, _POP],
+        inputs=[ODA, GNI, _POP],
     )
     inputs = [
-        _input_record(_ODA, "provenance/OECDCreditorReportingSystem"),
-        _input_record(_GNI, _WDI),
+        _input_record(ODA, "provenance/OECDCreditorReportingSystem"),
+        _input_record(GNI, _WDI),
         _input_record(_POP, "provenance/UNPopulation"),
     ]
-    drawn = _drawn("s_nga", {"stat_var": "OdaPerGni", "recipient": "country/NGA"}).model_copy(
+    drawn = drawn_series("s_nga", {"stat_var": "OdaPerGni", "recipient": "country/NGA"}).model_copy(
         update={"source": None}
     )
 
-    served = _checked(
+    served = checked(
         describe_card(
             record,
-            _selection(drawn),
+            selection_facts(drawn),
             _words_with_wdi(),
             component_id="cmp_Ab3dE5gH7k",
             revision=2,
@@ -1013,8 +1019,8 @@ def test_a_card_credits_only_the_inputs_its_drawn_variable_was_computed_from() -
     assert [(source["ref"], source.get("series")) for source in served["sources"]] == [
         ("provenance/OECDCreditorReportingSystem", 1),
         (_WDI, 1),
-        (_ODA.id, None),
-        (_GNI.id, None),
+        (ODA.id, None),
+        (GNI.id, None),
     ]
     assert "UNPopulation" not in served["cite"]["text"]
 
@@ -1027,11 +1033,13 @@ def test_a_citation_line_past_its_bound_is_clipped() -> None:
         SourceEvidence(ref=ref, name=None, licence=None, downloaded=None, pipeline_steps=None)
         for ref in refs
     ]
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS), evidence=_evidence(sources=sources)
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS), evidence=evidence_with(sources=sources)
     )
 
-    served = _describe_version(record, _words_labelling({ref: ref[-1] * 600 for ref in refs}))
+    served = checked_version_description(
+        record, _words_labelling({ref: ref[-1] * 600 for ref in refs})
+    )
 
     text = served["cite"]["text"]
     assert len(text) == 2048
@@ -1051,11 +1059,12 @@ def test_a_source_card_names_its_sources_clipped_as_the_kit_vector_does() -> Non
         SourceEvidence(ref=ref, name=label, licence=None, downloaded=None, pipeline_steps=None)
         for ref, label in labels.items()
     ]
-    record = _dataset_record(
-        variables=_variables(_WORKED_DIMENSIONS), evidence=_evidence(title=None, sources=sources)
+    record = dataset_record(
+        variables=variable_facts(WORKED_DIMENSIONS),
+        evidence=evidence_with(title=None, sources=sources),
     )
 
-    served = _checked(
+    served = checked(
         describe_source_card(
             record,
             _words_labelling(labels),
@@ -1088,15 +1097,15 @@ def test_a_coverage_gap_naming_more_than_fifty_places_serves_fifty_and_counts_al
     and counts the 60. A card names only the place it draws, though the record lists it last,
     and carries no count, which counts across the whole version."""
     caveat = CaveatFact(kind="coverage_gap", entities=_GAP_PLACES)
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS), caveats=[caveat])
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS), caveats=[caveat])
 
     if path == "version":
-        (served,) = _describe_version(record)["caveats"]
+        (served,) = checked_version_description(record)["caveats"]
     else:
-        selection = _selection(
-            _drawn(_BASIC_HEALTH[0], {_SECTOR: _BASIC_HEALTH[0], "recipient": _GAP_PLACES[-1]})
+        selection = selection_facts(
+            drawn_series(BASIC_HEALTH[0], {SECTOR: BASIC_HEALTH[0], "recipient": _GAP_PLACES[-1]})
         )
-        (served,) = _describe_card(record, selection)["caveats"]
+        (served,) = checked_card_description(record, selection)["caveats"]
 
     assert [entity["ref"] for entity in served["entities"]] == named
     assert served.get("count") == count
@@ -1112,7 +1121,7 @@ _GROSS_LABEL = "Official development assistance (gross disbursements)"
 _LEAD_WORDS = {
     _ODA_GROSS: _GROSS_LABEL,
     _ODA_NET: "Official development assistance (net disbursements)",
-    _CRS: "OECD CRS",
+    CRS: "OECD CRS",
     _DAC1: "OECD DAC1",
     "Estimated": "estimated",
 }
@@ -1126,7 +1135,7 @@ def _reporting(
     partial: bool = False,
     unit: Unit | None = None,
     variable: str = _ODA_GROSS,
-    source: str = _CRS,
+    source: str = CRS,
     method: str | None = None,
 ):
     """A drawn series of `variable` to `recipient` whose latest reported value is `value` at
@@ -1136,7 +1145,7 @@ def _reporting(
         coordinates["recipient"] = recipient
     if method is not None:
         coordinates["measurementMethod"] = method
-    drawn = _drawn(
+    drawn = drawn_series(
         f"s_{variable}_{recipient}_{source}_{method}",
         coordinates,
         latest=ReportedValue(period=period, value=value, partial=partial),
@@ -1145,14 +1154,14 @@ def _reporting(
 
 
 def _unreported(recipient: str):
-    return _drawn(f"s_{recipient}", {"stat_var": _ODA_GROSS, "recipient": recipient})
+    return drawn_series(f"s_{recipient}", {"stat_var": _ODA_GROSS, "recipient": recipient})
 
 
 def _lead_card(*series: Any, words: dict[str, str] | None = None) -> dict[str, Any]:
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS))
-    return _describe_card(
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS))
+    return checked_card_description(
         record,
-        _selection(*series, entity_columns=["recipient"]),
+        selection_facts(*series, entity_columns=["recipient"]),
         _words_labelling(_LEAD_WORDS | (words or {})),
     )
 
@@ -1401,25 +1410,25 @@ _OPS_INPUT = VersionRef(
 
 def _input(version: VersionRef, variable: str | None) -> DescriptionRecord:
     """The held record of input `version`, which resolved to `variable` (`None` for several)."""
-    return _dataset_record(
-        variables=_variables([], variable=variable, fixed=[]),
+    return dataset_record(
+        variables=variable_facts([], variable=variable, fixed=[]),
         id=version.id,
         content_version=version.content_version,
     )
 
 
-_ODA_INPUT = _input(_ODA, _ODA_GROSS)
-_INPUTS = (_ODA_INPUT, _input(_GNI, "Amount_EconomicActivity_GrossNationalIncome"))
+_ODA_INPUT = _input(ODA, _ODA_GROSS)
+_INPUTS = (_ODA_INPUT, _input(GNI, "Amount_EconomicActivity_GrossNationalIncome"))
 _FAMILY_INPUT = (_input(_ODA_FAMILY, None),)
 _NAMED_FAMILY_INPUT = (
-    _dataset_record(
-        variables=_variables([], variable=None),
+    dataset_record(
+        variables=variable_facts([], variable=None),
         id=_ODA_FAMILY.id,
         content_version=_ODA_FAMILY.content_version,
     ),
 )
-_STALE_ODA_INPUT = _input(_ODA, _ODA_GROSS).model_copy(update={"content_version": f"cv_{'9' * 32}"})
-_HELD_OPS_INPUT = _computed_record(steps=[], caveats=[], inputs=[_ODA]).model_copy(
+_STALE_ODA_INPUT = _input(ODA, _ODA_GROSS).model_copy(update={"content_version": f"cv_{'9' * 32}"})
+_HELD_OPS_INPUT = computed_record(steps=[], caveats=[], inputs=[ODA]).model_copy(
     update={"id": _OPS_INPUT.id}
 )
 _PERCENT = SimpleUnit(ref="Percent")
@@ -1429,7 +1438,7 @@ _B = f"{_OF} Nigeria stood at US$1 million (current prices) in 2020."
 def _one_series(
     value: float = 1e6,
     *,
-    unit: Unit = _USD,
+    unit: Unit = USD,
     period: str = "2020",
     variable: str = _ODA_GROSS,
     name: str = "s_one",
@@ -1438,7 +1447,7 @@ def _one_series(
     """A drawn series of `variable` at `coordinates`, by default to Nigeria, reporting `value`
     in `unit` at `period`."""
     held = coordinates or {"recipient": _NGA}
-    drawn = _drawn(
+    drawn = drawn_series(
         name,
         {"stat_var": variable, **held},
         latest=ReportedValue(period=period, value=value, partial=False),
@@ -1462,12 +1471,12 @@ def _pair(op: str, first: str, second: str, unit: Unit = None) -> Step:
 
 def _over(*versions: VersionRef) -> list[Step]:
     """A retrieve `s1`, `s2`, ... of each of `versions`."""
-    return [_retrieve(f"s{n}", version) for n, version in enumerate(versions, start=1)]
+    return [retrieve(f"s{n}", version) for n, version in enumerate(versions, start=1)]
 
 
 def _retrieved(**update: Any) -> list[Step]:
     """A retrieve `s1` of ODA carrying `update`."""
-    return [_retrieve("s1", _ODA).model_copy(update=update)]
+    return [retrieve("s1", ODA).model_copy(update=update)]
 
 
 _REPORTERS_SUMMED_SCHEMA = 4
@@ -1483,16 +1492,16 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
 @pytest.mark.parametrize(
     ("steps", "inputs", "series", "lead"),
     [
-        pytest.param(_over(_ODA), (_ODA_INPUT,), [_one_series()], _B, id="a-retrieve"),
+        pytest.param(_over(ODA), (_ODA_INPUT,), [_one_series()], _B, id="a-retrieve"),
         pytest.param(
-            [*_over(_ODA), _on("filter", "s1", predicates=[_FROM_2010])],
+            [*_over(ODA), _on("filter", "s1", predicates=[_FROM_2010])],
             (_ODA_INPUT,),
             _TWO_RECIPIENTS,
             _B,
             id="a-filter-on-years-leaves-out-the-count-of-series-reporting",
         ),
         pytest.param(
-            [*_over(_ODA), _on("filter", "s1", predicates=[_REPORTER_IN])],
+            [*_over(ODA), _on("filter", "s1", predicates=[_REPORTER_IN])],
             (_ODA_INPUT,),
             _TWO_RECIPIENTS,
             _B,
@@ -1500,7 +1509,7 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
         ),
         pytest.param(
             [
-                *_over(_ODA),
+                *_over(ODA),
                 _on(
                     "filter",
                     "s1",
@@ -1522,42 +1531,42 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             id="a-filter-on-an-entity-roles-type-column-keeps-the-count",
         ),
         pytest.param(
-            [*_over(_ODA), _on("rank", "s1", per_period=True, limit=1)],
+            [*_over(ODA), _on("rank", "s1", per_period=True, limit=1)],
             (_ODA_INPUT,),
             [_one_series(80.0, unit=_PERCENT)],
             f"{_OF} Nigeria stood at 80% in 2020.",
             id="a-top-one-of-stored-percentages",
         ),
         pytest.param(
-            [*_over(_ODA), _on("rank", "s1", per_period=True, limit=5)],
+            [*_over(ODA), _on("rank", "s1", per_period=True, limit=5)],
             (_ODA_INPUT,),
             _TWO_RECIPIENTS,
             _B,
             id="a-top-five-leaves-out-the-count-of-series-reporting",
         ),
         pytest.param(
-            [*_over(_ODA), _on("filter", "s1", predicates={"column": "value"})],
+            [*_over(ODA), _on("filter", "s1", predicates={"column": "value"})],
             (_ODA_INPUT,),
             [_one_series()],
             None,
             id="a-filter-whose-predicates-are-not-a-list",
         ),
         pytest.param(
-            [*_over(_ODA), _on("rank", "s1", per_period=True, limit=True)],
+            [*_over(ODA), _on("rank", "s1", per_period=True, limit=True)],
             (_ODA_INPUT,),
             [_one_series()],
             None,
             id="a-rank-whose-limit-is-a-bool",
         ),
         pytest.param(
-            [*_over(_ODA), _on("filter", "s1", predicates=[_VALUE_ABOVE])],
+            [*_over(ODA), _on("filter", "s1", predicates=[_VALUE_ABOVE])],
             (_ODA_INPUT,),
             [_one_series(2e6), _one_series(name="s_two", recipient=_SSD)],
             None,
             id="highest-and-lowest-above-a-threshold-have-no-sentence",
         ),
         pytest.param(
-            [*_over(_ODA), _on("filter", "s1", predicates=[_RECIPIENT_IN])],
+            [*_over(ODA), _on("filter", "s1", predicates=[_RECIPIENT_IN])],
             (_ODA_INPUT,),
             [
                 _one_series(2e6, recipient=_NGA, financingProvider=_IDA),
@@ -1568,7 +1577,7 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             id="series-are-named-by-what-tells-them-apart",
         ),
         pytest.param(
-            _over(_ODA),
+            _over(ODA),
             (_ODA_INPUT,),
             [_one_series(recipient=_NGA, financingProvider=_IDA)],
             f"{_OF} Nigeria / {_IDA_NAME} stood at US$1 million (current prices) in 2020.",
@@ -1596,7 +1605,7 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             id="a-retrieved-version-with-no-measure-has-no-subject",
         ),
         pytest.param(
-            _over(_ODA),
+            _over(ODA),
             (_ODA_INPUT,),
             [
                 _one_series(variable=_ODA_HEALTH),
@@ -1605,9 +1614,9 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             None,
             id="series-of-two-variables-have-no-subject",
         ),
-        pytest.param(_over(_ODA), (), [_one_series()], None, id="an-input-not-held"),
+        pytest.param(_over(ODA), (), [_one_series()], None, id="an-input-not-held"),
         pytest.param(
-            _over(_ODA),
+            _over(ODA),
             (_STALE_ODA_INPUT,),
             [_one_series()],
             None,
@@ -1635,14 +1644,14 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             id="a-retrieve-of-overlapping-reporters",
         ),
         pytest.param(
-            [*_over(_ODA), _on("rank", "s1", per_period=True)],
+            [*_over(ODA), _on("rank", "s1", per_period=True)],
             (_ODA_INPUT,),
             [_one_series(3, unit=None)],
             None,
             id="rank-positions",
         ),
         pytest.param(
-            [*_over(_ODA), _on("rank", "s1", limit=1)],
+            [*_over(ODA), _on("rank", "s1", limit=1)],
             (_ODA_INPUT,),
             [_one_series()],
             None,
@@ -1650,8 +1659,8 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
         ),
         pytest.param(
             [
-                *_over(_ODA),
-                _on("aggregate", "s1", unit=_USD, aggregation="sum", group_by=["time_period"]),
+                *_over(ODA),
+                _on("aggregate", "s1", unit=USD, aggregation="sum", group_by=["time_period"]),
             ],
             (_ODA_INPUT,),
             [_one_series()],
@@ -1659,35 +1668,35 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             id="an-aggregate",
         ),
         pytest.param(
-            [*_over(_ODA), _on("rank", "s1", unit=_USD, aggregation="sum", limit=1)],
+            [*_over(ODA), _on("rank", "s1", unit=USD, aggregation="sum", limit=1)],
             (_ODA_INPUT,),
             [_one_series()],
             None,
             id="a-rank-with-an-aggregation",
         ),
         pytest.param(
-            [*_over(_ODA, _GNI), _pair("quotient", "s1", "s2", unit=_PER_USD)],
+            [*_over(ODA, GNI), _pair("quotient", "s1", "s2", unit=PER_USD)],
             _INPUTS,
-            [_one_series(0.042, unit=_PER_USD_CELL)],
+            [_one_series(0.042, unit=PER_USD_CELL)],
             None,
             id="a-quotient",
         ),
         pytest.param(
-            [*_over(_ODA, _GNI), _pair("share", "s1", "s2")],
+            [*_over(ODA, GNI), _pair("share", "s1", "s2")],
             _INPUTS,
             [_one_series(4.2, unit=_PERCENT)],
             None,
             id="a-share",
         ),
         pytest.param(
-            [*_over(_ODA), _on("growth", "s1", unit=_USD, change="absolute")],
+            [*_over(ODA), _on("growth", "s1", unit=USD, change="absolute")],
             (_ODA_INPUT,),
             [_one_series(period="2015/2020")],
             None,
             id="a-growth",
         ),
         pytest.param(
-            [*_over(_ODA, _GNI), _pair("sum", "s1", "s2", unit=_USD)],
+            [*_over(ODA, GNI), _pair("sum", "s1", "s2", unit=USD)],
             _INPUTS,
             [_one_series()],
             None,
@@ -1701,7 +1710,7 @@ _TWO_RECIPIENTS = [_one_series(), _one_series(period="2019", name="s_two", recip
             id="a-retrieve-of-ops",
         ),
         pytest.param(
-            [*_over(_ODA, _GNI), _on("filter", "s1", "s3", predicates=[_FROM_2010])],
+            [*_over(ODA, GNI), _on("filter", "s1", "s3", predicates=[_FROM_2010])],
             _INPUTS,
             [_one_series()],
             None,
@@ -1723,7 +1732,7 @@ def test_a_computed_card_leads_only_with_stored_values(
     sentence naming several. Any other chain leaves the lead a gap."""
     versions = [step.input for step in steps if isinstance(step.input, VersionRef)]
     record = DescriptionRecord.model_validate(
-        _computed_record(steps=[], caveats=[], inputs=versions).model_dump()
+        computed_record(steps=[], caveats=[], inputs=versions).model_dump()
         | {"schema_version": _REPORTERS_SUMMED_SCHEMA, "steps": steps}
     )
     columns = list(
@@ -1741,8 +1750,11 @@ def test_a_computed_card_leads_only_with_stored_values(
         _WB: "World Bank",
         _ODA_HEALTH: _HEALTH_LABEL,
     }
-    card = _describe_card(
-        record, _selection(*series, entity_columns=columns), _words_labelling(labels), inputs=inputs
+    card = checked_card_description(
+        record,
+        selection_facts(*series, entity_columns=columns),
+        _words_labelling(labels),
+        inputs=inputs,
     )
 
     assert "measure" not in card["about"]
@@ -1832,7 +1844,7 @@ _PER_PERSON = ComposedUnit(
         ),
         pytest.param(
             0.042,
-            _PER_USD,
+            PER_USD,
             "US$0.042 per US dollar",
             id="composed-over-a-currency-reads-its-singular-noun",
         ),
@@ -1871,7 +1883,7 @@ _PER_PERSON = ComposedUnit(
 def test_a_value_reads_in_words(value: float, unit: Unit, words: str | None) -> None:
     from dfo_data_tools.description.text.lead_text import value_words
 
-    assert value_words(value, unit, _words()) == words
+    assert value_words(value, unit, todays_words()) == words
 
 
 def test_a_value_per_person_reads_per_person() -> None:
@@ -1893,12 +1905,12 @@ def test_a_value_per_person_reads_per_person() -> None:
         )
 
     index = CodeIndex(
-        stamp=_INDEX.stamp,
+        stamp=INDEX.stamp,
         declarations=[],
         codes=[],
         statvars=[count("Count_Person", {}), count("Count_Person_Female", {"gender": "Female"})],
     )
-    words = replace(_words(), index=index)
+    words = replace(todays_words(), index=index)
 
     def per(stat_var: str, label: str) -> str | None:
         unit = ComposedUnit(
@@ -1931,11 +1943,11 @@ def test_a_version_s_description_over_the_gaps_cap_warns_once_per_process(
         )
         for n in (1, 2)
     ]
-    record = _dataset_record(variables=_variables(_WORKED_DIMENSIONS), steps=steps)
+    record = dataset_record(variables=variable_facts(WORKED_DIMENSIONS), steps=steps)
 
     with caplog.at_level("DEBUG", logger="dfo_data_tools.description.text.compose"):
         for _ in range(2):
-            describe_version(record, _words())
+            describe_version(record, todays_words())
 
     logged = [one for one in caplog.records if "description_gaps" in one.__dict__]
     assert [one.levelname for one in logged] == ["WARNING", "DEBUG"]

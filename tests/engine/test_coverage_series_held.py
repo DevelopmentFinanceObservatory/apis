@@ -20,12 +20,12 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 )
 from tests.data_tools.indexes.series_coverage.support import KEN
 from tests.data_tools.indexes.series_coverage.test_index import (
-    _CRS_PROVENANCE,
-    _WINDOW_FACET,
-    _WINDOW_SV,
-    _donor,
-    _donor_rows,
-    _election_index,
+    CRS_PROVENANCE,
+    WINDOW_FACET,
+    WINDOW_SV,
+    donor,
+    donor_rows,
+    election_index,
 )
 
 _NAMED = DateRequest(
@@ -50,17 +50,17 @@ def test_a_series_holding_only_its_partial_year_is_held_where_a_read_serves_it(
     window: TimeWindow | None, held: bool
 ) -> None:
     """One CRS donor's series into Kenya holds only 2025, which CRS marks partial."""
-    index = _election_index(
-        _donor_rows(_WINDOW_SV, {2025: 1}),
-        {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, unit="USD")},
+    index = election_index(
+        donor_rows(WINDOW_SV, {2025: 1}),
+        {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},
     )
-    crs = {_CRS_PROVENANCE: dev_provenance_nodes()[_CRS_PROVENANCE]}
+    crs = {CRS_PROVENANCE: dev_provenance_nodes()[CRS_PROVENANCE]}
 
     with bound_catalogue(documenting(crs)):
         found = series_held(
             index,
-            variables=[_WINDOW_SV],
-            bound={"origin": [_donor(0)], "destination": [KEN]},
+            variables=[WINDOW_SV],
+            bound={"origin": [donor(0)], "destination": [KEN]},
             window=window,
         )
 
@@ -83,17 +83,17 @@ def test_a_series_span_ends_before_the_partial_year_a_read_holds_back(
     window: TimeWindow | None, span: tuple[int, int]
 ) -> None:
     """One CRS donor's series into Kenya holds 2023 to 2025, and CRS marks 2025 partial."""
-    index = _election_index(
-        _donor_rows(_WINDOW_SV, {2023: 1, 2024: 1, 2025: 1}),
-        {_WINDOW_FACET: FacetMetadata(provenance_id=_CRS_PROVENANCE, unit="USD")},
+    index = election_index(
+        donor_rows(WINDOW_SV, {2023: 1, 2024: 1, 2025: 1}),
+        {WINDOW_FACET: FacetMetadata(provenance_id=CRS_PROVENANCE, unit="USD")},
     )
-    crs = {_CRS_PROVENANCE: dev_provenance_nodes()[_CRS_PROVENANCE]}
+    crs = {CRS_PROVENANCE: dev_provenance_nodes()[CRS_PROVENANCE]}
 
     with bound_catalogue(documenting(crs)):
         found = series_span(
             index,
-            variables=[_WINDOW_SV],
-            bound={"origin": [_donor(0)], "destination": [KEN]},
+            variables=[WINDOW_SV],
+            bound={"origin": [donor(0)], "destination": [KEN]},
             window=window,
         )
 

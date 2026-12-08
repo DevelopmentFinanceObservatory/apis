@@ -25,11 +25,11 @@ from search.models import (
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import materialise_double_from_obs
 from tests.engine._options_fixtures import (
-    _GDP_PLACE_CHILDREN,
-    _GDP_PLACE_NODES,
-    _gdp_sv_node,
+    GDP_PLACE_CHILDREN,
+    GDP_PLACE_NODES,
+    gdp_sv_node,
 )
-from tests.engine._options_fixtures import _standard_place_request as _gdp_place_request
+from tests.engine._options_fixtures import standard_place_request as _gdp_place_request
 from tests.fixtures import FakeGraph
 
 _STANDARD_GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
@@ -142,11 +142,11 @@ def _present_dcids(
     other_facets: dict[str, IdentityFacetBinding] | None = None,
 ):
     graph = FakeGraph(
-        nodes=_GDP_PLACE_NODES,
+        nodes=GDP_PLACE_NODES,
         obs=obs,
         detect={},
         resolve={},
-        children=_GDP_PLACE_CHILDREN,
+        children=GDP_PLACE_CHILDREN,
         enum_members={},
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
@@ -269,11 +269,11 @@ def test_deadline_is_threaded_into_the_request_form_unit_decision():
     """The request deadline reaches `variable_facets_batch` in the unit-conversion probe."""
     obs = {f"{_STANDARD_GDP_SV}|{_GTM}": [_obs_facet(unit="CurrencyUSD", facet_id="f_gtm")]}
     graph = FakeGraph(
-        nodes=_GDP_PLACE_NODES,
+        nodes=GDP_PLACE_NODES,
         obs=obs,
         detect={},
         resolve={},
-        children=_GDP_PLACE_CHILDREN,
+        children=GDP_PLACE_CHILDREN,
         enum_members={},
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)
@@ -347,7 +347,7 @@ _CURRENCY_ARCS_TWO_SV = {
 
 def _sv_b_node() -> dict:
     """Mirrors `_SV_B` in the search graph with its distinct `activitySource` value."""
-    node = copy.deepcopy(_gdp_sv_node())
+    node = copy.deepcopy(gdp_sv_node())
     node["arcs"]["activitySource"]["nodes"][0]["dcid"] = _SV_B_ACTIVITY_SOURCE
     node["arcs"]["activitySource"]["nodes"][0]["name"] = _SV_B_ACTIVITY_SOURCE
     return node
@@ -419,11 +419,11 @@ def test_request_form_unit_narrows_per_stat_var_not_pooled_across_stat_vars():
         ],
     }
     graph = FakeGraph(
-        nodes={**_GDP_PLACE_NODES, _SV_B: _sv_b_node()},
+        nodes={**GDP_PLACE_NODES, _SV_B: _sv_b_node()},
         obs=obs,
         detect={},
         resolve={},
-        children=_GDP_PLACE_CHILDREN,
+        children=GDP_PLACE_CHILDREN,
         enum_members={},
     )
     materialise_graph, materialise_sdmx = materialise_double_from_obs(obs)

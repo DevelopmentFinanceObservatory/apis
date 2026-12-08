@@ -97,23 +97,23 @@ from search.models import (
 )
 from tests.data_tools.indexes.code_index.family_grid import grid_identities
 from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
-    _PLAIN,
-    _TABLES,
-    _dataset,
-    _index,
-    _not_declared,
-    _row,
+    PLAIN,
+    TABLES,
+    code_index_of,
+    dataset,
+    not_declared,
+    statvar_row,
 )
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLES
+from tests.engine.test_candidates_measure_alternatives import ROLES
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _family_graph,
-    _sibling_sdmx,
+    KEN,
+    family_graph,
+    sibling_sdmx,
 )
 from tests.fixtures import FakeGraph
 
@@ -129,7 +129,7 @@ _RESUBMITS = 24
 # The resubmit sample of identities that leave unbound an invariant their canonical form binds.
 _RELEASING_RESUBMITS = 10
 _RESUBMIT_FAMILY_CAP = 300
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+_ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 # The refusals of an index-resolved identity that leave no family: no matching row, a named
 # dataset that publishes none, and several datasets with no default.
@@ -172,7 +172,7 @@ def _mint_arcs(row: StatVarRow) -> dict[str, tuple[str, ...]]:
         "populationType": (row.population_type,),
         "measuredProperty": (row.measured_property,),
         "statType": (row.stat_type,),
-        "observationProperties": tuple(_ROLES),
+        "observationProperties": tuple(ROLES),
         "constraintProperties": tuple(row.constraint_properties),
         **{prop: (value,) for prop, value in row.constraint_properties.items()},
     }
@@ -571,11 +571,11 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
     canonical = canonicalise_identity(identity)
     family, dataset = _mint(canonical.model_dump(mode="json", exclude_none=True))
     rows = [row for row in drawn.rows if row.dcid in family]
-    graph = _family_graph(rows)
+    graph = family_graph(rows)
     # The family's facet carries its dataset's provenance, as the coverage build records it.
     coverage_index = patch_coverage(
         monkeypatch,
-        [(row.dcid, "f1", "country/USA", _KEN, [2020]) for row in rows],
+        [(row.dcid, "f1", "country/USA", KEN, [2020]) for row in rows],
         role_names={row.dcid: _ROLE_NAMES for row in rows},
         facet_metadata={"f1": FacetMetadata(provenance_id=dataset)},
     )
@@ -589,7 +589,7 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
                 identity=identity,
             ),
             graph=graph,
-            sdmx=_sibling_sdmx(min(family)),
+            sdmx=sibling_sdmx(min(family)),
             coverage=FakeCoverageService(coverage_index).snapshot(),
             options=walk_options(
                 graph,
@@ -624,7 +624,7 @@ def _resubmit_disagreements(drawn: _Drawn, monkeypatch, kinds: dict[str, int]):
         if not served <= returned_family:
             found.append(f"resubmit: {len(served - returned_family)} members outside the mint's")
         where = next(slot for slot in spec.resolved.slots if slot.key.axis == "where")
-        if not isinstance(where.binding, BindingValue) or where.binding.value.ref.ref != _KEN:
+        if not isinstance(where.binding, BindingValue) or where.binding.value.ref.ref != KEN:
             found.append(f"resubmit: the where slot binds {where.binding!r}")
         if named_dataset(get_index(), returned.get("facets", {})) != named_dataset(
             get_index(), drawn.identity.get("facets", {})
@@ -1114,13 +1114,13 @@ def _overlapping_sparse_index() -> CodeIndex:
     """Two datasets that each publish a `sector` row and a row carrying one more property
     of its own: two families neither of whose properties hold the other's, so the keys
     `{sector}` cover a row of each and select neither."""
-    return _index(
-        _row("plain_health", {"sector": "Health"}, _PLAIN),
-        _row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, _PLAIN),
-        _row("tables_health", {"sector": "Health"}, _TABLES),
-        _row("tables_health_gross", {"sector": "Health", "basis": "Gross"}, _TABLES),
-        datasets=(_dataset(_PLAIN, rank=0), _dataset(_TABLES, rank=1)),
-        declarations=tuple(_not_declared(prop) for prop in ("sector", "channel", "basis")),
+    return code_index_of(
+        statvar_row("plain_health", {"sector": "Health"}, PLAIN),
+        statvar_row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, PLAIN),
+        statvar_row("tables_health", {"sector": "Health"}, TABLES),
+        statvar_row("tables_health_gross", {"sector": "Health", "basis": "Gross"}, TABLES),
+        datasets=(dataset(PLAIN, rank=0), dataset(TABLES, rank=1)),
+        declarations=tuple(not_declared(prop) for prop in ("sector", "channel", "basis")),
     )
 
 

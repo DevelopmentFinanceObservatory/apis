@@ -22,7 +22,7 @@ from search.engine.retrieval.retrieve import Materialised
 from search.models import CoverageBare, ResubmitIdentityPayload
 from search.models.grammar import TimeWindow
 from tests.engine._fake_coverage import empty_coverage_snapshot
-from tests.engine.test_currency_unmapped_omitted_gate import _fresh_state
+from tests.engine.test_currency_unmapped_omitted_gate import fresh_state
 
 _HELD = frozenset({"partial"})
 _OPTED_IN = DateRequest(
@@ -45,7 +45,7 @@ def _answer(date_request: DateRequest, plan: ReadPlan | None = None) -> Filtered
 
 
 def test_a_fresh_request_states_the_converted_answers_request() -> None:
-    state = _fresh_state()
+    state = fresh_state()
     state.date_request = _OPTED_IN
 
     phase_answer._install_filtered_answer(state, _mat(), _answer(_SETTLED))
@@ -84,7 +84,7 @@ def test_a_resubmit_states_the_converted_answers_request(monkeypatch: pytest.Mon
 def test_each_candidate_states_its_converted_answers_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    state = _fresh_state()
+    state = fresh_state()
     state.date_request = _OPTED_IN
     state.bound_unit_outcome = cast(Any, object())
     monkeypatch.setattr(

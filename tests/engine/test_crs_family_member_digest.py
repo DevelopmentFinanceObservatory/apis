@@ -37,11 +37,11 @@ _MEAS_QUAL = "Nominal"
 # The two real dcids test_candidates_member_count_ordering.py's own shape 1
 # uses: real members of the fixture CRS index, sharing every
 # constraint property but crsTypeOfFlow (30 vs 10).
-_RECALLED_SV = (
+RECALLED_SV = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow30_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
 )
-_EXTRA_SV = (
+EXTRA_SV = (
     "Amount_FinancialObligation_Commitment_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode12110_Nominal"
 )
@@ -69,8 +69,8 @@ def _real_row(dcid: str):
 
 def test_fixture_matches_the_real_index():
     """The fixture index members share four bound axes and differ on crsTypeOfFlow."""
-    recalled_row = _real_row(_RECALLED_SV)
-    extra_row = _real_row(_EXTRA_SV)
+    recalled_row = _real_row(RECALLED_SV)
+    extra_row = _real_row(EXTRA_SV)
     target = (_POP_TYPE, _MEAS_PROP, _STAT_TYPE, _MEAS_QUAL, None)
     for row in (recalled_row, extra_row):
         five_tuple = (
@@ -120,7 +120,7 @@ def _bound_value_nodes() -> dict[str, dict]:
     """One node per bound value dcid: build_slot falls back to unbound when a
     bound value dcid doesn't resolve, so each of the four bound values below
     needs its own graph node to ground as a "value" binding."""
-    recalled_row = _real_row(_RECALLED_SV)
+    recalled_row = _real_row(RECALLED_SV)
     return {
         recalled_row.constraint_properties[prop]: {
             "label": recalled_row.constraint_properties[prop]
@@ -132,31 +132,31 @@ def _bound_value_nodes() -> dict[str, dict]:
 def _nodes() -> dict:
     return {
         _KEN_DCID: {"label": "Kenya", "type": "Country"},
-        _RECALLED_SV: {
+        RECALLED_SV: {
             "label": "test recalled member",
             "type": "StatisticalVariable",
-            "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
+            "arcs": _sv_arcs_from_real_row(RECALLED_SV),
         },
-        _EXTRA_SV: {
+        EXTRA_SV: {
             "label": "test index-only sibling",
             "type": "StatisticalVariable",
-            "arcs": _sv_arcs_from_real_row(_EXTRA_SV),
+            "arcs": _sv_arcs_from_real_row(EXTRA_SV),
         },
         **_bound_value_nodes(),
     }
 
 
-_DETECT = {_QUERY: {"svs": [_RECALLED_SV], "cosine_scores": [0.9]}}
+_DETECT = {_QUERY: {"svs": [RECALLED_SV], "cosine_scores": [0.9]}}
 
 # Only _EXTRA_SV carries an observation at Kenya (as recipient), so the
 # role-bearing resolve elects it -- the admitted population (both dcids)
 # does not depend on which one this probe confirms.
-_OBS = {_EXTRA_SV: {((_ROLE_RECIPIENT, _KEN_DCID),): [_facet()]}}
+_OBS = {EXTRA_SV: {((_ROLE_RECIPIENT, _KEN_DCID),): [_facet()]}}
 
 
 def _both_flows() -> list[str]:
     return sorted(
-        _real_row(dcid).constraint_properties[_PROP_FLOW] for dcid in (_RECALLED_SV, _EXTRA_SV)
+        _real_row(dcid).constraint_properties[_PROP_FLOW] for dcid in (RECALLED_SV, EXTRA_SV)
     )
 
 
@@ -167,7 +167,7 @@ class _BindAllFourSharedAxesLLM:
         if schema is QuantityOutput:
             return NO_QUANTITY
         assert schema.__name__ == "_UniversalBindOutput"
-        recalled_row = _real_row(_RECALLED_SV)
+        recalled_row = _real_row(RECALLED_SV)
         return elected_reply(
             0,
             bindings=[
@@ -188,13 +188,13 @@ class _BindAllFourSharedAxesLLM:
         ), None
 
 
-def _run(monkeypatch, llm=None):
+def run(monkeypatch, llm=None):
     # Only `_EXTRA_SV` has coverage, so it wins observation confirmation.
     # Member admission still includes both dcids.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2020])],
-        role_names={_EXTRA_SV: RoleNames(donor="financingProvider", recipient=_ROLE_RECIPIENT)},
+        [(EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2020])],
+        role_names={EXTRA_SV: RoleNames(donor="financingProvider", recipient=_ROLE_RECIPIENT)},
     )
     graph = FakeGraph(nodes=_nodes(), detect=_DETECT, resolve={"Kenya": _KEN_DCID}, obs={})
     return asyncio.run(
@@ -223,8 +223,8 @@ def _independent_digest_via_enumerate_members() -> str:
     (read off the fixture index, mirroring _sv_arcs_from_real_row above),
     queried with the identical FiveTuple, the identical four "value"
     slot bindings and the set of both flows on crsTypeOfFlow."""
-    recalled_row = _real_row(_RECALLED_SV)
-    extra_row = _real_row(_EXTRA_SV)
+    recalled_row = _real_row(RECALLED_SV)
+    extra_row = _real_row(EXTRA_SV)
     arcs = {
         dcid: {
             "typeOf": ("StatisticalVariable",),
@@ -237,7 +237,7 @@ def _independent_digest_via_enumerate_members() -> str:
             "observationProperties": row.observation_properties,
             **{p: (v,) for p, v in row.constraint_properties.items()},
         }
-        for dcid, row in ((_RECALLED_SV, recalled_row), (_EXTRA_SV, extra_row))
+        for dcid, row in ((RECALLED_SV, recalled_row), (EXTRA_SV, extra_row))
     }
     reader = FakeMemberArcReader(arcs=arcs)
     five_tuple = FiveTuple(
@@ -252,13 +252,13 @@ def _independent_digest_via_enumerate_members() -> str:
     group = enumerate_members(five_tuple=five_tuple, slots=slots, graph=reader)
 
     member_dcids = [member.stat_var for member in group.members]
-    assert sorted(member_dcids) == sorted([_RECALLED_SV, _EXTRA_SV])
+    assert sorted(member_dcids) == sorted([RECALLED_SV, EXTRA_SV])
     canonical = rfc8785.dumps(sorted(member_dcids))
     return hashlib.sha256(canonical).hexdigest()
 
 
 def test_search_member_digest_agrees_with_enumerate_members_for_a_crs_family(monkeypatch):
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     assert result.status == "definite"
     spec = result.specs[0]
     shape = spec.resolved.shape
@@ -277,10 +277,10 @@ def test_stat_vars_lists_the_confirmed_subset_while_the_digest_names_the_whole_b
     `trace.family_member_digest` states is `resolved.shape`'s, which `member_digest`
     hashes, members without observations included (C75, C75a).
     """
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     resolved = result.specs[0].resolved
 
-    assert [item.ref.ref for item in resolved.members] == [_EXTRA_SV]
+    assert [item.ref.ref for item in resolved.members] == [EXTRA_SV]
     assert resolved.stat_vars.member_count == 1
 
     assert resolved.shape.member_count == 2
@@ -309,9 +309,9 @@ def test_a_source_draft_the_model_writes_leaves_the_family_unchanged(monkeypatch
     """The imputed dataset publishes no member of this family, so electing by the model's
     source draft would resolve nothing. The draft is dropped, and the spec and its family
     are those of the resolve without it."""
-    plain = _run(monkeypatch).specs[0]
+    plain = run(monkeypatch).specs[0]
 
-    result = _run(monkeypatch, llm=_AlsoNamesASourceLLM())
+    result = run(monkeypatch, llm=_AlsoNamesASourceLLM())
 
     assert result.status == "definite"
     spec = result.specs[0]

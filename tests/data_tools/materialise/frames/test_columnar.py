@@ -300,7 +300,7 @@ def test_latest_rows_keeps_every_row_tied_at_the_latest_period():
     rows = (earlier, tied_a, tied_b)
 
     result = columnar.latest_rows(_table(rows))
-    oracle = _row_oracle._latest_rows(rows)
+    oracle = _row_oracle.latest_rows(rows)
 
     assert result.equals(_table(oracle))
     assert result.num_rows == 2
@@ -356,7 +356,7 @@ def test_latest_rows_all_unparseable_input_is_empty():
     )
 
     result = columnar.latest_rows(_table(rows))
-    oracle = _row_oracle._latest_rows(rows)
+    oracle = _row_oracle.latest_rows(rows)
 
     assert oracle == ()
     assert result.num_rows == 0
@@ -696,13 +696,13 @@ def test_differential_against_reference_implementations():
 
         # latest_rows
         latest_table = columnar.latest_rows(table)
-        latest_oracle = _row_oracle._latest_rows(rows)
+        latest_oracle = _row_oracle.latest_rows(rows)
         assert latest_table.equals(_table(latest_oracle))
 
         # latest_rows and elected_rows, for a StatVar that elected a year
         year = rng.choice((2014, 2015, 2016, 2017))
         beside = columnar.latest_rows(table, year=year)
-        elected_oracle = _row_oracle._latest_rows(rows, year=year)
+        elected_oracle = _row_oracle.latest_rows(rows, year=year)
         assert columnar.elected_rows(beside, year=year).equals(_table(elected_oracle))
         assert columnar.elected_rows(beside, year=None).equals(beside)
         assert {*latest_table["TIME_PERIOD"].to_pylist()} <= {*beside["TIME_PERIOD"].to_pylist()}

@@ -23,20 +23,20 @@ from dfo_data_tools.materialise.run.group_generation import (
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _BARE_C,
-    _BOUND_FACETS,
-    _CSV_HEADER,
-    _ENTITY,
-    _OTHER_ENTITY,
-    _ROLE,
-    _SHARED_FACET,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _STAT_VAR_C,
-    _csv_row,
-    _request,
+    BARE_A,
+    BARE_B,
+    BARE_C,
+    BOUND_FACETS,
+    CSV_HEADER,
+    ENTITY,
+    OTHER_ENTITY,
+    ROLE,
+    SHARED_FACET,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    STAT_VAR_C,
+    csv_row,
+    group_request,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
@@ -71,14 +71,14 @@ def test_member_concurrency_dispatches_every_group_member_at_once_barrier_proof(
     """
     entities = ("country/MEMBER_A", "country/MEMBER_B", "country/MEMBER_C")
     members = (
-        (_BARE_A, _STAT_VAR_A, entities[0]),
-        (_BARE_B, _STAT_VAR_B, entities[1]),
-        (_BARE_C, _STAT_VAR_C, entities[2]),
+        (BARE_A, STAT_VAR_A, entities[0]),
+        (BARE_B, STAT_VAR_B, entities[1]),
+        (BARE_C, STAT_VAR_C, entities[2]),
     )
     barrier = threading.Barrier(len(members))
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=stat_var,
             year="2015",
             value="100",
@@ -104,13 +104,13 @@ def test_member_concurrency_dispatches_every_group_member_at_once_barrier_proof(
         base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
     )
     graph = FakeGraphReader(
-        facets={(bare, entity): [_SHARED_FACET] for bare, _stat_var, entity in members}
+        facets={(bare, entity): [SHARED_FACET] for bare, _stat_var, entity in members}
     )
     coverage = _coverage_for([(bare, "facet1", entity) for bare, _stat_var, entity in members])
 
     result = materialise_group(
         [
-            _request(stat_var=stat_var, facet_bindings=_BOUND_FACETS, entity=entity)
+            group_request(stat_var=stat_var, facet_bindings=BOUND_FACETS, entity=entity)
             for _bare, stat_var, entity in members
         ],
         sdmx=sdmx,
@@ -123,9 +123,9 @@ def test_member_concurrency_dispatches_every_group_member_at_once_barrier_proof(
     )
 
     assert result.trace.resolved_stat_vars == (
-        {"ref": _STAT_VAR_A, "roles": [_ROLE], "observation_count": 1},
-        {"ref": _STAT_VAR_B, "roles": [_ROLE], "observation_count": 1},
-        {"ref": _STAT_VAR_C, "roles": [_ROLE], "observation_count": 1},
+        {"ref": STAT_VAR_A, "roles": [ROLE], "observation_count": 1},
+        {"ref": STAT_VAR_B, "roles": [ROLE], "observation_count": 1},
+        {"ref": STAT_VAR_C, "roles": [ROLE], "observation_count": 1},
     )
 
 
@@ -143,8 +143,8 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
     b_answered = threading.Event()
     transport_requests: list[httpx.Request] = []
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=stat_var,
             year="2015",
             value="100",
@@ -153,14 +153,14 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
             provenance="PROV1",
             facet_id="facet1",
         )
-        for bare, stat_var in ((_BARE_A, _STAT_VAR_A), (_BARE_B, _STAT_VAR_B))
+        for bare, stat_var in ((BARE_A, STAT_VAR_A), (BARE_B, STAT_VAR_B))
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
         transport_requests.append(request)
         bare_stat_var = str(request.url.params.get("c[variableMeasured]"))
         if _is_data_fetch(request):
-            if bare_stat_var == _BARE_B:
+            if bare_stat_var == BARE_B:
                 pass  # answers immediately, below
             else:
                 assert b_answered.wait(timeout=5.0), (
@@ -171,7 +171,7 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
             text=bodies[bare_stat_var],
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
-        if _is_data_fetch(request) and bare_stat_var == _BARE_B:
+        if _is_data_fetch(request) and bare_stat_var == BARE_B:
             b_answered.set()
         return response
 
@@ -179,17 +179,19 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
         base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
     )
     graph = FakeGraphReader(
-        facets={(_BARE_A, _ENTITY): [_SHARED_FACET], (_BARE_B, _OTHER_ENTITY): [_SHARED_FACET]}
+        facets={(BARE_A, ENTITY): [SHARED_FACET], (BARE_B, OTHER_ENTITY): [SHARED_FACET]}
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _OTHER_ENTITY)])
-    declared_roles = (_ROLE, "a_role_the_response_never_reports")
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", OTHER_ENTITY)])
+    declared_roles = (ROLE, "a_role_the_response_never_reports")
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=_BOUND_FACETS, declared_roles=declared_roles),
-        _request(
-            stat_var=_STAT_VAR_B,
-            facet_bindings=_BOUND_FACETS,
+        group_request(
+            stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS, declared_roles=declared_roles
+        ),
+        group_request(
+            stat_var=STAT_VAR_B,
+            facet_bindings=BOUND_FACETS,
             declared_roles=declared_roles,
-            entity=_OTHER_ENTITY,
+            entity=OTHER_ENTITY,
         ),
     ]
 
@@ -205,8 +207,8 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
             coverage=coverage,
         )
 
-    assert _BARE_A in str(excinfo.value)
-    assert _BARE_B not in str(excinfo.value)
+    assert BARE_A in str(excinfo.value)
+    assert BARE_B not in str(excinfo.value)
     fetch_requests_by_member = [
         str(r.url.params.get("c[variableMeasured]"))
         for r in transport_requests
@@ -215,7 +217,7 @@ def test_group_dcid_order_first_member_error_wins_over_a_wall_clock_faster_sibli
     # Both members' own fetches were issued: B's despite losing the race to
     # surface its own error, A's despite blocking on B first. The pool
     # shutdown let both complete.
-    assert sorted(fetch_requests_by_member) == [_BARE_A, _BARE_B]
+    assert sorted(fetch_requests_by_member) == [BARE_A, BARE_B]
 
 
 # ---------------------------------------------------------------------------
@@ -230,9 +232,9 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
     """
     ceiling = 5
     n_rows = 20
-    body_a = _CSV_HEADER + "".join(
-        _csv_row(
-            stat_var=_STAT_VAR_A,
+    body_a = CSV_HEADER + "".join(
+        csv_row(
+            stat_var=STAT_VAR_A,
             year=str(2000 + i),
             value="1000",
             unit="UNIT1",
@@ -242,8 +244,8 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
         )
         for i in range(n_rows)
     )
-    body_b = _CSV_HEADER + _csv_row(
-        stat_var=_STAT_VAR_B,
+    body_b = CSV_HEADER + csv_row(
+        stat_var=STAT_VAR_B,
         year="2015",
         value="10",
         unit="UNIT1",
@@ -251,7 +253,7 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
         provenance="PROV1",
         facet_id="facet1",
     )
-    bodies = {_BARE_A: body_a, _BARE_B: body_b}
+    bodies = {BARE_A: body_a, BARE_B: body_b}
     transport_requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -267,12 +269,12 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
         base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
     )
     graph = FakeGraphReader(
-        facets={(_BARE_A, _ENTITY): [_SHARED_FACET], (_BARE_B, _OTHER_ENTITY): [_SHARED_FACET]}
+        facets={(BARE_A, ENTITY): [SHARED_FACET], (BARE_B, OTHER_ENTITY): [SHARED_FACET]}
     )
-    coverage = _coverage_for([(_BARE_A, "facet1", _ENTITY), (_BARE_B, "facet1", _OTHER_ENTITY)])
+    coverage = _coverage_for([(BARE_A, "facet1", ENTITY), (BARE_B, "facet1", OTHER_ENTITY)])
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=_BOUND_FACETS),
-        _request(stat_var=_STAT_VAR_B, facet_bindings=_BOUND_FACETS, entity=_OTHER_ENTITY),
+        group_request(stat_var=STAT_VAR_A, facet_bindings=BOUND_FACETS),
+        group_request(stat_var=STAT_VAR_B, facet_bindings=BOUND_FACETS, entity=OTHER_ENTITY),
     ]
 
     with pytest.raises(OverCeilingError) as excinfo:
@@ -288,8 +290,8 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
             coverage=coverage,
         )
 
-    assert _STAT_VAR_A in str(excinfo.value)
-    assert _STAT_VAR_B not in str(excinfo.value)
+    assert STAT_VAR_A in str(excinfo.value)
+    assert STAT_VAR_B not in str(excinfo.value)
     assert len(transport_requests) == 1
     fetch_requests_by_member = [
         str(r.url.params.get("c[variableMeasured]"))
@@ -298,7 +300,7 @@ def test_group_member_concurrency_one_reproduces_serial_behaviour_exactly():
     ]
     # Member B's own fetch is skipped entirely under member_concurrency=1:
     # only A's aborted fetch reaches the transport.
-    assert fetch_requests_by_member == [_BARE_A]
+    assert fetch_requests_by_member == [BARE_A]
 
 
 # ---------------------------------------------------------------------------
@@ -315,8 +317,8 @@ def test_a_slow_chunk_leaves_every_other_worker_fetching_and_the_rows_in_dcid_or
     slow_bare = members[0][0]
     workers = 4
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=bare,
             year="2015",
             value=str(index + 1),
@@ -367,12 +369,10 @@ def test_a_slow_chunk_leaves_every_other_worker_fetching_and_the_rows_in_dcid_or
         sdmx = SdmxClient(
             base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
         )
-        graph = FakeGraphReader(
-            facets={(bare, entity): [_SHARED_FACET] for bare, entity in members}
-        )
+        graph = FakeGraphReader(facets={(bare, entity): [SHARED_FACET] for bare, entity in members})
         return materialise_group(
             [
-                _request(stat_var=f"dcid:{bare}", facet_bindings=_BOUND_FACETS, entity=entity)
+                group_request(stat_var=f"dcid:{bare}", facet_bindings=BOUND_FACETS, entity=entity)
                 for bare, entity in members
             ],
             sdmx=sdmx,
@@ -412,8 +412,8 @@ def test_a_stalled_first_chunk_lets_dispatch_run_at_most_the_look_ahead():
     workers = 2
     look_ahead = DISPATCH_LOOK_AHEAD_POOLS * workers
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=bare,
             year="2015",
             value=str(index + 1),
@@ -454,12 +454,10 @@ def test_a_stalled_first_chunk_lets_dispatch_run_at_most_the_look_ahead():
         sdmx = SdmxClient(
             base_url="https://datacommons.one.org/core/api", transport=httpx.MockTransport(handler)
         )
-        graph = FakeGraphReader(
-            facets={(bare, entity): [_SHARED_FACET] for bare, entity in members}
-        )
+        graph = FakeGraphReader(facets={(bare, entity): [SHARED_FACET] for bare, entity in members})
         return materialise_group(
             [
-                _request(stat_var=f"dcid:{bare}", facet_bindings=_BOUND_FACETS, entity=entity)
+                group_request(stat_var=f"dcid:{bare}", facet_bindings=BOUND_FACETS, entity=entity)
                 for bare, entity in members
             ],
             sdmx=sdmx,
@@ -562,8 +560,8 @@ def _read_group_of(count: int, *, workers: int):
     """Reads `count` single-member chunks through `materialise_group` on `workers` workers."""
     members = [(f"Stat_{index:02d}", f"country/M{index:02d}") for index in range(count)]
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=bare,
             year="2015",
             value=str(index + 1),
@@ -582,10 +580,10 @@ def _read_group_of(count: int, *, workers: int):
             headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
         )
 
-    graph = FakeGraphReader(facets={(bare, entity): [_SHARED_FACET] for bare, entity in members})
+    graph = FakeGraphReader(facets={(bare, entity): [SHARED_FACET] for bare, entity in members})
     return materialise_group(
         [
-            _request(stat_var=f"dcid:{bare}", facet_bindings=_BOUND_FACETS, entity=entity)
+            group_request(stat_var=f"dcid:{bare}", facet_bindings=BOUND_FACETS, entity=entity)
             for bare, entity in members
         ],
         sdmx=SdmxClient(

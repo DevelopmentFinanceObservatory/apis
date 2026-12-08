@@ -42,7 +42,7 @@ from tests.engine._harness import (
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
-_SV_DCID = "TESTFIXTURE/RoleScopePipelineE2E/Flow"
+SV_DCID = "TESTFIXTURE/RoleScopePipelineE2E/Flow"
 _ORIGIN_ONLY_SV_DCID = "TESTFIXTURE/RoleScopePipelineE2E/OriginOnlyFlow"
 _KEN = "country/KEN"
 _NOR = "country/NOR"
@@ -53,7 +53,7 @@ _JPN = "country/JPN"
 _UGA = "country/UGA"
 
 
-def _facet(*, obs_count: int = 3, facet_id: str = "f1", latest_date: str = "2020") -> Facet:
+def facet(*, obs_count: int = 3, facet_id: str = "f1", latest_date: str = "2020") -> Facet:
     return Facet(
         earliest_date="2015",
         latest_date=latest_date,
@@ -64,7 +64,7 @@ def _facet(*, obs_count: int = 3, facet_id: str = "f1", latest_date: str = "2020
     )
 
 
-def _declaring_arcs(*, observation_properties: list[str]) -> dict:
+def declaring_arcs(*, observation_properties: list[str]) -> dict:
     return {
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
         "measuredProperty": {"nodes": [{"dcid": "amount"}]},
@@ -73,11 +73,11 @@ def _declaring_arcs(*, observation_properties: list[str]) -> dict:
     }
 
 
-_UNBOUND_DONOR = "TESTFIXTURE/RoleScopePipelineE2E/UnboundDonor"
+UNBOUND_DONOR = "TESTFIXTURE/RoleScopePipelineE2E/UnboundDonor"
 _UNBOUND_RECIPIENT = "TESTFIXTURE/RoleScopePipelineE2E/UnboundRecipient"
 
 
-def _coverage_seed_for(
+def coverage_seed_for(
     role_name: str,
     members: list[str],
     svs: list[str],
@@ -93,7 +93,7 @@ def _coverage_seed_for(
     assert discover_axis is not None, f"{role_name!r} has no flow axis"
     opposite_role_name, opposite_dcids = next(iter(filters.items())) if filters else (None, None)
     opposite_dcids = opposite_dcids or [
-        _UNBOUND_DONOR if discover_axis == "destination" else _UNBOUND_RECIPIENT
+        UNBOUND_DONOR if discover_axis == "destination" else _UNBOUND_RECIPIENT
     ]
     years = [int(y) for y in time_period] if time_period else [2020]
     rows: list[CoverageRow] = [
@@ -113,7 +113,7 @@ def _coverage_seed_for(
     return rows, role_names
 
 
-class _FixedBindLLM:
+class FixedBindLLM:
     """Elects shape index 0 unconditionally, with no constraint bindings."""
 
     async def generate_structured(self, *, prompt, system, schema):
@@ -123,7 +123,7 @@ class _FixedBindLLM:
         return elected_reply(0), None
 
 
-def _graph_for(
+def graph_for(
     *,
     sv_dcid: str,
     sv_arcs: dict,
@@ -151,7 +151,7 @@ def _graph_for(
     )
 
 
-def _run(
+def run(
     *,
     entities: list[str],
     sv_dcid: str,
@@ -182,7 +182,7 @@ def _run(
             facet_metadata=coverage_facet_metadata,
         )
         coverage_snapshot = FakeCoverageService(_coverage_index).snapshot()
-    graph = _graph_for(
+    graph = graph_for(
         sv_dcid=sv_dcid,
         sv_arcs=sv_arcs,
         resolve=resolve,
@@ -202,7 +202,7 @@ def _run(
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            llm=_FixedBindLLM(),
+            llm=FixedBindLLM(),
             sdmx=sdmx,
             base_timing={},
             unit_text=unit_text,
@@ -241,7 +241,7 @@ def _run_streamed(
     """Run the streamed resolve and await its observations task in the same event loop.
 
     Opens request-scoped concurrency because this direct call bypasses core.resolve_events (#624)."""
-    graph = _graph_for(
+    graph = graph_for(
         sv_dcid=sv_dcid, sv_arcs=sv_arcs, resolve=resolve, role_query=role_query, sv_score=sv_score
     )
 
@@ -257,7 +257,7 @@ def _run_streamed(
                 pac=True,
                 graph=graph,
                 resolver=make_resolver(graph),
-                llm=_FixedBindLLM(),
+                llm=FixedBindLLM(),
                 sdmx=sdmx,
                 base_timing={},
                 coverage=coverage_snapshot,
@@ -277,19 +277,19 @@ def _run_streamed(
 
 
 def test_no_entity_named_discovers_the_recipient_scope(monkeypatch):
-    rows, role_names = _coverage_seed_for("debtor", [_KEN, _NOR], [_SV_DCID])
+    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID])
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("debtor", _NOR),): [_facet()],
+        SV_DCID: {
+            (("debtor", _KEN),): [facet()],
+            (("debtor", _NOR),): [facet()],
         }
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -321,14 +321,14 @@ def test_no_entity_named_discovers_the_recipient_scope(monkeypatch):
 
 def test_origin_bound_and_recipient_open_discovers_the_recipient_scope(monkeypatch):
     filters = {"creditor": [_FRA]}
-    rows, role_names = _coverage_seed_for("debtor", [_KEN], [_SV_DCID], filters=filters)
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
+    rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID], filters=filters)
+    observations = {SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [facet()]}}
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=["France"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"France": _FRA},
         sv_score=0.9,
         role_query="aid from France",
@@ -382,12 +382,12 @@ def test_resubmit_selected_open_destination_uses_destination_identity_role(monke
     instead.
     """
     filters = {"creditor": [_FRA]}
-    rows, role_names = _coverage_seed_for("debtor", [_KEN], [_SV_DCID], filters=filters)
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
-    fresh = _run(
+    rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID], filters=filters)
+    observations = {SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [facet()]}}
+    fresh = run(
         entities=["France"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"France": _FRA},
         sv_score=0.9,
         role_query="aid from France",
@@ -402,17 +402,17 @@ def test_resubmit_selected_open_destination_uses_destination_identity_role(monke
     edited_identity_payload = spec.definition.identity.model_dump(mode="json")
     edited_identity_payload["entities"]["destination"] = [_KEN]
     edited_identity = type(spec.definition.identity).model_validate(edited_identity_payload)
-    graph = _graph_for(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+    graph = graph_for(
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"France": _FRA, "Kenya": _KEN},
         role_query="unused",
         sv_score=0.9,
     )
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _KEN, [2015, 2020])],
-        role_names={_SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
+        [(SV_DCID, "f1", _FRA, _KEN, [2015, 2020])],
+        role_names={SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
     )
     region = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(
@@ -433,14 +433,14 @@ def test_resubmit_selected_open_destination_uses_destination_identity_role(monke
 
 def test_discovered_scope_warning_preserves_the_accepted_origin_name(monkeypatch):
     filters = {"creditor": [_FRA]}
-    rows, role_names = _coverage_seed_for("debtor", [_KEN], [_SV_DCID], filters=filters)
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
+    rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID], filters=filters)
+    observations = {SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [facet()]}}
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=["French Republic"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"French Republic": _FRA},
         sv_score=0.9,
         role_query="aid from French Republic",
@@ -484,11 +484,11 @@ def _multi_origin_fixture(origins: list[tuple[str, str]]):
     origin_dcids = [dcid for _, dcid in origins]
     resolve = {**dict(origins), "Kenya": _KEN}
     role_query = f"aid from {', '.join(name for name, _ in origins)}"
-    rows, role_names = _coverage_seed_for(
-        "debtor", [_KEN], [_SV_DCID], filters={"creditor": origin_dcids}
+    rows, role_names = coverage_seed_for(
+        "debtor", [_KEN], [SV_DCID], filters={"creditor": origin_dcids}
     )
     observations = {
-        _SV_DCID: {(("creditor", dcid), ("debtor", _KEN)): [_facet()] for dcid in origin_dcids}
+        SV_DCID: {(("creditor", dcid), ("debtor", _KEN)): [facet()] for dcid in origin_dcids}
     }
     return role_query, resolve, rows, role_names, observations
 
@@ -505,10 +505,10 @@ def test_several_bound_origins_are_all_named_in_the_role_scope_warning(
         origins = origins[::-1]
     role_query, resolve, rows, role_names, observations = _multi_origin_fixture(origins)
 
-    result = _run(
+    result = run(
         entities=[name for name, _ in origins],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve=resolve,
         sv_score=0.9,
         role_query=role_query,
@@ -532,10 +532,10 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
 ):
     """Resubmission names all bound origins in dcid-sorted order."""
     role_query, resolve, rows, role_names, observations = _multi_origin_fixture(origins)
-    sv_arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
-    fresh = _run(
+    sv_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
+    fresh = run(
         entities=[name for name, _ in origins],
-        sv_dcid=_SV_DCID,
+        sv_dcid=SV_DCID,
         sv_arcs=sv_arcs,
         resolve=resolve,
         sv_score=0.9,
@@ -562,8 +562,8 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
         inp=ResubmitIdentityPayload(
             identity=spec.definition.identity,
         ),
-        graph=_graph_for(
-            sv_dcid=_SV_DCID,
+        graph=graph_for(
+            sv_dcid=SV_DCID,
             sv_arcs=sv_arcs,
             resolve=resolve,
             role_query="unused",
@@ -572,8 +572,8 @@ def test_resubmit_names_every_bound_origin_in_the_role_scope_warning(
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=coverage_snapshot,
         options=walk_options(
-            _graph_for(
-                sv_dcid=_SV_DCID,
+            graph_for(
+                sv_dcid=SV_DCID,
                 sv_arcs=sv_arcs,
                 resolve=resolve,
                 role_query="unused",
@@ -638,12 +638,12 @@ def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
 ):
     """Three origins get labels; four are represented by a count without label reads."""
     role_query, resolve, rows, role_names, observations = _multi_origin_fixture(origins)
-    sv_arcs = _declaring_arcs(observation_properties=["creditor", "debtor"])
+    sv_arcs = declaring_arcs(observation_properties=["creditor", "debtor"])
     lookups = _record_footnote_label_lookups(monkeypatch)
 
-    fresh = _run(
+    fresh = run(
         entities=[name for name, _ in origins],
-        sv_dcid=_SV_DCID,
+        sv_dcid=SV_DCID,
         sv_arcs=sv_arcs,
         resolve=resolve,
         sv_score=0.9,
@@ -665,8 +665,8 @@ def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
         inp=ResubmitIdentityPayload(
             identity=spec.definition.identity,
         ),
-        graph=_graph_for(
-            sv_dcid=_SV_DCID,
+        graph=graph_for(
+            sv_dcid=SV_DCID,
             sv_arcs=sv_arcs,
             resolve=resolve,
             role_query="unused",
@@ -675,8 +675,8 @@ def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=coverage_snapshot,
         options=walk_options(
-            _graph_for(
-                sv_dcid=_SV_DCID,
+            graph_for(
+                sv_dcid=SV_DCID,
                 sv_arcs=sv_arcs,
                 resolve=resolve,
                 role_query="unused",
@@ -689,17 +689,17 @@ def test_role_scope_footnote_looks_up_labels_only_for_the_named_origins(
 
 
 def test_origin_only_signature_discovers_the_provider_scope(monkeypatch):
-    shape_arcs = _declaring_arcs(observation_properties=["creditor"])
-    rows, role_names = _coverage_seed_for("creditor", [_DEU, _FRA], [_ORIGIN_ONLY_SV_DCID])
+    shape_arcs = declaring_arcs(observation_properties=["creditor"])
+    rows, role_names = coverage_seed_for("creditor", [_DEU, _FRA], [_ORIGIN_ONLY_SV_DCID])
     observations = {
         _ORIGIN_ONLY_SV_DCID: {
-            (("creditor", _FRA),): [_facet()],
-            (("creditor", _DEU),): [_facet()],
+            (("creditor", _FRA),): [facet()],
+            (("creditor", _DEU),): [facet()],
         }
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
         sv_dcid=_ORIGIN_ONLY_SV_DCID,
         sv_arcs=shape_arcs,
@@ -779,20 +779,20 @@ def test_a_dropped_phrase_asking_for_every_member_of_a_role_is_met_by_an_answer_
     when the role-bearing answer binds no place on the axis the phrase names. An admitted
     phrase asks for its axis, so the part assumes no open role there. The recipients the
     scope default fills are assumed while no phrase asks for them."""
-    sv_dcid = _SV_DCID if "debtor" in observation_properties else _ORIGIN_ONLY_SV_DCID
+    sv_dcid = SV_DCID if "debtor" in observation_properties else _ORIGIN_ONLY_SV_DCID
     if "debtor" in observation_properties:
-        rows, role_names = _coverage_seed_for(
+        rows, role_names = coverage_seed_for(
             "debtor", [_KEN], [sv_dcid], filters={"creditor": [_FRA]}
         )
-        observations = {sv_dcid: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
+        observations = {sv_dcid: {(("creditor", _FRA), ("debtor", _KEN)): [facet()]}}
     else:
-        rows, role_names = _coverage_seed_for("creditor", [_FRA], [sv_dcid])
-        observations = {sv_dcid: {(("creditor", _FRA),): [_facet()]}}
+        rows, role_names = coverage_seed_for("creditor", [_FRA], [sv_dcid])
+        observations = {sv_dcid: {(("creditor", _FRA),): [facet()]}}
 
-    result = _run(
+    result = run(
         entities=["France"],
         sv_dcid=sv_dcid,
-        sv_arcs=_declaring_arcs(observation_properties=observation_properties),
+        sv_arcs=declaring_arcs(observation_properties=observation_properties),
         resolve={"France": _FRA},
         sv_score=0.9,
         role_query=role_query,
@@ -826,19 +826,17 @@ def test_a_candidate_set_meets_an_every_member_phrase_only_when_every_candidate_
 ):
     """A role-bearing first candidate does not speak for a rival that would not meet the
     phrase on its own (`RegionResult.candidate_answered_roles`)."""
-    rows, role_names = _coverage_seed_for(
-        "debtor", [_KEN], [_SV_DCID], filters={"creditor": [_FRA]}
-    )
+    rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID], filters={"creditor": [_FRA]})
     role_query = "aid from France to every recipient"
-    result = _run(
+    result = run(
         entities=["France"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"France": _FRA},
         sv_score=0.9,
         role_query=role_query,
         sdmx=FakeSdmxClient(
-            observations={_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}},
+            observations={SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [facet()]}},
             availability={},
         ),
         monkeypatch=monkeypatch,
@@ -885,14 +883,14 @@ def test_an_every_member_phrase_one_part_meets_still_departs_on_a_subject_only_s
     the subject-only GDP part has no donors to meet it with. The request-wide warning goes,
     as any part's admission clears it, but each part's `measure_not_applied` departure reads
     its own region's admission (`RegionResult.unapplied_qualifier_warnings`)."""
-    rows, role_names = _coverage_seed_for("debtor", [_KEN], [_SV_DCID])
+    rows, role_names = coverage_seed_for("debtor", [_KEN], [SV_DCID])
     patch_coverage(monkeypatch, rows, role_names=role_names)
     graph = FakeGraph(
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
             _TWO_PART_GDP_SV: {
                 "label": "Gross domestic product",
@@ -908,7 +906,7 @@ def test_an_every_member_phrase_one_part_meets_still_departs_on_a_subject_only_s
             },
         },
         detect={
-            "aid": {"svs": [_SV_DCID], "cosine_scores": [0.9]},
+            "aid": {"svs": [SV_DCID], "cosine_scores": [0.9]},
             "GDP": {"svs": [_TWO_PART_GDP_SV], "cosine_scores": [0.9]},
         },
         resolve={"Kenya": _KEN},
@@ -924,7 +922,7 @@ def test_an_every_member_phrase_one_part_meets_still_departs_on_a_subject_only_s
         graph=graph,
         llm=_TwoPartExtractLLM(),
         sdmx=FakeSdmxClient(
-            observations={_SV_DCID: {(("debtor", _KEN),): [_facet()]}}, availability={}
+            observations={SV_DCID: {(("debtor", _KEN),): [facet()]}}, availability={}
         ),
     )
 
@@ -954,27 +952,25 @@ def test_windowed_request_narrows_availability_and_reuses_the_facet_index(
     The pair cap of 1 forces the bulk branch; later-only facets must be excluded."""
     search_settings(obs_preview_max_pairs=1)
     time_period = ["2018", "2019", "2020"]
-    rows, role_names = _coverage_seed_for(
-        "debtor", [_KEN, _NOR], [_SV_DCID], time_period=time_period
-    )
+    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID], time_period=time_period)
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [
-                _facet(),
-                _facet(facet_id="post-window", latest_date="2023"),
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", _KEN)): [
+                facet(),
+                facet(facet_id="post-window", latest_date="2023"),
             ],
-            (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [
-                _facet(),
-                _facet(facet_id="post-window", latest_date="2023"),
+            (("creditor", UNBOUND_DONOR), ("debtor", _NOR)): [
+                facet(),
+                facet(facet_id="post-window", latest_date="2023"),
             ],
         }
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1003,21 +999,19 @@ def test_streamed_windowed_request_reuses_the_discovered_index(monkeypatch, sear
     Without the deferred index, streaming emits OBSERVATIONS_PROBE_FAILED and no event."""
     search_settings(obs_preview_max_pairs=1)
     time_period = ["2018", "2019", "2020"]
-    rows, role_names = _coverage_seed_for(
-        "debtor", [_KEN, _NOR], [_SV_DCID], time_period=time_period
-    )
+    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID], time_period=time_period)
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [_facet()],
-            (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [_facet()],
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", _KEN)): [facet()],
+            (("creditor", UNBOUND_DONOR), ("debtor", _NOR)): [facet()],
         }
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
     result, events, warns = _run_streamed(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1050,19 +1044,19 @@ def test_dateless_request_narrows_the_preview_to_full_history(monkeypatch, searc
     over the reused (coverage-built, never SDMX-read) role index's own
     surviving pairs."""
     search_settings(obs_preview_max_pairs=1)
-    rows, role_names = _coverage_seed_for("debtor", [_KEN, _NOR], [_SV_DCID])
+    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID])
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [_facet()],
-            (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [_facet()],
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", _KEN)): [facet()],
+            (("creditor", UNBOUND_DONOR), ("debtor", _NOR)): [facet()],
         }
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1085,14 +1079,14 @@ def test_dateless_request_narrows_the_preview_to_full_history(monkeypatch, searc
 
 def _run_kenya_2020_norway_2021_latest(monkeypatch, *, sdmx):
     rows: list[CoverageRow] = [
-        (_SV_DCID, "f1", _UNBOUND_DONOR, _KEN, [2020]),
-        (_SV_DCID, "f1", _UNBOUND_DONOR, _NOR, [2021]),
+        (SV_DCID, "f1", UNBOUND_DONOR, _KEN, [2020]),
+        (SV_DCID, "f1", UNBOUND_DONOR, _NOR, [2021]),
     ]
-    role_names = {_SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
-    return _run(
+    role_names = {SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
+    return run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1106,9 +1100,9 @@ def _run_kenya_2020_norway_2021_latest(monkeypatch, *, sdmx):
 
 
 _KENYA_2020_NORWAY_2021 = {
-    _SV_DCID: {
-        (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [_facet(latest_date="2020")],
-        (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [_facet(latest_date="2021")],
+    SV_DCID: {
+        (("creditor", UNBOUND_DONOR), ("debtor", _KEN)): [facet(latest_date="2020")],
+        (("creditor", UNBOUND_DONOR), ("debtor", _NOR)): [facet(latest_date="2021")],
     }
 }
 
@@ -1156,11 +1150,11 @@ def test_latest_request_reads_the_recorded_facets_year_past_a_projection_facet(
     recorded = list(range(2010, 2025))
     projected = list(range(2025, 2033))
     rows: list[CoverageRow] = [
-        (_SV_DCID, facet_id, _UNBOUND_DONOR, recipient, years)
+        (SV_DCID, facet_id, UNBOUND_DONOR, recipient, years)
         for facet_id, years in (("f-rec", recorded), ("f-est", projected))
         for recipient in (_KEN, _NOR)
     ]
-    role_names = {_SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
+    role_names = {SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
 
     def _series(facet_id: str, years: list[int]) -> Facet:
         return Facet(
@@ -1173,8 +1167,8 @@ def test_latest_request_reads_the_recorded_facets_year_past_a_projection_facet(
         )
 
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", recipient)): [
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", recipient)): [
                 _series("f-rec", recorded),
                 _series("f-est", projected),
             ]
@@ -1183,10 +1177,10 @@ def test_latest_request_reads_the_recorded_facets_year_past_a_projection_facet(
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1229,10 +1223,10 @@ def test_window_too_long_refuses_scope_too_broad(search_settings):
     search_settings(scope_max_window_years=5)
     sdmx = FakeSdmxClient(observations={}, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1253,10 +1247,10 @@ def test_a_named_destination_refuses_a_window_too_long_alike(search_settings):
     search_settings(scope_max_window_years=5)
     sdmx = FakeSdmxClient(observations={}, availability={})
 
-    result = _run(
+    result = run(
         entities=["Kenya"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": "country/KEN"},
         sv_score=0.9,
         role_query="aid disbursed to Kenya",
@@ -1273,10 +1267,10 @@ def test_a_named_destination_refuses_a_window_too_long_alike(search_settings):
 def test_empty_discovery_reports_no_observations_naming_the_recipient_axis():
     sdmx = FakeSdmxClient(observations={}, availability={})
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1310,12 +1304,12 @@ def test_empty_discovery_with_a_stray_value_refuses_naming_it(monkeypatch):
     naming it (`phase_shared.settle_unjudged_refusal`), with the elected answer as its
     flagged match, whose trace records the term, and keeps the recipient axis discovery
     left open. Nothing departs."""
-    monkeypatch.setattr(sys.modules[__name__], "_FixedBindLLM", _StrayBindLLM)
+    monkeypatch.setattr(sys.modules[__name__], "FixedBindLLM", _StrayBindLLM)
 
-    result = _run(
+    result = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1326,7 +1320,7 @@ def test_empty_discovery_with_a_stray_value_refuses_naming_it(monkeypatch):
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
     assert [q.text for q in result.unbound_qualifiers] == ["Female"]
     (flagged,) = result.flagged_match or ()
-    assert [m.ref.ref for m in flagged.resolved.members] == [_SV_DCID]
+    assert [m.ref.ref for m in flagged.resolved.members] == [SV_DCID]
     assert list(flagged.resolved.trace.query_qualifiers) == list(result.unbound_qualifiers)
     assert result.no_data_role_axis == "destination"
     assert result.departure_facts == {}
@@ -1338,18 +1332,18 @@ def test_empty_discovery_with_a_stray_value_refuses_naming_it(monkeypatch):
 
 
 def test_resubmit_of_a_discovered_scope_definite_rediscovers_with_the_same_spec_id(monkeypatch):
-    rows, role_names = _coverage_seed_for("debtor", [_KEN, _NOR], [_SV_DCID])
+    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID])
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("debtor", _NOR),): [_facet()],
+        SV_DCID: {
+            (("debtor", _KEN),): [facet()],
+            (("debtor", _NOR),): [facet()],
         }
     }
 
-    fresh = _run(
+    fresh = run(
         entities=[],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Kenya": _KEN, "Norway": _NOR},
         sv_score=0.9,
         role_query="aid disbursed",
@@ -1366,9 +1360,9 @@ def test_resubmit_of_a_discovered_scope_definite_rediscovers_with_the_same_spec_
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
             _NOR: {"label": "Norway", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
         },
         detect={},
@@ -1439,14 +1433,12 @@ def test_candidates_path_buffered_discovered_scope_single_survivor_reuses_the_in
     Without it, a windowed bulk fetch emits OBSERVATIONS_PROBE_FAILED."""
     search_settings(obs_preview_max_pairs=1)
     time_period = ["2018", "2019", "2020"]
-    rows, role_names = _coverage_seed_for(
-        "debtor", [_KEN, _NOR], [_SV_DCID], time_period=time_period
-    )
+    rows, role_names = coverage_seed_for("debtor", [_KEN, _NOR], [SV_DCID], time_period=time_period)
     _auto_coverage_index_1 = patch_coverage(monkeypatch, rows, role_names=role_names)
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [_facet()],
-            (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [_facet()],
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", _KEN)): [facet()],
+            (("creditor", UNBOUND_DONOR), ("debtor", _NOR)): [facet()],
         }
     }
     sdmx = FakeSdmxClient(observations=observations, availability={})
@@ -1454,15 +1446,15 @@ def test_candidates_path_buffered_discovered_scope_single_survivor_reuses_the_in
         nodes={
             _KEN: {"label": "Kenya", "type": "Country"},
             _NOR: {"label": "Norway", "type": "Country"},
-            _SV_DCID: {
+            SV_DCID: {
                 "label": "Test flow",
-                "arcs": _declaring_arcs(observation_properties=["creditor", "debtor"]),
+                "arcs": declaring_arcs(observation_properties=["creditor", "debtor"]),
             },
             _ALT_STD_SV: {"label": "Alt standard", "arcs": _alt_std_arcs()},
         },
         detect={
             "aid disbursed": {
-                "svs": [_SV_DCID, _ALT_STD_SV],
+                "svs": [SV_DCID, _ALT_STD_SV],
                 # The alt SV's own score must clear SEARCH_UNKNOWN_SCORE_THRESHOLD
                 # (0.65): _phase_prune_and_rank drops a non-role-bearing shape
                 # scoring below it from eligible_shapes before also_plausible
@@ -1508,20 +1500,20 @@ def test_a_discovered_recipient_scope_counts_its_parties_alike_everywhere(monkey
     """DAC Africa is a group total, so the heading, the warning, the breadth dimension and the
     role fact count two recipients, while the scope still lists all three."""
     filters = {"creditor": [_FRA]}
-    rows, role_names = _coverage_seed_for(
-        "debtor", [_KEN, _UGA, "DACAfrica"], [_SV_DCID], filters=filters
+    rows, role_names = coverage_seed_for(
+        "debtor", [_KEN, _UGA, "DACAfrica"], [SV_DCID], filters=filters
     )
     observations = {
-        _SV_DCID: {
-            (("creditor", _FRA), ("debtor", member)): [_facet()]
+        SV_DCID: {
+            (("creditor", _FRA), ("debtor", member)): [facet()]
             for member in (_KEN, _UGA, "DACAfrica")
         }
     }
 
-    result = _run(
+    result = run(
         entities=["France"],
-        sv_dcid=_SV_DCID,
-        sv_arcs=_declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=SV_DCID,
+        sv_arcs=declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"France": _FRA},
         sv_score=0.9,
         role_query="aid from France",

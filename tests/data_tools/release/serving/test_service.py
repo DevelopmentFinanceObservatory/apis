@@ -82,7 +82,7 @@ from tests.data_tools.release.support import (
     sample_tables,
     view_release_parts,
 )
-from tests.data_tools.release.test_format import _publish_file
+from tests.data_tools.release.test_format import publish_file
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body
@@ -516,7 +516,7 @@ class TestService:
         self, root: str, local_dir: Path
     ):
         first = build_test_release(root, tables=sample_tables())
-        unknown = _publish_file(root, pa.table({"future_column": [7]}), name="future")
+        unknown = publish_file(root, pa.table({"future_column": [7]}), name="future")
         with_unknown = dataclasses.replace(first, parts=(*first.parts, unknown))
         write_uri_bytes(manifest_uri(root, with_unknown.release_id), with_unknown.to_json())
         write_uri_bytes(pointer_uri(root), Pointer(with_unknown.release_id).to_json())

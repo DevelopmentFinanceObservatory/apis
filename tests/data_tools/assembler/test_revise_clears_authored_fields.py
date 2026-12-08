@@ -12,9 +12,9 @@ import pytest
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.write import write_component
 from tests.data_tools.assembler._pipeline_support import (
-    _bar_chart_intent,
-    _malaria_intent,
-    _stat_card_intent,
+    bar_chart_intent,
+    malaria_intent,
+    stat_card_intent,
 )
 
 
@@ -39,7 +39,7 @@ def _changed_field(reply, name):
 def test_revise_clears_authored_title_reverts_to_the_generated_default(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent(title="Authored Title")
+    frame, intent = malaria_intent(title="Authored Title")
     frame_store.put(resolved_frame=frame)
     created = _write(
         intent,
@@ -78,7 +78,7 @@ def test_revise_clears_authored_title_reverts_to_the_generated_default(
 def test_revise_clears_authored_scale_reverts_to_linear(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _malaria_intent(scale="log")
+    frame, intent = malaria_intent(scale="log")
     frame_store.put(resolved_frame=frame)
     created = _write(
         intent,
@@ -113,11 +113,11 @@ def test_revise_clears_authored_scale_reverts_to_linear(
 
 
 def _range_case_line_chart():
-    return _malaria_intent(scale="linear", range={"min": 390, "max": 460}), "y_axis"
+    return malaria_intent(scale="linear", range={"min": 390, "max": 460}), "y_axis"
 
 
 def _range_case_bar_chart():
-    return _bar_chart_intent(scale="linear", range={"min": -10, "max": 460}), "value_axis"
+    return bar_chart_intent(scale="linear", range={"min": -10, "max": 460}), "value_axis"
 
 
 @pytest.mark.parametrize("build_case", [_range_case_line_chart, _range_case_bar_chart])
@@ -160,7 +160,7 @@ def test_revise_clears_authored_range_reverts_to_unbounded(
 def test_revise_clears_authored_change_removes_it_from_the_stat_card(
     frame_store, revision_store, release_registry
 ):
-    frame, intent = _stat_card_intent(change={"basis": ["2023", "2024"]})
+    frame, intent = stat_card_intent(change={"basis": ["2023", "2024"]})
     frame_store.put(resolved_frame=frame)
     created = _write(
         intent,

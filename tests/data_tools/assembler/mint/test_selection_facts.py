@@ -20,8 +20,8 @@ from dfo_data_tools.assembler.testing.frames import (
 from dfo_data_tools.description.records.facts import Coordinate, ReportedValue, SelectionFacts, Span
 from dfo_data_tools.description.records.steps import ComposedUnit, SimpleUnit, VariableSide
 from tests.data_tools.assembler._pipeline_support import (
-    _multi_recipient_frame,
-    _stored_resolved_frame,
+    multi_recipient_frame,
+    stored_resolved_frame,
 )
 
 _FRAME_REF = FrameRef(spec_id="spec_" + "c" * 32, content_version="cv_" + "d" * 32)
@@ -72,7 +72,7 @@ def _row(*, stat_var, period, value=1.0, unit=None):
 
 def _paired_frame(*, health, education):
     """Two variables over the same two sectors and two flow types, paired as named."""
-    return _stored_resolved_frame(
+    return stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
         rows=[
@@ -129,7 +129,7 @@ def _reported_frame(reporters: dict[str, str | None] | None, *, frame_ref: Frame
         for recipient in ("country/ETH", "country/KEN")
         for period in ("2020", "2021")
     ]
-    frame = _stored_resolved_frame(frame_ref=frame_ref, role_keys=("recipient",), rows=rows)
+    frame = stored_resolved_frame(frame_ref=frame_ref, role_keys=("recipient",), rows=rows)
     return dataclasses.replace(frame, overlapping_reporters=_MEMBERS)
 
 
@@ -238,7 +238,7 @@ def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
         for period, reporter in (("2020", "provenance/South"), ("2021", "provenance/North"))
     ]
     frame = dataclasses.replace(
-        _stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows),
+        stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows),
         overlapping_reporters=_MEMBERS,
     )
     candidate = build_candidate(
@@ -341,7 +341,7 @@ def _weo_rows(*, estimated_from: int) -> list[dict[str, object]]:
 def _weo_frame(*, estimated_from: int):
     """IMF WEO GDP for Ethiopia from 2016 to 2030: reported with no method before
     `estimated_from`, estimated from it on."""
-    return _stored_resolved_frame(
+    return stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
         rows=_weo_rows(estimated_from=estimated_from),
@@ -552,7 +552,7 @@ def test_latest_reported_value_skips_projections_and_reads_partial_marks(
     ],
 )
 def test_unit_maps_to_the_kit_shape(release, cell, expected):
-    frame = _stored_resolved_frame(
+    frame = stored_resolved_frame(
         frame_ref=_FRAME_REF,
         role_keys=("recipient",),
         rows=[_row(stat_var="dcid:X", period="2020", unit=cell)],
@@ -572,7 +572,7 @@ def test_series_follow_the_select_in_one_order_whatever_order_it_lists(release):
     def draw(recipients):
         return _facts(
             release=release,
-            frame=_multi_recipient_frame(),
+            frame=multi_recipient_frame(),
             intent={
                 "type": "line_chart",
                 "select": {"stat_var": "dcid:MalariaGrantDisbursements", "recipient": recipients},

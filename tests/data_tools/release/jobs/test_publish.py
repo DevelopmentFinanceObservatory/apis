@@ -52,7 +52,7 @@ from dfo_data_tools.release.jobs.publish import (
 )
 from tests.data_tools.platform.publication.fixtures import gs_bucket  # noqa: F401
 from tests.data_tools.platform.publication.support import BUCKET, FakeBlob
-from tests.data_tools.platform.publication.test_jobs import _conditional_delete
+from tests.data_tools.platform.publication.test_jobs import conditional_delete
 from tests.data_tools.release.support import build_test_release, sample_tables
 
 
@@ -75,7 +75,7 @@ def bucket(request, tmp_path, monkeypatch) -> Bucket:
         return Bucket(root=root_dir.as_uri(), backdate=backdate_file)
 
     objects = request.getfixturevalue("gs_bucket")
-    monkeypatch.setattr(FakeBlob, "delete", _conditional_delete)
+    monkeypatch.setattr(FakeBlob, "delete", conditional_delete)
 
     def backdate_gs(relative: str, written: float) -> None:
         objects[f"releases/{relative}"].time_created = datetime.fromtimestamp(written, UTC)

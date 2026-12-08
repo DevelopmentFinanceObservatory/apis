@@ -41,15 +41,15 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _BARE_C,
-    _CSV_HEADER,
-    _SHARED_FACET,
-    _STAT_VAR_A,
-    _coverage_for,
-    _csv_row,
-    _request,
+    BARE_A,
+    BARE_B,
+    BARE_C,
+    CSV_HEADER,
+    SHARED_FACET,
+    STAT_VAR_A,
+    coverage_for,
+    csv_row,
+    group_request,
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -64,15 +64,17 @@ _ABOUT_HEADER = (
 
 # `_BARE_A` is role-bearing and lives in coverage. `_BARE_B` holds data at Kenya and a
 # worldwide total. `_BARE_C` holds a worldwide total alone.
-_SUBJECT_DATA = ((_BARE_B, _KEN), (_BARE_B, "Earth"), (_BARE_C, "Earth"))
+_SUBJECT_DATA = ((BARE_B, _KEN), (BARE_B, "Earth"), (BARE_C, "Earth"))
 
 
 def _graph() -> FakeGraphReader:
-    return FakeGraphReader(facets={key: [_SHARED_FACET] for key in _SUBJECT_DATA})
+    return FakeGraphReader(facets={key: [SHARED_FACET] for key in _SUBJECT_DATA})
 
 
 def _role_bearing() -> MaterialisationRequest:
-    return dataclasses.replace(_request(stat_var=_STAT_VAR_A, facet_bindings={}), role_bindings={})
+    return dataclasses.replace(
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}), role_bindings={}
+    )
 
 
 def _subject_only(bare_stat_var: str) -> MaterialisationRequest:
@@ -90,8 +92,8 @@ _COUNTRY_SPEC = "spec_" + "b" * 32
 _WORLD_SPEC = "spec_" + "c" * 32
 _MEMBERS = {
     _ROLE_SPEC: _role_bearing,
-    _COUNTRY_SPEC: lambda: _subject_only(_BARE_B),
-    _WORLD_SPEC: lambda: _subject_only(_BARE_C),
+    _COUNTRY_SPEC: lambda: _subject_only(BARE_B),
+    _WORLD_SPEC: lambda: _subject_only(BARE_C),
 }
 _ORDERS = list(itertools.permutations(_MEMBERS))
 
@@ -111,7 +113,7 @@ def _alone(request: MaterialisationRequest, graph: FakeGraphReader, coverage) ->
 
 @pytest.mark.parametrize("order", _ORDERS)
 def test_each_unbound_member_gets_the_candidates_it_gets_alone(order):
-    coverage = _coverage_for([(_BARE_A, "facet1")])
+    coverage = coverage_for([(BARE_A, "facet1")])
     requests = [_MEMBERS[spec_id]() for spec_id in order]
 
     graph = _graph()
@@ -154,7 +156,7 @@ def test_a_role_bearing_member_beside_an_unbound_subject_only_one_needs_coverage
 
 
 def test_members_are_probed_and_admitted_at_their_own_places():
-    requests = [_subject_only(_BARE_B), _subject_only(_BARE_C)]
+    requests = [_subject_only(BARE_B), _subject_only(BARE_C)]
 
     graph = _graph()
     probed = probe_collection_candidates(
@@ -163,16 +165,16 @@ def test_members_are_probed_and_admitted_at_their_own_places():
 
     # Kenya and Earth's total both stay in the first member's scope. The worldwide-total
     # member's scope is Earth alone.
-    facet_id = _SHARED_FACET.facet_id
+    facet_id = SHARED_FACET.facet_id
     assert probed == (
         MemberProbe(
             # Kenya's and Earth's counts merge under the one facet id.
-            candidates=(dataclasses.replace(_SHARED_FACET, obs_count=2, annual_evidence=True),),
+            candidates=(dataclasses.replace(SHARED_FACET, obs_count=2, annual_evidence=True),),
             admission=PlaceAdmission(places_by_facet={facet_id: frozenset({_KEN, "Earth"})}),
             places=(_KEN, "Earth"),
         ),
         MemberProbe(
-            candidates=(_SHARED_FACET,),
+            candidates=(SHARED_FACET,),
             admission=PlaceAdmission(places_by_facet={facet_id: frozenset({"Earth"})}),
             places=("Earth",),
         ),
@@ -182,14 +184,14 @@ def test_members_are_probed_and_admitted_at_their_own_places():
 def test_unbound_members_fetch_together_only_when_the_probe_gave_them_the_same_places():
     requests = [
         (spec_id, _subject_only(bare))
-        for spec_id, bare in (("s0", _BARE_A), ("s1", _BARE_B), ("s2", _BARE_C))
+        for spec_id, bare in (("s0", BARE_A), ("s1", BARE_B), ("s2", BARE_C))
     ]
 
     chunks = plan_collection_chunks(requests, places=[(_KEN, _TGO), ("Earth",), (_KEN, _TGO)])
 
     assert [(chunk.bare_stat_vars, chunk.role_bindings) for chunk in chunks] == [
-        ((_BARE_A, _BARE_C), {_ABOUT: (_KEN, _TGO)}),
-        ((_BARE_B,), {_ABOUT: ("Earth",)}),
+        ((BARE_A, BARE_C), {_ABOUT: (_KEN, _TGO)}),
+        ((BARE_B,), {_ABOUT: ("Earth",)}),
     ]
 
 
@@ -206,8 +208,8 @@ def _sdmx() -> tuple[SdmxClient, list[httpx.Request]]:
         named = str(request.url.params["c[variableMeasured]"]).split(",")
         places = request.url.params.get(f"c[{_ABOUT}]")
         if places is None:
-            text = _CSV_HEADER + "".join(
-                _csv_row(
+            text = CSV_HEADER + "".join(
+                csv_row(
                     stat_var=bare,
                     year="2015",
                     value="10",
@@ -244,7 +246,7 @@ def _group_of_country_and_world_members(*, probe=None):
     graph = _graph()
     sdmx, _recorded = _sdmx()
     return materialise_group(
-        [_subject_only(_BARE_B), _subject_only(_BARE_C)],
+        [_subject_only(BARE_B), _subject_only(BARE_C)],
         sdmx=sdmx,
         graph=graph,
         parties={},
@@ -254,7 +256,7 @@ def _group_of_country_and_world_members(*, probe=None):
 
 
 def test_a_group_reusing_a_probe_mints_what_it_mints_fresh():
-    requests = [_subject_only(_BARE_B), _subject_only(_BARE_C)]
+    requests = [_subject_only(BARE_B), _subject_only(BARE_C)]
     graph = _graph()
     probe = probe_collection_facets(
         requests, settle=True, graph=graph, availability=graph.scope_availability()
@@ -290,7 +292,7 @@ def _mint(mint, requests):
     )
 
 
-@pytest.mark.parametrize("order", list(itertools.permutations([_BARE_B, _BARE_C])))
+@pytest.mark.parametrize("order", list(itertools.permutations([BARE_B, BARE_C])))
 def test_a_member_returns_the_rows_it_returns_alone_in_a_group(order):
     # `_BARE_B` holds Kenya data and a worldwide total; `_BARE_C` a worldwide total alone.
     # Each returns its own places' rows whatever its companions hold.
@@ -300,13 +302,13 @@ def test_a_member_returns_the_rows_it_returns_alone_in_a_group(order):
     group = _rows_by_member(_mint(materialise_group, [_subject_only(bare) for bare in order]))
 
     assert group == alone
-    assert {_KEN in repr(row) for row in alone[_BARE_B]} == {True, False}
-    assert alone[_BARE_C] and all("Earth" in repr(row) for row in alone[_BARE_C])
+    assert {_KEN in repr(row) for row in alone[BARE_B]} == {True, False}
+    assert alone[BARE_C] and all("Earth" in repr(row) for row in alone[BARE_C])
 
 
 _DFO_PROV1 = FakeCatalogue(
     provenances={"PROV1": provenance_row("PROV1", DFO)},
-    dfo_variables=frozenset({_BARE_B, _BARE_C}),
+    dfo_variables=frozenset({BARE_B, BARE_C}),
 )
 
 
@@ -328,9 +330,9 @@ def test_a_run_whose_default_scope_this_request_alone_took_keys_on_no_import(
     monkeypatch.setattr(facets_module, "read_default_presence", _read)
     bind_catalogue(_DFO_PROV1)
     requests = (
-        _subject_only(_BARE_B)
+        _subject_only(BARE_B)
         if mint is materialise_spec
-        else [_subject_only(_BARE_B), _subject_only(_BARE_C)]
+        else [_subject_only(BARE_B), _subject_only(BARE_C)]
     )
 
     result = _mint(mint, requests)
@@ -348,7 +350,7 @@ _WIDE_DATA = tuple((bare, place) for bare in _WIDE for place in (_KEN, _TGO, "Ea
 
 def _wide_graph() -> FakeGraphReader:
     return FakeGraphReader(
-        facets={key: [_SHARED_FACET] for key in _WIDE_DATA},
+        facets={key: [SHARED_FACET] for key in _WIDE_DATA},
         child_places={("Earth", "Country"): [_KEN, _TGO]},
     )
 

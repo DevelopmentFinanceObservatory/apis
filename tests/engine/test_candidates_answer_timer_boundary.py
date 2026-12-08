@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import search.engine.region.candidate_collapse as candidate_collapse_module
 import search.engine.region.candidate_grounding as candidate_grounding_module
-from tests.engine.test_candidates_unit_election_e2e import _run
+from tests.engine.test_candidates_unit_election_e2e import run
 
 # Advance the shared fake clock only after candidate preparation returns.
 _PREP_DURATION_MS = 300
@@ -30,7 +30,7 @@ def test_answer_step_excludes_prepare_candidate_context_time(monkeypatch):
         candidate_grounding_module, "_prepare_candidate_context", _prepare_and_advance_clock
     )
 
-    result = _run()
+    result = run()
 
     assert result.status == "candidates", result
     assert result.timing_by_step["answer"] == 0, result.timing_by_step

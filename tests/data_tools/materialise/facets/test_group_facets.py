@@ -45,16 +45,16 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import (
-    _BARE_A,
-    _BARE_B,
-    _CSV_HEADER,
-    _ENTITY,
-    _STAT_VAR_A,
-    _STAT_VAR_B,
-    _STAT_VAR_C,
-    _csv_row,
-    _request,
-    _sdmx_client_for,
+    BARE_A,
+    BARE_B,
+    CSV_HEADER,
+    ENTITY,
+    STAT_VAR_A,
+    STAT_VAR_B,
+    STAT_VAR_C,
+    csv_row,
+    group_request,
+    sdmx_client_for,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
@@ -72,7 +72,7 @@ class _GroupFacet(NamedTuple):
     obs_count: int = 1
 
 
-def _coverage_for(*entries: _GroupFacet, entity: str = _ENTITY, year: int = 1973) -> CoverageIndex:
+def _coverage_for(*entries: _GroupFacet, entity: str = ENTITY, year: int = 1973) -> CoverageIndex:
     """Build coverage from `_GroupFacet` entries with `entity` as recipient.
     Unlisted StatVars return empty candidate lists. Donor is an unbound
     placeholder.
@@ -135,8 +135,8 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
     )
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [facet_shared, facet_local_max, facet_private_a],
-            (_BARE_B, _ENTITY): [
+            (BARE_A, ENTITY): [facet_shared, facet_local_max, facet_private_a],
+            (BARE_B, ENTITY): [
                 Facet(
                     facet_id="facetShared",
                     provenance_id="PROV_SHARED",
@@ -159,9 +159,9 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
         }
     )
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT_SHARED",
@@ -169,9 +169,9 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
             provenance="PROV_SHARED",
             facet_id="facetShared",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2016",
             value="20",
             unit="UNIT_SHARED",
@@ -180,7 +180,7 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
             facet_id="facetShared",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     deadlines: list[float | None] = []
     original_stream_data_batches = sdmx.stream_data_batches
 
@@ -191,15 +191,15 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
     sdmx.stream_data_batches = recording_stream_data_batches  # type: ignore[method-assign]
     deadline = time.monotonic() + 30
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED", 3),
-        _GroupFacet(_BARE_A, "facetLocalMax", "PROV_LOCAL", "METH_LOCAL", "UNIT_LOCAL", 5),
-        _GroupFacet(_BARE_A, "facetPrivateA", "PROV_PRIVATE", "METH_PRIVATE", "UNIT_PRIVATE", 60),
-        _GroupFacet(_BARE_B, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED", 4),
-        _GroupFacet(_BARE_B, "facetLocalMax", "PROV_LOCAL", "METH_LOCAL", "UNIT_LOCAL", 1),
+        _GroupFacet(BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED", 3),
+        _GroupFacet(BARE_A, "facetLocalMax", "PROV_LOCAL", "METH_LOCAL", "UNIT_LOCAL", 5),
+        _GroupFacet(BARE_A, "facetPrivateA", "PROV_PRIVATE", "METH_PRIVATE", "UNIT_PRIVATE", 60),
+        _GroupFacet(BARE_B, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED", 4),
+        _GroupFacet(BARE_B, "facetLocalMax", "PROV_LOCAL", "METH_LOCAL", "UNIT_LOCAL", 1),
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}),
     ]
 
     result = materialise_group(
@@ -228,7 +228,7 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
     # no-conversion branch fires: no group-level record, and both members'
     # own entries stay `None`.
     assert result.conversion_record is None
-    assert result.member_conversion_records == {_STAT_VAR_A: None, _STAT_VAR_B: None}
+    assert result.member_conversion_records == {STAT_VAR_A: None, STAT_VAR_B: None}
 
 
 def test_group_honours_graph_declared_policy_agreed_across_members():
@@ -261,18 +261,18 @@ def test_group_honours_graph_declared_policy_agreed_across_members():
     )
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [facet_policy, facet_big],
-            (_BARE_B, _ENTITY): [facet_policy, facet_big],
+            (BARE_A, ENTITY): [facet_policy, facet_big],
+            (BARE_B, ENTITY): [facet_policy, facet_big],
         },
         policies={
-            (_STAT_VAR_A, "provenance"): policy,
-            (_STAT_VAR_B, "provenance"): policy,
+            (STAT_VAR_A, "provenance"): policy,
+            (STAT_VAR_B, "provenance"): policy,
         },
     )
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT_SHARED",
@@ -280,9 +280,9 @@ def test_group_honours_graph_declared_policy_agreed_across_members():
             provenance="PROV_POLICY",
             facet_id="facetPolicy",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2016",
             value="20",
             unit="UNIT_SHARED",
@@ -291,16 +291,16 @@ def test_group_honours_graph_declared_policy_agreed_across_members():
             facet_id="facetPolicy",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetPolicy", "PROV_POLICY", "METH_SHARED", "UNIT_SHARED", 1),
-        _GroupFacet(_BARE_A, "facetBig", "PROV_BIG", "METH_SHARED", "UNIT_SHARED", 60),
-        _GroupFacet(_BARE_B, "facetPolicy", "PROV_POLICY", "METH_SHARED", "UNIT_SHARED", 1),
-        _GroupFacet(_BARE_B, "facetBig", "PROV_BIG", "METH_SHARED", "UNIT_SHARED", 60),
+        _GroupFacet(BARE_A, "facetPolicy", "PROV_POLICY", "METH_SHARED", "UNIT_SHARED", 1),
+        _GroupFacet(BARE_A, "facetBig", "PROV_BIG", "METH_SHARED", "UNIT_SHARED", 60),
+        _GroupFacet(BARE_B, "facetPolicy", "PROV_POLICY", "METH_SHARED", "UNIT_SHARED", 1),
+        _GroupFacet(BARE_B, "facetBig", "PROV_BIG", "METH_SHARED", "UNIT_SHARED", 60),
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}),
     ]
 
     result = materialise_group(
@@ -333,9 +333,9 @@ def test_group_honours_graph_declared_policy_agreed_across_members():
 def test_a_group_sharing_no_facet_serves_the_top_members_rows_and_names_the_other():
     graph = FakeGraphReader()
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT_A",
@@ -343,9 +343,9 @@ def test_a_group_sharing_no_facet_serves_the_top_members_rows_and_names_the_othe
             provenance="PROV_A",
             facet_id="onlyA",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2015",
             value="10",
             unit="UNIT_B",
@@ -354,14 +354,14 @@ def test_a_group_sharing_no_facet_serves_the_top_members_rows_and_names_the_othe
             facet_id="onlyB",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "onlyA", "PROV_A", "METH_A", "UNIT_A"),
-        _GroupFacet(_BARE_B, "onlyB", "PROV_B", "METH_B", "UNIT_B"),
+        _GroupFacet(BARE_A, "onlyA", "PROV_A", "METH_A", "UNIT_A"),
+        _GroupFacet(BARE_B, "onlyB", "PROV_B", "METH_B", "UNIT_B"),
     )
     group_requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}),
     ]
 
     result = materialise_group(
@@ -379,18 +379,18 @@ def test_a_group_sharing_no_facet_serves_the_top_members_rows_and_names_the_othe
     assert facets_by_axis["provenance"]["ref"] == "PROV_A"
     assert result.coverage.rows == 1
     counts = {entry["ref"]: entry["observation_count"] for entry in result.trace.resolved_stat_vars}
-    assert counts == {_STAT_VAR_A: 1, _STAT_VAR_B: 0}
+    assert counts == {STAT_VAR_A: 1, STAT_VAR_B: 0}
     (warning,) = [w for w in result.warnings if w["code"] == "coverage_below_scope"]
     assert warning["member_count"] == 2
-    assert warning["unserved_members"] == {"count": 1, "refs": [_STAT_VAR_B]}
+    assert warning["unserved_members"] == {"count": 1, "refs": [STAT_VAR_B]}
 
 
 def test_member_missing_bound_axis_refuses_with_its_own_alternatives_and_pointer():
     graph = FakeGraphReader()
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -398,9 +398,9 @@ def test_member_missing_bound_axis_refuses_with_its_own_alternatives_and_pointer
             provenance="REAL_PROV_A",
             facet_id="facetA",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -409,21 +409,21 @@ def test_member_missing_bound_axis_refuses_with_its_own_alternatives_and_pointer
             facet_id="facetB",
         ),
     }
-    sdmx, requests = _sdmx_client_for(bodies)
+    sdmx, requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetA", "REAL_PROV_A", "METH1", "UNIT1"),
-        _GroupFacet(_BARE_B, "facetB", "REAL_PROV_B", "METH1", "UNIT1"),
+        _GroupFacet(BARE_A, "facetA", "REAL_PROV_A", "METH1", "UNIT1"),
+        _GroupFacet(BARE_B, "facetB", "REAL_PROV_B", "METH1", "UNIT1"),
     )
-    request_a = _request(
-        stat_var=_STAT_VAR_A,
+    request_a = group_request(
+        stat_var=STAT_VAR_A,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="WRONG_PROV"),
             "measurementMethod": FacetBinding(state="bound", ref="METH1"),
             "unit": FacetBinding(state="bound", ref="UNIT1"),
         },
     )
-    request_b = _request(
-        stat_var=_STAT_VAR_B,
+    request_b = group_request(
+        stat_var=STAT_VAR_B,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="REAL_PROV_B"),
             "measurementMethod": FacetBinding(state="bound", ref="METH1"),
@@ -450,7 +450,7 @@ def test_member_missing_bound_axis_refuses_with_its_own_alternatives_and_pointer
     assert len(issues) == 1
     issue = issues[0]
     assert issue.axis == "provenance"
-    assert issue.member == _STAT_VAR_A
+    assert issue.member == STAT_VAR_A
     assert issue.pointer == "/facets/provenance"
     alternative_refs = {alt.ref for alt in issue.alternatives or []}
     assert alternative_refs == {"REAL_PROV_A"}
@@ -468,8 +468,8 @@ def test_axis_absent_from_chosen_facet_is_none_in_trace_and_omitted_from_preimag
     )
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [facet_no_method],
-            (_BARE_B, _ENTITY): [
+            (BARE_A, ENTITY): [facet_no_method],
+            (BARE_B, ENTITY): [
                 Facet(
                     facet_id="facetNoMethod",
                     provenance_id="PROV1",
@@ -483,9 +483,9 @@ def test_axis_absent_from_chosen_facet_is_none_in_trace_and_omitted_from_preimag
         }
     )
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -493,9 +493,9 @@ def test_axis_absent_from_chosen_facet_is_none_in_trace_and_omitted_from_preimag
             provenance="PROV1",
             facet_id="facetNoMethod",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2016",
             value="20",
             unit="UNIT1",
@@ -504,14 +504,14 @@ def test_axis_absent_from_chosen_facet_is_none_in_trace_and_omitted_from_preimag
             facet_id="facetNoMethod",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetNoMethod", "PROV1", None, "UNIT1", 5),
-        _GroupFacet(_BARE_B, "facetNoMethod", "PROV1", None, "UNIT1", 5),
+        _GroupFacet(BARE_A, "facetNoMethod", "PROV1", None, "UNIT1", 5),
+        _GroupFacet(BARE_B, "facetNoMethod", "PROV1", None, "UNIT1", 5),
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}),
     ]
 
     result = materialise_group(
@@ -540,9 +540,9 @@ def test_provenance_absent_from_chosen_facet_raises_default_facet_undefined():
     graph = FakeGraphReader()
     # The SDMX sentinel `NotApplicable` parses to `None` for provenance.
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT1",
@@ -550,9 +550,9 @@ def test_provenance_absent_from_chosen_facet_raises_default_facet_undefined():
             provenance="NotApplicable",
             facet_id="facetNoProvenance",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2016",
             value="20",
             unit="UNIT1",
@@ -561,14 +561,14 @@ def test_provenance_absent_from_chosen_facet_raises_default_facet_undefined():
             facet_id="facetNoProvenance",
         ),
     }
-    sdmx, requests = _sdmx_client_for(bodies)
+    sdmx, requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetNoProvenance", None, "METH1", "UNIT1"),
-        _GroupFacet(_BARE_B, "facetNoProvenance", None, "METH1", "UNIT1"),
+        _GroupFacet(BARE_A, "facetNoProvenance", None, "METH1", "UNIT1"),
+        _GroupFacet(BARE_B, "facetNoProvenance", None, "METH1", "UNIT1"),
     )
     group_requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}),
     ]
 
     with pytest.raises(DefaultFacetUndefinedError):
@@ -590,8 +590,8 @@ def test_provenance_absent_from_chosen_facet_raises_default_facet_undefined():
 def _unbound_group_fixture():
     """Members A and B share one facet identity in coverage, with one row each."""
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=stat_var,
             year="2015",
             value="10",
@@ -600,12 +600,12 @@ def _unbound_group_fixture():
             provenance="PROV_S",
             facet_id="facetS",
         )
-        for bare, stat_var in ((_BARE_A, _STAT_VAR_A), (_BARE_B, _STAT_VAR_B))
+        for bare, stat_var in ((BARE_A, STAT_VAR_A), (BARE_B, STAT_VAR_B))
     }
-    sdmx, requests = _sdmx_client_for(bodies)
+    sdmx, requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetS", "PROV_S", "METH_S", "UNIT_S"),
-        _GroupFacet(_BARE_B, "facetS", "PROV_S", "METH_S", "UNIT_S"),
+        _GroupFacet(BARE_A, "facetS", "PROV_S", "METH_S", "UNIT_S"),
+        _GroupFacet(BARE_B, "facetS", "PROV_S", "METH_S", "UNIT_S"),
         year=2015,
     )
     return sdmx, requests, coverage
@@ -624,9 +624,9 @@ def test_one_member_with_no_bound_entity_mints_every_covered_series_beside_a_bou
     graph = FakeGraphReader()
     sdmx, requests, coverage = _unbound_group_fixture()
     request_a = dataclasses.replace(
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}), role_bindings={}
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}), role_bindings={}
     )
-    request_b = _request(stat_var=_STAT_VAR_B, facet_bindings={})
+    request_b = group_request(stat_var=STAT_VAR_B, facet_bindings={})
 
     result = materialise_group(
         [request_a, request_b],
@@ -642,8 +642,8 @@ def test_one_member_with_no_bound_entity_mints_every_covered_series_beside_a_bou
     by_member = {str(r.url.params["c[variableMeasured]"]): _entity_filters(r) for r in requests}
     # A's fetch lists every entity coverage holds on one role axis. B's names its own binding.
     assert by_member == {
-        _BARE_A: {"c[donor]": "country/DONOR"},
-        _BARE_B: {"c[recipient]": _ENTITY},
+        BARE_A: {"c[donor]": "country/DONOR"},
+        BARE_B: {"c[recipient]": ENTITY},
     }
     # Coverage answers the probe, so no graph facet read or place scope read happens.
     assert graph.calls["variable_facets_batch"] == 0
@@ -655,10 +655,10 @@ def test_two_members_with_no_bound_entity_share_one_exhaustive_fetch():
     graph = FakeGraphReader()
     sdmx, requests, coverage = _unbound_group_fixture()
     request_a = dataclasses.replace(
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}), role_bindings={}
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}), role_bindings={}
     )
     request_b = dataclasses.replace(
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}), role_bindings={}
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}), role_bindings={}
     )
 
     result = materialise_group(
@@ -675,7 +675,7 @@ def test_two_members_with_no_bound_entity_share_one_exhaustive_fetch():
 
     assert result.coverage.rows == 2
     (request,) = requests
-    assert sorted(str(request.url.params["c[variableMeasured]"]).split(",")) == [_BARE_A, _BARE_B]
+    assert sorted(str(request.url.params["c[variableMeasured]"]).split(",")) == [BARE_A, BARE_B]
     assert _entity_filters(request) == {"c[donor]": "country/DONOR"}
 
 
@@ -683,13 +683,13 @@ def test_members_with_no_bound_entity_and_no_coverage_are_the_empty_result():
     # Coverage holds no series for either member, so no probe returns a candidate and nothing
     # is read.
     graph = FakeGraphReader()
-    sdmx, requests = _sdmx_client_for({})
+    sdmx, requests = sdmx_client_for({})
     coverage = _coverage_for()
     request_a = dataclasses.replace(
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}), role_bindings={}
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}), role_bindings={}
     )
     request_b = dataclasses.replace(
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}), role_bindings={}
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}), role_bindings={}
     )
 
     result = materialise_group(
@@ -717,8 +717,8 @@ def test_role_bearing_members_with_no_bound_entity_mint_across_every_entity():
     # fetch filters on every covered dcid of the smaller role axis.
     graph = FakeGraphReader()
     bodies = {
-        bare: _CSV_HEADER
-        + _csv_row(
+        bare: CSV_HEADER
+        + csv_row(
             stat_var=stat_var,
             year="2015",
             value="10",
@@ -727,16 +727,16 @@ def test_role_bearing_members_with_no_bound_entity_mint_across_every_entity():
             provenance="PROV1",
             facet_id="facet1",
         )
-        for bare, stat_var in ((_BARE_A, _STAT_VAR_A), (_BARE_B, _STAT_VAR_B))
+        for bare, stat_var in ((BARE_A, STAT_VAR_A), (BARE_B, STAT_VAR_B))
     }
-    sdmx, requests = _sdmx_client_for(bodies)
+    sdmx, requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facet1", "PROV1", "METH1", "UNIT1"),
-        _GroupFacet(_BARE_B, "facet1", "PROV1", "METH1", "UNIT1"),
+        _GroupFacet(BARE_A, "facet1", "PROV1", "METH1", "UNIT1"),
+        _GroupFacet(BARE_B, "facet1", "PROV1", "METH1", "UNIT1"),
     )
     group_requests = [
-        dataclasses.replace(_request(stat_var=stat_var, facet_bindings={}), role_bindings={})
-        for stat_var in (_STAT_VAR_A, _STAT_VAR_B)
+        dataclasses.replace(group_request(stat_var=stat_var, facet_bindings={}), role_bindings={})
+        for stat_var in (STAT_VAR_A, STAT_VAR_B)
     ]
 
     result = materialise_group(
@@ -780,16 +780,16 @@ def test_group_selection_narrows_the_shared_pool_to_the_requested_window():
 
     unwindowed = select_group_facets(
         [
-            _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-            _request(stat_var=_STAT_VAR_B, facet_bindings={}),
+            group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+            group_request(stat_var=STAT_VAR_B, facet_bindings={}),
         ],
         candidates,
         graph=FakeGraphReader(),
     ).election.selections
     windowed = select_group_facets(
         [
-            _request(stat_var=_STAT_VAR_A, facet_bindings={}, window=window_2027),
-            _request(stat_var=_STAT_VAR_B, facet_bindings={}, window=window_2027),
+            group_request(stat_var=STAT_VAR_A, facet_bindings={}, window=window_2027),
+            group_request(stat_var=STAT_VAR_B, facet_bindings={}, window=window_2027),
         ],
         candidates,
         graph=FakeGraphReader(),
@@ -845,8 +845,8 @@ def test_a_group_continues_its_series_with_the_same_sources_estimates(
 
     election = select_group_facets(
         [
-            _request(stat_var=_STAT_VAR_A, facet_bindings={}, window=window),
-            _request(stat_var=_STAT_VAR_B, facet_bindings={}, window=window),
+            group_request(stat_var=STAT_VAR_A, facet_bindings={}, window=window),
+            group_request(stat_var=STAT_VAR_B, facet_bindings={}, window=window),
         ],
         candidates,
         graph=FakeGraphReader(),
@@ -871,8 +871,8 @@ _GROUP_REQUEST_BINDINGS = {
 
 def _group_requests(*, facet_bindings: dict[str, FacetBinding]) -> list:
     return [
-        _request(stat_var=_STAT_VAR_A, facet_bindings=facet_bindings),
-        _request(stat_var=_STAT_VAR_B, facet_bindings=facet_bindings),
+        group_request(stat_var=STAT_VAR_A, facet_bindings=facet_bindings),
+        group_request(stat_var=STAT_VAR_B, facet_bindings=facet_bindings),
     ]
 
 
@@ -955,7 +955,7 @@ def test_group_request_declared_policy_agreed_across_members_wins_over_ranking()
         policy_version="v1",
         selection_reason="most-widely-reported currency",
     )
-    graph = FakeGraphReader(policies={(_STAT_VAR_A, "unit"): policy, (_STAT_VAR_B, "unit"): policy})
+    graph = FakeGraphReader(policies={(STAT_VAR_A, "unit"): policy, (STAT_VAR_B, "unit"): policy})
     facet_gbp = Facet(
         facet_id="facetGBP",
         provenance_id="PROV1",
@@ -1055,7 +1055,7 @@ def test_group_axis_resolution_rejects_a_request_binding_for_an_axis_other_than_
     with pytest.raises(MaterialisationUsageError):
         elect_group(
             [[candidate]],
-            stat_vars=[_STAT_VAR_A],
+            stat_vars=[STAT_VAR_A],
             window=None,
             index_sourced=False,
             requires_provenance=True,
@@ -1181,10 +1181,10 @@ def test_group_shared_candidates_raise_when_a_member_with_candidates_matches_non
     )
     graph = FakeGraphReader(
         policies={
-            (_STAT_VAR_A, "provenance"): provenance_policy,
-            (_STAT_VAR_B, "provenance"): provenance_policy,
-            (_STAT_VAR_A, "unit"): unit_policy,
-            (_STAT_VAR_B, "unit"): unit_policy,
+            (STAT_VAR_A, "provenance"): provenance_policy,
+            (STAT_VAR_B, "provenance"): provenance_policy,
+            (STAT_VAR_A, "unit"): unit_policy,
+            (STAT_VAR_B, "unit"): unit_policy,
         }
     )
     requests = _group_requests(facet_bindings={})
@@ -1195,7 +1195,7 @@ def test_group_shared_candidates_raise_when_a_member_with_candidates_matches_non
 
     issues = excinfo.value.issues
     assert issues is not None
-    assert {issue.member for issue in issues} == {_STAT_VAR_A, _STAT_VAR_B}
+    assert {issue.member for issue in issues} == {STAT_VAR_A, STAT_VAR_B}
     assert {issue.axis for issue in issues} == {"provenance", "measurementMethod", "unit"}
 
 
@@ -1251,8 +1251,8 @@ def test_index_sourced_group_agrees_on_provenance_and_unit_despite_differing_fac
         latest_date="2020",
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}, index_sourced=True),
     ]
     candidates = [[facet_a], [facet_b]]
     graph = FakeGraphReader()
@@ -1293,8 +1293,8 @@ def test_index_sourced_group_with_differing_unit_serves_the_broader_unit_and_nam
         latest_date="2020",
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}, index_sourced=True),
     ]
 
     group = select_group_facets(requests, [[facet_a], [facet_b]], graph=FakeGraphReader())
@@ -1393,8 +1393,8 @@ def test_a_group_elects_the_facet_serving_the_most_members(
     candidates, bindings, breadth, dispatched, unserved
 ):
     requests = [
-        _request(stat_var=stat_var, facet_bindings=bindings)
-        for stat_var in (_STAT_VAR_A, _STAT_VAR_B, _STAT_VAR_C, "dcid:Stat_D")[: len(candidates)]
+        group_request(stat_var=stat_var, facet_bindings=bindings)
+        for stat_var in (STAT_VAR_A, STAT_VAR_B, STAT_VAR_C, "dcid:Stat_D")[: len(candidates)]
     ]
 
     group = select_group_facets(requests, candidates, graph=FakeGraphReader(), breadth=breadth)
@@ -1423,15 +1423,15 @@ def test_group_shared_candidates_ignores_a_member_with_an_empty_pool():
         latest_date="2015",
     )
     requests = [
-        _request(
-            stat_var=_STAT_VAR_A,
+        group_request(
+            stat_var=STAT_VAR_A,
             facet_bindings={
                 "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
                 "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
             },
         ),
-        _request(
-            stat_var=_STAT_VAR_B,
+        group_request(
+            stat_var=STAT_VAR_B,
             facet_bindings={
                 "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
                 "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
@@ -1453,7 +1453,7 @@ def test_index_sourced_group_materialises_both_members_rows_despite_differing_me
     # Dropping either row would reduce coverage from 2 to 1.
     graph = FakeGraphReader(
         facets={
-            (_BARE_A, _ENTITY): [
+            (BARE_A, ENTITY): [
                 Facet(
                     facet_id="facetA",
                     provenance_id="PROV_CRS",
@@ -1464,7 +1464,7 @@ def test_index_sourced_group_materialises_both_members_rows_despite_differing_me
                     latest_date="2020",
                 )
             ],
-            (_BARE_B, _ENTITY): [
+            (BARE_B, ENTITY): [
                 Facet(
                     facet_id="facetB",
                     provenance_id="PROV_CRS",
@@ -1478,9 +1478,9 @@ def test_index_sourced_group_materialises_both_members_rows_despite_differing_me
         }
     )
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2020",
             value="10",
             unit="UNIT_USD",
@@ -1488,9 +1488,9 @@ def test_index_sourced_group_materialises_both_members_rows_despite_differing_me
             provenance="PROV_CRS",
             facet_id="facetA",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2020",
             value="20",
             unit="UNIT_USD",
@@ -1499,14 +1499,14 @@ def test_index_sourced_group_materialises_both_members_rows_despite_differing_me
             facet_id="facetB",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetA", "PROV_CRS", "METH_A", "UNIT_USD", 5),
-        _GroupFacet(_BARE_B, "facetB", "PROV_CRS", "METH_B", "UNIT_USD", 3),
+        _GroupFacet(BARE_A, "facetA", "PROV_CRS", "METH_A", "UNIT_USD", 5),
+        _GroupFacet(BARE_B, "facetB", "PROV_CRS", "METH_B", "UNIT_USD", 3),
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}, index_sourced=True),
     ]
 
     result = materialise_group(
@@ -1531,15 +1531,15 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
     # facet refs, but B's LATEST probe returns no row naming `_STAT_VAR_B`,
     # so B discovers no facet while A discovers `facetShared`. The group
     # materialises one row from A and reports B at zero.
-    request_a = _request(
-        stat_var=_STAT_VAR_A,
+    request_a = group_request(
+        stat_var=STAT_VAR_A,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
             "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
         },
     )
-    request_b = _request(
-        stat_var=_STAT_VAR_B,
+    request_b = group_request(
+        stat_var=STAT_VAR_B,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
             "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
@@ -1547,9 +1547,9 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
     )
     graph = FakeGraphReader()
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT_SHARED",
@@ -1557,12 +1557,12 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
             provenance="PROV_SHARED",
             facet_id="facetShared",
         ),
-        _BARE_B: _CSV_HEADER,
+        BARE_B: CSV_HEADER,
     }
-    sdmx, requests = _sdmx_client_for(bodies)
+    sdmx, requests = sdmx_client_for(bodies)
     # B has no `RoleNames` entry or coverage rows, so its candidate list is empty.
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED")
+        _GroupFacet(BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED")
     )
 
     result = materialise_group(
@@ -1581,8 +1581,8 @@ def test_group_materialise_with_one_empty_and_one_populated_member_serves_the_po
     assert len(requests) == 1
     assert result.coverage.rows == 1
     entries_by_ref = {entry["ref"]: entry for entry in result.trace.resolved_stat_vars}
-    assert entries_by_ref[_STAT_VAR_A]["observation_count"] == 1
-    assert entries_by_ref[_STAT_VAR_B]["observation_count"] == 0
+    assert entries_by_ref[STAT_VAR_A]["observation_count"] == 1
+    assert entries_by_ref[STAT_VAR_B]["observation_count"] == 0
     facets_by_axis = {entry["axis"]: entry for entry in result.trace.facets}
     assert facets_by_axis["provenance"]["ref"] == "PROV_SHARED"
 
@@ -1605,15 +1605,15 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
     # B has no candidate, so its dispatch ids are empty. Its SDMX body
     # carries the selected facet, but row routing drops it before survival
     # checks and records zero observations for B.
-    request_a = _request(
-        stat_var=_STAT_VAR_A,
+    request_a = group_request(
+        stat_var=STAT_VAR_A,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
             "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
         },
     )
-    request_b = _request(
-        stat_var=_STAT_VAR_B,
+    request_b = group_request(
+        stat_var=STAT_VAR_B,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
             "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
@@ -1621,9 +1621,9 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
     )
     graph = FakeGraphReader()
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT_SHARED",
@@ -1631,9 +1631,9 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
             provenance="PROV_SHARED",
             facet_id="facetShared",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2014",
             value="99",
             unit="UNIT_SHARED",
@@ -1642,12 +1642,12 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
             facet_id="facetShared",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     # B has no candidate at all (no `RoleNames` entry for `_BARE_B`): B's
     # own facet probe finds nothing, disagreeing with the real (non-LATEST)
     # fetch above, which does carry a matching row for B.
     coverage = _coverage_for(
-        _GroupFacet(_BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED")
+        _GroupFacet(BARE_A, "facetShared", "PROV_SHARED", "METH_SHARED", "UNIT_SHARED")
     )
 
     result = materialise_group(
@@ -1664,8 +1664,8 @@ def test_group_materialise_member_with_empty_probe_reports_zero_rows_despite_a_m
     assert not result.probe_empty
     assert result.coverage.rows == 1
     entries_by_ref = {entry["ref"]: entry for entry in result.trace.resolved_stat_vars}
-    assert entries_by_ref[_STAT_VAR_A]["observation_count"] == 1
-    assert entries_by_ref[_STAT_VAR_B]["observation_count"] == 0
+    assert entries_by_ref[STAT_VAR_A]["observation_count"] == 1
+    assert entries_by_ref[STAT_VAR_B]["observation_count"] == 0
 
 
 def test_group_empty_member_does_not_break_the_populated_members_declared_policy_agreement():
@@ -1698,15 +1698,15 @@ def test_group_empty_member_does_not_break_the_populated_members_declared_policy
     )
     graph = FakeGraphReader(
         policies={
-            (_STAT_VAR_A, "provenance"): policy,
-            (_STAT_VAR_C, "provenance"): policy,
+            (STAT_VAR_A, "provenance"): policy,
+            (STAT_VAR_C, "provenance"): policy,
             # _STAT_VAR_B declares nothing for "provenance".
         }
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}),
-        _request(stat_var=_STAT_VAR_C, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}),
+        group_request(stat_var=STAT_VAR_C, facet_bindings={}),
     ]
     candidates = [[facet_policy, facet_big], [], [facet_policy, facet_big]]
 
@@ -1746,14 +1746,14 @@ def test_index_sourced_group_empty_member_does_not_break_the_populated_members_d
     )
     graph = FakeGraphReader(
         policies={
-            (_STAT_VAR_A, "provenance"): policy,
-            (_STAT_VAR_C, "provenance"): policy,
+            (STAT_VAR_A, "provenance"): policy,
+            (STAT_VAR_C, "provenance"): policy,
         }
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_C, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_C, facet_bindings={}, index_sourced=True),
     ]
     candidates = [[facet_a], [], [facet_c]]
 
@@ -1772,16 +1772,16 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
     # B's dispatch ids empty while its body contains the selected facet and a row
     # naming no facet. A role-bearing member's rows pass the admission mask, so the
     # chunk skips a member that dispatches nothing.
-    request_a = _request(
-        stat_var=_STAT_VAR_A,
+    request_a = group_request(
+        stat_var=STAT_VAR_A,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
             "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
         },
         window=RequestedWindow(kind=window_kind),
     )
-    request_b = _request(
-        stat_var=_STAT_VAR_B,
+    request_b = group_request(
+        stat_var=STAT_VAR_B,
         facet_bindings={
             "provenance": FacetBinding(state="bound", ref="PROV_SHARED"),
             "unit": FacetBinding(state="bound", ref="UNIT_SHARED"),
@@ -1801,9 +1801,9 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
         [request_a, request_b], [[shared_facet], [shared_facet]], graph=FakeGraphReader()
     ).election.selections
     bodies = {
-        _BARE_A: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_A,
+        BARE_A: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_A,
             year="2015",
             value="10",
             unit="UNIT_SHARED",
@@ -1811,9 +1811,9 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
             provenance="PROV_SHARED",
             facet_id="facetShared",
         ),
-        _BARE_B: _CSV_HEADER
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        BARE_B: CSV_HEADER
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2015",
             value="99",
             unit="UNIT_SHARED",
@@ -1823,8 +1823,8 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
         )
         # A malformed row naming no facet: coverage admission keeps every row, so only
         # skipping the member keeps it out.
-        + _csv_row(
-            stat_var=_STAT_VAR_B,
+        + csv_row(
+            stat_var=STAT_VAR_B,
             year="2016",
             value="99",
             unit="UNIT_SHARED",
@@ -1833,7 +1833,7 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
             facet_id="",
         ),
     }
-    sdmx, _requests = _sdmx_client_for(bodies)
+    sdmx, _requests = sdmx_client_for(bodies)
     chunk_requests = [("0", request_a), ("1", request_b)]
     (chunk,) = plan_collection_chunks(chunk_requests, places=[(), ()])
     plans = [
@@ -1906,13 +1906,13 @@ def test_an_index_sourced_group_whose_members_declare_a_method_serves_one_method
     )
     graph = FakeGraphReader(
         policies={
-            (_STAT_VAR_A, "measurementMethod"): policy,
-            (_STAT_VAR_B, "measurementMethod"): policy,
+            (STAT_VAR_A, "measurementMethod"): policy,
+            (STAT_VAR_B, "measurementMethod"): policy,
         }
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}, index_sourced=True),
     ]
     member_a = [
         _climate_facet("aWeighting", _ONE_WEIGHTING, 2),
@@ -1965,13 +1965,13 @@ def test_a_group_member_lacking_the_declared_method_is_unserved_in_the_mint_as_i
     )
     graph = FakeGraphReader(
         policies={
-            (_STAT_VAR_A, "measurementMethod"): policy,
-            (_STAT_VAR_B, "measurementMethod"): policy,
+            (STAT_VAR_A, "measurementMethod"): policy,
+            (STAT_VAR_B, "measurementMethod"): policy,
         }
     )
     requests = [
-        _request(stat_var=_STAT_VAR_A, facet_bindings={}, index_sourced=True),
-        _request(stat_var=_STAT_VAR_B, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_A, facet_bindings={}, index_sourced=True),
+        group_request(stat_var=STAT_VAR_B, facet_bindings={}, index_sourced=True),
     ]
     members = [
         [_climate_facet("aWeighting", _ONE_WEIGHTING, 2), _climate_facet("aFull", _FULL_VALUE, 5)],
@@ -1981,7 +1981,7 @@ def test_a_group_member_lacking_the_declared_method_is_unserved_in_the_mint_as_i
     mint = select_group_facets(requests, members, graph=graph)
     search = elect_group(
         members,
-        stat_vars=[_STAT_VAR_A, _STAT_VAR_B],
+        stat_vars=[STAT_VAR_A, STAT_VAR_B],
         window=None,
         index_sourced=True,
         requires_provenance=False,
