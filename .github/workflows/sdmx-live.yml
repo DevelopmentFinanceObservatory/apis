@@ -52,6 +52,7 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py
       - tests/data_tools/datacommons/sdmx/**
       - packages/dfo-data-tools/src/dfo_data_tools/indexes/code_index/model/declarations.py
+      - packages/dfo-data-tools/src/dfo_data_tools/indexes/code_index/model/declared_words.py
       - tests/data_tools/indexes/code_index/model/test_implied_values_live.py
       - tests/data_tools/indexes/code_index/support.py
       - .github/workflows/sdmx-live.yml

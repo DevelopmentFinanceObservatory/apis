@@ -5,6 +5,8 @@ on:
     branches: [dev, main]
     paths:
       - "packages/dfo-data-tools/src/dfo_data_tools/materialise/**"
+      - "packages/dfo-data-tools/src/dfo_data_tools/indexes/source_facts/**"
+      - "packages/dfo-data-tools/src/dfo_data_tools/platform/vocabulary/declared_roles.py"
       - "scripts/bundle_round_trip.R"
       - "scripts/generate_sample_bundle.py"
       - ".github/workflows/bundle-round-trip.yml"
