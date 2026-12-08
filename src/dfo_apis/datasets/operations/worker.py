@@ -1,0 +1,767 @@
+"""Runs claimed operations through the shared definition materialisation path.
+
+The worker admits the operation itself, then calls `current.serve_current` with that estimate,
+so the sync budget is not checked again and no `OperationSubmitted` is raised. The head rule is
+the doors': a current head that has the request's rendering answers with no fetch, and a
+rebuild records the version and advances the head, so the next GET of the dataset is a head
+hit. It reuses the request resolver from `dfo_apis.datasets.doors.definition`, which resolves the
+operation's subject to its served definition. A definition resolves its members as the door
+does, from the identity alone. When they differ from the `member_dcids` its
+operation stored, the graph changed after submission: the row fails retryable with
+`upstream_version_changed`, and a resubmission resolves the new members under a new operation id.
+
+Every write is fenced on the claim's attempt token. The materialiser's progress calls only update
+the running total (`_FencedProgress`), so a build with a ledger reservation writes no record. A
+writer thread, started before the build and stopped after it, writes `rows_written` at once after a
+change and then at most every `PROGRESS_WRITE_SECONDS`, and a write the fence refuses cancels the
+run at the next chunk boundary. The head advance includes the claim as a `HeadFence`
+(`DefinitionDeps.head_fence`), checked under a lock on the operation row in the head's
+transaction, so a run that lost the row to another attempt raises `HeadFenceLost`, leaves the head
+and the materialisation table unchanged, and ends as `OperationSuperseded`. The run's work
+deadline, which the worker route sets `RUN_DEADLINE_SECONDS` after the claim time, replaces
+`deps.deadline` and bounds the whole run: `serve_definition` checks it before it stores the
+canonical frame and before the version record, and a run past it takes the transient path
+(`WorkDeadlinePassed`). The claim's lease, `LEASE_SECONDS`, outlasts the work deadline by the time
+the final writes need, and a head advance after the deadline and inside the lease is safe because
+the fence refuses it once another attempt claims the row. Deterministic failures are terminal.
+Transient failures release the row to `pending`, so the next delivery, the retry task the worker
+route schedules or else Cloud Tasks' retry, can claim it at once. A release that finds the row
+moved on ends the run as `OperationSuperseded`, so no retry is scheduled. The final attempt records
+a retryable failure instead, so an identical resubmit can reset the row. Errors from parsing the
+stored request or `raw_fetch_guard` take the same failure path.
+
+A row completes only when a snapshot read of its version narrowed to the request's rendering
+keys (`artifact_rendering_keys` under `settings.site`) lists an artefact other than statistics
+(`rendering_servable`), the read the operations poll answers with. A render that links its
+bundle as incomplete, after a failed graph label or documentation read, takes the transient
+path. The completed row records the `trace.confirmed_at` the run served, the instant it
+confirmed the subject head, which the poll stamps on the done manifest.
+
+Once the row completes, a run that materialised a raw version renders from it, under the
+worker's one-build ledger reservation and the run's work deadline, the groupby sums and
+party-totals cuts analysis roots read within `DATASETS_RENDER_AHEAD_READ_WINDOW_SECONDS`, at most
+`DATASETS_RENDER_AHEAD_PER_HEAD` of them (`render_ahead.render_ahead`), so the first reader of
+the new version reads them stored. The caller polling the row can continue, and a render
+that fails changes nothing the row answers. A render-ahead operation, which a rebuild on a request
+thread queues (`operations.render_ahead_queue`), runs that render ahead from the head it names
+and completes naming that head, with no family; it serves nothing. A renewal operation, which a
+read of a working-tier file near the end of its retention queues (`operations.renewal`), renews
+that file and completes naming the version that links it. A move facts refill, which a render
+that left a file's move facts unread or an analysis root read that found them unread queues
+(`operations.move_facts_refill`), reads and stores those facts with no render and completes
+naming the version that links the file.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import logging
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
+from datetime import datetime, timedelta
+from typing import NoReturn
+
+from dfo_apis.datasets.adapter import family_basis, identity_composite
+from dfo_apis.datasets.admission import (
+    refuse_async_over_ceiling,
+    sync_estimate,
+)
+from dfo_apis.datasets.current import DefinitionDeps, serve_current, trace_confirmed_at
+from dfo_apis.datasets.default_enrichment import resolve_enrichment
+from dfo_apis.datasets.doors.definition import _resolve_spec_requests, classify_definition_exception
+from dfo_apis.datasets.doors.mint_errors import MintBackpressure
+from dfo_apis.datasets.doors.snapshot import rendering_servable
+from dfo_apis.datasets.manifest_models import Manifest
+from dfo_apis.datasets.mint_models import MintOptions
+from dfo_apis.datasets.operation_store import Operation, OperationStore
+from dfo_apis.datasets.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
+from dfo_apis.datasets.operations.move_facts_refill import (
+    REFILL_MARKER,
+    FactsUnreadable,
+    RefillOutcome,
+    RefillTarget,
+    refill_move_facts,
+    refill_target,
+)
+from dfo_apis.datasets.operations.render_ahead_queue import RENDER_AHEAD_MARKER, render_ahead_head
+from dfo_apis.datasets.operations.renewal import RENEW_MARKER, renew_location, renewal_target
+from dfo_apis.datasets.operations.submit import (
+    OPERATION_SUBMIT_RETRY_AFTER_MS,
+    member_dcids,
+    request_identity_member_dcids,
+    request_identity_subject_id,
+)
+from dfo_apis.datasets.render import artifact_rendering_keys
+from dfo_apis.datasets.render_ahead import render_ahead
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.timings import collecting, door_call
+from dfo_apis.datasets.versions import HeadFence, HeadFenceLost
+from dfo_apis.stores.artifacts import ArtifactInventoryError, ArtifactWriteError
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
+from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, trace_family
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
+from dfo_data_tools.platform.wire.problem import log_problem
+
+logger = logging.getLogger(__name__)
+
+
+class _MembersChanged(UpstreamVersionChangedError):
+    """The definition resolves to members other than the ones its operation stored. It is a
+    retryable failure the worker records at once, since another attempt reads the same graph."""
+
+    def __init__(self, *, subject_id: str, stored: tuple[str, ...], resolved: tuple[str, ...]):
+        super().__init__(
+            f"{subject_id!r} resolves {len(resolved)} member(s) now, not the {len(stored)} its "
+            "operation was submitted with; the graph changed after submission, so submit the "
+            "request again"
+        )
+
+
+class OperationSuperseded(Exception):
+    """Raised when this attempt loses its fence before finishing.
+
+    A newer attempt owns the row, or the row is terminal. The worker app answers 2xx and writes
+    nothing further for this attempt.
+    """
+
+
+class _RenderingNotServable(RuntimeError):
+    """The completed render did not leave any servable artefact under the request's rendering key.
+    It is unclassified, so it takes the transient path."""
+
+
+class OperationTransientFailure(Exception):
+    """Raised for unclassified or retryable failures before the final attempt, prompting a
+    Cloud Tasks retry. The original exception is `__cause__`.
+    """
+
+
+# The most often the progress writer writes (`_FencedProgress`): the shortest interval a caller
+# polls a running operation (`OPERATION_SUBMIT_RETRY_AFTER_MS`, 1.5 s), so no poll sees a total
+# staler than the one it could have read, and a lost fence stops the build within this and one
+# chunk.
+PROGRESS_WRITE_SECONDS = OPERATION_SUBMIT_RETRY_AFTER_MS / 1000
+
+
+class _FencedProgress(RowProgress):
+    """The progress of one operation run. `add` updates the running total in memory and stops
+    the build once the fence flag is set (`RowProgress.raise_if_cancelled`). It writes nothing,
+    so a build with a ledger reservation waits on no record.
+
+    While `writing` runs, one writer thread writes the latest total, fenced on the claim's
+    attempt token: at once after a change, then at most every `interval` seconds, the totals
+    added in between written as one. A write the fence refuses sets the flag, so the build stops
+    at the first chunk after it, within `interval` and one chunk of the attempt losing the row.
+    A store failure is logged and the next write tries again. One writer orders the writes, so
+    the stored total never moves backwards. The writer's last write, of the final total, runs as
+    `writing` ends, after the build has given its reservation back."""
+
+    def __init__(
+        self,
+        *,
+        operation: Operation,
+        operation_store: OperationStore,
+        subject_id: str | None,
+        interval: float,
+    ) -> None:
+        super().__init__()
+        self._operation = operation
+        self._operation_store = operation_store
+        self._subject_id = subject_id
+        self._interval = interval
+        self._changed = threading.Event()
+        self._stopping = threading.Event()
+        self._written = 0
+
+    def add(self, rows: int) -> None:
+        super().add(rows)
+        self._changed.set()
+
+    @contextmanager
+    def writing(self) -> Generator[None]:
+        """Run the writer thread for the block, and write the final total as it ends."""
+        writer = threading.Thread(
+            target=self._write_changes, name=f"progress-{self._operation.id}", daemon=True
+        )
+        writer.start()
+        try:
+            yield
+        finally:
+            self._stopping.set()
+            self._changed.set()
+            writer.join()
+
+    def _write_changes(self) -> None:
+        """Write the latest total after each change, at most every `interval` seconds, until
+        `writing` ends or the fence refuses a write. A thread starts with an empty context, so
+        it has no ledger reservation, regardless of the build reservation."""
+        while True:
+            self._changed.wait()
+            self._changed.clear()
+            stopping = self._stopping.is_set()
+            self._write_latest()
+            if stopping or self.cancelled:
+                return
+            self._stopping.wait(self._interval)
+
+    def _write_latest(self) -> None:
+        rows_written = self.value
+        if rows_written == self._written:
+            return
+        try:
+            written = self._operation_store.progress(
+                self._operation.id,
+                attempt=self._operation.attempt_count,
+                rows_written=rows_written,
+            )
+        except Exception:
+            logger.warning(
+                "Datasets operation %r: progress write failed; the next write tries again",
+                self._operation.id,
+                exc_info=True,
+            )
+            return
+        self._written = rows_written
+        if written is None:
+            logger.warning(
+                "Datasets operation %r (subject_id=%r): attempt %d no longer owns the row; "
+                "cancelling the run",
+                self._operation.id,
+                self._subject_id,
+                self._operation.attempt_count,
+            )
+            self.cancel()
+
+
+def run_operation(
+    *,
+    operation: Operation,
+    deps: DefinitionDeps,
+    operation_store: OperationStore,
+    deadline: float | None = None,
+    is_final_attempt: bool = False,
+) -> None:
+    """Runs a caller-claimed operation in `running` state.
+
+    `deadline` is the run's absolute monotonic work deadline. It replaces `deps.deadline`, which
+    bounds SDMX and member reads and the ledger reservation wait, and becomes the serve
+    dependencies' `work_deadline`, checked before every write.
+
+    Completes or fails the row, or releases it and raises `OperationTransientFailure` for a
+    transient error before the final attempt. Each run takes its bound release's coverage
+    snapshot before resolving requests. It re-estimates against that snapshot and records the
+    estimate. The fresh estimate sizes `raw_fetch_guard` and checks async row and request limits
+    before fetching. `over_ceiling` is terminal.
+
+    The row completes only when the request's rendering is servable (`rendering_servable`).
+    Otherwise the run is a transient failure, so a final attempt fails it with `internal_error`.
+
+    Deterministic failures set `retryable=False`. A definition whose members differ from the
+    operation's `member_dcids` fails at once with `upstream_version_changed` and
+    `retryable=True`. A final transient or unclassified failure sets
+    `retryable=True`, using the classified code or `internal_error`. A failure whose
+    classification raises fails the row at once with `internal_error` and `retryable=True`, so
+    an identical resubmit can reset it. Raises `OperationSuperseded`
+    if the estimate record, a progress write, or the head advance loses its fencing token. Cancellation stops work
+    at the next chunk boundary.
+    """
+    if (target := renewal_target(operation.request_identity)) is not None:
+        if deadline is not None:
+            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+        _run_renewal(
+            operation,
+            digest=target[0],
+            queued_stored_at=target[1],
+            deps=deps,
+            store=operation_store,
+            is_final_attempt=is_final_attempt,
+        )
+        return
+    if (refill := refill_target(operation.request_identity)) is not None:
+        if deadline is not None:
+            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+        _run_move_facts_refill(
+            operation,
+            target=refill,
+            deps=deps,
+            store=operation_store,
+            is_final_attempt=is_final_attempt,
+        )
+        return
+    if (head := render_ahead_head(operation.request_identity)) is not None:
+        if deadline is not None:
+            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+        _run_render_ahead(
+            operation,
+            head_content_version=head,
+            deps=deps,
+            store=operation_store,
+            is_final_attempt=is_final_attempt,
+        )
+        return
+    deps = dataclasses.replace(
+        deps, head_fence=HeadFence(operation_id=operation.id, attempt=operation.attempt_count)
+    )
+    if deadline is not None:
+        deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+    # For log lines only. The run reads the subject again inside its failure classification.
+    logged_subject_id = logged_subject(operation)
+    row_progress = _FencedProgress(
+        operation=operation,
+        operation_store=operation_store,
+        subject_id=logged_subject_id,
+        interval=PROGRESS_WRITE_SECONDS,
+    )
+    # The raw version a rebuild in the run materialised, which the render ahead renders from.
+    materialised: list[str] = []
+    try:
+        # Keep request parsing and guard checks inside the failure-classification path.
+        subject_id = request_identity_subject_id(operation.request_identity)
+        options = MintOptions.model_validate(operation.options)
+
+        def _run(coverage_snapshot: CoverageSnapshot) -> Manifest:
+            # Use one index/stamp snapshot for estimation, recording, and materialisation.
+            if not subject_id.startswith("spec_"):
+                raise ValueError(
+                    f"operation {operation.id!r} names subject_id {subject_id!r}, which is "
+                    "not spec_-prefixed"
+                )
+            stored, requests = _resolve_spec_requests(spec_id=subject_id, deps=deps)
+            _check_members_unchanged(
+                subject_id,
+                stored=request_identity_member_dcids(operation.request_identity),
+                resolved=member_dcids([request.stat_var for request in requests]),
+            )
+            estimate = sync_estimate(
+                requests,
+                index=coverage_snapshot.index,
+                member_concurrency=deps.member_concurrency,
+                composite=identity_composite(stored.identity, code_index=deps.code_index),
+            )
+            recorded = operation_store.record_estimate(
+                operation.id, attempt=operation.attempt_count, estimate=estimate
+            )
+            if recorded is None:
+                row_progress.cancel()
+            row_progress.raise_if_cancelled()
+            refuse_async_over_ceiling(
+                estimate,
+                async_max_rows=deps.settings.async_max_rows,
+                async_max_requests=deps.settings.async_max_requests,
+            )
+            with (
+                row_progress.writing(),
+                door_call("worker", logger=logger) as call,
+                collecting(call.timings),
+            ):
+                return serve_current(
+                    stored,
+                    resolve_requests=lambda: requests,
+                    options=options,
+                    trigger="worker",
+                    deps=deps,
+                    trace_id=None,
+                    admitted=estimate,
+                    coverage_snapshot=coverage_snapshot,
+                    progress=row_progress,
+                    on_materialised=materialised.append,
+                )
+
+        manifest = _run(deps.coverage.snapshot())
+        completed_subject_id = manifest.definition.spec_id
+        if options.enrichment is not None:
+            # The serve resolved the default enrichment against the version it built.
+            options = resolve_enrichment(options, coverage=manifest.coverage)
+        keys = artifact_rendering_keys(
+            options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
+        )
+        if not rendering_servable(
+            subject_id=completed_subject_id,
+            content_version=manifest.content_version,
+            rendering_keys=keys,
+            snapshot_reader=deps.snapshot_reader,
+            now=deps.now,
+            settings=deps.settings,
+        ):
+            raise _RenderingNotServable(
+                f"subject_id={completed_subject_id!r} content_version="
+                f"{manifest.content_version!r} has no servable artifact under rendering "
+                f"keys {keys!r}"
+            )
+        # The member-resolution inputs the run's family was resolved under, the ones its head
+        # advance recorded, read here so the completion below has nothing left to raise.
+        basis = family_basis(deps)
+    except (MaterialisationCancelled, HeadFenceLost) as exc:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): attempt %d stopped writing; the row "
+            "belongs to another attempt or is no longer running",
+            operation.id,
+            logged_subject_id,
+            operation.attempt_count,
+        )
+        raise OperationSuperseded(str(exc)) from exc
+    except Exception as exc:
+        # The run classifies outside any request, so it binds the endpoint its refusals map under.
+        try:
+            with bound_registry_endpoint("datasets.mint"):
+                spec = classify_definition_exception(exc)
+        except Exception:
+            # A failure the classifier cannot render, as one whose code the registry maps on no
+            # status under `datasets.mint`, would otherwise leave the row running.
+            logger.exception(
+                "Datasets operation %r (subject_id=%r): classifying its failure %r raised; "
+                "marking it failed (internal_error)",
+                operation.id,
+                logged_subject_id,
+                exc,
+            )
+            operation_store.fail(
+                operation.id,
+                attempt=operation.attempt_count,
+                refusal_code="internal_error",
+                retryable=True,
+            )
+            return
+        if spec is not None:
+            # Classifiers log nothing, so the run logs the line the problem names.
+            log_problem(spec, exc, logger=logger, context="datasets")
+        if spec is not None and (not spec.retryable or isinstance(exc, _MembersChanged)):
+            logger.info(
+                "Datasets operation %r (subject_id=%r) failed without a retry (%s): %s",
+                operation.id,
+                logged_subject_id,
+                spec.code,
+                exc,
+            )
+            operation_store.fail(
+                operation.id,
+                attempt=operation.attempt_count,
+                refusal_code=spec.code,
+                retryable=spec.retryable,
+                refusal=spec,
+            )
+            return
+        if is_final_attempt:
+            code = spec.code if spec is not None else "internal_error"
+            logger.warning(
+                "Datasets operation %r (subject_id=%r) failed transiently on its last "
+                "attempt; marking it failed (%s) rather than leaving it for a retry that "
+                "will never come: %r",
+                operation.id,
+                logged_subject_id,
+                code,
+                exc,
+            )
+            operation_store.fail(
+                operation.id,
+                attempt=operation.attempt_count,
+                refusal_code=code,
+                retryable=True,
+            )
+            return
+        logger.warning(
+            "Datasets operation %r (subject_id=%r) failed transiently, releasing it for the "
+            "next retry to claim immediately: %r",
+            operation.id,
+            logged_subject_id,
+            exc,
+        )
+        _release_for_retry(operation, store=operation_store, exc=exc)
+
+    completed = operation_store.complete(
+        operation.id,
+        attempt=operation.attempt_count,
+        subject_id=completed_subject_id,
+        content_version=manifest.content_version,
+        confirmed_at=trace_confirmed_at(manifest.trace),
+        family=trace_family(manifest.trace),
+        basis=basis,
+    )
+    if completed is None:
+        # The operation row has moved on. Its durable artefact has no operation reference.
+        logger.error(
+            "Datasets operation %r: materialisation for subject_id=%r "
+            "content_version=%r completed successfully, but the operation row was no "
+            "longer 'running' by the time this call tried to record it; the artifact "
+            "needs no cleanup (content-addressed), but no operation row names it now",
+            operation.id,
+            completed_subject_id,
+            manifest.content_version,
+        )
+        return
+    if materialised:
+        _render_ahead(completed_subject_id, head_content_version=materialised[-1], deps=deps)
+
+
+def _run_renewal(
+    operation: Operation,
+    *,
+    digest: str,
+    queued_stored_at: datetime,
+    deps: DefinitionDeps,
+    store: OperationStore,
+    is_final_attempt: bool,
+) -> None:
+    """Run a renewal operation a read queued (`operations.renewal`): renew the location it
+    names (`renewal.renew_location`), then complete the row naming the version that links it,
+    with no family. A store or write failure, or a full ledger reservation (`MintBackpressure`,
+    `MintBackgroundDeclined` included), before the operation's last attempt releases the row
+    and raises `OperationTransientFailure`, so Cloud Tasks delivers it again; on the last
+    attempt, and for any other failure, it fails the row retryable, which a later read within
+    the margin queues again."""
+    identity = operation.request_identity
+    subject_id = request_identity_subject_id(identity)
+    content_version = str(identity["content_version"])
+    try:
+        renewed = renew_location(
+            subject_id=subject_id,
+            content_version=content_version,
+            digest=digest,
+            queued_stored_at=queued_stored_at,
+            deps=deps,
+        )
+        basis = family_basis(deps)
+    except Exception as exc:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): renewing %r failed",
+            operation.id,
+            subject_id,
+            digest,
+            exc_info=True,
+        )
+        transient = isinstance(
+            exc,
+            (
+                DatasetsStoreUnavailable,
+                MintBackpressure,
+                ArtifactWriteError,
+                ArtifactInventoryError,
+            ),
+        )
+        if transient and not is_final_attempt:
+            _release_for_retry(operation, store=store, exc=exc)
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    logger.info(
+        "Datasets operation %r: %s %r",
+        operation.id,
+        "copied a renewal of" if renewed else "copied nothing for",
+        digest,
+    )
+    store.complete(
+        operation.id,
+        attempt=operation.attempt_count,
+        subject_id=subject_id,
+        content_version=content_version,
+        confirmed_at=deps.now(),
+        family=UNKNOWN_FAMILY,
+        basis=basis,
+    )
+
+
+def _run_move_facts_refill(
+    operation: Operation,
+    *,
+    target: RefillTarget,
+    deps: DefinitionDeps,
+    store: OperationStore,
+    is_final_attempt: bool,
+) -> None:
+    """Run a move facts refill (`operations.move_facts_refill`): read and store the facts of
+    the link it names, then complete the row naming the version that links it, with no
+    family. A read that no later delivery makes (`FactsUnreadable`) is logged with its reason
+    and completes the row with nothing stored. Any other failure, a read that ended unread
+    (`FactsUnread`), a store failure and a ledger reservation declined for contention
+    (`MintBackgroundDeclined`) among them, hands the row back to Cloud Tasks
+    (`_release_for_retry`), which delivers it after its backoff; on the last delivery the row
+    completes with nothing stored. A completed row is terminal for its id, which the next
+    catalogue build moves, so the next analysis root read under that build queues the refill
+    once more. A worker serving another code index than the row's stamp names
+    (`RefillOutcome.OTHER_INDEX`) fails it retryable, which the next analysis root read that
+    lists the file unread resets (`move_facts_refill.ensure_refill`)."""
+    identity = operation.request_identity
+    subject_id = request_identity_subject_id(identity)
+    content_version = str(identity["content_version"])
+    try:
+        outcome = refill_move_facts(
+            subject_id=subject_id,
+            content_version=content_version,
+            target=target,
+            deps=deps,
+        )
+    except FactsUnreadable as unreadable:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): move facts unreadable (%s): %s",
+            operation.id,
+            subject_id,
+            unreadable.reason,
+            unreadable,
+        )
+        outcome = None
+    except Exception as exc:
+        logger.warning(
+            "Datasets operation %r (subject_id=%r): refilling move facts failed",
+            operation.id,
+            subject_id,
+            exc_info=True,
+        )
+        if not is_final_attempt:
+            _release_for_retry(operation, store=store, exc=exc)
+        outcome = None
+    if outcome is not None:
+        logger.info("Datasets operation %r: move facts refill %s", operation.id, outcome.value)
+    if outcome is RefillOutcome.OTHER_INDEX:
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    store.complete(
+        operation.id,
+        attempt=operation.attempt_count,
+        subject_id=subject_id,
+        content_version=content_version,
+        confirmed_at=deps.now(),
+        family=UNKNOWN_FAMILY,
+        basis=family_basis(deps),
+    )
+
+
+def _run_render_ahead(
+    operation: Operation,
+    *,
+    head_content_version: str,
+    deps: DefinitionDeps,
+    store: OperationStore,
+    is_final_attempt: bool,
+) -> None:
+    """Run a render-ahead operation a request thread queued (`operations.render_ahead_queue`):
+    render ahead from its head under the run's work deadline, then complete the row naming that
+    head, with no family. A head that moved since renders nothing and completes the row.
+
+    A store failure before the operation's last attempt releases the row and raises
+    `OperationTransientFailure`, so Cloud Tasks delivers it again; on the last attempt, and for
+    any other failure, it fails the row retryable, which a later store of the same head resets
+    (`render_ahead_queue.queue_render_ahead`)."""
+    subject_id = request_identity_subject_id(operation.request_identity)
+    settings = deps.settings
+    try:
+        render_ahead(
+            subject_id,
+            head_content_version=head_content_version,
+            deps=deps,
+            read_since=deps.now() - timedelta(seconds=settings.render_ahead_read_window_seconds),
+            limit=settings.render_ahead_per_head,
+            deadline=deps.work_deadline,
+        )
+        basis = family_basis(deps)
+    except Exception as exc:
+        logger.warning(
+            "Datasets operation %r: rendering ahead from %r of %r failed",
+            operation.id,
+            head_content_version,
+            subject_id,
+            exc_info=True,
+        )
+        if isinstance(exc, DatasetsStoreUnavailable) and not is_final_attempt:
+            _release_for_retry(operation, store=store, exc=exc)
+        store.fail(
+            operation.id,
+            attempt=operation.attempt_count,
+            refusal_code="internal_error",
+            retryable=True,
+        )
+        return
+    store.complete(
+        operation.id,
+        attempt=operation.attempt_count,
+        subject_id=subject_id,
+        content_version=head_content_version,
+        confirmed_at=deps.now(),
+        family=UNKNOWN_FAMILY,
+        basis=basis,
+    )
+
+
+def _render_ahead(subject_id: str, *, head_content_version: str, deps: DefinitionDeps) -> None:
+    """Render from the raw version the run materialised the renderings analysis roots read
+    recently (`render_ahead.render_ahead`), after the operation completed, under the run's work
+    deadline. A failure is logged and changes nothing the operation answers."""
+    settings = deps.settings
+    since = deps.now() - timedelta(seconds=settings.render_ahead_read_window_seconds)
+    try:
+        render_ahead(
+            subject_id,
+            head_content_version=head_content_version,
+            deps=dataclasses.replace(deps, head_fence=None),
+            read_since=since,
+            limit=settings.render_ahead_per_head,
+            deadline=deps.work_deadline,
+        )
+    except Exception:
+        logger.warning(
+            "Datasets worker: rendering ahead from %r of %r failed; the operation stands",
+            head_content_version,
+            subject_id,
+            exc_info=True,
+        )
+
+
+def _release_for_retry(operation: Operation, *, store: OperationStore, exc: Exception) -> NoReturn:
+    """Release the row for its next delivery and raise `OperationTransientFailure`, or raise
+    `OperationSuperseded` when the release finds the row moved on, so no retry is due."""
+    if store.release(operation.id, attempt=operation.attempt_count) is None:
+        raise OperationSuperseded(str(exc)) from exc
+    raise OperationTransientFailure() from exc
+
+
+def operation_kind(operation: Operation) -> str:
+    """`renewal`, `render_ahead`, `move_facts_refill`, or `definition` for every other operation (mints, exports and
+    head checks), read from the request identity's marker without parsing it, for log lines."""
+    identity = operation.request_identity
+    if RENEW_MARKER in identity:
+        return "renewal"
+    if RENDER_AHEAD_MARKER in identity:
+        return "render_ahead"
+    if REFILL_MARKER in identity:
+        return "move_facts_refill"
+    return "definition"
+
+
+def logged_subject(operation: Operation) -> str | None:
+    """The operation's subject id for log lines, or `None` when its request identity names
+    none it can parse."""
+    try:
+        return request_identity_subject_id(operation.request_identity)
+    except (KeyError, TypeError):
+        return None
+
+
+def _check_members_unchanged(
+    subject_id: str, *, stored: tuple[str, ...] | None, resolved: tuple[str, ...]
+) -> None:
+    """Raise `_MembersChanged` when the operation stored members and `resolved` differs.
+    An operation recorded before definitions stored members has none to compare."""
+    if stored is not None and tuple(sorted(stored)) != resolved:
+        raise _MembersChanged(subject_id=subject_id, stored=stored, resolved=resolved)
+
+
+__all__ = [
+    "LEASE_SECONDS",
+    "RUN_DEADLINE_SECONDS",
+    "OperationSuperseded",
+    "OperationTransientFailure",
+    "logged_subject",
+    "operation_kind",
+    "run_operation",
+]

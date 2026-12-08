@@ -12,7 +12,7 @@ share. Open pins then spend the caller's allowance until it answers 429. A secon
 same tree while the summed reading equals the plain one, and checks the derived frame still
 follows new data.
 
-The app is `tests.live_refresh.composed_app.compose()`: both surfaces over one Datasets
+The app is `tests.apis.live_refresh.composed_app.compose()`: both surfaces over one Datasets
 dependency cell, as `dfo_apis.app` mounts them, with the live stores' SQL running against
 SQLite and the presentation store fake. Only the share routes' clock is replaced, so the
 freshness window can pass. Every assertion is on a response, except the pins, which no route
@@ -36,7 +36,7 @@ from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, 
 from presentation_api.doors.shares import SHARES_DEPS_SLOT
 from presentation_api.newest_frames import FRESHNESS_WINDOW
 from presentation_store import PRESENTATION_PIN_REFERENCE_KIND
-from tests.live_refresh.composed_app import (
+from tests.apis.live_refresh.composed_app import (
     DATASET,
     GRANTS,
     GROUPBY,

@@ -145,7 +145,7 @@ def classify_uncounted(
     none jointly matches and the member is populated (`is_populated`), so its observations sit
     under another source, unit or method; `None` for an unpopulated member, which no warning
     names. The mint's warning (`generation._plan_group_members`), `GroupElection.unserved` and
-    the stored-warning backfill (`datasets_api.warning_backfill`) all classify here."""
+    the stored-warning backfill (`dfo_apis.datasets.warning_backfill`) all classify here."""
     in_window = facets_in_window(candidates, selections=selections, window=window)
     if in_window is not None:
         return "off_cadence" if in_window else "out_of_window"
@@ -804,7 +804,7 @@ def group_election(
     under `selections`: the cadence the most members have (`facets.facet_election`,
     `facets.dispatch_cadence`) and the method continuing its served observation group
     (`facets.continued_election`). `elect_group` and the stored-warning backfill
-    (`datasets_api.warning_backfill`) elect here."""
+    (`dfo_apis.datasets.warning_backfill`) elect here."""
     election = facet_election(
         selections,
         matching=_merged_joint_matches(members, selections),

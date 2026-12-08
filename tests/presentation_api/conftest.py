@@ -11,10 +11,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from datasets_api.door_executor import build_door_executor
-from datasets_api.operations.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
-from datasets_api.operations.task_create_pool import TaskCreatePool, offered_creates
-from datasets_api.shutdown import ShutdownBudget
+from dfo_apis.datasets.door_executor import build_door_executor
+from dfo_apis.datasets.operations.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
+from dfo_apis.datasets.operations.task_create_pool import TaskCreatePool, offered_creates
+from dfo_apis.datasets.shutdown import ShutdownBudget
 from dfo_data_tools.assembler.catalogue import CatalogueRelease, load_release
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.testing.fakes import (

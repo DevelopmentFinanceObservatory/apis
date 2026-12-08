@@ -87,8 +87,8 @@ from search.engine.region.state import EngineOptions
 from search.engine.retrieval import bound_values
 from search.models import Assumption, Resolution, Spec
 from search.render.assumptions import assumptions_for
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, listing
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds
 from tests.engine._fake_coverage import (

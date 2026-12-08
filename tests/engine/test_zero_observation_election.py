@@ -35,7 +35,7 @@ from search.engine.region.codes import (
 from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import DatasetResubmitInput, Operation, ResolveRequest
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

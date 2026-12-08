@@ -401,7 +401,7 @@ def absent_zero_members(
     the dataset among the member's candidates in `member_provenances`, or for no provenance
     when none is. A window open at either end reads one year not known. Without
     `absent_reads_zero` every dataset reads unknown. The mint (`pipeline.materialise_group`)
-    and the stored-warning backfill (`datasets_api.warning_backfill`) both ask this."""
+    and the stored-warning backfill (`dfo_apis.datasets.warning_backfill`) both ask this."""
     served = dispatched_provenances(selections)
     if absent_reads_zero is None or len(served) != 1:
         return frozenset()
@@ -904,7 +904,7 @@ def stat_var_chunk_positions(bare_stat_vars: Sequence[str], *, lanes: int) -> li
     `StatVar`, so each group has one occurrence of each `StatVar`.
 
     Admission estimates use the same rule over a superset of the members a mint fetches
-    (`datasets_api.admission.sync_estimate`). Since `dispatch_lanes` never falls as members
+    (`dfo_apis.datasets.admission.sync_estimate`). Since `dispatch_lanes` never falls as members
     are added, neither does the run count, so the estimate can only overshoot the requests
     sent. Runs of `ceil(n / lanes)` positions would not have this: under the lane floor of
     four, five positions make three runs and four make four.
