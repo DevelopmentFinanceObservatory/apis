@@ -19,7 +19,6 @@ from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
-from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
 from dfo_apis.maintenance.cli import (
     main,
@@ -1224,7 +1223,7 @@ def test_a_local_copy_that_fails_leaves_no_file(
         target.write(source.read(10))
         raise OSError("disk full")
 
-    monkeypatch.setattr(maintenance.shutil, "copyfileobj", partial)
+    monkeypatch.setattr(references.shutil, "copyfileobj", partial)
 
     assert main(["list-frame-references", "--out", str(out)]) == 2
 

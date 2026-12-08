@@ -277,7 +277,7 @@ def test_a_profile_changed_after_it_was_counted_is_left_to_the_writer_that_chang
     """A profile that changes between the backfill's count and its write is counted
     `changed_under_run` and keeps the other writer's profile."""
     version = _minted_then_counted_under_the_earlier_rule()
-    recount = maintenance.with_party_kind_coverage
+    recount = frame_facts_backfills.with_party_kind_coverage
     changed = {**version.earlier, "rows": version.earlier["rows"] + 1}
 
     def recount_then_another_writer_lands(*args, **kwargs):

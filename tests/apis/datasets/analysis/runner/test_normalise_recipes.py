@@ -49,11 +49,11 @@ from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.serving.heads.kinds.spec_id import _served_identity
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.datasets.wire.models.publish import recipe_body_bytes
-from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import main
 from dfo_apis.maintenance.recipes import restore, upgrades
 from dfo_apis.maintenance.recipes.restore import run_normalise_recipes
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.dataset_records import snapshot
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -2723,7 +2723,7 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
     result = run_analysis(
         AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
     )
-    snapshots = maintenance.LiveSnapshotReader(store=stores.store, facts_stamp=EVERY_FACTS_ROW)
+    snapshots = snapshot.LiveSnapshotReader(store=stores.store, facts_stamp=EVERY_FACTS_ROW)
 
     rows = _stored(stores)
 
