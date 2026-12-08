@@ -128,7 +128,7 @@ class Policy:
     whose rows a call reads (`_data_roots`), gives the members of each party total those
     roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
     the totals it leaves out that it does not rank, and the totals with no declared group
-    (`steps.unranked_counts`); `None` counts none."""
+    (`steps.unranked_counts`). `None` counts none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR

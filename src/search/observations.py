@@ -566,7 +566,7 @@ def _with_stated_units(
     caller resolves the map: a live preview from each member's `statType`, as a mint of it
     would state (`search.engine.region.observations.fetch._stated_units`), and a stored
     version's read passes an empty map, since its frame has the unit its mint stated. A
-    per-series read needs none: its facets and rows state the unit as they are read
+    read per indicator needs none: its facets and rows state the unit as they are read
     (`materialise.stated_unit`)."""
     stated: dict[SeriesKey, SeriesRead] = {}
     for key, read in reads.items():

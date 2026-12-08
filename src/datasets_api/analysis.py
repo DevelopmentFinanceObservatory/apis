@@ -1562,7 +1562,7 @@ def party_total_members(
 ) -> Callable[[frozenset[int]], TotalMembers] | None:
     """For the indices of the roots of `resolved` whose rows a call reads, the members of each
     party total that those roots' data may lack, which a rank's step counts where it does not
-    rank them (`steps.unranked_counts`); `None` with no code index.
+    rank them (`steps.unranked_counts`). `None` with no code index.
 
     A total's members are those the membership policy lists for the group the code index
     declares it the total of (`PartyRow.totals`, `_policy_members`), as
@@ -1573,16 +1573,16 @@ def party_total_members(
 
     The members the data may lack are the union of each root's, judged by its scope on the
     role's axis (`ResolvedRoot.role_scope`):
-    - A root opening the axis ("all donors") lacks none. Every party's rows are in it, so a
+    - A root opening the axis ("all providers") lacks none. Every party's rows are in it, so a
       member with none contributed nothing.
-    - A root binding the axis holds a total's rows only when it names the total, and then
+    - A root binding the axis contains a total's rows only when it names the total, and then
       lacks the publishing members it does not name. A root not naming the total adds none.
     - A root whose scope is unknown, or leaves the axis out, may lack every publishing member,
       which the step counts against the ranking alone.
 
-    A total with no declared group, or whose group lists no members, gives `None` when a root
-    holding its rows may lack members (a root naming it, or of unknown scope), and an empty
-    set otherwise."""
+    A total with no declared group, or whose group does not list members, gives `None`
+    when a root containing its rows may lack members (a root naming it, or of unknown
+    scope), and an empty set otherwise."""
     if codes is None:
         return None
     index = codes

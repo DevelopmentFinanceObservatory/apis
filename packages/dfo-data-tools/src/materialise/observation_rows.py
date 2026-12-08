@@ -99,7 +99,7 @@ def stream_observation_batches(
     the origin graph client. A `None` reader, or a mix of the two kinds of
     variable, raises `MaterialisationUsageError`.
 
-    Each row's null `unit` cell holds the unit `stated_units` names for its variable (bare
+    Each row's null `unit` cell gets the unit `stated_units` names for its variable (bare
     dcids), so every reader after the read (the selection, the masks, the frame) sees the
     unit a mint states, and each variable whose cells were filled joins `filled`
     (`stated_unit.fill_stated_units`).

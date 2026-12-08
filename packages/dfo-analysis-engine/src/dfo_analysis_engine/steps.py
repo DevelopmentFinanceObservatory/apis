@@ -301,7 +301,7 @@ class Step(_Step):
 
 
 def _ranked_roles(step: Step) -> frozenset[str]:
-    """The roles a `rank` step ranks (`params.rank_by`); none for any other step."""
+    """The roles a `rank` step ranks (`params.rank_by`), and none for any other step."""
     rank_by = step.params.get("rank_by") if isinstance(step.params, dict) else None
     if step.op != "rank" or not isinstance(rank_by, list):
         return frozenset()
@@ -512,7 +512,7 @@ builds it from its code index and the roots' identities, which the engine cannot
 
 
 class UnrankedCounts(NamedTuple):
-    """What a rank's left-out party totals on one role hold beyond its ranking."""
+    """What a rank's left-out party totals on one role contain beyond its ranking."""
 
     members: int
     """Distinct members of the totals with a declared group that the ranking does not rank."""

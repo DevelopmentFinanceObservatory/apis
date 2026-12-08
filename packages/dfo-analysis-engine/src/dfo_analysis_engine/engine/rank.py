@@ -424,12 +424,13 @@ def _enrichment_column(column: str) -> str:
 
 
 def _values_apart(table: pa.Table, column: str) -> bool:
-    """Whether `column`'s values in `table` contain none of one another: one value, which
-    is checked first, so it needs no enrichment column; a flow party role whose
-    `{role}_party_kind` cells name no `total` (a party total such as "DAC countries"
-    contains other parties); or a place role whose `{role}_type` cells put its places at
-    one level (`dfo_analysis_engine.place_type.at_one_level`). A column with several values
-    and neither enrichment column may have values containing one another."""
+    """Whether `column`'s values in `table` contain none of one another. One value is
+    checked first and does not need an enrichment column. A flow party role's values are
+    apart when its `{role}_party_kind` cells name no `total`, since a party total such as
+    "DAC countries" contains other parties. A place role's values are apart when its
+    `{role}_type` cells put its places at one level
+    (`dfo_analysis_engine.place_type.at_one_level`). A column with several values and
+    neither enrichment column may have values containing one another."""
     if count_distinct(table, column) < 2:
         return True
     enrichment = _enrichment_column(column)

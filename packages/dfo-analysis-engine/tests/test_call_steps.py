@@ -1,6 +1,6 @@
 """`call_step`: the unit a growth step names. `shed_coverage`: which coverage members a step
 list over its byte bound sheds, and in what order. `Step`: where a rank's counts of the
-members its left-out totals hold may sit."""
+members its left-out totals contain may sit."""
 
 from __future__ import annotations
 

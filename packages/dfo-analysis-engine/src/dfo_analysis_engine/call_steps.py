@@ -123,7 +123,7 @@ def call_step(
         input_ratios: The same of each input, the first slot first.
         total_members: The members of each party total, by which a rank counts the members
             of the totals it leaves out that it does not rank and the totals with no
-            declared group (`steps.unranked_counts`); `None` counts none.
+            declared group (`steps.unranked_counts`). `None` counts none.
     """
     trace = _CallTrace(
         op_spec_hash=op_spec_hash,
