@@ -17,16 +17,9 @@ from typing import Any, override
 
 import pytest
 
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import (
-    LiveOperationStore,
-    NullOperationStore,
-    Operation,
-    OperationStore,
-    compute_operation_id,
-)
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.head_check import (
+from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.head_check import (
     HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
     HEAD_CHECK_OPTIONS,
     HeadCheckState,
@@ -34,21 +27,28 @@ from dfo_apis.datasets.operations.head_check import (
     head_check_state,
     submit_head_check,
 )
-from dfo_apis.datasets.operations.task_client import (
+from dfo_apis.datasets.serving.operations.store import (
+    LiveOperationStore,
+    NullOperationStore,
+    Operation,
+    OperationStore,
+    compute_operation_id,
+)
+from dfo_apis.datasets.serving.operations.task_client import (
     ENQUEUE_TIMEOUT_SECONDS,
     FakeTaskClient,
     TaskClient,
 )
-from dfo_apis.datasets.operations.task_create_pool import (
+from dfo_apis.datasets.serving.operations.task_create_pool import (
     TASK_CREATE_DRAIN_RESERVE_SECONDS,
     InlineTaskCreates,
     TaskCreatePool,
     TaskCreates,
     offering_creates,
 )
-from dfo_apis.datasets.origin import catalogue_build_id
-from dfo_apis.datasets.shutdown import ShutdownBudget
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from tests.apis.datasets._operation_store import CutInOperationStore, FakeOperationDatasetStore

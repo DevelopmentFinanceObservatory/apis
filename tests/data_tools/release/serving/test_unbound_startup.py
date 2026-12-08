@@ -21,13 +21,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
-from dfo_apis.datasets import generation as generation_module
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations import worker_app as worker_module
-from dfo_apis.datasets.operations.oidc import FakeOidcVerifier
-from dfo_apis.datasets.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.doors.worker import app as worker_module
+from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+from dfo_apis.datasets.runtime import generation as generation_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration

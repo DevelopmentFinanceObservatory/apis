@@ -1,4 +1,4 @@
-"""Test identity projection, materialisation requests, and member resolution in `dfo_apis.datasets.adapter`.
+"""Test identity projection, materialisation requests, and member resolution in `dfo_apis.datasets.identities.adapter`.
 The member-resolution cases cover pinned identities; described-arm enumeration has separate tests.
 """
 
@@ -9,28 +9,28 @@ import json
 import pytest
 from dfo_spec_kit.identity import IdentityError, build_projection
 
-from dfo_apis.datasets.adapter import (
+from dfo_apis.datasets.identities.adapter import (
     build_identity_document,
     identity_requested_window,
     provenance_pin,
     resolve_definition_members,
     to_materialisation_request,
 )
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.identities.shape import StatVarShape, resolve_shape
+from dfo_apis.datasets.identities.surgery import apply_scope_surgery
+from dfo_apis.datasets.wire.codes.materialise import (
     CurrencyRoleUndeclared,
     InvalidRoleRef,
     RoleIncompatible,
     SpecNotExportable,
 )
-from dfo_apis.datasets.mint_models import (
+from dfo_apis.datasets.wire.models.mint import (
     FacetRefBinding,
     Scope,
     WindowAll,
     WindowLatest,
     WindowRange,
 )
-from dfo_apis.datasets.shape import StatVarShape, resolve_shape
-from dfo_apis.datasets.surgery import apply_scope_surgery
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.shared import get_index

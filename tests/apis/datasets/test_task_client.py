@@ -8,9 +8,9 @@ from datetime import UTC, datetime, timedelta
 
 from google.api_core.exceptions import AlreadyExists
 
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
-from dfo_apis.datasets.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, LiveTaskClient
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, LiveTaskClient
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 

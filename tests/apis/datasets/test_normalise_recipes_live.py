@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_apis.datasets import recipe_store
+from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_restore_recipes, run_survey_recipes
 from dfo_apis.stores.database import LiveDatasetStore

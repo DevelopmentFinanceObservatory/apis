@@ -30,14 +30,19 @@ from pydantic import BaseModel
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import pair
-from dfo_apis.datasets import analysis, analysis_roots, current, render, serve, version_descriptions
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.description_record import PublishedFrameFacts
-from dfo_apis.datasets.doors import analysis as analysis_door_module
-from dfo_apis.datasets.doors import observations as observations_door
-from dfo_apis.datasets.doors import publish as publish_door
-from dfo_apis.datasets.ledger import holding
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.admission.ledger import holding
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.doors.computed import analysis as analysis_door_module
+from dfo_apis.datasets.doors.computed import publish as publish_door
+from dfo_apis.datasets.doors.stored import observations as observations_door
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads import serve
+from dfo_apis.datasets.versions.manifests import version_descriptions
+from dfo_apis.datasets.versions.manifests.description_record import PublishedFrameFacts
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, StoredArtifact, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
@@ -547,16 +552,16 @@ def test_serve_imports_nothing_from_the_ledger_at_run_time():
         if (
             isinstance(node, ast.ImportFrom)
             and (
-                node.module == "dfo_apis.datasets.ledger"
+                node.module == "dfo_apis.datasets.admission.ledger"
                 or (
-                    node.module == "dfo_apis.datasets"
+                    node.module == "dfo_apis.datasets.admission"
                     and any(a.name == "ledger" for a in node.names)
                 )
             )
         )
         or (
             isinstance(node, ast.Import)
-            and any(alias.name == "dfo_apis.datasets.ledger" for alias in node.names)
+            and any(alias.name == "dfo_apis.datasets.admission.ledger" for alias in node.names)
         )
     ]
     run_time = [node.lineno for node in ledger_imports if id(node) not in for_types]

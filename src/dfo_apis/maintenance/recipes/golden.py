@@ -33,7 +33,11 @@ from typing import Any
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.analysis.derived import root_rendering
+from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, stat_vars
+from dfo_apis.datasets.analysis.recipes.replay_verdict import recorded_roots
+from dfo_apis.datasets.analysis.recipes.root_options import read_options
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
     DatasetRoot,
@@ -47,10 +51,6 @@ from dfo_apis.datasets.analysis import (
     plan_roots,
     resolve_roots,
 )
-from dfo_apis.datasets.derived import root_rendering
-from dfo_apis.datasets.output_digest import minted_variable_names, stat_vars
-from dfo_apis.datasets.replay_verdict import recorded_roots
-from dfo_apis.datasets.root_options import read_options
 from dfo_apis.maintenance.recipes.replay import StoredRootSource, frame_facts
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import read_canonical_frame, write_canonical_frame

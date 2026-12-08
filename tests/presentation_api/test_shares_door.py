@@ -21,9 +21,13 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from dfo_apis.datasets.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
-from dfo_apis.datasets.principals import Grant, Principals
-from dfo_apis.datasets.retention_admission import (
+from dfo_apis.datasets.admission.allowance import (
+    AllowanceExhausted,
+    AllowanceKind,
+    LiveAllowanceLedger,
+)
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.admission.retention_admission import (
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,

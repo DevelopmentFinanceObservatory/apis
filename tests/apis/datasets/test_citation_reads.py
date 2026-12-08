@@ -10,7 +10,8 @@ from io import BytesIO
 
 import pytest
 
-from dfo_apis.datasets import manifest, serve
+from dfo_apis.datasets.serving.reads import serve
+from dfo_apis.datasets.versions.manifests import manifest
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -220,7 +221,7 @@ def test_a_failed_documentation_read_mints_with_the_citation_and_no_documentatio
         # The describe stage's read, then the bundle render's read of the empty fields.
         ("dfo_data_tools.materialise.reads.provenance_doc", logging.WARNING, GraphReadError),
         ("dfo_data_tools.materialise.reads.provenance_doc", logging.WARNING, GraphReadError),
-        ("dfo_apis.datasets.serve", logging.WARNING, None),
+        ("dfo_apis.datasets.serving.reads.serve", logging.WARNING, None),
     ]
     assert caplog.records[2].getMessage().startswith(serve.BUNDLE_LINKED_INCOMPLETE_MARKER)
 

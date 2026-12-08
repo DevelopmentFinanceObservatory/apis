@@ -9,8 +9,8 @@ from __future__ import annotations
 import ast
 import pathlib
 
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE, SHARED_PLATFORM_CODES
-from dfo_apis.datasets.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE, SHARED_PLATFORM_CODES
+from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
 from dfo_data_tools.materialise.output.reshape import RESHAPE_CODE_CATALOGUE
 from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
@@ -36,17 +36,25 @@ _SERVED_DATASETS_CODES: frozenset[str] = (
 # Exemptions use stable file/function/expression keys. Every other unresolved `code=` fails.
 _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
     {
-        ("src/dfo_apis/datasets/version.py", "_render_body_exemplars", "code"),
-        ("src/dfo_apis/datasets/manifest.py", "warning_model", "cast(str, warning['code'])"),
-        ("src/dfo_apis/datasets/manifest.py", "reshape_warning_models", "code"),
+        ("src/dfo_apis/datasets/wire/version.py", "_render_body_exemplars", "code"),
+        (
+            "src/dfo_apis/datasets/versions/manifests/manifest.py",
+            "warning_model",
+            "cast(str, warning['code'])",
+        ),
+        ("src/dfo_apis/datasets/versions/manifests/manifest.py", "reshape_warning_models", "code"),
         ("src/dfo_apis/datasets/doors/meta.py", "classify_meta_exception", "exc.refusal_code"),
         # `UnavailableRoot.of` names an unreadable root with the code its
         # `FrameUnavailable` or `SnapshotRevoked` refusal already carries.
-        ("src/dfo_apis/datasets/analysis.py", "of", "refused.code"),
+        ("src/dfo_apis/datasets/analysis/runner/requests.py", "of", "refused.code"),
         # `RefreshNotPermitted.code`, a class attribute the sweep collects.
-        ("src/dfo_apis/datasets/live_refresh.py", "classify_live_refresh_exception", "exc.code"),
         (
-            "src/dfo_apis/datasets/doors/conversion_errors.py",
+            "src/dfo_apis/datasets/admission/live_refresh.py",
+            "classify_live_refresh_exception",
+            "exc.code",
+        ),
+        (
+            "src/dfo_apis/datasets/wire/refusals/conversion.py",
             "classify_conversion_exception",
             "exc.code",
         ),
@@ -61,16 +69,16 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
             "exc.code",
         ),
         # An engine refusal's `RefusalCode`, every member of which
-        # `dfo_apis.datasets.codes_analysis.ANALYSIS_DOOR_CODE_CATALOGUE` holds.
+        # `dfo_apis.datasets.wire.codes.analysis.ANALYSIS_DOOR_CODE_CATALOGUE` holds.
         (
-            "src/dfo_apis/datasets/doors/analysis.py",
+            "src/dfo_apis/datasets/doors/computed/analysis.py",
             "classify_analysis_exception",
             "exc.refusal.code.value",
         ),
         # The code `classify_analysis_exception` gave.
-        ("src/dfo_apis/datasets/doors/analysis.py", "_refused", "spec.code"),
+        ("src/dfo_apis/datasets/doors/computed/analysis.py", "_refused", "spec.code"),
         # The door's exemplars, one per `RefusalCode`.
-        ("src/dfo_apis/datasets/doors/analysis.py", "build_analysis_door", "code"),
+        ("src/dfo_apis/datasets/doors/computed/analysis.py", "build_analysis_door", "code"),
         # A codes-table entry's `code` is a data cell, not an error code.
         (
             "packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle_columns.py",

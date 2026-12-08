@@ -1,4 +1,4 @@
-"""Background mint admission (`dfo_apis.datasets.background_admission`): a mint posted with
+"""Background mint admission (`dfo_apis.datasets.admission.background_admission`): a mint posted with
 `X-DFO-Mint-Admission: background` is admitted as the background caller class, only without
 waiting and within its seats and its ledger cap, and is refused 503 `mint_background_declined`
 otherwise. Once admitted it runs as a foreground mint does, so a foreground caller of the same
@@ -17,17 +17,17 @@ from typing import cast
 import httpx
 import pytest
 
-import dfo_apis.datasets.render as render_module
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.admission import RebuildFlights, bounded_materialise_slot
-from dfo_apis.datasets.background_admission import BACKGROUND_HEADER, HeadroomSemaphore
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.door_executor import ClassSeats, build_door_executor
-from dfo_apis.datasets.doors.mint_errors import MintBackgroundDeclined, MintBackpressure
-from dfo_apis.datasets.ledger import CallerClass, admitting_as
-from dfo_apis.datasets.operation_store import LiveOperationStore, OperationBacklogFull
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.version_store import LiveHeadStore
+import dfo_apis.datasets.render.reshape as render_module
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import RebuildFlights, bounded_materialise_slot
+from dfo_apis.datasets.admission.background_admission import BACKGROUND_HEADER, HeadroomSemaphore
+from dfo_apis.datasets.admission.door_executor import ClassSeats, build_door_executor
+from dfo_apis.datasets.admission.ledger import CallerClass, admitting_as
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.release.serving.service import Release

@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.reference_store import (
+from dfo_apis.datasets.versions.storage.reference_store import (
     PIN_REFERENCE_KIND,
     LiveArtifactReferenceWriter,
     list_live_reference_principals,
 )
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from tests.apis.datasets._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
@@ -247,7 +247,7 @@ def test_a_driver_failure_raises_datasets_store_unavailable_with_no_leaked_conte
 
 def test_record_reference_driver_failure_carrying_a_sqlstate_attaches_it():
     """A pg8000-shaped driver exception's own SQLSTATE reaches
-    `DatasetsStoreUnavailable.sqlstate` -- see `dfo_apis.datasets.store_errors
+    `DatasetsStoreUnavailable.sqlstate` -- see `dfo_apis.datasets.wire.refusals.store_errors
     .extract_sqlstate`.
     """
     store = SqlstateExplodingFakeDatasetStore(sqlstate="23503")

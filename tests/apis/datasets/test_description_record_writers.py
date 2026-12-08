@@ -22,12 +22,15 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from dfo_apis.datasets import version_descriptions
-from dfo_apis.datasets.description_record import publish_record_of
-from dfo_apis.datasets.description_store import DESCRIPTION_RECORD_INVALID_MARKER
-from dfo_apis.datasets.ledger import Reservation, held_reservation
-from dfo_apis.datasets.version_descriptions import MintDescriber, PublishDescriber
-from dfo_apis.datasets.versions import DESCRIPTION_BUILD_FAILED_MARKER
+from dfo_apis.datasets.admission.ledger import Reservation, held_reservation
+from dfo_apis.datasets.versions.manifests import version_descriptions
+from dfo_apis.datasets.versions.manifests.description_record import publish_record_of
+from dfo_apis.datasets.versions.manifests.version_descriptions import (
+    MintDescriber,
+    PublishDescriber,
+)
+from dfo_apis.datasets.versions.storage.description_store import DESCRIPTION_RECORD_INVALID_MARKER
+from dfo_apis.datasets.wire.records.versions import DESCRIPTION_BUILD_FAILED_MARKER
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,

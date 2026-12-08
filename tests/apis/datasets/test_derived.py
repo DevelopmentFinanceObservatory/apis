@@ -22,34 +22,34 @@ import rfc8785
 from fastapi.testclient import TestClient
 from starlette.types import Message
 
-import dfo_apis.datasets.doors.analysis as analysis_door
-import dfo_apis.datasets.render as render_module
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.admission import bounded_materialise_slot
-from dfo_apis.datasets.analysis import AnalysisRequest, run_analysis
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.derived import (
+import dfo_apis.datasets.doors.computed.analysis as analysis_door
+import dfo_apis.datasets.render.reshape as render_module
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import HandedBytes, hand_over_held, holding
+from dfo_apis.datasets.analysis.derived import (
     DerivedFile,
     DerivedReads,
     read_derived_manifest,
     root_reads,
     roots_citation,
 )
-from dfo_apis.datasets.doors.derived import (
+from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, run_analysis
+from dfo_apis.datasets.doors.computed.derived import (
     DerivedManifestRoot,
     _HeldFileResponse,
     link_cache_control,
 )
-from dfo_apis.datasets.ledger import HandedBytes, hand_over_held, holding
-from dfo_apis.datasets.recipe_store import StoredRecipeInvalid
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.render.reshape import (
     frame_file_location,
     frame_file_rendering,
     stored_frame_location,
 )
-from dfo_apis.datasets.retention import WORKING_TIER_RETENTION
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.render.retention import WORKING_TIER_RETENTION
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_apis.stores.specs import LiveSpecRegistry

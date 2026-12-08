@@ -25,7 +25,7 @@ from uuid import uuid4
 import pg8000.exceptions
 import pytest
 
-from dfo_apis.datasets.allowance import (
+from dfo_apis.datasets.admission.allowance import (
     SWEEP_INTERVAL_SECONDS,
     AllowanceExhausted,
     AllowanceKind,
@@ -33,28 +33,10 @@ from dfo_apis.datasets.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings, PublicSiteSettings
-from dfo_apis.datasets.derived import DerivedReads, manifest_body, read_derived_manifest
-from dfo_apis.datasets.doors.definition import DefinitionDeps
-from dfo_apis.datasets.doors.derived import DerivedManifest
-from dfo_apis.datasets.doors.heads import head_content_version
-from dfo_apis.datasets.doors.pin import pin_artifact
-from dfo_apis.datasets.kinds.spec_id import served_spec_id
-from dfo_apis.datasets.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
-from dfo_apis.datasets.operation_store import (
-    _UNTRACKED_LEASE,
-    LiveOperationStore,
-    OperationBacklogFull,
-    _live_at,
-    delete_terminal_operations,
-    fail_abandoned_operations,
-)
-from dfo_apis.datasets.operations import worker as worker_module
-from dfo_apis.datasets.operations.lease import LEASE_SECONDS
-from dfo_apis.datasets.operations.worker import OperationSuperseded, run_operation
-from dfo_apis.datasets.principals import Principal
-from dfo_apis.datasets.publish_models import MAX_RECIPE_BYTES, PostedRecipe, Recipe
-from dfo_apis.datasets.recipe_store import (
+from dfo_apis.datasets.admission.principals import Principal
+from dfo_apis.datasets.admission.retention_admission import CopyClaimUnsettled, PreparingCopy
+from dfo_apis.datasets.analysis.derived import DerivedReads, manifest_body, read_derived_manifest
+from dfo_apis.datasets.analysis.recipes.store import (
     MAX_RUN_WARNING_BYTES,
     AnswerRecord,
     LiveRecipeStore,
@@ -66,24 +48,45 @@ from dfo_apis.datasets.recipe_store import (
     recipe_hashes,
     run_warnings_breach,
 )
-from dfo_apis.datasets.reference_store import PIN_REFERENCE_KIND, LiveArtifactReferenceWriter
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.render_ahead import heads_read_since
-from dfo_apis.datasets.retention_admission import CopyClaimUnsettled, PreparingCopy
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.doors.computed.derived import DerivedManifest
+from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
+from dfo_apis.datasets.doors.minting.heads import head_content_version
+from dfo_apis.datasets.doors.stored.pin import pin_artifact
+from dfo_apis.datasets.doors.worker import runner as worker_module
+from dfo_apis.datasets.doors.worker.runner import OperationSuperseded, run_operation
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, PublicSiteSettings
+from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
+from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since
+from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
+from dfo_apis.datasets.serving.operations.store import (
+    _UNTRACKED_LEASE,
+    LiveOperationStore,
+    OperationBacklogFull,
+    _live_at,
+    delete_terminal_operations,
+    fail_abandoned_operations,
+)
+from dfo_apis.datasets.versions.storage.reference_store import (
+    PIN_REFERENCE_KIND,
+    LiveArtifactReferenceWriter,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveHeadStore,
     LiveVersionLister,
     LiveVersionRecordWriter,
     enriched_rendering_key,
 )
-from dfo_apis.datasets.versions import (
+from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
+from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, PostedRecipe, Recipe
+from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     HeadFence,
     HeadFenceLost,
     SubjectHead,
     VersionRecord,
 )
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts import (
     ArtifactLocation,
     ArtifactNotFoundError,
@@ -4358,7 +4361,7 @@ def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
 
 def _manifest_of(body: dict[str, object]):
     """The manifest a migrated body's facts assemble once 0031 backfills them."""
-    from dfo_apis.datasets.manifest import stored_manifest
+    from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
     from dfo_apis.stores.dataset_records.snapshot import StoredVersion
     from tests.apis.datasets._version_facts import facts_from_body
 
@@ -4567,7 +4570,7 @@ def test_0018_backfills_prepared_at_and_keeps_every_link(live_store):
     collection members their own record's `prepared_at` and cited refs, a first member with no
     record the collection trace's provenance facet; a definition body decodes with the current models,
     every artifact link stays, `ops_` subjects are untouched, and a rerun changes nothing."""
-    from dfo_apis.datasets.version_store import rendering_key
+    from dfo_apis.datasets.versions.storage.version_store import rendering_key
 
     suffix = uuid4().hex
     definition = f"spec_backfill_def_{suffix}"
@@ -5409,7 +5412,7 @@ def test_0031_backfills_each_fact_from_the_stored_body(live_store):
     gains the facts it holds, which assemble the manifest the body rendered, and a rerun changes
     nothing. A version written through `LiveVersionRecordWriter` stores the body its facts
     encode in `immutable_body` and reads back its facts."""
-    from dfo_apis.datasets.manifest import stored_manifest
+    from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
     from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
     from tests.apis.datasets._version_facts import facts_from_body, golden_cases
 

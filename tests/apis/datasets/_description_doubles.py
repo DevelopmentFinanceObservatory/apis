@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import ArtifactStore, LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry

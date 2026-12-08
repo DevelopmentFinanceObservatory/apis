@@ -12,9 +12,9 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-import dfo_apis.datasets.current as current_module
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions, PivotOptions
-from dfo_apis.datasets.query_options import encode_query_options
+import dfo_apis.datasets.serving.reads.frame_rendering as current_module
+from dfo_apis.datasets.frames.query_options import encode_query_options
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions, PivotOptions
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames

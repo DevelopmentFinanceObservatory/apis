@@ -18,9 +18,9 @@ from fastapi import APIRouter, HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
-from dfo_apis.datasets import publish_body
-from dfo_apis.datasets.doors.publish import _BodyReader, publish_charge
-from dfo_apis.datasets.publish_models import MAX_ROWS, PublishFrameRequest
+from dfo_apis.datasets.doors.computed import publish_body
+from dfo_apis.datasets.doors.computed.publish import _BodyReader, publish_charge
+from dfo_apis.datasets.wire.models.publish import MAX_ROWS, PublishFrameRequest
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.wire.validation import validation_problem
 

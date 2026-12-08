@@ -77,52 +77,52 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from dfo_apis.datasets.adapter import family_basis
-from dfo_apis.datasets.backpressure import Backpressure
-from dfo_apis.datasets.capabilities import DatasetsCapabilities, build_capabilities
-from dfo_apis.datasets.codes_snapshot import (
-    SpecNotFound,
-)
-from dfo_apis.datasets.config import (
-    DatasetsBuildSettings,
-)
-from dfo_apis.datasets.current import served_trace
-from dfo_apis.datasets.delivery import record_manifest
-from dfo_apis.datasets.deps import DepsCell, index_source
-from dfo_apis.datasets.doors.snapshot import read_snapshot_manifest
-from dfo_apis.datasets.headers import no_store_headers
-from dfo_apis.datasets.manifest_models import Manifest
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.openapi_examples import OPERATION_ID
-from dfo_apis.datasets.operation_store import (
-    Operation,
-    OperationBacklogFull,
-    OperationStore,
-)
-from dfo_apis.datasets.operations.dispatch import claim_and_dispatch
-from dfo_apis.datasets.operations.submit import poll_interval_ms, retry_after_headers
-from dfo_apis.datasets.operations.task_client import (
-    TaskClient,
-)
-from dfo_apis.datasets.refusals import classify_datasets_refusal
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.doors.deps import DepsCell, index_source
+from dfo_apis.datasets.doors.examples import OPERATION_ID
+from dfo_apis.datasets.doors.headers import no_store_headers
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.identities.adapter import family_basis
+from dfo_apis.datasets.render.reshape import (
     is_statistics_rendering,
     rendition_token,
     resolved_rendering_keys,
 )
-from dfo_apis.datasets.rendering_names import record_rendering_names
-from dfo_apis.datasets.retention import with_retention
-from dfo_apis.datasets.schema import (
+from dfo_apis.datasets.render.retention import with_retention
+from dfo_apis.datasets.runtime.config import (
+    DatasetsBuildSettings,
+)
+from dfo_apis.datasets.runtime.delivery import record_manifest
+from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
+from dfo_apis.datasets.serving.operations.dispatch import claim_and_dispatch
+from dfo_apis.datasets.serving.operations.store import (
+    Operation,
+    OperationBacklogFull,
+    OperationStore,
+)
+from dfo_apis.datasets.serving.operations.submit import poll_interval_ms, retry_after_headers
+from dfo_apis.datasets.serving.operations.task_client import (
+    TaskClient,
+)
+from dfo_apis.datasets.serving.reads.frame_rendering import served_trace
+from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
+from dfo_apis.datasets.versions.storage.rendering_names import record_rendering_names
+from dfo_apis.datasets.wire.capabilities import DatasetsCapabilities, build_capabilities
+from dfo_apis.datasets.wire.codes.snapshot import (
+    SpecNotFound,
+)
+from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import VersionRecordWriter
+from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
+from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_apis.datasets.wire.schema import (
     OperationEnvelope,
     OperationProgress,
     OperationResource,
     build_schema_document,
     schema_document_response_schema,
 )
-from dfo_apis.datasets.timings import door_call, run_with_timings
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.versions import VersionRecordWriter
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
@@ -249,7 +249,7 @@ def _load_done_manifest(
     `confirmed_at` under the basis `serving_basis` returns (`adapter.family_basis`), read only
     for a done row, and the family stated unknown otherwise
     (`dfo_data_tools.materialise.vocabulary.trace.family_stated_at`). It includes the version's `retention`
-    (`dfo_apis.datasets.retention`).
+    (`dfo_apis.datasets.render.retention`).
 
     The rendering keys are `resolved_rendering_keys` of the row's `options` under this
     service's `settings.site` and the serving code index's `enrichment_digest`, the keys the
@@ -443,7 +443,7 @@ def build_meta_door(
 ) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
     capability limits. The capabilities document reads the serving code index as a request
-    does (`dfo_apis.datasets.deps.index_source`): `code_index` when given, else `get_index()`. It
+    does (`dfo_apis.datasets.doors.deps.index_source`): `code_index` when given, else `get_index()`. It
     reads no lifespan dependency, so it answers before the lifespan opens them. Operation
     polls run on the read executor.
     """

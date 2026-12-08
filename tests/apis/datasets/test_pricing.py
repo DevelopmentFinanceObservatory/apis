@@ -1,4 +1,4 @@
-"""Every ledger ask comes from `dfo_apis.datasets.pricing`: each price computed from its constants,
+"""Every ledger ask comes from `dfo_apis.datasets.admission.pricing`: each price computed from its constants,
 each verb classed, each refusal past a cap, and an AST check that no reservation in the
 service takes an ask from anywhere else."""
 
@@ -16,8 +16,19 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.verbs.join import JoinAmbiguousKeyError, run_join
-from dfo_apis.datasets import analysis, exports, pricing
-from dfo_apis.datasets.config import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import (
+    ByteLedger,
+    CallerClass,
+    CapacityOverCeiling,
+    admitting_as,
+)
+from dfo_apis.datasets.admission.pricing import OperatorClass, PriceKind, RootRead, Step
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.doors.computed import export_files as exports
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.doors.stored import files as files_door
+from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     FRAME1_DECODE_BYTES_PER_BYTE,
@@ -25,10 +36,6 @@ from dfo_apis.datasets.config import (
     STORED_RENDER_BYTES_PER_ROW,
     DatasetsBuildSettings,
 )
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.doors import files as files_door
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass, CapacityOverCeiling, admitting_as
-from dfo_apis.datasets.pricing import OperatorClass, PriceKind, RootRead, Step
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
@@ -827,7 +834,8 @@ def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
         pricing_names = {
             alias.asname or alias.name
             for node in ast.walk(module)
-            if isinstance(node, ast.ImportFrom) and node.module == "dfo_apis.datasets.pricing"
+            if isinstance(node, ast.ImportFrom)
+            and node.module == "dfo_apis.datasets.admission.pricing"
             for alias in node.names
         }
         visitor = _Asks(path, pricing_names, returning, fields)

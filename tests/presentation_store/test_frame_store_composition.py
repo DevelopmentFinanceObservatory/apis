@@ -12,10 +12,10 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame, canonical_frame_bytes, canonical_frame_schema, unit_cell_array
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.reference_store import ReferenceWrite
-from dfo_apis.datasets.render import render_and_store_canonical_frame
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import VersionRecord
+from dfo_apis.datasets.render.reshape import render_and_store_canonical_frame
+from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry

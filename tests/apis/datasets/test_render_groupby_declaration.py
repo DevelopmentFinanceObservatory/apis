@@ -14,10 +14,10 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.groupby import MemberCoverage
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.render import _RenderReads, _reshape
-from dfo_apis.datasets.warnings import reporters_summed_message
+from dfo_apis.datasets.frames.groupby import MemberCoverage
+from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (

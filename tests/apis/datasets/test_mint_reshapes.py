@@ -15,8 +15,8 @@ import openpyxl
 import pyarrow.parquet as pq
 import pytest
 
-import dfo_apis.datasets.render as render_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
+import dfo_apis.datasets.render.reshape as render_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

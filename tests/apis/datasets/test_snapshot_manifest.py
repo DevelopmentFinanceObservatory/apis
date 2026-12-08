@@ -12,19 +12,29 @@ from dataclasses import dataclass
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.codes_snapshot import (
-    ArtifactExpired,
-    SpecNotFound,
+from dfo_apis.datasets.doors.stored.files import resolve_link
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp, stored_judged
+from dfo_apis.datasets.render.reshape import (
+    DATA_LAYOUT_VERSION,
+    FRAME_LAYOUT,
+    LAYOUT_KEY,
+    RENDITION_KEY,
+    rendition_token,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.files import resolve_link
-from dfo_apis.datasets.doors.snapshot import (
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.snapshots import (
     build_snapshot_door,
     read_snapshot_currency,
     read_snapshot_manifest,
 )
-from dfo_apis.datasets.manifest import manifest_facts
-from dfo_apis.datasets.manifest_models import (
+from dfo_apis.datasets.versions.manifests.manifest import manifest_facts
+from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key, rendering_key
+from dfo_apis.datasets.wire.codes.snapshot import (
+    ArtifactExpired,
+    SpecNotFound,
+)
+from dfo_apis.datasets.wire.models.manifest import (
     CitationModel,
     CoverageModel,
     DefinitionModel,
@@ -32,18 +42,7 @@ from dfo_apis.datasets.manifest_models import (
     Manifest,
     facts_row,
 )
-from dfo_apis.datasets.move_facts import serving_facts_stamp, stored_judged
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.render import (
-    DATA_LAYOUT_VERSION,
-    FRAME_LAYOUT,
-    LAYOUT_KEY,
-    RENDITION_KEY,
-    rendition_token,
-)
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.version_store import enriched_rendering_key, rendering_key
-from dfo_apis.datasets.versions import (
+from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     NullVersionRecordWriter,
     RenderingName,
@@ -51,6 +50,7 @@ from dfo_apis.datasets.versions import (
     VersionWrite,
     WrittenVersion,
 )
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
 from dfo_apis.stores.dataset_records.snapshot import (

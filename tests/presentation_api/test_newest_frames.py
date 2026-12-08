@@ -15,9 +15,10 @@ from typing import Any
 import pytest
 
 import presentation_api.newest_frames as newest_frames
-from dfo_apis.datasets import analysis_roots
-from dfo_apis.datasets.admission import within_sync_budget
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.admission.admission import within_sync_budget
+from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisPending,
     AnalysisRequest,
@@ -26,20 +27,19 @@ from dfo_apis.datasets.analysis import (
     RecipeNotMigrated,
     SpecRoot,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.doors import definition as definition_door
-from dfo_apis.datasets.doors.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.refresh import (
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.doors.minting import definition as definition_door
+from dfo_apis.datasets.doors.minting.refresh import (
     FrameMoved,
     FramePair,
     FramePending,
     RenderingNotRecorded,
     StoredRendering,
 )
-from dfo_apis.datasets.operations import renewal
-from dfo_apis.datasets.recorded_rendering import MintingOptions
-from dfo_apis.datasets.replay_verdict import Frozen, FrozenReason
+from dfo_apis.datasets.render.recorded_rendering import MintingOptions
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations import renewal
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR

@@ -4,8 +4,8 @@ classifier and the mint door's delegated wire response.
 
 from __future__ import annotations
 
-from dfo_apis.datasets.doors.conversion_errors import classify_conversion_exception
-from dfo_apis.datasets.doors.mint_errors import classify_mint_exception
+from dfo_apis.datasets.wire.refusals.conversion import classify_conversion_exception
+from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 
 

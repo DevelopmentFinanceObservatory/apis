@@ -9,13 +9,13 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets import generation as generation_module
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.operation_store import NullOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.shutdown import SHUTDOWN_BUDGET_SECONDS
-from dfo_apis.datasets.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.runtime import generation as generation_module
+from dfo_apis.datasets.runtime.shutdown import SHUTDOWN_BUDGET_SECONDS
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.database import provider
 from dfo_apis.stores.database.pool import ConnectionPool

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from dfo_client_contract.analysis_summary import check_wire_summary
 
-from dfo_apis.datasets import analysis
+from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_data_tools.indexes.binding import release as release_context
 from tests.apis.datasets._held_io import refuse_held_transactions
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

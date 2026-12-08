@@ -20,8 +20,11 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from dfo_apis.datasets.adapter import check_reproducible, resolve_definition_members
-from dfo_apis.datasets.codes_materialise import DefinitionNotReproducible, RoleSignatureIncompatible
+from dfo_apis.datasets.identities.adapter import check_reproducible, resolve_definition_members
+from dfo_apis.datasets.wire.codes.materialise import (
+    DefinitionNotReproducible,
+    RoleSignatureIncompatible,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest

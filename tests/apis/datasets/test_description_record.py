@@ -21,8 +21,8 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
-import dfo_apis.datasets.description_record as description_record
-from dfo_apis.datasets.description_record import (
+import dfo_apis.datasets.versions.manifests.description_record as description_record
+from dfo_apis.datasets.versions.manifests.description_record import (
     CHOICE_RANKING,
     FIGURES_UNORDERED_EVENT,
     ROLE_VALUES_MAX,
@@ -39,8 +39,8 @@ from dfo_apis.datasets.description_record import (
     unit_from_cell,
     with_labels,
 )
-from dfo_apis.datasets.version_descriptions import mint_title
-from dfo_apis.datasets.versions import VersionRecord
+from dfo_apis.datasets.versions.manifests.version_descriptions import mint_title
+from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,

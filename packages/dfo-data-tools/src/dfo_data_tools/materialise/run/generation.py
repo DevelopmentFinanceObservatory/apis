@@ -906,7 +906,7 @@ def stat_var_chunk_positions(bare_stat_vars: Sequence[str], *, lanes: int) -> li
     `StatVar`, so each group has one occurrence of each `StatVar`.
 
     Admission estimates use the same rule over a superset of the members a mint fetches
-    (`dfo_apis.datasets.admission.sync_estimate`). Since `dispatch_lanes` never falls as members
+    (`dfo_apis.datasets.admission.admission.sync_estimate`). Since `dispatch_lanes` never falls as members
     are added, neither does the run count, so the estimate can only overshoot the requests
     sent. Runs of `ceil(n / lanes)` positions would not have this: under the lane floor of
     four, five positions make three runs and four make four.

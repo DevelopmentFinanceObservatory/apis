@@ -33,13 +33,18 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Message
 
-from dfo_apis.datasets import admission, publish_body, render
-from dfo_apis.datasets.admission import bounded_materialise_slot
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import Deps, build_ledger
-from dfo_apis.datasets.doors import publish
-from dfo_apis.datasets.doors.publish import (
+from dfo_apis.datasets.admission import admission
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import (
+    ByteLedger,
+    CallerClass,
+    CapacityOverCeiling,
+    Reservation,
+    held_reservation,
+)
+from dfo_apis.datasets.admission.pricing import Price, PriceKind, stored_frame_compare
+from dfo_apis.datasets.doors.computed import publish, publish_body
+from dfo_apis.datasets.doors.computed.publish import (
     _INFLATE_STEP_BYTES,
     PublishBodyEncodingInvalid,
     PublishResult,
@@ -48,19 +53,15 @@ from dfo_apis.datasets.doors.publish import (
     publish_charge,
     publish_decoded_cap,
 )
-from dfo_apis.datasets.ledger import (
-    ByteLedger,
-    CallerClass,
-    CapacityOverCeiling,
-    Reservation,
-    held_reservation,
-)
-from dfo_apis.datasets.pricing import Price, PriceKind, stored_frame_compare
-from dfo_apis.datasets.publish_models import PublishFrameRequest, PublishFrameResponse
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.doors.deps import Deps, build_ledger
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
+from dfo_apis.datasets.wire.models.publish import PublishFrameRequest, PublishFrameResponse
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

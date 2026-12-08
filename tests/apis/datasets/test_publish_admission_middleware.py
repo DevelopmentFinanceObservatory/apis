@@ -1,4 +1,4 @@
-"""Tests `dfo_apis.datasets.doors.publish._admit_publish_body_size` through HTTP. Middleware
+"""Tests `dfo_apis.datasets.doors.computed.publish._admit_publish_body_size` through HTTP. Middleware
 admission runs before the door reads and decodes the body.
 """
 
@@ -11,10 +11,8 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.doors.publish import (
+from dfo_apis.datasets.admission.ledger import CallerClass
+from dfo_apis.datasets.doors.computed.publish import (
     PublishContentLengthRequired,
     _admit_publish_body_size,
     _publish_body_over_cap,
@@ -22,10 +20,12 @@ from dfo_apis.datasets.doors.publish import (
     classify_publish_exception,
     publish_decoded_cap,
 )
-from dfo_apis.datasets.ledger import CallerClass
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import NullVersionRecordWriter
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
+from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
