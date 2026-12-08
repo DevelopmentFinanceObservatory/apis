@@ -314,7 +314,7 @@ _RECORD_SCHEMA_DIGESTS = {
     4: "696ff47415a5c40fc63854e5a5340770729b2149511394c0d2354afc20e5cbef",
     5: "0d174085f610a352e2c87c430515a453f1aedfd3a69482f3f02804a9ad8d3adb",
     6: "8ac0ddea943c7e05801ab201592412d5ced61dc611de0095bf5d7033b0af5f45",
-    7: "6f78aa5e194287de6942420b63a9fdf7eff3818e645d7260a6ce4cc4d12e7853",
+    7: "4145849f65320e21cad69f780f721899b4e4e6e149dcb58297ecc8da2a64716c",
 }
 
 # The members each schema version added to the record's models, by model name.
@@ -324,7 +324,7 @@ _ADDED_IN = {
     4: (("Step", "reporters_summed"),),
     5: (("Step", "reporters_combined"),),
     6: (("CaveatFact", "reason"),),
-    7: (("LeftOut", "unranked_members"),),
+    7: (("LeftOut", "unranked_members"), ("LeftOut", "undeclared_totals")),
 }
 
 # The values each schema version added to an enumerated member, by model and member name.
@@ -343,7 +343,7 @@ _RECORD_SHAPE_DIGESTS = {
     4: "30527cf8e1061310ff3fec93cc9e374ba04925eac86d4bcfca656703c1808288",
     5: "dfad7c33e7605e8a72523ef317ecdbb09a29abe8b801902966746b03dcb96ec6",
     6: "a8e396f5920adfb61a0117f0fc3d37f0daf7a4b755db03bb7aa65318686e808a",
-    7: "76ec761f57e9850289129556aa5351efa2c2e01657aa0a6ec25df5d22f462202",
+    7: "f723a80f7d64256c05ddc5dd798929c740b01140196c16698c014243ea914fca",
 }
 
 

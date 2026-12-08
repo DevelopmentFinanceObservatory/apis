@@ -651,7 +651,12 @@ _PROVIDER_TOTAL_LEFT_OUT = {"reason": "party_total", "count": 1, "of": "pooled_e
         (None, _CONSTANT_NGN_BY_DONOR, None, 3),
         (None, {"numerator": _CONSTANT_NGN_BY_DONOR, "denominator": {"ref": "Person"}}, None, 3),
         (None, None, _PROVIDER_TOTAL_LEFT_OUT, 1),
-        (None, None, {**_PROVIDER_TOTAL_LEFT_OUT, "unranked_members": 0}, 7),
+        (
+            None,
+            None,
+            {**_PROVIDER_TOTAL_LEFT_OUT, "unranked_members": 0, "undeclared_totals": 0},
+            7,
+        ),
     ],
     ids=[
         "no-set",
@@ -669,7 +674,7 @@ def test_a_record_is_of_the_lowest_version_that_describes_it_or_a_later_one(
     lowest: int,
 ):
     """Version 1 lacks `within_set`, version 2 `deflation_basis` and version 6
-    `unranked_members`, so a record narrowing a dimension to a set is of version 2 or later,
+    `unranked_members` and `undeclared_totals`, so a record narrowing a dimension to a set is of version 2 or later,
     one holding a unit that names its deflation basis of version 3, one whose rank step counts
     the members of the totals it left out of version 7, and any other record of version 1 or
     later."""

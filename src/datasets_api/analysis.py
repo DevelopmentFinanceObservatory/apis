@@ -1562,7 +1562,7 @@ def party_total_members(
 ) -> Callable[[frozenset[int]], TotalMembers] | None:
     """For the indices of the roots of `resolved` whose rows a call reads, the members of each
     party total that those roots' data may lack, which a rank's step counts where it does not
-    rank them (`steps.unranked_members`); `None` with no code index.
+    rank them (`steps.unranked_counts`); `None` with no code index.
 
     A total's members are those the membership policy lists for the group the code index
     declares it the total of (`PartyRow.totals`, `_policy_members`), as

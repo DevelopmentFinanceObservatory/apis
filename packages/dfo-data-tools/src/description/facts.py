@@ -50,7 +50,7 @@ SchemaVersion = Literal[1, 2, 3, 4, 5, 6, 7]
 caveat it gives, version 5 the `reporters_combined` caveat with
 `Step.reporters_combined` on the step whose result is the frame, version 6 the
 `change_left_out` caveat with `CaveatFact.reason`, and version 7 `LeftOut.unranked_members`
-on a rank step's left-out party totals."""
+and `LeftOut.undeclared_totals` on a rank step's left-out party totals."""
 
 SCHEMA_VERSION: SchemaVersion = 7
 """The latest `schema_version` of the records this module defines. A record is stamped the
@@ -173,14 +173,15 @@ def lowest_schema_version(
 ) -> SchemaVersion:
     """The lowest schema version that describes a record with `variables`, `series`,
     `steps` and `caveats`: 7 when a step's left-out party totals count the members it does not
-    rank (`LeftOut.unranked_members`), 6 when a caveat says a stat card left its change out
+    rank or the totals with no declared group (`LeftOut.unranked_members`,
+    `LeftOut.undeclared_totals`), 6 when a caveat says a stat card left its change out
     (`change_left_out`, with its `reason`), 5 when a caveat or step counts the reporting organisations a frame
     sets side by side (`reporters_combined`), 4 when a step sums the rows of several reporting
     organisations (`Step.reporters_summed`), 3 when a unit names whose prices deflated it
     (`SimpleUnit.deflation_basis`), 2 when a dimension is narrowed to a set
     (`DimensionFacts.within_set`), else 1."""
     if any(
-        gap.unranked_members is not MISSING
+        gap.unranked_members is not MISSING or gap.undeclared_totals is not MISSING
         for step in steps
         if isinstance(step.left_out, list)
         for gap in step.left_out
