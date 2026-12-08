@@ -160,6 +160,10 @@ _DATASET_STORE = {
     "0063_version_record_missing_year.sql": (
         "78af8231149b5226beaff3fea6e7d780a7105ca71dd0c9e381a1125d55ca1f5d"
     ),
+    "0064_file_read.sql": ("e9a222ba6a5e4de2734f12ee8c050ee9c62fc69abb569fecb0cc1422f59e46fe"),
+    "0065_operation_resume_state.sql": (
+        "3d62f147f72da8b6cc7aa428a86eafdb2790b408e44536f8ac46acc574dd7acd"
+    ),
 }
 
 _PRESENTATION_STORE = {

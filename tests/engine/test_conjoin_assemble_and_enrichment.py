@@ -329,7 +329,7 @@ def test_assemble_region_threads_every_ambiguous_entity_term():
     assert part.no_data.entity_terms == ["Guinea", "Congo"]
     assert part.rendered_sentence == (
         '"Guinea" and "Congo" match more than one entity: "Guinea", '
-        '"Congo [DRC]", and "Congo [Republic]". Be more specific.'
+        '"Congo [DRC]", and "Congo [Republic]".'
     )
 
 
@@ -376,10 +376,7 @@ def test_one_wording_naming_two_groups_is_told_apart_in_the_message(roles, wordi
     message and sentence tell them apart outside the quotes."""
     part = _entity_terms_part(_congo_to_congo(roles))
 
-    expected = (
-        f"{wordings} each match more than one entity: "
-        f'"{_DRC_NAME}" and "{_ROC_NAME}". Be more specific.'
-    )
+    expected = f'{wordings} each match more than one entity: "{_DRC_NAME}" and "{_ROC_NAME}".'
     assert part.no_data.entity_terms == ["Congo", "Congo"]
     assert part.no_data.message == expected
     assert part.rendered_sentence == expected

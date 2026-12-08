@@ -423,6 +423,8 @@ def test_apply_pending_applies_every_real_migration_in_order():
         "0061_rendering_name.sql",
         "0062_version_record_reporter_policy_key.sql",
         "0063_version_record_missing_year.sql",
+        "0064_file_read.sql",
+        "0065_operation_resume_state.sql",
     ]
     statements = [sql for sql, _params in conn.executed]
     assert any("CREATE TABLE datasets.version_record" in sql for sql in statements)

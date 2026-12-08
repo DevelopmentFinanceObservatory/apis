@@ -42,6 +42,7 @@ from code_index.composites import (
     table_identity,
 )
 from code_index.members import pinned_refs
+from code_index.party_kinds import PartySplit, party_split
 from code_index.query import CodeIndex
 from code_index.scope_conventions import RolePopulation
 from code_index.types import CompositeDeclaration
@@ -55,7 +56,6 @@ from materialise.composite import (
     stacked_years,
     window_include,
 )
-from materialise.enrichment import PartySplit, party_split
 from origin_catalogue import Catalogue, bound_catalogue, pinned_reads, scoped_reads
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
@@ -626,7 +626,7 @@ class CompositeMint:
 
     def party_split(self, axis: RoleAxis) -> PartySplit | None:
         """The members `parties(axis)` lists, split into parties and residual members as
-        `enrichment.party_split` splits them in the components' datasets. Its counts are
+        `code_index.party_kinds.party_split` splits them in the components' datasets. Its counts are
         those of each `RoleAxisFact` `open_axes` states, and its party count the one the
         `role_scope_defaulted` warning states (`role_scope_warnings`). None where they
         cannot be listed."""

@@ -78,7 +78,10 @@ lease, `final_delivery`, `refusal_code`, `refusal`, `retryable` and `dispatched_
 `rows_written` to 0, and updates `submitted_at` while incrementing `submission_count`, so its
 task gets a new name. Identity, options, admission coverage, and catalogue build keep their
 admitted values. The attempt token continues, so a superseded attempt's late writes stay
-fenced. Deterministic failures stay unchanged.
+fenced. Deterministic failures stay unchanged. A reset stamps `reset_at`. A caller that
+passes `create_or_join` a `reset_spacing` (a move facts sweep) joins a resettable row while its
+last reset, or its creation when it has none, is younger than that, decided in the reset
+statement, so callers in every process keep the spacing between them.
 
 A new row or a reset takes `pg_advisory_xact_lock`, re-reads the id under the lock, and counts
 live rows other than the row being inserted or reset. These are `pending` or `running` rows
@@ -87,6 +90,19 @@ includes a row whose lease has ended while a later delivery is due. PostgreSQL R
 gives the re-read a fresh snapshot, so concurrent inserts or resets are visible. At or above
 `DATASETS_OPERATION_BACKLOG_MAX`, the store raises `OperationBacklogFull`. Otherwise it inserts
 or resets and reads the result back. `ON CONFLICT (id) DO NOTHING` protects the insert race.
+
+`resubmit` moves a `running` row of the caller's attempt to `pending` under a new submission
+with no recorded dispatch, as a reset does, for a run that hands its work to a later delivery
+without spending the submission's attempts (a move facts sweep that yields). `finish` marks a
+`running` row `done` naming no version, for an operation that serves none (a move facts sweep),
+with its last `resume_state` when given; the `subject_id` and `content_version` stay NULL, which
+the version foreign key admits.
+`record_resume_state` writes where a running sweep's next run starts (`resume_state`), which no
+reset clears. `foreground_waiting` answers whether a `pending` row whose identity names none of
+the markers it is given, the background kinds, waits for a worker now, so a sweep can tell a
+mint, an export or a head check waits: its current submission has not made a claim, so no
+scheduled retry delays it, and its task create is recorded or started within
+`ENQUEUE_RECOVERY_SECONDS`, so it is no lost create.
 
 `fail_unservable_done` fails a `done` row as retryable `internal_error` in one update guarded by
 `state = 'done'` and the `attempt_count` the poll read. The operations poll calls it when the
@@ -113,7 +129,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Mapping
+import re
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol, cast
@@ -147,7 +164,8 @@ _COLUMNS = (
     "estimate_requests, rows_written, subject_id, content_version, refusal_code, "
     "attempt_count, claimed_at, lease_seconds, created_at, updated_at, "
     "submission_count, retryable, dispatched_at, submitted_at, origin_catalogue_build_id, "
-    "refusal, final_delivery, confirmed_at, family, submission_attempts, submission_attempts_of"
+    "refusal, final_delivery, confirmed_at, family, submission_attempts, submission_attempts_of, "
+    "resume_state, reset_at"
 )
 
 # The count a claim gives the current submission, read from the row before the claim.
@@ -232,22 +250,32 @@ def _cutoff(seconds: float) -> str:
 
 
 def _resettable_at(
-    now: str, untracked_cutoff: str, deadline_cutoff: str, *, reset_done: bool
+    now: str,
+    untracked_cutoff: str,
+    deadline_cutoff: str,
+    *,
+    reset_done: bool,
+    spacing_cutoff: str | None = None,
 ) -> str:
     """Rows `create_or_join` resets at `now`. With `reset_done`: a retryable failure, a running
     row whose lease ended, a pending row past the deadline, or any done row. Without it, for a
     caller whose `done` row is final: a retryable failure or an abandoned row. A running row
     whose lease ended while a later delivery is due, inside the deadline, is that delivery's,
-    and is joined."""
+    and is joined. With `spacing_cutoff`, now minus the caller's reset spacing, only a row last
+    reset, or created when never reset, at or before it."""
     if not reset_done:
-        return (
+        rule = (
             f"((state = 'failed' AND retryable) "
             f"OR {_abandoned_at(now, untracked_cutoff, deadline_cutoff)})"
         )
-    return (
-        f"((state = 'failed' AND retryable) OR {_lease_ended_at(now, untracked_cutoff)} "
-        f"OR {_pending_past_deadline_at(deadline_cutoff)} OR state = 'done')"
-    )
+    else:
+        rule = (
+            f"((state = 'failed' AND retryable) OR {_lease_ended_at(now, untracked_cutoff)} "
+            f"OR {_pending_past_deadline_at(deadline_cutoff)} OR state = 'done')"
+        )
+    if spacing_cutoff is None:
+        return rule
+    return f"({rule} AND COALESCE(reset_at, created_at) <= {spacing_cutoff})"
 
 
 def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
@@ -256,6 +284,9 @@ def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
     return f"(state IN ('pending', 'running') AND {abandoned} IS NOT TRUE)"
 
+
+# A request identity marker `foreground_waiting` writes into its statement as a literal.
+_MARKER = re.compile(r"[a-z_]+")
 
 # How long a running row with no `claimed_at` stays claimed after its last `updated_at`.
 _UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
@@ -358,7 +389,10 @@ class Operation:
     is the catalogue build the submitting request was bound to, `None` on a row submitted
     before the column existed. `read_at` is the store's clock, the database's on a live store,
     at the statement that read or wrote this row, and for a claim the instant it stamped
-    `claimed_at`. Every row a store returns includes it.
+    `claimed_at`. Every row a store returns includes it. `resume_state` is where a move facts
+    sweep's next run starts (`record_resume_state`), and how it ended once `done`, `None` on
+    every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
+    the row, `None` on a row never reset.
     """
 
     id: str
@@ -386,6 +420,8 @@ class Operation:
     confirmed_at: datetime | None = None
     family: RecordedFamily | None = None
     submission_attempts: int = 0
+    resume_state: Mapping[str, object] | None = None
+    reset_at: datetime | None = None
     # The read instant is not part of the row, so two reads of one row compare equal.
     read_at: datetime = field(kw_only=True, compare=False)
 
@@ -412,6 +448,16 @@ class Operation:
         if self.state == "pending":
             return past_deadline
         return self.lease_ended(now) and (self.final_delivery is not False or past_deadline)
+
+    def reset_spaced(self, now: datetime, *, spacing: timedelta | None) -> bool:
+        """Whether a reset that keeps `spacing` between two resets of this row, its creation
+        counting as the first, may reset it at `now`, the rule `_resettable_at` applies in SQL
+        with a spacing cutoff: always without one, else when the row was last reset, or created
+        when never reset, at least `spacing` before `now`."""
+        if spacing is None:
+            return True
+        last = self.reset_at if self.reset_at is not None else self.created_at
+        return last <= now - spacing
 
 
 class OperationStore(Protocol):
@@ -444,12 +490,16 @@ class OperationStore(Protocol):
         estimate: Estimate,
         headroom: int = 0,
         reset_done: bool = True,
+        reset_spacing: timedelta | None = None,
     ) -> tuple[Operation, bool]:
         """`create_or_get`, with whether this call wrote the row: true for the one call whose
         transaction inserted it or reset it under a new submission, false for every call that
         found it standing, so concurrent callers never both read themselves as its writer.
         With `reset_done` false a `done` row is final and joined, decided under the same lock
-        as the reset, for a caller whose finished row must not run again.
+        as the reset, for a caller whose finished row must not run again. With
+        `reset_spacing`, a row last reset less than that ago (`Operation.reset_at`), or created
+        less than that ago when never reset, is joined, decided in the reset statement, so the
+        spacing applies across processes.
         """
         ...
 
@@ -539,6 +589,42 @@ class OperationStore(Protocol):
         id."""
         ...
 
+    def resubmit(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
+        """Moves a running row of this attempt to `pending` under a new submission with no
+        recorded dispatch, as a reset does, so a run that hands its work to a later delivery
+        (a move facts sweep that yields) spends none of the submission's attempts. Records
+        `resume_state` in the same statement when given, so the new submission and where it
+        resumes commit together. Returns `None` when the token is stale or the row left
+        `running`."""
+        ...
+
+    def finish(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
+        """Marks a running row of this attempt `done` naming no version, for an operation that
+        serves none (a move facts sweep). Records `resume_state` in the same statement when
+        given, so how the sweep ended commits with its terminal state. Returns `None` when the
+        token is stale or the row left `running`."""
+        ...
+
+    def record_resume_state(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object]
+    ) -> Operation | None:
+        """Records `resume_state` on a running row of this attempt, where its next run starts
+        (a move facts sweep's cursor). No reset clears it. Returns `None` when the token is
+        stale or the row left `running`."""
+        ...
+
+    def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        """Whether a live `pending` row whose request identity names none of
+        `background_markers`, a mint, an export or a head check, waits for a worker now: its
+        current submission has not made a claim, so it waits on no scheduled retry, and its task
+        create is recorded, or was started within `ENQUEUE_RECOVERY_SECONDS`, so it is no lost
+        create."""
+        ...
+
     def get(self, id: str) -> Operation | None:
         """Returns any operation state, or `None` for an unknown id."""
         ...
@@ -575,6 +661,7 @@ class NullOperationStore:
         estimate: Estimate,
         headroom: int = 0,
         reset_done: bool = True,
+        reset_spacing: timedelta | None = None,
     ) -> tuple[Operation, bool]:
         raise NotImplementedError(
             "NullOperationStore cannot create an operation it could never find again"
@@ -638,6 +725,24 @@ class NullOperationStore:
     def fail_unservable_done(self, id: str, *, attempt: int) -> Operation | None:
         return None
 
+    def resubmit(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
+        return None
+
+    def finish(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
+        return None
+
+    def record_resume_state(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object]
+    ) -> Operation | None:
+        return None
+
+    def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        return False
+
     def get(self, id: str) -> Operation | None:
         return None
 
@@ -680,6 +785,8 @@ def _operation_from_row(row: Mapping[str, object], *, read_at: datetime) -> Oper
         confirmed_at=cast("datetime | None", row["confirmed_at"]),
         family=parse_recorded_family(row["family"]),
         submission_attempts=_submission_attempts(row),
+        resume_state=cast("Mapping[str, object] | None", row["resume_state"]),
+        reset_at=cast("datetime | None", row["reset_at"]),
     )
 
 
@@ -726,10 +833,13 @@ def _resettable(
     *,
     deadline: timedelta,
     reset_done: bool = True,
+    reset_spacing: timedelta | None = None,
 ) -> bool:
-    """`_resettable_at` on a row already read, keeping `done` rows unless
-    `reset_done`."""
+    """`_resettable_at` on a row already read, keeping `done` rows unless `reset_done`, and a
+    row last reset, or created when never reset, within `reset_spacing` of `now`."""
     operation = _operation_from_row(row, read_at=now)
+    if not operation.reset_spaced(now, spacing=reset_spacing):
+        return False
     if operation.state == "failed" and bool(operation.retryable):
         return True
     if not reset_done:
@@ -852,6 +962,7 @@ class LiveOperationStore:
         estimate: Estimate,
         headroom: int = 0,
         reset_done: bool = True,
+        reset_spacing: timedelta | None = None,
     ) -> tuple[Operation, bool]:
         id = compute_operation_id(
             request_identity=request_identity,
@@ -863,7 +974,11 @@ class LiveOperationStore:
             with self._store.transaction() as tx:
                 existing, now = self._read(tx, id)
                 if existing is not None and not _resettable(
-                    existing, now, deadline=self._deadline, reset_done=reset_done
+                    existing,
+                    now,
+                    deadline=self._deadline,
+                    reset_done=reset_done,
+                    reset_spacing=reset_spacing,
                 ):
                     return existing, False, now
                 # Lock before counting or inserting a new row or resetting one.
@@ -879,6 +994,7 @@ class LiveOperationStore:
                         origin_catalogue_build_id=origin_catalogue_build_id,
                         estimate=estimate,
                         reset_done=reset_done,
+                        reset_spacing=reset_spacing,
                     )
                     if row is not None:
                         return row
@@ -905,6 +1021,7 @@ class LiveOperationStore:
         estimate: Estimate,
         headroom: int,
         reset_done: bool,
+        reset_spacing: timedelta | None,
     ) -> tuple[Mapping[str, object], bool, datetime] | None:
         """One pass of `create_or_join` under the backlog lock.
 
@@ -919,7 +1036,11 @@ class LiveOperationStore:
         # Each statement takes a fresh snapshot, so re-read under the lock.
         existing, now = self._read(tx, id)
         if existing is not None and not _resettable(
-            existing, now, deadline=self._deadline, reset_done=reset_done
+            existing,
+            now,
+            deadline=self._deadline,
+            reset_done=reset_done,
+            reset_spacing=reset_spacing,
         ):
             return existing, False, now
         # The row being reset keeps its place, so only the others count.
@@ -958,7 +1079,13 @@ class LiveOperationStore:
         # The reset rule re-checks the row as it stands when the update runs, and the update
         # stamps the instant of its statement.
         rule = _resettable_at(
-            _NOW, self._untracked_cutoff(), self._deadline_cutoff(), reset_done=reset_done
+            _NOW,
+            self._untracked_cutoff(),
+            self._deadline_cutoff(),
+            reset_done=reset_done,
+            spacing_cutoff=None
+            if reset_spacing is None
+            else _now_minus(reset_spacing.total_seconds()),
         )
         reset = tx.fetch_one(
             "UPDATE datasets.operation SET state = 'pending', "
@@ -966,7 +1093,7 @@ class LiveOperationStore:
             "refusal_code = NULL, refusal = NULL, retryable = NULL, rows_written = 0, "
             "family = NULL, "
             "submission_count = submission_count + 1, dispatched_at = NULL, "
-            f"submitted_at = {_NOW}, updated_at = {_NOW} "
+            f"submitted_at = {_NOW}, reset_at = {_NOW}, updated_at = {_NOW} "
             f"FROM {_CLOCK} WHERE id = %s AND {rule} "
             f"RETURNING {_COLUMNS}, updated_at AS read_at",
             (self._clock_param(), id),
@@ -1117,6 +1244,80 @@ class LiveOperationStore:
             where_sql="id = %s AND state = 'done' AND attempt_count = %s",
             where_params=(id, attempt),
         )
+
+    def resubmit(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
+        return self._update_one(
+            "resubmitting",
+            id,
+            set_sql="state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
+            "final_delivery = NULL, rows_written = 0, "
+            "submission_count = submission_count + 1, dispatched_at = NULL, "
+            f"submitted_at = {_NOW}" + ("" if resume_state is None else ", resume_state = %s"),
+            set_params=() if resume_state is None else (dict(resume_state),),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
+        )
+
+    def finish(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
+        return self._update_one(
+            "finishing",
+            id,
+            set_sql="state = 'done'" + ("" if resume_state is None else ", resume_state = %s"),
+            set_params=() if resume_state is None else (dict(resume_state),),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
+        )
+
+    def record_resume_state(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object]
+    ) -> Operation | None:
+        return self._update_one(
+            "recording where it resumes for",
+            id,
+            set_sql="resume_state = %s",
+            set_params=(dict(resume_state),),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
+        )
+
+    def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        # The import is deferred: `dispatch` imports this module.
+        from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+
+        for marker in background_markers:
+            if not _MARKER.fullmatch(marker):
+                raise ValueError(f"{marker!r} is not a request identity marker")
+        # The markers are this image's constants, written into the statement as literals, so
+        # no driver has to type a parameter on either side of `->`.
+        unmarked = "".join(
+            f" AND (request_identity -> '{marker}') IS NULL" for marker in background_markers
+        )
+        live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
+        # A claim of the current submission means it was released for a scheduled retry, and a
+        # create unrecorded past the recovery window was lost. Neither runs now.
+        unclaimed = (
+            "(submission_attempts_of IS DISTINCT FROM submission_count "
+            "OR COALESCE(submission_attempts, 0) = 0)"
+        )
+        dispatched = (
+            f"(dispatched_at IS NOT NULL OR submitted_at >= {_now_minus(ENQUEUE_RECOVERY_SECONDS)})"
+        )
+        sql = (
+            "SELECT EXISTS (SELECT 1 FROM datasets.operation, "
+            f"{_CLOCK} WHERE state = 'pending' AND {live} AND {unclaimed} AND {dispatched}"
+            f"{unmarked}) AS waiting"
+        )
+
+        def _run() -> bool:
+            with self._store.transaction() as tx:
+                row = tx.fetch_one(sql, (self._clock_param(),))
+            return row is not None and bool(row["waiting"])
+
+        return _guarded("reading the waiting operations", _run)
 
     def get(self, id: str) -> Operation | None:
         def _run() -> Operation | None:

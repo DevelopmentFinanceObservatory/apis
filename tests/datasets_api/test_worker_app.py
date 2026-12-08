@@ -26,6 +26,7 @@ from datasets_api.operations.oidc import FakeOidcVerifier, OidcVerifier
 from datasets_api.operations.task_client import FakeTaskClient, RetryTaskClient
 from datasets_api.operations.worker import (
     RUN_DEADLINE_SECONDS,
+    OperationRequeued,
     OperationSuperseded,
     OperationTransientFailure,
 )
@@ -596,6 +597,66 @@ def _deliver(client: TestClient, operation_id: str, *, submission_count: int = 0
     )
 
 
+def _requeue_run(
+    *, operation: Operation, deps: object, operation_store: OperationStore, **_: object
+) -> None:
+    """A run that hands its row to a later delivery, as a move facts sweep that yields does."""
+    requeued = operation_store.resubmit(operation.id, attempt=operation.attempt_count)
+    assert requeued is not None
+    raise OperationRequeued(submission_count=requeued.submission_count, delay_seconds=30)
+
+
+class TestRequeue:
+    def test_requeued_runs_schedule_each_new_submission_and_spend_no_attempts(self):
+        operation_store = _operation_store()
+        operation_id = _submit(operation_store)
+        retries = FakeTaskClient()
+        outcomes = iter([_requeue_run, _requeue_run, _requeue_run, _complete_run])
+
+        def run(**kwargs) -> None:
+            next(outcomes)(**kwargs)
+
+        client = _client(
+            operation_store=operation_store,
+            run_in_thread=run,
+            retry_client=retries,
+            max_attempts=2,
+        )
+
+        answers = [
+            _deliver(client, operation_id, submission_count=count).json() for count in range(4)
+        ]
+
+        assert answers == [{"status": "requeued"}] * 3 + [{"status": "done"}]
+        assert retries.retries == [(operation_id, count, 0, 30) for count in (1, 2, 3)]
+        assert operation_store.get(operation_id).dispatched_at is not None
+
+    def test_a_requeue_whose_scheduled_create_fails_creates_its_first_delivery_at_once(self):
+        operation_store = _operation_store()
+        operation_id = _submit(operation_store)
+        retries = _UnschedulableTaskClient()
+
+        client = _client(
+            operation_store=operation_store,
+            run_in_thread=_requeue_run,
+            retry_client=retries,
+        )
+
+        answer = _deliver(client, operation_id).json()
+
+        assert answer == {"status": "requeued"}
+        assert retries.enqueued == [(operation_id, 1)]
+        assert (requeued := operation_store.get(operation_id)) is not None
+        assert requeued.dispatched_at is not None
+
+
+class _UnschedulableTaskClient(FakeTaskClient):
+    """A task client whose scheduled creates fail and whose first-delivery creates succeed."""
+
+    def enqueue_retry(self, **_: object) -> None:
+        raise TimeoutError("the scheduled create never returned")
+
+
 class TestTransientRetry:
     """A transient failure that released its row schedules the next run as a new task and
     answers 200, and the row's claim count caps the runs across tasks."""
@@ -1039,6 +1100,7 @@ class TestFinalAttempt:
                 enrichment_digest="digest",
                 serving_basis=lambda: TEST_BASIS,
                 version_writer=NullVersionRecordWriter(),
+                deliver=lambda _manifest: None,
                 code_index=get_index(),
             )
             polled.append(resource.operation.status)

@@ -135,6 +135,7 @@ class Dependencies:
     revisions: tuple[tuple[str, str | None], ...] = ()
     member_sets: tuple[tuple[str, str | None], ...] = ()
     donor_membership: str | None = None
+    stated_units: tuple[tuple[str, str], ...] = ()
 
     def as_json(self) -> dict[str, object]:
         """The stored shape, `{"schema", "members", "sources", "conversion_sources",
@@ -146,7 +147,9 @@ class Dependencies:
         `{"provenance", "digest"}` per composite, and a run of a declared dataset
         `revisions`, one `{"ref", "revision"}` per dataset, and `member_sets`, one
         `{"ref", "digest"}` per dataset. A run over an official-finance table adds
-        `donor_membership` (`DONOR_MEMBERSHIP`)."""
+        `donor_membership` (`DONOR_MEMBERSHIP`). A run over a `StatVar` whose `statType`
+        fixes a unit (`MaterialisationRequest.stated_unit`) adds `stated_units`, one
+        `{"stat_var", "unit"}` per such request, whether or not any of its cells were empty."""
         encoded: dict[str, object] = {"schema": DEPENDENCIES_SCHEMA, "members": self.members}
         for name, key, value in _PAIR_FIELDS:
             encoded[name] = [{key: ref, value: token} for ref, token in getattr(self, name)]
@@ -190,6 +193,10 @@ class Dependencies:
             ]
         if self.donor_membership is not None:
             encoded["donor_membership"] = self.donor_membership
+        if self.stated_units:
+            encoded["stated_units"] = [
+                {"stat_var": stat_var, "unit": unit} for stat_var, unit in self.stated_units
+            ]
         return encoded
 
 
@@ -218,6 +225,20 @@ def unstamped_donor_membership(encoded: Mapping[str, object] | None) -> bool:
         if isinstance(entry, Mapping)
     ]
     return _official_finance_sources(ref for ref in refs if isinstance(ref, str))
+
+
+def _stated_units(requests: Iterable[MaterialisationRequest]) -> tuple[tuple[str, str], ...]:
+    """The unit each of `requests` states for its rows with none, by `stat_var`, sorted,
+    whether or not any of its rows has none. A request that states none has no pair. A head minted before a `statType` fixed a unit, or
+    under another unit, differs on `stated_units:<stat_var>` and rebuilds, so a change to
+    `materialise.stated_unit` rebuilds the heads it affects and no others."""
+    return tuple(
+        sorted(
+            (request.stat_var, request.stated_unit.unit)
+            for request in requests
+            if request.stated_unit is not None
+        )
+    )
 
 
 def members_digest(stat_vars: Iterable[str]) -> str:
@@ -361,6 +382,7 @@ def build_dependencies(
             else None
         ),
         donor_membership=DONOR_MEMBERSHIP if _official_finance_sources(sources) else None,
+        stated_units=_stated_units(requests),
     )
 
 
@@ -467,8 +489,8 @@ def _decode_latest_years(entries: object) -> tuple[tuple[str, LatestYear], ...] 
 def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     """The fingerprint `Dependencies.as_json` stored as `encoded`, or `None` when its schema is
     unknown or its shape malformed. One stored with no `latest_years` has none, one with no
-    `imported_data` is keyed on no import, and one with no `revisions` or `member_sets` contains
-    none of either."""
+    `imported_data` is keyed on no import, and one with no `revisions`, `member_sets` or
+    `stated_units` contains none of them."""
     members = encoded.get("members")
     if encoded.get("schema") != DEPENDENCIES_SCHEMA or not isinstance(members, str):
         return None
@@ -504,6 +526,9 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
     member_sets = _decode_pairs(encoded.get("member_sets", []), key="ref", value="digest")
     if member_sets is None:
         return None
+    stated_units = _decode_pairs(encoded.get("stated_units", []), key="stat_var", value="unit")
+    if stated_units is None or any(unit is None for _stat_var, unit in stated_units):
+        return None
     donor_membership = encoded.get("donor_membership")
     return Dependencies(
         members=members,
@@ -518,6 +543,7 @@ def decode_dependencies(encoded: Mapping[str, object]) -> Dependencies | None:
         revisions=revisions,
         member_sets=member_sets,
         donor_membership=donor_membership if isinstance(donor_membership, str) else None,
+        stated_units=cast("tuple[tuple[str, str], ...]", stated_units),
     )
 
 
@@ -567,7 +593,9 @@ def refreshed_dependencies(
     reading a population of destinations `code_index` cannot place
     (`code_index.composites.PopulationUnavailable`), which is logged as
     `composite_digest_unavailable`. Either differs from the stored digest, so the head
-    rebuilds and the mint answers the refusal. `imported_data`
+    rebuilds and the mint answers the refusal. `stated_units` comes from `requests` as
+    `build_dependencies` takes it, so a head minted under another unit rule rebuilds.
+    `imported_data`
     keeps `stored`'s. The head rule compares it with the bound release's
     (`datasets_api.current`), and `dependency_changes` never does.
     """
@@ -644,6 +672,7 @@ def refreshed_dependencies(
             for provenance, _ in stored.composites
         ),
         donor_membership=stored.donor_membership,
+        stated_units=_stated_units(requests),
     )
 
 
@@ -684,6 +713,8 @@ def _pairs_by_name(dependencies: Dependencies) -> dict[str, object]:
         members[f"revisions:{ref}"] = revision
     for ref, digest in dependencies.member_sets:
         members[f"member_sets:{ref}"] = digest
+    for stat_var, unit in dependencies.stated_units:
+        members[f"stated_units:{stat_var}"] = unit
     return members
 
 
@@ -695,7 +726,8 @@ def dependency_changes(
 
     A member is `members`, `window`, `latest_years`, or a pair named `<field>:<ref>`, such as
     `held_back:partial:provenance/OECDDAC2A` (a horizon present on one side only differs), or
-    `sources:provenance/OECDDAC2A`, `revisions:<dataset id>`, `member_sets:<dataset id>` or `composites:provenance/ONEBilateralAndImputedMultilateral`. A ref present on one side only differs. A source or
+    `sources:provenance/OECDDAC2A`, `revisions:<dataset id>`, `member_sets:<dataset id>`, `composites:provenance/ONEBilateralAndImputedMultilateral` or
+    `stated_units:<stat_var>`. A ref present on one side only differs. A source or
     conversion source whose current refresh date is `None`, and a declared dataset whose
     current members revision is `None`, is unknown and never differs, so a source with no
     refresh date, or one whose date the graph stops serving, never rebuilds on its token. A

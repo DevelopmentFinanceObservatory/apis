@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import subprocess
 import sys
@@ -265,12 +266,94 @@ def test_axis_names_come_from_code_systems_and_labelled_measure_axes(prop: str, 
         pytest.param(
             _FLOW_SHAPE, {"financialFlowType": "Commitment"}, None, id="no-label-covers-it"
         ),
+        pytest.param(
+            {**_FLOW_SHAPE, "measurementDenominator": "Count_Person"},
+            {"financialFlowType": "ServicingPayment", "debtor": "Government"},
+            MeasureWords(
+                "external debt service per capita",
+                frozenset({"financialFlowType"}),
+                f"{_DEBT_SERVICE} Per capita figures divide it by the population.",
+            ),
+            id="a-per-head-denominator-names-the-noun-per-capita",
+        ),
+        pytest.param(
+            {**_FLOW_SHAPE, "measurementDenominator": "PerCapita"},
+            {"financialFlowType": "Disbursement", "nettingBasis": "Gross"},
+            MeasureWords(
+                "gross disbursements per capita",
+                frozenset({"financialFlowType", "nettingBasis"}),
+                f"{_GROSS_DISBURSEMENTS} Per capita figures divide it by the population.",
+            ),
+            id="a-per-head-denominator-names-the-partition-label-per-capita",
+        ),
+        pytest.param(
+            {
+                **_FLOW_SHAPE,
+                "measurementDenominator": "Amount_EconomicActivity_GrossNationalIncome_Nominal",
+            },
+            {"financialFlowType": "ServicingPayment", "debtor": "Government"},
+            MeasureWords(
+                "external debt service as a share of GNI",
+                frozenset({"financialFlowType"}),
+                _DEBT_SERVICE,
+            ),
+            id="a-named-denominator-names-the-measure-as-a-share",
+        ),
+        pytest.param(
+            {**_FLOW_SHAPE, "measurementDenominator": "Amount_EconomicActivity_GDP"},
+            {"financialFlowType": "ServicingPayment", "debtor": "Government"},
+            None,
+            id="a-denominator-with-no-noun-leaves-the-measure-unnamed",
+        ),
     ],
 )
 def test_measure_is_the_partition_label_else_the_measure_noun(
     shape: dict[str, str], constraints: dict[str, str], measure: MeasureWords | None
 ):
     assert _vocabulary().measure(shape=shape, constraints=constraints) == measure
+
+
+_GNI_PPP_SHAPE = {
+    "populationType": "EconomicActivity",
+    "measuredProperty": "amount",
+    "statType": "measuredValue",
+}
+_GNI_PPP = MeasurePartitionLabel(
+    axis_values=(
+        *_GNI_PPP_SHAPE.items(),
+        ("activitySource", "GrossNationalIncome"),
+        ("measurementQualifier", "PurchasingPowerParity"),
+    ),
+    label="GNI, PPP",
+    definition="Gross national income at purchasing power parity.",
+)
+
+
+@pytest.mark.parametrize(
+    ("denominator", "label"),
+    [
+        pytest.param(None, "GNI, PPP", id="no-denominator"),
+        pytest.param("Count_Person", "GNI per capita, PPP", id="per-capita-before-the-qualifier"),
+    ],
+)
+def test_per_capita_keeps_a_qualifier_after_a_comma_at_the_end(denominator: str | None, label: str):
+    """A measure noun with a qualifier after a comma reads "per capita" before it: "GNI, PPP"
+    per head reads "GNI per capita, PPP"."""
+    measures = dataclasses.replace(_MEASURES, nouns=(*_MEASURES.nouns, _GNI_PPP))
+    shape = _GNI_PPP_SHAPE | (
+        {"measurementDenominator": denominator} if denominator is not None else {}
+    )
+
+    measure = _vocabulary(measure_index=measures).measure(
+        shape=shape,
+        constraints={
+            "activitySource": "GrossNationalIncome",
+            "measurementQualifier": "PurchasingPowerParity",
+        },
+    )
+
+    assert measure is not None
+    assert measure.label == label
 
 
 def test_a_bound_iati_transaction_type_names_the_measure():

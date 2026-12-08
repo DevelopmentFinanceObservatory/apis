@@ -452,9 +452,9 @@ def test_create_with_manifest_warnings_translates_into_envelope_provenance_warni
 ):
     """A frame manifest carrying warnings (`{code, severity, message}`, the
     datasets materialiser's own shape) must not break `write_component` --
-    the pipeline's mint boundary translates them into the envelope's closed
-    `{kind, detail}` warning vocabulary before the write is validated and
-    persisted.
+    the pipeline's mint boundary translates them into the envelope's
+    `{kind, code, detail}` warnings, `kind` from its closed vocabulary, before the
+    write is validated and persisted.
     """
     frame = build_resolved_frame(
         frame_ref=malaria_ethiopia_frame_ref(),
@@ -503,8 +503,16 @@ def test_create_with_manifest_warnings_translates_into_envelope_provenance_warni
 
     record = revision_store.read_revision(component_id=reply.component_id, revision=1)
     assert record.resolved_payload["provenance"]["warnings"] == [
-        {"kind": "provisional", "detail": "no live revision endpoint is available"},
-        {"kind": "provisional", "detail": "a source StatVar lacks a processing-level declaration"},
+        {
+            "kind": "provisional",
+            "code": "revision_unavailable",
+            "detail": "no live revision endpoint is available",
+        },
+        {
+            "kind": "provisional",
+            "code": "processing_level_undeclared",
+            "detail": "a source StatVar lacks a processing-level declaration",
+        },
     ]
     release = release_registry.pinned()
     registry = component_registry(release)

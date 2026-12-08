@@ -1,9 +1,11 @@
 """Step records: what was done to a result, one step per operation, in order.
 
 The models mirror the `spec-kit` repository's `steps.schema.json` member for member. A step
-list the schema accepts validates here, and one it refuses is refused here, with one
-exception: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
-integer and these models refuse. `op`, `policy` and `left_out[].reason` are bounded names,
+list the schema accepts validates here, and one it refuses is refused here, with two
+exceptions: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
+integer and these models refuse, and a rank's left-out count on a role its `params.rank_by`
+does not list, which breaks a structure rule (`unranked_role_not_ranked`) these models also
+check, so a stored record breaking it is refused on read. `op`, `policy` and `left_out[].reason` are bounded names,
 so an operation or reason absent from the kit's list still validates.
 
 Optional fields appear in dumps only after they are set. The schema allows `null` for
@@ -161,17 +163,36 @@ class LeftOut(Stored):
     A `pooled_entities` count is of the distinct parties of one pooled role, named in `role`,
     across all the step's inputs. Those parties are never among the entities the step kept.
     Only that `of` takes a `role`, and it requires one.
+
+    A rank's `party_total` entry on a role in its `rank_by` may state two counts, both or
+    neither. `unranked_members` counts the distinct members of its totals with a declared
+    group that the ranked data may lack and that have no rank in that role. It counts members
+    only. `undeclared_totals` counts its totals with no declared group, whose members are
+    unknown. The data may lack a member that publishes in it and that its scope on the role
+    leaves out. Data covering every party of the role lacks none. A member ranked beyond the
+    `limit` is ranked. Absent, the producer did not count.
     """
 
     reason: Name
     count: Count
     of: Literal["entities", "periods", "entity_periods", "pooled_entities"]
     role: Role | MISSING = MISSING
+    unranked_members: Count | MISSING = MISSING
+    undeclared_totals: Count | MISSING = MISSING
 
     @model_validator(mode="after")
     def _role_with_pooled_entities(self) -> Self:
         if (self.of == "pooled_entities") != (self.role is not MISSING):
             raise ValueError("a `pooled_entities` count names its `role`, and no other count does")
+        if (self.unranked_members is MISSING) != (self.undeclared_totals is MISSING):
+            raise ValueError("`unranked_members` and `undeclared_totals` come together")
+        if self.unranked_members is not MISSING and (
+            self.reason != "party_total" or self.of != "pooled_entities"
+        ):
+            raise ValueError(
+                "only a `pooled_entities` `party_total` count states `unranked_members` and "
+                "`undeclared_totals`"
+            )
         return self
 
 
@@ -269,4 +290,26 @@ class Step(Stored):
     def _input_or_inputs(self) -> Self:
         if self.input is not MISSING and self.inputs is not MISSING:
             raise ValueError("a step takes `input` or `inputs`, not both")
+        return self
+
+    @model_validator(mode="after")
+    def _unranked_members_on_ranked_roles(self) -> Self:
+        """The schema's rule that only a rank counts unranked members, and the kit's structure
+        rule (`check_steps`, `unranked_role_not_ranked`) that it counts them on a role of its
+        `params.rank_by`."""
+        if not isinstance(self.left_out, list):
+            return self
+        counted = {gap.role for gap in self.left_out if gap.unranked_members is not MISSING}
+        if not counted:
+            return self
+        if self.op != "rank":
+            raise ValueError("only a `rank` step counts `unranked_members` and `undeclared_totals`")
+        rank_by = self.params.get("rank_by") if isinstance(self.params, dict) else None
+        ranked = (
+            {role for role in rank_by if isinstance(role, str)}
+            if isinstance(rank_by, list)
+            else set()
+        )
+        if not counted <= ranked:
+            raise ValueError("a rank counts `unranked_members` only on a role its `rank_by` holds")
         return self

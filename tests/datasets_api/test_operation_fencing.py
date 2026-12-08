@@ -168,6 +168,7 @@ def _poll(store: LiveOperationStore, operation_id: str, task_client, clock: _Clo
         enrichment_digest="digest",
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 

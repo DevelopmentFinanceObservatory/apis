@@ -21,7 +21,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings
@@ -61,6 +61,7 @@ class TaskClientSettings(BaseSettings):
             raise DatasetsConfigError(str(exc)) from exc
 
 
+@runtime_checkable
 class TaskClient(Protocol):
     def enqueue(
         self,

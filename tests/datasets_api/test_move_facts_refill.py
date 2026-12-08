@@ -7,22 +7,29 @@ tried once more under the next catalogue build."""
 
 from __future__ import annotations
 
+import ast
 import contextvars
 import dataclasses
 import functools
+import inspect
 import json
 import logging
 import math
 import sys
 import threading
+import time
+import typing
 from collections.abc import Callable
 from concurrent.futures import Future
 from datetime import UTC, datetime
-from types import SimpleNamespace
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
 
 from artifact_store import Tier
 from code_index.shared import get_index
@@ -30,11 +37,11 @@ from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.config import DatasetsBuildSettings
-from datasets_api.manifest_models import FactsKey, facts_row
+from datasets_api.manifest_models import ArtifactEntryModel, FactsKey, Manifest, facts_row
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
-from datasets_api.operations import move_facts_refill
+from datasets_api.operations import move_facts_refill, move_facts_sweep
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsUnread,
@@ -46,23 +53,36 @@ from datasets_api.operations.move_facts_refill import (
     refill_target,
 )
 from datasets_api.operations.task_client import FakeTaskClient
-from datasets_api.operations.task_create_pool import InlineTaskCreates, TaskCreates
+from datasets_api.operations.task_create_pool import (
+    InlineTaskCreates,
+    TaskCreatePool,
+    TaskCreates,
+    offering_creates,
+)
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
+from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import (
     FileMoveFacts,
     RenderedDefinition,
     artifact_rendering,
     render_and_store,
 )
-from datasets_api.version_store import enriched_rendering_key
+from datasets_api.schema import OperationResource
+from datasets_api.shutdown import ShutdownBudget
+from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
 from dc_graph import GraphCapExceededError
 from graph_release.context import bound_release, current_release
 from graph_release.service import Release
 from materialise import formats
+from materialise.trace import UNKNOWN_FAMILY
+from series_coverage.index import Estimate
 from tests.engine._fake_coverage import build_coverage_index
 
+from . import test_analysis_summed_roots as summed_roots
+from . import test_exports
 from ._deps_doubles import fake_deps
+from ._description_doubles import _FakeHeadStore
 from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from ._release_doubles import IndexServingRelease
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -756,7 +776,8 @@ def test_a_stored_answer_queues_its_refill_off_the_request(
     assert served.status_code == 200, served.text
     assert evaluations == []
     assert _refill_identities(operations, tasks) == []
-    (queue,) = creates.held
+    # The refill queue, then the sweep's recovery and the read mark, which no door joins.
+    queue, *_unjoined = creates.held
     contextvars.Context().run(queue)
     (identity,) = _refill_identities(operations, tasks)
     assert identity["artifact_digest"] == digest
@@ -1465,14 +1486,7 @@ def test_a_file_read_under_another_coverage_release_is_read_again_under_it(
     serving other coverage data is served, a serve of the file finds no row under its key and
     queues a refill, which reads the facts again against the new release's coverage and
     stores them beside the earlier release's row."""
-    first = dataclasses.replace(current_release(), service=None)
-    manifest = dataclasses.replace(first.loaded.manifest, import_execution_id="import-later")
-    later = dataclasses.replace(
-        first,
-        loaded=dataclasses.replace(first.loaded, manifest=manifest),
-        views=dataclasses.replace(first.views, coverage=build_coverage_index([], role_names={})),
-    )
-    assert later.imported_data != first.imported_data
+    first, later = _later_coverage_release()
     releases = _SwappedReleases(first)
     operation_stores: list[LiveOperationStore] = []
 
@@ -1523,6 +1537,498 @@ def test_a_file_read_under_another_coverage_release_is_read_again_under_it(
     assert [row["stamp"] for row in rows] == [earlier_read["stamp"], identity["stamp"]]
     assert rows[0] == earlier_read
     assert rows[1]["facts"] is not None
+
+
+def _flow_frame_rig(
+    monkeypatch: pytest.MonkeyPatch, *, task_creates: TaskCreates | None = None
+) -> tuple[Any, LiveOperationStore, FakeTaskClient, _SwappedReleases, Release, Any]:
+    """A client over the DAC2a flow of `test_exports`, two providers' flows to Kenya, whose
+    release service `_SwappedReleases` serves the first release, with its operation store,
+    task client, release service, a later release serving other coverage data
+    (`_later_coverage_release`), the deps its analysis ran with and the mint dfo-ai makes of
+    the flow's frame: a bare frame-layout Parquet file with the default enrichment.
+    `task_creates` runs the client's task creates, inline by default."""
+    first, later = _later_coverage_release()
+    releases = _SwappedReleases(first)
+    operation_stores: list[LiveOperationStore] = []
+
+    def operation_store(store: FakeVersionRecordDatasetStore) -> LiveOperationStore:
+        operation_stores.append(LiveOperationStore(store=store, backlog_max=20))
+        return operation_stores[-1]
+
+    tasks = FakeTaskClient()
+    store = FakeVersionRecordDatasetStore()
+    client = summed_roots._client(
+        graph=test_exports._graph(),
+        sdmx_transport=test_exports._sdmx_transport(),
+        version_store=store,
+        head_writer=_FakeHeadStore(),
+        code_index=test_exports._code_index(),
+        coverage=test_exports._coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        operation_store=operation_store(store),
+        task_client=tasks,
+        task_creates=task_creates or InlineTaskCreates(),
+        release=releases,
+    )
+    captured = _captured_deps(monkeypatch)
+    mint = test_exports._DATASETS["flow"].mint
+    minted = mint(client, _DEFAULT_FLOW_MINT)
+    root = {
+        "spec_id": minted["definition"]["spec_id"],
+        "content_version": minted["content_version"],
+    }
+    assert _post(client, _aggregate(root, group_by=["time_period"])).status_code == 200
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    return client, operation_stores[0], tasks, releases, later, (minted, deps)
+
+
+# The mint dfo-ai's `get_data` makes of every public frame (`place_types`).
+_DEFAULT_FLOW_MINT = {
+    "format": "parquet",
+    "bundle": False,
+    "layout": "frame",
+    "enrichment": "default",
+}
+
+
+def _later_coverage_release() -> tuple[Release, Release]:
+    """The bound release, and a later one serving other coverage data, whose facts stamp
+    differs (`move_facts.coverage_key`)."""
+    first = dataclasses.replace(current_release(), service=None)
+    manifest = dataclasses.replace(first.loaded.manifest, import_execution_id="import-later")
+    later = dataclasses.replace(
+        first,
+        loaded=dataclasses.replace(first.loaded, manifest=manifest),
+        views=dataclasses.replace(first.views, coverage=build_coverage_index([], role_names={})),
+    )
+    assert later.imported_data != first.imported_data
+    return first, later
+
+
+def _frame_entry(manifest: dict[str, Any]) -> dict[str, Any]:
+    (entry,) = (
+        artifact
+        for artifact in manifest["artifacts"]
+        if artifact["rendering"].get("layout") == "frame"
+    )
+    return entry
+
+
+def _done_operation(operations: LiveOperationStore, *, spec_id: str, content_version: str) -> str:
+    """The id of a done mint operation of `{spec_id, content_version}`, as the worker completes
+    a mint answered 202, which the operations poll serves."""
+    row = operations.create_or_get(
+        request_identity={"subject_id": spec_id, "member_dcids": ["dc/flow"]},
+        options=MintOptions.model_validate(_DEFAULT_FLOW_MINT).model_dump(mode="json"),
+        coverage_stamp="cov",
+        origin_catalogue_build_id="catalogue",
+        estimate=Estimate(rows=1, requests=1),
+    )
+    claimed = operations.claim(
+        row.id, submission_count=row.submission_count, lease_seconds=60, final_delivery=False
+    )
+    assert claimed is not None
+    done = operations.complete(
+        row.id,
+        attempt=claimed.attempt_count,
+        subject_id=spec_id,
+        content_version=content_version,
+        confirmed_at=datetime.now(UTC),
+        family=UNKNOWN_FAMILY,
+        basis="basis",
+    )
+    assert done is not None and done.state == "done"
+    return row.id
+
+
+# The dataset GET of the flow's frame file. The GET query takes no `enrichment` key, so the
+# file the default enrichment mint lists is named by its columns.
+_FLOW_FRAME_GET = (
+    "format=parquet&bundle=false&layout=frame&columns="
+    "financingProvider_type,financingRecipient_type,party_class,party_kind,party_whole"
+)
+
+
+def _door_reader(
+    door: str, client: Any, operations: LiveOperationStore, minted: dict[str, Any]
+) -> Callable[[], tuple[str, Any]]:
+    """A read of the flow's frame file through `door`, a Datasets door that answers a
+    manifest, returning the file's digest and the move facts the manifest states for it: the
+    file's own, or the manifest's shared ones where the door narrows it to one rendering."""
+    spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+    if door == "poll":
+        operation_id = _done_operation(operations, spec_id=spec_id, content_version=content_version)
+        path = f"/api/datasets/operations/{operation_id}"
+    elif door == "definition_get":
+        path = f"/api/datasets/{spec_id}?{_FLOW_FRAME_GET}"
+    else:
+        path = f"/api/datasets/{spec_id}/{content_version}"
+
+    def read() -> tuple[str, Any]:
+        if door == "mint":
+            manifest = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+        else:
+            answered = client.get(path)
+            assert answered.status_code == 200, answered.text
+            manifest = answered.json()
+            manifest = manifest["manifest"] if door == "poll" else manifest
+        entry = _frame_entry(manifest)
+        return entry["artifact_digest"], entry.get("move_facts", manifest.get("move_facts"))
+
+    return read
+
+
+_MANIFEST_DOORS = ["snapshot", "mint", "poll", "definition_get"]
+
+
+@pytest.mark.parametrize("door", _MANIFEST_DOORS)
+def test_a_flow_frame_file_whose_facts_stamp_moved_regains_its_facts_through_the_datasets_doors(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, door: str
+) -> None:
+    """A DAC2a flow frame file minted as dfo-ai mints it states its move facts. Once a release
+    serving other coverage data moves the facts stamp, the file has no row under the serving
+    key: each Datasets door that answers a manifest lists it with no facts, reads no file for
+    them, logs why once and queues its refill, as an analysis root's read does. The door
+    answers at its usual cost, so a slow refill cannot time a mint out. A reader that reads
+    facts from these doors alone gains them once the refill runs."""
+    client, operations, tasks, releases, later, (minted, deps) = _flow_frame_rig(monkeypatch)
+    read = _door_reader(door, client, operations, minted)
+    digest, stated = read()
+    assert stated == minted["move_facts"]
+    assert stated["roles"]
+    assert _refill_identities(operations, tasks) == []
+
+    releases.serve_release(later)
+    file_reads = _file_reads(monkeypatch)
+    with caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name):
+        unread = read()
+
+    assert unread == (digest, None)
+    assert file_reads == []
+    # One line, logged once the queue was offered and joined.
+    (line,) = [record.getMessage() for record in caplog.records if digest in record.getMessage()]
+    assert line.startswith(move_facts_refill.MOVE_FACTS_UNREAD_MARKER)
+    assert f"offer={move_facts_refill.RefillOffer.JOINED}:" in line
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == digest
+    # The worker serves the later release, so its deps read its stamp.
+    deps = dataclasses.replace(deps, facts_coverage=move_facts.coverage_key(later))
+    with bound_release(later):
+        run_operation(
+            operation=_claim(operations, tasks, final=False), deps=deps, operation_store=operations
+        )
+    assert read() == (digest, stated)
+
+
+def _file_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """The digests the refill's reads of a file's bytes ask for, from the call on."""
+    reads: list[str] = []
+    real = move_facts_refill._file_bytes
+
+    def spy(deps: Any, locations: Any, *, artifact_digest: str) -> bytes | None:
+        reads.append(artifact_digest)
+        return real(deps, locations, artifact_digest=artifact_digest)
+
+    monkeypatch.setattr(move_facts_refill, "_file_bytes", spy)
+    return reads
+
+
+def _export(client: Any, minted: dict[str, Any]) -> None:
+    """A prepare of the flow's newest version by its bare id, which reads it as an analysis
+    root does (`exports.resolve_export_frame`). Its answer is not the point here."""
+    client.post(
+        "/api/datasets/exports",
+        json={"frame": {"spec_id": minted["definition"]["spec_id"]}},
+        headers=test_exports._CALLER_HEADERS,
+    )
+
+
+@pytest.mark.parametrize("door", [*_MANIFEST_DOORS, "export"])
+def test_a_door_answers_once_the_refill_queue_it_offered_has_run(
+    monkeypatch: pytest.MonkeyPatch, door: str
+) -> None:
+    """Each Datasets door that lists a stamp-moved file, the four manifest doors and the
+    export of a bare id, joins the refill queue it offers on the task create pool before it
+    answers, so the queue's task create runs while the request holds the CPU."""
+    monkeypatch.setenv("DFO_CALLER_HMAC_KEY", test_exports._HMAC_KEY)
+    pool = TaskCreatePool(workers=1, capacity=4)
+    try:
+        client, operations, tasks, releases, later, (minted, _deps) = _flow_frame_rig(
+            monkeypatch, task_creates=pool
+        )
+        read = None if door == "export" else _door_reader(door, client, operations, minted)
+        assert pool.wait_idle(5.0)
+        releases.serve_release(later)
+        real = move_facts_refill.queue_served_refills
+
+        def slow(*args: Any, **kwargs: Any) -> None:
+            # Longer than the door's own work, shorter than its join.
+            time.sleep(move_facts_refill.REFILL_OFFER_JOIN_SECONDS / 2)
+            real(*args, **kwargs)
+
+        monkeypatch.setattr(move_facts_refill, "queue_served_refills", slow)
+
+        if read is None:
+            _export(client, minted)
+        else:
+            read()
+
+        (identity,) = _refill_identities(operations, tasks)
+        assert identity["artifact_digest"] == _frame_entry(minted)["artifact_digest"]
+    finally:
+        pool.shutdown(ShutdownBudget(total_seconds=1.0))
+
+
+def test_a_mint_whose_render_queued_the_refill_offers_it_no_more(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A mint whose render left its file's facts unread queues their refill once: its
+    delivery finds the request already queued the file and offers nothing more, so it logs no
+    unread line and waits on no second queue."""
+    monkeypatch.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+    queued: list[str] = []
+    real = move_facts_refill.ensure_refill
+
+    def counted(*args: Any, **kwargs: Any) -> None:
+        queued.append(kwargs["artifact_digest"])
+        real(*args, **kwargs)
+
+    monkeypatch.setattr(move_facts_refill, "ensure_refill", counted)
+    store = FakeVersionRecordDatasetStore()
+    operations = LiveOperationStore(store=store, backlog_max=20)
+    tasks = FakeTaskClient()
+    client = summed_roots._client(
+        graph=test_exports._graph(),
+        sdmx_transport=test_exports._sdmx_transport(),
+        version_store=store,
+        head_writer=_FakeHeadStore(),
+        code_index=test_exports._code_index(),
+        coverage=test_exports._coverage_service(),
+        recipe_store=LiveRecipeStore(store=store),
+        version_lister=LiveVersionLister(store=store),
+        operation_store=operations,
+        task_client=tasks,
+        task_creates=InlineTaskCreates(),
+    )
+
+    with caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name):
+        minted = test_exports._DATASETS["flow"].mint(client, _DEFAULT_FLOW_MINT)
+
+    digest = _frame_entry(minted)["artifact_digest"]
+    assert "move_facts" not in minted
+    assert queued == [digest]
+    assert not any(
+        record.getMessage().startswith(move_facts_refill.MOVE_FACTS_UNREAD_MARKER)
+        for record in caplog.records
+    )
+    (identity,) = _refill_identities(operations, tasks)
+    assert identity["artifact_digest"] == digest
+
+
+def _deliver_outside_join(_monkeypatch: pytest.MonkeyPatch) -> None:
+    move_facts_refill.deliver_manifest(cast("Any", None), deps=cast("Any", None))
+
+
+def _due_listing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[LiveOperationStore, FakeTaskClient, Any, dict[str, Any], ArtifactEntryModel, Release]:
+    """The rig's operation store and task client, the deps of a request under the later
+    release, the minted flow, its frame file as the snapshot door lists it once the facts
+    stamp moved, which `refill_due` names under a judged digest of its own, and the later
+    release."""
+    client, operations, tasks, releases, later, (minted, deps) = _flow_frame_rig(monkeypatch)
+    releases.serve_release(later)
+    spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+    listed = _frame_entry(client.get(f"/api/datasets/{spec_id}/{content_version}").json())
+    # The judged digest the listing read stays off the wire.
+    due = ArtifactEntryModel.model_validate(listed).model_copy(
+        update={"move_facts_judged": "judged"}
+    )
+    assert move_facts_refill.refill_due(due)
+    deps = dataclasses.replace(deps, facts_coverage=move_facts.coverage_key(later))
+    return operations, tasks, deps, minted, due, later
+
+
+def _offer(deps: Any, minted: dict[str, Any], due: ArtifactEntryModel) -> None:
+    move_facts_refill.offer_served_refills(
+        deps,
+        task_creates=InlineTaskCreates(),
+        subject_id=minted["definition"]["spec_id"],
+        content_version=minted["content_version"],
+        artifacts=[due],
+    )
+
+
+def _offer_outside_join(monkeypatch: pytest.MonkeyPatch) -> None:
+    _operations, _tasks, deps, minted, due, _later = _due_listing(monkeypatch)
+    _offer(deps, minted, due)
+
+
+@pytest.mark.parametrize("offer", [_deliver_outside_join, _offer_outside_join])
+def test_a_refill_offered_with_no_join_open_refuses(
+    monkeypatch: pytest.MonkeyPatch, offer: Callable[[pytest.MonkeyPatch], None]
+) -> None:
+    """A manifest delivered, or a due file's refill offered, outside any `joining_creates`
+    block refuses (`OfferedOutsideJoin`), so a door that forgot its join fails on its first
+    such call, before it offers a queue that could stall once the response leaves."""
+    with pytest.raises(move_facts_refill.OfferedOutsideJoin):
+        offer(monkeypatch)
+
+
+def test_a_refill_offered_after_its_door_s_join_started_is_queued_unjoined(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An executor job that outlived its door's join, after a timeout or a client disconnect,
+    still queues a due file's refill and goes on: the scope records nothing more, so no join
+    waits for it, and nothing refuses the job's work for an optional refill. The file's unread
+    line says the offer went unjoined."""
+    operations, tasks, deps, minted, due, later = _due_listing(monkeypatch)
+    before = _refill_identities(operations, tasks)
+    with (
+        caplog.at_level(logging.INFO, logger=move_facts_refill.logger.name),
+        offering_creates() as offered,
+    ):
+        offered.close()
+        with bound_release(later):
+            _offer(deps, minted, due)
+
+    (identity,) = [
+        identity for identity in _refill_identities(operations, tasks) if identity not in before
+    ]
+    assert (identity["artifact_digest"], identity["judged"]) == (due.artifact_digest, "judged")
+    (line,) = [
+        record.getMessage()
+        for record in caplog.records
+        if due.artifact_digest in record.getMessage()
+    ]
+    assert line.startswith(move_facts_refill.MOVE_FACTS_UNREAD_MARKER)
+    assert f"offer={move_facts_refill.RefillOffer.UNJOINED}:" in line
+
+
+def test_every_listing_of_a_frame_file_records_its_read_once_an_hour_a_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each door that lists a frame-layout file records its read (`datasets.file_read`), the
+    read a move facts sweep selects by, whether or not its facts are stored: the mint that made
+    it, then a snapshot read an hour later. A read within the hour writes nothing."""
+    move_facts_refill.forget_read_marks()
+    marks: list[tuple[str, str, tuple[str, ...]]] = []
+    mark = LiveVersionLister.mark_files_read
+
+    def recorded(self: LiveVersionLister, subject_id: str, **kwargs: Any) -> None:
+        marks.append((subject_id, kwargs["content_version"], tuple(kwargs["artifact_digests"])))
+        mark(self, subject_id, **kwargs)
+
+    monkeypatch.setattr(LiveVersionLister, "mark_files_read", recorded)
+    now = [0.0]
+    monkeypatch.setattr(move_facts_refill, "_monotonic", lambda: now[0])
+    client, _operations, _tasks, _releases, _later, (minted, _deps) = _flow_frame_rig(monkeypatch)
+    spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+    digest = _frame_entry(minted)["artifact_digest"]
+
+    within = client.get(f"/api/datasets/{spec_id}/{content_version}")
+    now[0] += move_facts_refill.READ_MARK_INTERVAL.total_seconds()
+    after = client.get(f"/api/datasets/{spec_id}/{content_version}")
+
+    assert (within.status_code, after.status_code) == (200, 200)
+    assert "move_facts" in _frame_entry(within.json())
+    assert marks == [(spec_id, content_version, (digest,))] * 2
+
+
+# The modules that may call `delivery.record_manifest`: its own, and `deliver_manifest`'s.
+_RECORD_MANIFEST_CALLERS = {
+    "datasets_api/delivery.py",
+    "datasets_api/operations/move_facts_refill.py",
+}
+
+# The response models of a route that answers a manifest: the manifest itself, or a poll's
+# resource that carries it.
+_MANIFEST_MODELS = (Manifest, OperationResource)
+
+
+def _sources() -> list[tuple[str, ast.Module]]:
+    """Each module of the API surfaces, by its path under `src`, parsed."""
+    src = Path(move_facts_refill.__file__).parents[2]
+    return [
+        (path.relative_to(src).as_posix(), ast.parse(path.read_text()))
+        for package in ("datasets_api", "presentation_api", "dfo_apis")
+        for path in sorted((src / package).rglob("*.py"))
+    ]
+
+
+def _names(tree: ast.AST) -> set[str]:
+    return {
+        node.id
+        if isinstance(node, ast.Name)
+        else node.attr
+        if isinstance(node, ast.Attribute)
+        else node.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Name | ast.Attribute | ast.alias)
+    }
+
+
+def _models(model: object) -> set[object]:
+    """`model` and the members of a union of models."""
+    return {model, *typing.get_args(model)}
+
+
+def manifest_routes(app: FastAPI) -> dict[str, ModuleType]:
+    """Each route of `app` whose response model, or a model of its `responses=`, is in
+    `_MANIFEST_MODELS`, as `METHODS path`, with the module of its endpoint."""
+    found: dict[str, ModuleType] = {}
+    for context in iter_route_contexts(app.routes):
+        route = context.original_route
+        if not isinstance(route, APIRoute):
+            continue
+        models = _models(route.response_model)
+        for response in route.responses.values():
+            models |= _models(response.get("model"))
+        if any(model in models for model in _MANIFEST_MODELS):
+            module = inspect.getmodule(route.endpoint)
+            assert module is not None, route.path
+            found[f"{','.join(sorted(route.methods or ()))} {context.path}"] = module
+    return found
+
+
+def undelivered_manifest_routes(app: FastAPI) -> list[str]:
+    """The routes of `manifest_routes` whose endpoint's module never names
+    `move_facts_refill.deliver_manifest`."""
+    return [
+        route
+        for route, module in manifest_routes(app).items()
+        if "deliver_manifest" not in _names(ast.parse(inspect.getsource(module)))
+    ]
+
+
+def test_every_door_delivers_its_manifest_through_deliver_manifest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every route of the built Datasets app that answers a `Manifest` or an
+    `OperationResource`, as its response model or one of its `responses=` models, has an
+    endpoint whose module calls `move_facts_refill.deliver_manifest`, and no module of the API
+    surfaces names `delivery.record_manifest` outside `_RECORD_MANIFEST_CALLERS`. A manifest
+    route, today's or a later one, offers the refills it lists and cannot deliver around
+    them."""
+    client, *_rest = _flow_frame_rig(monkeypatch)
+    app = cast("FastAPI", client.app)
+
+    routes = manifest_routes(app)
+
+    assert {module.__name__ for module in routes.values()} == {
+        "datasets_api.doors.definition",
+        "datasets_api.doors.meta",
+        "datasets_api.doors.mint",
+        "datasets_api.doors.snapshot",
+    }
+    assert undelivered_manifest_routes(app) == []
+    assert [
+        relative
+        for relative, tree in _sources()
+        if relative not in _RECORD_MANIFEST_CALLERS and "record_manifest" in _names(tree)
+    ] == []
 
 
 def test_a_door_reads_only_the_serving_stamp_s_rows_of_a_file(
@@ -1612,3 +2118,106 @@ def test_a_queue_before_anothers_create_leaves_one_create(row: str) -> None:
     assert (stored.state, stored.submission_count) == (
         ("done", 0) if row == "done" else ("pending", 0)
     )
+
+
+@pytest.mark.parametrize("due", [True, False], ids=["due", "stored"])
+def test_a_door_joins_a_listing_s_refill_queue_and_none_of_its_bookkeeping(
+    monkeypatch: pytest.MonkeyPatch, due: bool
+) -> None:
+    """The sweep's recovery and the read mark each run in a pool job no door waits for,
+    offered after the refill queue; the door joins the queue alone, and a listing with
+    nothing due joins nothing."""
+    _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
+    move_facts_refill.forget_read_marks()
+    move_facts_sweep.forget_ensured_stamps()
+    if not due:
+        monkeypatch.setattr(move_facts_refill, "refill_due", lambda _artifact: False)
+    done: list[str] = []
+    monkeypatch.setattr(move_facts_refill, "recover_sweep", lambda _deps: done.append("recovered"))
+    monkeypatch.setattr(
+        move_facts_refill,
+        "mark_listed_read",
+        lambda _deps, **kwargs: done.append(f"marked {kwargs['digests'][0]}"),
+    )
+    creates = _HeldCreates()
+    joined: list[Future[Any]] = []
+    listing = {
+        "task_creates": cast("Any", creates),
+        "subject_id": minted["definition"]["spec_id"],
+        "content_version": minted["content_version"],
+        "artifacts": [artifact],
+    }
+
+    with offering_creates() as offered, bound_release(later):
+        monkeypatch.setattr(
+            offered, "add", lambda future, *, timeout: joined.append(future) or True
+        )
+        move_facts_refill.offer_served_refills(deps, **listing)
+        move_facts_refill.offer_listed_reads(deps, **listing)
+        offered.close()
+    held = list(creates.held)
+    if due:
+        held.pop(0)()
+        queued_alone = list(done)
+    for create in held:
+        create()
+
+    assert len(joined) == (1 if due else 0)
+    assert len(creates.held) == (3 if due else 1)
+    if due:
+        assert queued_alone == []
+    assert done == [*(["recovered"] if due else []), f"marked {artifact.artifact_digest}"]
+
+
+def test_the_read_marks_a_process_remembers_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past `_READ_MARKS_MAX` the least recently marked file is forgotten, so the memory stays
+    bounded however few of its marks are an hour old."""
+    move_facts_refill.forget_read_marks()
+    monkeypatch.setattr(move_facts_refill, "_READ_MARKS_MAX", 3)
+    deps = cast("Any", SimpleNamespace(version_lister=object()))
+
+    def mark(subject_id: str) -> list[str]:
+        return move_facts_refill._reads_to_mark(
+            deps, subject_id=subject_id, content_version="cv_1", digests=["sha256:a"]
+        )
+
+    first = [mark(f"spec_{index}") for index in range(5)]
+    remembered = len(move_facts_refill._read_marks)
+
+    assert first == [["sha256:a"]] * 5
+    assert remembered == 3
+    assert (mark("spec_4"), mark("spec_0")) == ([], ["sha256:a"])
+
+
+def test_a_process_offers_a_stamp_s_sweep_recovery_at_most_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every due listing after a stamp move would read the sweep's row; a process offers the
+    recovery once per `SWEEP_RECOVER_INTERVAL_SECONDS` a stamp, whatever it knows of the row."""
+    _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
+    move_facts_sweep.forget_ensured_stamps()
+    clock = [0.0]
+    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    recovered: list[str] = []
+    monkeypatch.setattr(
+        move_facts_refill, "recover_sweep", lambda queue: recovered.append(queue.facts_stamp)
+    )
+
+    def list_once() -> None:
+        with offering_creates() as offered, bound_release(later):
+            move_facts_refill.offer_served_refills(
+                deps,
+                task_creates=_EmptyContextTaskCreates(),
+                subject_id=minted["definition"]["spec_id"],
+                content_version=minted["content_version"],
+                artifacts=[artifact],
+            )
+            offered.close()
+
+    list_once()
+    clock[0] += move_facts_sweep.SWEEP_RECOVER_INTERVAL_SECONDS - 1
+    list_once()
+    clock[0] += 1
+    list_once()
+
+    assert recovered == [deps.facts_stamp] * 2

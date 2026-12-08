@@ -7,10 +7,12 @@ from functools import partial
 import pytest
 
 from code_index import CodeIndex, IndexStamp
-from code_index.types import PartyRow, RoleAxis
+from code_index.types import PartyRow, RoleAxis, StatVarRow
 from materialise.graph import GraphReadError
 from materialise.series_conversion import SeriesConversion
 from origin_catalogue import BASE
+from search.engine.region.observations import fetch
+from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.observations import (
     PreviewMode,
     SeriesRead,
@@ -214,9 +216,11 @@ def test_per_series_ranks_within_unit_groups_ordered_by_their_best_series() -> N
 
 _ASSEMBLERS = [
     assemble_per_series,
-    partial(assemble_role_bulk, order="ranked"),
-    assemble_scope_bulk,
+    partial(assemble_role_bulk, order="ranked", stated_units={}),
+    partial(assemble_scope_bulk, stated_units={}),
 ]
+# The bulk assemblers, which take the unit each member's rows with none are in.
+_BULK_ASSEMBLERS = [partial(assemble_role_bulk, order="ranked"), assemble_scope_bulk]
 
 
 @pytest.mark.parametrize("assemble", _ASSEMBLERS)
@@ -366,6 +370,7 @@ def test_role_bulk_ranked_shows_the_most_recent_and_largest_and_counts_every_row
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         order="ranked",
         unread_obs=10,
     )
@@ -422,6 +427,7 @@ def test_role_bulk_fixed_takes_stat_vars_newest_year_first_round_robin(search_se
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         order="fixed",
     )
     # The newer StatVar gives its first series by identity, then the older its first, then
@@ -441,6 +447,7 @@ def test_role_bulk_over_the_inline_cap_keeps_each_series_latest_points(search_se
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
         order="ranked",
     )
     assert [p.value for p in observations.series[0].points] == [3.0]
@@ -462,6 +469,7 @@ def test_scope_bulk_shows_each_place_latest_point_ranked_by_value() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
     )
     assert [(s.entities[0].label, [p.value for p in s.points]) for s in observations.series] == [
         ("Ghana", [8.0]),
@@ -477,5 +485,82 @@ def test_scope_bulk_is_not_truncated_when_every_place_holds_one_row() -> None:
         on_names_unread=_names_read,
         index=_INDEX,
         member_constraints={},
+        stated_units={},
     )
     assert (observations.total_obs, observations.truncated) == (2, False)
+
+
+_GROWTH = "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
+
+
+def _growth_index(stat_type: str | None) -> CodeIndex:
+    """An index whose one `StatVar` row is the growth rate's, stating `stat_type`."""
+    row = StatVarRow(
+        dcid=_GROWTH,
+        population_type="EconomicActivity",
+        measured_property="amount",
+        stat_type=stat_type,
+        measurement_qualifier=None,
+        measurement_denominator=None,
+        observation_properties=("observationAbout",),
+        constraint_properties={},
+    )
+    return CodeIndex(stamp=_INDEX.stamp, declarations=(), codes=(), statvars=(row,), parties=())
+
+
+@pytest.mark.parametrize("assemble", _BULK_ASSEMBLERS)
+@pytest.mark.parametrize(
+    ("facets", "stated_units", "unit"),
+    [
+        pytest.param({}, {_GROWTH: "Percent"}, "Percent", id="stated"),
+        pytest.param({}, {}, None, id="none-stated"),
+        pytest.param(
+            {"unit": "IndexPointBasePeriod1982_1984Equals100"},
+            {_GROWTH: "Percent"},
+            "IndexPointBasePeriod1982_1984Equals100",
+            id="source-states-a-unit",
+        ),
+    ],
+)
+def test_a_series_whose_source_states_no_unit_shows_the_stated_unit(
+    assemble, facets: dict[str, str], stated_units: dict[str, str], unit: str | None
+) -> None:
+    """A bulk series whose source states no unit shows the unit the caller's `stated_units`
+    names for its `StatVar`, and only that: the assembly reads no `statType` of its own, so a
+    stored version's read, which passes none, shows its stored cell. A unit its source
+    states is kept."""
+    observations = assemble(
+        {(_GROWTH, _KEN): _read(5.6, facets=facets)},
+        label_source=_Labels(),
+        on_names_unread=_names_read,
+        index=_growth_index("growthRate"),
+        member_constraints={},
+        stated_units=stated_units,
+        target_currency_ref=None,
+    )
+
+    (series,) = observations.series
+    shown = series.facet.get("unit")
+    assert (None if shown is None else shown.ref) == unit
+
+
+@pytest.mark.parametrize(
+    ("graph_stat_type", "stated"),
+    [
+        pytest.param("growthRate", {_GROWTH: "Percent"}, id="growth-rate"),
+        pytest.param("measuredValue", {}, id="measured-value"),
+        pytest.param(None, {}, id="no-stat-type"),
+    ],
+)
+def test_a_live_preview_states_the_unit_a_mint_of_its_member_states(
+    graph_stat_type: str | None, stated: dict[str, str]
+) -> None:
+    """A live preview resolves the unit each member's rows with none are in as the mint
+    does: from the `statType` its facts read from the graph."""
+    facts = (
+        {}
+        if graph_stat_type is None
+        else {_GROWTH: ArcsMemberFacts(arcs={"statType": {"nodes": [{"dcid": graph_stat_type}]}})}
+    )
+
+    assert fetch._stated_units([f"dcid:{_GROWTH}"], facts) == stated

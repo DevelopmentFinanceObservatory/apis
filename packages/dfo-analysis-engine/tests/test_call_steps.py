@@ -1,17 +1,19 @@
 """`call_step`: the unit a growth step names. `shed_coverage`: which coverage members a step
-list over its byte bound sheds, and in what order."""
+list over its byte bound sheds, and in what order. `Step`: where a rank's counts of the
+members its left-out totals contain may sit."""
 
 from __future__ import annotations
 
 import pytest
 import rfc8785
 from dfo_frame_grammar import Frame
+from pydantic import ValidationError
 
 from dfo_analysis_engine.call_steps import call_step, shed_coverage
 from dfo_analysis_engine.engine.growth import GrowthChange, run_growth
 from dfo_analysis_engine.identity import canonicalize_op_spec, op_spec_hash_for
 from dfo_analysis_engine.op_spec import GrowthOpSpec, OpSpecAdapter
-from dfo_analysis_engine.steps import SimpleUnit
+from dfo_analysis_engine.steps import SimpleUnit, Step
 
 
 @pytest.mark.parametrize(
@@ -108,3 +110,55 @@ def test_a_list_over_its_bound_sheds_coverage_largest_first_until_it_fits(
     assert (fitted, count) == (expected, shed)
     assert len(rfc8785.dumps(fitted)) <= max_bytes or shed == 3
     assert "entity_coverage" in _STEPS[1]
+
+
+_COUNTED_TOTAL = {
+    "reason": "party_total",
+    "count": 2,
+    "of": "pooled_entities",
+    "role": "financingProvider",
+}
+
+
+@pytest.mark.parametrize(
+    ("op", "rank_by", "counts", "valid"),
+    [
+        ("rank", ["financingProvider"], {"unranked_members": 1, "undeclared_totals": 1}, True),
+        ("rank", ["financingProvider"], {}, True),
+        ("rank", ["financingProvider"], {"unranked_members": 1}, False),
+        ("rank", ["financingProvider"], {"undeclared_totals": 1}, False),
+        ("rank", ["financingRecipient"], {"unranked_members": 0, "undeclared_totals": 0}, False),
+        (
+            "aggregate",
+            ["financingProvider"],
+            {"unranked_members": 0, "undeclared_totals": 0},
+            False,
+        ),
+    ],
+    ids=[
+        "both-on-a-ranked-role",
+        "neither",
+        "members-alone",
+        "undeclared-totals-alone",
+        "on-a-role-the-rank-does-not-rank",
+        "on-a-step-that-is-no-rank",
+    ],
+)
+def test_a_rank_counts_its_left_out_totals_both_counts_on_a_role_it_ranks(
+    op: str, rank_by: list[str], counts: dict[str, int], valid: bool
+) -> None:
+    """A step states `unranked_members` and `undeclared_totals` together, and only on a rank's
+    `party_total` entry for a role in its `rank_by`, so a producer fault fails where the step
+    is built."""
+    step = {
+        "id": "s1",
+        "op": op,
+        "params": {"rank_by": rank_by},
+        "left_out": [{**_COUNTED_TOTAL, **counts}],
+    }
+
+    if valid:
+        Step.model_validate(step)
+    else:
+        with pytest.raises(ValidationError):
+            Step.model_validate(step)

@@ -47,7 +47,6 @@ from search.engine.artifact_checks import index_drift_warning, pair_stale_warnin
 from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (
     build_no_data_part,
-    skills_index_incomplete_warning,
     skills_index_unavailable_warning,
 )
 from search.engine.binders import Binder, Fallbacks, configured_binder, recording_fallbacks
@@ -851,6 +850,9 @@ async def _resolve_pipeline_events(
         generation=generation,
         coverage=coverage_snapshot,
         trailing=_trailing or _obs_trailing,
+        skills_index_incomplete=(
+            include_skills and skills_index is not None and skills_index.may_omit_published_skills
+        ),
         studio_routing=studio_routing.key_document() if studio_routing is not None else None,
     )
 
@@ -1115,9 +1117,6 @@ def _quick_no_data(
         w
         for w in (
             skills_index_unavailable_warning(
-                include_skills=include_skills, skills_index=skills_index
-            ),
-            skills_index_incomplete_warning(
                 include_skills=include_skills, skills_index=skills_index
             ),
         )

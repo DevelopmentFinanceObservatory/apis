@@ -7,9 +7,9 @@ the records. It records the status, the body, the refusal code, the distinct fil
 fetched and the writes the roots' reads made, each with its key and each made once: a read
 marked for render ahead (`mark_root_read`, `mark_recorded_read`), a file renewed
 (`renew_if_expiring`), a version's StatVars or a refused sum recorded
-(`record_frame_stat_vars`, `record_sum_refused`) and a move facts refill offered
+(`record_frame_stat_vars`, `record_sum_refused`), a move facts refill offered
 (`LiveRootSource._offer_refills`), with how many times the refill was offered, which is once a
-request.
+request, and the read of the listed frame files offered (`LiveRootSource._offer_reads`).
 
 Set `ROOT_PLAN_GOLDEN=write` to record the golden again from the code as it stands.
 """
@@ -585,6 +585,21 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
         offer(self, spec_id, content_version, artifacts)
 
     monkeypatch.setattr(LiveRootSource, "_offer_refills", offered)
+
+    offer_reads = LiveRootSource._offer_reads
+
+    def offered_reads(self: Any, spec_id: str, content_version: str, artifacts: Any) -> None:
+        writes.append(
+            [
+                "offer_reads",
+                spec_id,
+                content_version,
+                sorted(a.artifact_digest for a in artifacts),
+            ]
+        )
+        offer_reads(self, spec_id, content_version, artifacts)
+
+    monkeypatch.setattr(LiveRootSource, "_offer_reads", offered_reads)
 
     fetched: list[str] = []
     get = _RenderableArtifactStore.get

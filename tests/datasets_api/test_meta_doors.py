@@ -4,6 +4,7 @@ Schema and capability checks cover document validity, stable ids, model agreemen
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -300,6 +301,23 @@ def test_unknown_operation_id_against_a_real_store_refuses_operation_not_found()
 
 
 @_SCOPE_RELEASE
+def test_a_move_facts_sweep_s_id_refuses_operation_not_found() -> None:
+    """A sweep is the worker's own work, which names no version, so its poll finds nothing."""
+    sweep = dataclasses.replace(
+        _operation(state="done"), request_identity={"sweep_move_facts": "stamp"}
+    )
+    client = make_client(
+        registry=LiveSpecRegistry(store=FakeDatasetStore()),
+        operation_store=_FixedOperationStore({"op_1": sweep}),
+    )
+
+    resp = client.get("/api/datasets/operations/op_1")
+
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "operation_not_found"
+
+
+@_SCOPE_RELEASE
 def test_pending_operation_reports_progress() -> None:
     client = make_client(
         registry=LiveSpecRegistry(store=FakeDatasetStore()),
@@ -372,6 +390,7 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 
@@ -1325,6 +1344,7 @@ def test_a_poll_that_loses_the_demotion_race_answers_from_the_rows_current_state
             enrichment_digest=get_index().enrichment_digest,
             serving_basis=lambda: TEST_BASIS,
             version_writer=NullVersionRecordWriter(),
+            deliver=lambda _manifest: None,
             code_index=get_index(),
         )
 
@@ -1365,6 +1385,7 @@ def _poll_at(operation_store: LiveOperationStore, operation_id: str, at: datetim
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 
@@ -1653,6 +1674,7 @@ def _poll(
         enrichment_digest=get_index().enrichment_digest,
         serving_basis=lambda: TEST_BASIS,
         version_writer=NullVersionRecordWriter(),
+        deliver=lambda _manifest: None,
         code_index=get_index(),
     )
 

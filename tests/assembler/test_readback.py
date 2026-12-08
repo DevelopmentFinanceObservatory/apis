@@ -32,28 +32,39 @@ from ._pipeline_support import (
 # -- get_frame_view ------------------------------------------------------------
 
 
+def _labelled_malaria_frame() -> ResolvedFrame:
+    """The malaria frame with Ethiopia labelled and a label for a value the frame lacks."""
+    return dataclasses.replace(
+        malaria_ethiopia_resolved_frame(),
+        labels={"country/ETH": "Ethiopia", "country/GHA": "Ghana"},
+    )
+
+
 def test_get_frame_view_structural_mode(frame_store):
-    frame = malaria_ethiopia_resolved_frame()
+    frame = _labelled_malaria_frame()
     frame_store.put(resolved_frame=frame)
     view = get_frame_view(frame_ref=frame.frame_ref, frame_store=frame_store)
     names = {dimension["name"] for dimension in view["dimensions"]}
     assert "recipient" in names
     assert view["period_grain"] == "year"
+    assert view["labels"] == {"country/ETH": "Ethiopia"}
 
 
 def test_get_frame_view_dimension_mode_returns_full_values(frame_store):
-    frame = malaria_ethiopia_resolved_frame()
+    frame = _labelled_malaria_frame()
     frame_store.put(resolved_frame=frame)
     view = get_frame_view(frame_ref=frame.frame_ref, dimension="recipient", frame_store=frame_store)
     assert view["values"] == ["country/ETH"]
+    assert view["labels"] == {"country/ETH": "Ethiopia"}
 
 
 def test_get_frame_view_query_mode_filters_listings(frame_store):
-    frame = malaria_ethiopia_resolved_frame()
+    frame = _labelled_malaria_frame()
     frame_store.put(resolved_frame=frame)
     view = get_frame_view(frame_ref=frame.frame_ref, query="ETH", frame_store=frame_store)
     recipient = next(d for d in view["dimensions"] if d["name"] == "recipient")
     assert recipient["values"] == ["country/ETH"]
+    assert view["labels"] == {"country/ETH": "Ethiopia"}
 
 
 def _converted_unit_frame_ref():

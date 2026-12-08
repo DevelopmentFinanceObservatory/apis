@@ -37,7 +37,7 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -80,7 +80,7 @@ from dfo_analysis_engine.recipe import check_rolling_place, derived_nodes, pair,
 from dfo_analysis_engine.refusal import AnalysisRefused, CompositeComponent, Refusal
 from dfo_analysis_engine.result import VerbResult
 from dfo_analysis_engine.rolling import anchor_roots_of, canonical_populations
-from dfo_analysis_engine.steps import Step
+from dfo_analysis_engine.steps import Step, TotalMembers
 
 __all__ = [
     "EvaluatedStep",
@@ -124,12 +124,17 @@ class Policy:
     `max_frame_rows` the most rows a `join` writes. `overlapping_reporters` names
     the member provenances, as `reporting_organisation` cells have them, whose
     accounts overlap, so that a value adding rows of two or more of them counts
-    them (`EvaluatedStep.reporters_summed`)."""
+    them (`EvaluatedStep.reporters_summed`). `total_members`, given the indices of the roots
+    whose rows a call reads (`_data_roots`), gives the members of each party total those
+    roots' data may lack (`steps.TotalMembers`), by which a rank's step counts the members of
+    the totals it leaves out that it does not rank, and the totals with no declared group
+    (`steps.unranked_counts`). `None` counts none."""
 
     latest: bool = False
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR
     max_frame_rows: int = DEFAULT_MAX_FRAME_ROWS
     overlapping_reporters: frozenset[str] = frozenset()
+    total_members: Callable[[frozenset[int]], TotalMembers] | None = None
 
 
 _EXACT = Policy()
@@ -243,6 +248,21 @@ def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) 
 class _Root:
     ref: FrameRef
     input: Input
+
+
+def _data_roots(node: Mapping[str, Any]) -> frozenset[int]:
+    """The indices of the roots whose rows `node`'s call reads: the roots under its inputs,
+    through every derived node between, and none of the anchor roots, which only place a
+    period."""
+    held: set[int] = set()
+    pending = list(node["inputs"].values())
+    while pending:
+        child = pending.pop()
+        if "root" in child:
+            held.add(child["root"])
+        else:
+            pending.extend(child["inputs"].values())
+    return frozenset(held)
 
 
 def _root_indices(tree: Mapping[str, Any]) -> Iterator[int]:
@@ -556,6 +576,9 @@ class _Walk:
                 # Only the top node's facts reach the caller (`Evaluation.shape`).
                 with_move_facts=index == 0,
                 overlapping_reporters=self.policy.overlapping_reporters,
+                total_members=None
+                if self.policy.total_members is None
+                else self.policy.total_members(_data_roots(node)),
             )
         except AnalysisRefused as refused:
             if refused.roots is None:

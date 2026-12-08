@@ -7,7 +7,8 @@ other cases include ties at the cut, period axes past `PERIOD_CAP`, the reviewer
 10,957 days, a rank leaving out 1,000 party totals, keys long enough to pass
 `SUMMARY_MAX_BYTES`, two-sided calls whose cells pair one `StatVar` with itself in
 every cell, in none, or in some (`same_stat_var_cell_count`), a join whose matched keys
-tie at the cut, and a rank of providers whose sums pool three recipients (`pooled_parties`).
+tie at the cut, a rank of providers whose sums pool three recipients (`pooled_parties`),
+and ranks stating their totals over an additive measure (`VECTOR_CARRIED`).
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ from typing import Any
 
 from bounded_summary_cases import CASES, GNI, ODA, PAIRED_CASES, USD
 from dfo_frame_grammar import Frame
+
+from dfo_analysis_engine.calls import CarriedFacts
 
 type Case = Callable[[], tuple[dict[str, Frame], dict[str, Any]]]
 
@@ -347,6 +350,84 @@ def _rank_pooled_recipients() -> tuple[dict[str, Frame], dict[str, Any]]:
     }
 
 
+def _provider_row(provider: str, kind: str, period: str, value: float, **key: str) -> dict:
+    return {
+        "stat_var": ODA,
+        _PROVIDER: provider,
+        _KIND: kind,
+        **key,
+        "time_period": period,
+        "value": value,
+        "unit": USD,
+    }
+
+
+def _rank_totals_limit() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """32 providers summed over two years, cut to the top 25, the last ranked at -12.5."""
+    rows = [
+        _provider_row(
+            f"country/P{i:02d}", "party", year, -12.5 / 2 if i == 31 else float(500 - 15 * i)
+        )
+        for i in range(32)
+        for year in ("2020", "2021")
+    ]
+    return {"frame_ref": _frame(rows, _PROVIDER, _KIND)}, {
+        "rank_by": [_PROVIDER],
+        "aggregation": "sum",
+        "limit": 25,
+    }
+
+
+def _rank_totals_partitioned_per_period() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Two providers ranked within each of 24 recipients in each of two years, cut to the
+    top one, each recipient's second provider negative in 2020."""
+    rows = [
+        _provider_row(
+            f"country/P{p}",
+            "party",
+            year,
+            float((r * 7 + p * 3 + int(year)) % 19 + 1) * (-1.0 if p and year == "2020" else 1.0),
+            **{_RECIPIENT: f"country/R{r:02d}", _RECIPIENT_KIND: "party"},
+        )
+        for r in range(24)
+        for p in range(2)
+        for year in ("2020", "2021")
+    ]
+    frame = _frame(rows, _RECIPIENT, _RECIPIENT_KIND, _PROVIDER, _KIND)
+    return {"frame_ref": frame}, {
+        "rank_by": [_PROVIDER],
+        "partition_by": [_RECIPIENT],
+        "per_period": True,
+        "limit": 1,
+    }
+
+
+def _rank_totals_not_summable() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Three party totals ranked beside each other, which may contain one another."""
+    rows = [
+        _provider_row(f"dcid:T{i}", "total", year, float(10 * (i + 1)))
+        for i in range(3)
+        for year in ("2022", "2023")
+    ]
+    return {"frame_ref": _frame(rows, _PROVIDER, _KIND)}, {
+        "rank_by": [_PROVIDER],
+        "aggregation": "sum",
+    }
+
+
+def _rank_totals_all_zero() -> tuple[dict[str, Frame], dict[str, Any]]:
+    """Four providers summed over two years, every value 0, so the ranked total is 0."""
+    rows = [
+        _provider_row(f"country/P{i}", "party", year, 0.0)
+        for i in range(4)
+        for year in ("2022", "2023")
+    ]
+    return {"frame_ref": _frame(rows, _PROVIDER, _KIND)}, {
+        "rank_by": [_PROVIDER],
+        "aggregation": "sum",
+    }
+
+
 VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     **{name.replace("_", "-"): case for name, case in {**CASES, **PAIRED_CASES}.items()},
     "aggregate-ties": ("aggregate", _aggregate_ties),
@@ -374,6 +455,21 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     "sum-of-two-donors": ("sum_of", _sum_of_two_donors),
     "join-ties": ("join", _join_ties),
     "rank-pooled-recipients": ("rank", _rank_pooled_recipients),
+    "rank-totals-limit": ("rank", _rank_totals_limit),
+    "rank-totals-partitioned-per-period": ("rank", _rank_totals_partitioned_per_period),
+    "rank-totals-not-summable": ("rank", _rank_totals_not_summable),
+    "rank-totals-all-zero": ("rank", _rank_totals_all_zero),
+}
+
+# The facts each case's frames are admitted with (`calls.admit`), by vector name: an
+# additive measure for the cases whose ranks state their totals. Every other case's frames
+# state none, so its rank states no `entities_summable`.
+_ADDITIVE = CarriedFacts(additive_across_entities=True)
+VECTOR_CARRIED: Mapping[str, CarriedFacts] = {
+    "rank-totals-limit": _ADDITIVE,
+    "rank-totals-partitioned-per-period": _ADDITIVE,
+    "rank-totals-not-summable": _ADDITIVE,
+    "rank-totals-all-zero": _ADDITIVE,
 }
 
 

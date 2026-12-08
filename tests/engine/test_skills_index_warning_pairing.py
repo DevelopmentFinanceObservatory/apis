@@ -1,4 +1,4 @@
-"""Checks that every response path calls both skills-index warning helpers.
+"""Checks where each skills-index warning helper is called.
 
 The AST sweep records direct helper calls by enclosing function and pins the current call-site set.
 """
@@ -70,44 +70,18 @@ def _sweep_paired_skills_warning_calls() -> dict[str, set[str]]:
     return calls_by_site
 
 
-def test_every_call_site_of_either_skills_index_warning_calls_both():
+def test_each_skills_index_warning_is_raised_where_its_response_is_built():
+    """`skills_index_unavailable` is raised by every handler that builds a response, and
+    `skills_index_incomplete` only by `envelope.make_response`, which reads the response's
+    skill matches. Pinning the exact set keeps a sweep that found no call site from passing,
+    and makes a new response path a deliberate addition."""
     calls_by_site = _sweep_paired_skills_warning_calls()
 
-    unavailable_without_incomplete = sorted(
-        site
-        for site, names in calls_by_site.items()
-        if _UNAVAILABLE in names and _INCOMPLETE not in names
-    )
-    incomplete_without_unavailable = sorted(
-        site
-        for site, names in calls_by_site.items()
-        if _INCOMPLETE in names and _UNAVAILABLE not in names
-    )
-
-    assert not unavailable_without_incomplete, (
-        f"calls {_UNAVAILABLE}() without a paired {_INCOMPLETE}() call in the same "
-        f"function, so that function's response can drop the skills_index_incomplete "
-        f"warning silently: {unavailable_without_incomplete}"
-    )
-    assert not incomplete_without_unavailable, (
-        f"calls {_INCOMPLETE}() without a paired {_UNAVAILABLE}() call in the same "
-        f"function, so that function's response can drop the skills_index_unavailable "
-        f"warning silently: {incomplete_without_unavailable}"
-    )
-
-
-def test_the_sweep_actually_finds_every_known_call_site():
-    """A sweep that silently found zero call sites would pass the pairing
-    test above for the wrong reason -- pin the exact set of functions this
-    delivery wired, so a future call site is a deliberate addition to this
-    list rather than an invisible one."""
-    calls_by_site = _sweep_paired_skills_warning_calls()
-
-    assert set(calls_by_site) == {
-        "engine/core.py::_quick_no_data",
-        "engine/conjoin.py::assemble_region",
-        "engine/conjoin.py::combine_collapsed",
-        "engine/entry/raw_text.py::_empty_query_response",
-        "engine/entry/raw_text.py::_no_variables_response",
+    assert calls_by_site == {
+        "engine/core.py::_quick_no_data": {_UNAVAILABLE},
+        "engine/conjoin.py::assemble_region": {_UNAVAILABLE},
+        "engine/conjoin.py::combine_collapsed": {_UNAVAILABLE},
+        "engine/entry/raw_text.py::_empty_query_response": {_UNAVAILABLE},
+        "engine/entry/raw_text.py::_no_variables_response": {_UNAVAILABLE},
+        "engine/envelope.py::make_response": {_INCOMPLETE},
     }
-    assert all(names == _PAIRED_HELPER_NAMES for names in calls_by_site.values())

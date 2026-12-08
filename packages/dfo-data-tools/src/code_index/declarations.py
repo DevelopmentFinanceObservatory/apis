@@ -2001,6 +2001,7 @@ MEASURE_PARTITION_LABELS: tuple[MeasurePartitionLabel, ...] = (
 # values, read on the dev graph, and matched with `label_for_pairs`. A heading or card matches
 # nouns on its measure's pairs less the price basis (`measurementQualifier`) and the
 # denominator, which its unit states; a dataset description matches them with the price basis
+# and names a per-head denominator no noun keys on "per capita"
 # (`description.vocabulary.Vocabulary.measure`). A noun keyed on a price basis, on
 # `measurementQualifier` or on a constraint such as `currencyConversionBasis`, has a name that
 # states the basis ("GNI, PPP", "GDP, PPP"), and its names that state none name it only in a
@@ -2311,8 +2312,9 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
     ),
     # The graph has the World Bank's gross national income only at purchasing power parity
     # (`Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity` and its per capita
-    # twin). A description matches the twins alike, since its measure pairs include no
-    # denominator, so the definition names the measure and no aggregate.
+    # twin). The noun keys on no denominator, so it names both twins, and a description adds
+    # "per capita" to the twin's (`description.vocabulary.Vocabulary.measure`). The definition
+    # names the measure and no aggregate.
     _noun(
         "GNI, PPP",
         (_POPULATION, "EconomicActivity"),

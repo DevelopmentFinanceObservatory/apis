@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,6 +21,9 @@ from assembler.testing import (
     malaria_ethiopia_rows,
 )
 from datasets_api.door_executor import build_door_executor
+from datasets_api.operations.move_facts_refill import REFILL_OFFER_JOIN_SECONDS
+from datasets_api.operations.task_create_pool import TaskCreatePool, offered_creates
+from datasets_api.shutdown import ShutdownBudget
 from dfo_platform.app import create_app
 from dfo_platform.doors import DoorContribution
 from presentation_api.app import presentation_surface
@@ -115,15 +120,53 @@ class FakeNewestSpecs:
     def __init__(self) -> None:
         self.answer: FrameRef | NewestPending | Exception = malaria_ethiopia_frame_ref()
         self.asked: list[str] = []
+        self.creates: SlowCreates | None = None
 
     def newest(self, frame: FrameRef, *, rendering: object) -> FrameRef:
         raise AssertionError("no live share slot is checked here")
 
     def newest_of_spec(self, spec_id: str) -> FrameRef | NewestPending:
         self.asked.append(spec_id)
+        if self.creates is not None:
+            self.creates.offer()
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
+
+
+class SlowCreates:
+    """Offers a task create, as a Spec root read whose file's move facts are unread offers its
+    refill queue (`move_facts_refill.offer_served_refills`), to a one-thread pool, recorded
+    for the door's join. The create outlasts the read that offered it, so it has run when the
+    door answers only if the door joined it."""
+
+    def __init__(self) -> None:
+        self.pool = TaskCreatePool(workers=1, capacity=4)
+        self.ran = threading.Event()
+
+    def offer(self) -> None:
+        def create() -> None:
+            time.sleep(REFILL_OFFER_JOIN_SECONDS / 2)
+            self.ran.set()
+
+        future = self.pool.offer(create)
+        offered = offered_creates()
+        assert future is not None
+        if offered is not None:
+            offered.add(future, timeout=REFILL_OFFER_JOIN_SECONDS)
+
+    def close(self) -> None:
+        self.pool.shutdown(ShutdownBudget(total_seconds=1.0))
+
+
+@pytest.fixture
+def slow_creates(newest_specs: FakeNewestSpecs) -> Iterator[SlowCreates]:
+    """`SlowCreates` offered by every bare id `newest_specs` resolves."""
+    newest_specs.creates = creates = SlowCreates()
+    try:
+        yield creates
+    finally:
+        creates.close()
 
 
 @pytest.fixture

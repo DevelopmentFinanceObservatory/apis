@@ -94,9 +94,9 @@ if TYPE_CHECKING:
 # Part-scoped warning for omitted observations in a candidates part.
 OBSERVATIONS_OMITTED = "observations_omitted"
 
-# Index warnings belong to the envelope. Unmatchable-skill warnings belong to a part.
+# Index warnings belong to the envelope (`envelope.make_response` adds skills_index_incomplete).
+# Unmatchable-skill warnings belong to a part.
 SKILLS_INDEX_UNAVAILABLE = "skills_index_unavailable"
-SKILLS_INDEX_INCOMPLETE = "skills_index_incomplete"
 SKILLS_NOT_MATCHABLE = "skills_not_matchable"
 
 NO_READING_FACTS: Mapping[str, Sequence[DepartureFact]] = MappingProxyType({})
@@ -131,34 +131,6 @@ def skills_index_unavailable_warning(
             code=SKILLS_INDEX_UNAVAILABLE,
             severity="warn",
             message=_skills_index_unavailable_msg(),
-        )
-    return None
-
-
-def _skills_index_incomplete_msg() -> str:
-    return (
-        "Skills were requested and matches were returned, but the index generation "
-        "those matches were read from may omit skills the platform publishes, because "
-        "a read stopped at a budget or bound, the build's content budget ran out "
-        "before a skill's turn, or a build step failed, so the "
-        "matches are not a complete account of which skills apply."
-    )
-
-
-def skills_index_incomplete_warning(
-    *, include_skills: bool, skills_index: SkillsIndex | None
-) -> Warning | None:
-    """Warn when requested skill matches come from an index that may omit published skills.
-
-    Return ``None`` when skills are disabled, the snapshot is unavailable, or its
-    ``may_omit_published_skills`` flag is false. Pair this warning with the unavailable-index
-    warning at every call site.
-    """
-    if include_skills and skills_index is not None and skills_index.may_omit_published_skills:
-        return Warning(
-            code=SKILLS_INDEX_INCOMPLETE,
-            severity="warn",
-            message=_skills_index_incomplete_msg(),
         )
     return None
 
