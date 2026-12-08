@@ -37,6 +37,8 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
+from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
+
 # Register the route converter before building routes.
 from dfo_apis.datasets.frames.move_facts import stored_judged
 from dfo_apis.datasets.frames.output_options import derive_output_options
@@ -52,9 +54,6 @@ from dfo_apis.datasets.render.renditions import (
     is_canonical_frame_rendering,
     is_incomplete_rendering,
     rendition_token,
-)
-from dfo_apis.datasets.render.reshape import (
-    is_statistics_rendering,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.manifest import (

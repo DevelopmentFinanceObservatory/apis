@@ -115,14 +115,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootRenderingUnreadable,
     SpecRoot,
 )
+from dfo_apis.datasets.frames.frame_name import complete_rendering, is_statistics_rendering
 from dfo_apis.datasets.render.renditions import (
     artifact_rendering,
     refuse_frame1_past_decode_bound,
     stored_frame_location,
-)
-from dfo_apis.datasets.render.reshape import (
-    complete_rendering,
-    is_statistics_rendering,
 )
 from dfo_apis.datasets.versions.storage.version_store import rendering_key_under
 from dfo_apis.datasets.wire.models.mint import MintOptions

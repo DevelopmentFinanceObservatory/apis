@@ -91,6 +91,7 @@ from dfo_apis.datasets.admission.admission import (
 from dfo_apis.datasets.admission.ledger import holding
 from dfo_apis.datasets.admission.pricing import Price
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, resolve_enrichment
+from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import (
     refuse_stored_mixed_latest_sum,
 )
@@ -110,11 +111,7 @@ from dfo_apis.datasets.render.renditions import (
     servable_frame_location,
     stored_frame_sha256,
 )
-from dfo_apis.datasets.render.reshape import (
-    FrameMode,
-    entity_roles,
-    is_statistics_rendering,
-)
+from dfo_apis.datasets.render.reshape import FrameMode, entity_roles
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps, logger
 from dfo_apis.datasets.serving.reads.move_facts_refill import queue_move_facts_refill
