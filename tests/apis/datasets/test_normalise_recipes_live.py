@@ -16,6 +16,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_restore_recipes, run_survey_recipes
@@ -178,7 +179,7 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
             raise AnalysisRefused(Refusal.op_spec_invalid(detail="a predicate must be an object"))
         return anchors(tree)
 
-    monkeypatch.setattr(recipe_store, "anchor_roots_of", refusing)
+    monkeypatch.setattr(forms, "anchor_roots_of", refusing)
     rewrite = maintenance._normalised_recipe
 
     def missing(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
