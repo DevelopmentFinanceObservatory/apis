@@ -35,12 +35,12 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     CardFacts,
     Licence,
     SourceDocumentation,
 )
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 DATASET_TYPE = "Dataset"
 PROVENANCE_TYPE = "Provenance"

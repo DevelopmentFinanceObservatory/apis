@@ -10,9 +10,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
 from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 
 def test_every_field_given_produces_every_filter():

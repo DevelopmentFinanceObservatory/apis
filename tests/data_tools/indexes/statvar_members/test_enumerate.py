@@ -6,7 +6,6 @@ import inspect
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     REPROBE_BUDGET,
     Confirmer,
@@ -24,6 +23,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 )
 from dfo_data_tools.indexes.statvar_members.reverse import MemberQueryUnanchored, SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.statvar_members.conftest import (
     KENYA_LIFE_EXPECTANCY_ARCS,
     FakeMemberArcReader,

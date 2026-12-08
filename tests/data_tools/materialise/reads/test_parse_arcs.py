@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 
 def test_dedups_a_value_declared_by_two_provenances():

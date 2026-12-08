@@ -90,7 +90,6 @@ from dfo_data_tools.datacommons.graph.wire.arcs import (
     display_name,
 )
 from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
@@ -100,6 +99,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX, OriginId
 from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.schema_models import (

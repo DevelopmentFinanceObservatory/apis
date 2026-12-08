@@ -4,12 +4,8 @@ import sys
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 
 from dfo_data_tools.datacommons.graph.visible_arcs import dfo_visible
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    ArcSubject,
-    ArcTarget,
-    InArcSubject,
-)
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget, InArcSubject
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 
 def pick_arc_values[T](

@@ -28,7 +28,6 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -57,6 +56,7 @@ from dfo_data_tools.indexes.statvar_members.types import (
 )
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.publication.jobs import Ingestion
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.indexes.statvar_members.conftest import (

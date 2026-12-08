@@ -37,12 +37,12 @@ from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
 )
 from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
     SubjectPage,
 )
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.datacommons.graph.conftest import read_fixture_text
 from tests.data_tools.datacommons.graph.lone_name_mixer import wire_nodes
 

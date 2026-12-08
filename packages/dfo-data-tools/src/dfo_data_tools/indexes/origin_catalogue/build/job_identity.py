@@ -10,7 +10,7 @@ from typing import Final, Literal, Protocol
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     CHILD_PROPERTIES,
     DOCUMENT_PROPERTIES,
@@ -45,6 +45,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnMirrorFaultKind
 from dfo_data_tools.platform.publication.jobs import BigQueryReader
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 __all__ = [
     "BASE_ARC_MODULES",

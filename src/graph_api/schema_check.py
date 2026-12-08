@@ -96,7 +96,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Final, Literal
 
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.code_index.views.constraint_values import (
@@ -105,6 +104,7 @@ from dfo_data_tools.indexes.code_index.views.constraint_values import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api.dataset_usage import SHAPE_FIELDS
 from graph_api.reader import GraphNodeReader
 from graph_api.routing import DcidConvertor

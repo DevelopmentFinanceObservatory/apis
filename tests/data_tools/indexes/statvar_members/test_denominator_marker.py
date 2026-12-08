@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     REPROBE_BUDGET,
     enumerate_members,
@@ -18,6 +17,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.statvar_members.conftest import (
     FakeMemberArcReader,
     FlakyMemberArcReader,

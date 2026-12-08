@@ -90,14 +90,10 @@ from dfo_data_tools.datacommons.graph.errors import (
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     display_name,
 )
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    ArcTarget,
-    InArcs,
-    InArcSubject,
-)
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget, InArcs, InArcSubject
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api.node_view_models import CappedListing, SchemaNodeView
 from graph_api.schema_document import (
     NODE_PROPERTIES,

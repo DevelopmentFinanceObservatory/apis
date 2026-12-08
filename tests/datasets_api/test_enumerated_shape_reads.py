@@ -7,7 +7,6 @@ from __future__ import annotations
 from dfo_spec_kit.identity import spec_id_from_value
 
 from datasets_api.adapter import resolve_definition_members
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import (
     MemberEnumerator,
@@ -15,6 +14,7 @@ from dfo_data_tools.indexes.statvar_members.cache import (
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     slot_bindings_from_identity,
 )
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.bound_values import bound_values_from_bindings
 from spec_registry import LiveSpecRegistry

@@ -40,12 +40,13 @@ from dfo_data_tools.datacommons.graph.wire.facets import (
     declared_facet_policies,
     declared_facet_policy,
 )
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, ArcTarget
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 logger = logging.getLogger(__name__)
 

@@ -9,9 +9,10 @@ from typing import Any
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, ArcTarget
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, UnTables
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api import schema_check, schema_document
 from graph_api.reader import NodeArcsByDcid
 from graph_api.schema_check import CheckedRows, SchemaLookup, check_rows, plan_reads

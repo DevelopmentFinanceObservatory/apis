@@ -14,10 +14,7 @@ from dfo_data_tools.datacommons.graph.wire.arcs import (
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
 )
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    SubjectPage,
-)
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, note_unit_emptied
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.stat_type_units import (
@@ -30,6 +27,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, wire_arcs
 from dfo_data_tools.platform.generation.registry import CacheRegistry, RegistrationHandle
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 __all__ = [
     "UN_OBSERVATION_GET_URL_BUDGET_BYTES",

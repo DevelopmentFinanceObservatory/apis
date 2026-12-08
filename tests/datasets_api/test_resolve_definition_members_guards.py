@@ -20,7 +20,6 @@ from datasets_api.codes_materialise import (
     SpecNotExportable,
 )
 from datasets_api.mint_models import StatVarSetInput
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -36,6 +35,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberReadDeadline,
 )
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 from ._graph_doubles import FakeMintGraphReader
 

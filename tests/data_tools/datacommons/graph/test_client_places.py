@@ -15,13 +15,11 @@ from dfo_data_tools.datacommons.graph.reads import arc_walks, node_arcs
 from dfo_data_tools.datacommons.graph.transport import (
     GraphTransport,
 )
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-)
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.materialise.reads.place_scope import DefaultScopeUnknownError, earth_countries
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_STAMP
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 
 def test_graph_client_satisfies_graph_lookup_protocol() -> None:

@@ -22,10 +22,7 @@ from dfo_data_tools.datacommons.graph.client import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    SubjectPage,
-)
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.build import job as catalogue_job
 from dfo_data_tools.indexes.origin_catalogue.build import job_identity, job_stages
 from dfo_data_tools.indexes.origin_catalogue.build.enumerate import EnumerationError
@@ -71,6 +68,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.successors import Successors
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnMirror
 from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
 from dfo_data_tools.platform.publication.jobs import LEASE_FILE, Ingestion, acquire_lease
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     spread_provenance_places,

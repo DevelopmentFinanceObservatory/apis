@@ -27,10 +27,7 @@ from dfo_data_tools.datacommons.graph.wire.facets import (
     declared_facet_policies,
     declared_facet_policy,
 )
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    ArcTarget,
-)
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
@@ -47,6 +44,7 @@ from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import held_facets
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,

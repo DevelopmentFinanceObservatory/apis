@@ -99,7 +99,7 @@ from datasets_api.render import (
 from datasets_api.store_errors import stored_frame_rows
 from datasets_api.timings import door_call, phase, run_with_timings
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, ArcTarget
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import normalize_label
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
@@ -108,6 +108,7 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal

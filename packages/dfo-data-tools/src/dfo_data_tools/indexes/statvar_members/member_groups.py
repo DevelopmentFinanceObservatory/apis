@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import NamedTuple, cast
 
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding, reverse_request
 from dfo_data_tools.indexes.statvar_members.reverse import safe_slot_filters as _safe_slot_filters
 from dfo_data_tools.indexes.statvar_members.types import (
@@ -16,6 +15,7 @@ from dfo_data_tools.indexes.statvar_members.types import (
     MemberArcReader,
     SubjectPage,
 )
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 

@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from itertools import combinations
 from typing import cast
 
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     OBSERVATION_ABOUT,
     SINGLE_READ_CONCURRENCY,
@@ -24,6 +23,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import AbsentReading, FiveTuple, MemberArcReader
 from dfo_data_tools.platform.runtime.executor import map_in_threads
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.roles import declared_role_for
 
 

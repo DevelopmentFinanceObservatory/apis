@@ -16,14 +16,11 @@ from dfo_data_tools.datacommons.graph.errors import (
 from dfo_data_tools.datacommons.graph.wire.arcs import (
     parse_arc_targets,
 )
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    ArcSubject,
-    ArcTarget,
-)
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO as DFO_ORIGIN
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from graph_api import schema_document
 from graph_api.schema_document import (
     Schema,

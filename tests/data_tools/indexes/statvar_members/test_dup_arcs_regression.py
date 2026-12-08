@@ -8,7 +8,6 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     enumerate_members,
 )
@@ -16,6 +15,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MultiValuedConstraint,
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs
 

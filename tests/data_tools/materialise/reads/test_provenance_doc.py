@@ -25,7 +25,7 @@ from dfo_provenance_docs import (
 import dfo_data_tools.materialise.reads.provenance_doc as provenance_doc_module
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     DOCUMENT_PROPERTIES,
@@ -53,6 +53,7 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     read_provenance_doc,
     read_source_citations,
 )
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

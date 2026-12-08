@@ -1,13 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Final, Literal
-
-UNRESOLVED_NODE: Final[str] = "\x00unresolved-node"
-"""Marker for an arc entry with neither `dcid` nor `value`. The leading NUL distinguishes it from
-real DCIDs and literal arc values.
-"""
-
+from typing import Literal
 
 SubjectsCoverageFlag = Literal["complete", "capped", "budget_exhausted"]
 """Per-lead end state from `node_subjects_many`: complete, capped, or stopped by the page budget.

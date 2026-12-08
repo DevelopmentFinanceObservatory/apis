@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
-from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.exchange.export import (
     SOURCE_CODE_UNIT_CONFLICT,
     CoverageJoin,
@@ -108,6 +108,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     WholeMarker,
     WholeTotalSet,
 )
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.data_tools.indexes.code_index.support import (
     INDEX_FIXTURE,

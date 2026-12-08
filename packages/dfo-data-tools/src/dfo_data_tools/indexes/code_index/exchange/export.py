@@ -507,7 +507,7 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
     fields, and unverified targets raise `ExportRefused`. The target check rejects missing nodes,
     missing `typeOf`, and nodes typed only `ProvisionalNode`.
     """
-    from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
+    from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
     pass1 = fetch_arcs_many(reader, statvar_dcids, properties=STATVAR_PASS1_PROPERTIES)
 
