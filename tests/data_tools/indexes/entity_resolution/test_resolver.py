@@ -21,6 +21,7 @@ from resolvekit.core.model.result import CandidateSummary
 
 from dfo_data_tools.indexes.binding.release import bound_release, current_release, current_views
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.group_wordings import normalize_key as _normalize_key
 from dfo_data_tools.indexes.entity_resolution.pack import (
     pack,
 )
@@ -31,7 +32,6 @@ from dfo_data_tools.indexes.entity_resolution.resolver import (
     _QUERY_ALIASES,
     EntityResolver,
     _GateOutcome,
-    _normalize_key,
     _resolve_batch_job,
     _ttu,
     _without_article_and_punctuation,

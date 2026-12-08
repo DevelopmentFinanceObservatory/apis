@@ -14,7 +14,7 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.extract import DateRequest
 from search.engine.region.observations.bulk_role_series import (

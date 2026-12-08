@@ -24,6 +24,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.entity_resolution.group_wordings import (
     EntityResolutionError,
 )
@@ -42,7 +43,6 @@ from dfo_data_tools.indexes.entity_resolution.types import (
     Resolution,
     Resolved,
 )
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.wire.problem import ProblemSpec

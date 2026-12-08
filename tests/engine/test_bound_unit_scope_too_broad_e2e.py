@@ -12,9 +12,9 @@ import asyncio
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput

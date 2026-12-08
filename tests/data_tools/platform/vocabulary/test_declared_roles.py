@@ -8,11 +8,9 @@ from dfo_spec_kit.registry import FLOW_ROLE_AXES
 from dfo_data_tools.platform.vocabulary.declared_roles import (
     KNOWN_ROLE_NAMES,
     axis_ambiguous_for,
-    axis_for_role,
-    declared_role_for,
     roles_by_axis,
 )
-from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS
+from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, axis_for_role, declared_role_for
 
 
 @pytest.mark.parametrize(("role", "axis"), sorted(FLOW_ROLE_AXES.items()))

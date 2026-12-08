@@ -27,9 +27,8 @@ from dfo_data_tools.indexes.source_facts.held_back import (
     held_back,
     judge,
     last_year_before,
-    partial_mark,
 )
-from dfo_data_tools.indexes.source_facts.member_folds import is_projection
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection, partial_mark
 from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
     PlaceAdmission,

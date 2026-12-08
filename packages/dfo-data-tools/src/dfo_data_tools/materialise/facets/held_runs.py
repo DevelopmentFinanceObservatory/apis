@@ -37,10 +37,11 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Protocol
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, Undocumented
-from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue, partial_mark
-from dfo_data_tools.indexes.source_facts.member_folds import is_projection
+from dfo_data_tools.indexes.source_facts.held_back import HeldKind, cut_catalogue
+from dfo_data_tools.indexes.source_facts.member_folds import is_projection, partial_mark
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from dfo_data_tools.materialise.facets.candidates import (
     read_as_datasets,
@@ -50,7 +51,6 @@ from dfo_data_tools.materialise.facets.facets import (
     cadences_by_member,
     continues_series,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 
 __all__ = [
     "DatedFacet",

@@ -13,6 +13,8 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, Protocol
 
+from dfo_frame_grammar import DeflationBasis
+
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
@@ -23,7 +25,6 @@ from dfo_data_tools.indexes.unit_words.price_basis import (
     price_basis_phrase,
 )
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
-from dfo_data_tools.materialise.rates.recipe_bodies import DeflationBasis
 from dfo_data_tools.materialise.reads.enrichment import PartySplit, party_split
 from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from dfo_data_tools.platform.vocabulary.roles import (

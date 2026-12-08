@@ -9,14 +9,16 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy, SubjectPage
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.fixtures.provenance import arc_targets
 
 if TYPE_CHECKING:
-    from dfo_data_tools.materialise.frames.frame_build import Frame
+    from dfo_frame_grammar import Frame
+
     from dfo_data_tools.materialise.run.request import MaterialisationResult
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures"

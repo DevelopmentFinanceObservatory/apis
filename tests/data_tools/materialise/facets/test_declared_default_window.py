@@ -15,6 +15,7 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
@@ -27,7 +28,6 @@ from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import _select_member_facets

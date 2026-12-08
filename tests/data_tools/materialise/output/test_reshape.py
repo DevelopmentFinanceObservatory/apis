@@ -7,6 +7,7 @@ from typing import cast
 
 import pytest
 
+from dfo_analysis_engine.vocabulary.sums import summed_total
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from dfo_data_tools.materialise.output.pivot import (
     DecodePlan,
@@ -41,7 +42,6 @@ from dfo_data_tools.materialise.output.reshape import (
     classify_columns,
     groupby_sum,
     select_columns,
-    summed_total,
 )
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace, ResolvedStatVar

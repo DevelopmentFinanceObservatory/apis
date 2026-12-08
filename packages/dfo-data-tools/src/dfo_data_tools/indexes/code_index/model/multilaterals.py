@@ -19,9 +19,9 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyClass,
     PartyKind,
     PartyRow,
-    RoleAxis,
     party_ancestors,
 )
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 COUNTRY_PREFIX: Final[str] = "country/"
 """The dcid prefix of a country node."""

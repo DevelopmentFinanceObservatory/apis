@@ -11,16 +11,13 @@ from pathlib import Path
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.series_coverage.index import ProvenanceShape
 from dfo_data_tools.materialise.reads import provenance_doc
-from dfo_data_tools.materialise.reads.graph import (
-    GraphDeadlineExceededError,
-    GraphReadError,
-    SubjectPage,
-    parse_arcs,
-)
 from dfo_data_tools.materialise.reads.provenance_doc import (
     _DATASET_PROPERTIES,
     _NODE_PROPERTIES,

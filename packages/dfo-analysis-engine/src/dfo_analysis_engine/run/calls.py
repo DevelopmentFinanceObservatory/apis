@@ -72,7 +72,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pyarrow as pa
 import rfc8785
-from dfo_frame_grammar import Frame
+from dfo_frame_grammar import Frame, TimeGrain
 from dfo_frame_grammar.content_version import frame_sha256, mint_content_version
 from dfo_frame_grammar.grammar import (
     FACET_IDENTITY_COLUMNS,
@@ -153,12 +153,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     UntypedCodeGroupError,
     refuse_untyped_code_groups,
 )
-from dfo_analysis_engine.vocabulary.time_grain import (
-    TimeGrain,
-    distinct_time_grains,
-    is_interval,
-    time_grain,
-)
+from dfo_analysis_engine.vocabulary.time_grain import distinct_time_grains, is_interval, time_grain
 
 if TYPE_CHECKING:
     from pydantic_core import ErrorDetails

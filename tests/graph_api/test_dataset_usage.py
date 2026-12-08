@@ -12,12 +12,12 @@ from dataclasses import dataclass, field
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as app_module
 from graph_api.dataset_usage import SHAPE_FIELDS, ProvenanceNodes, build_usage

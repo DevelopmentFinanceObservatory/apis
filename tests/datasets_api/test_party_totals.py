@@ -19,7 +19,8 @@ from datasets_api.party_totals import (
     cut_party_totals,
     open_party_roles,
 )
-from dfo_data_tools.indexes.code_index.model.types import PartyRow, RoleAxis, WholeMarker
+from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 _PROVIDER = "financingProvider"
 _RECIPIENT = "financingRecipient"

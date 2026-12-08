@@ -72,8 +72,9 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex
-    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.latest import LatestRead
     from search.engine.extract import DateRequest
 

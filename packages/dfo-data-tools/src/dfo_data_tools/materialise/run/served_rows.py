@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING, Final, Literal
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from dfo_frame_grammar import Frame
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
@@ -56,11 +59,10 @@ from dfo_data_tools.materialise.facets.selection import (
 )
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.frames.columnar import row_positions
-from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.frames.reported_share import YearTotals, fold_observations
 from dfo_data_tools.materialise.frames.statistics import SeriesStatisticsFile
 from dfo_data_tools.materialise.rates.recipes import EntityCurrencies, NonCurrencyUnitError
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader, ProvenanceRefresh
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import NO_DEFAULT_SCOPE, DefaultPlaceScope
 from dfo_data_tools.materialise.vocabulary.ceiling import check_ceiling
 from dfo_data_tools.materialise.vocabulary.errors import (

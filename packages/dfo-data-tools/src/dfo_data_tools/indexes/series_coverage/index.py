@@ -114,8 +114,7 @@ from dfo_data_tools.indexes.series_coverage.summary import CoverageSummary
 from dfo_data_tools.indexes.source_facts.held_back import (
     HELD_KINDS,
 )
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 
 _NO_BINDING: BoundRoles = MappingProxyType({})
 _NO_FACET_METADATA: Mapping[str, FacetMetadata] = MappingProxyType({})

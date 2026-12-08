@@ -31,8 +31,8 @@ from datasets_api.door_executor import DoorExecutor, build_door_executor
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_data_tools.assembler.core.errors import BindingInvalid, FrameUnavailable
-from dfo_data_tools.assembler.core.ports import FrameRef, FrameStore
+from dfo_data_tools.assembler.core.errors import BindingInvalid
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameStore, FrameUnavailable
 from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
 from dfo_data_tools.assembler.pipeline.write import BARE_SPEC_ID
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings

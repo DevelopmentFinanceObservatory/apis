@@ -40,7 +40,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     FAMILIES_FILE,
     FORMAT_ROOT,
     MANIFEST_FILE,
-    POINTER_FILE,
     PROVENANCE_PLACES_FILE,
     PROVENANCES_FILE,
     SCAN_FILE,
@@ -54,7 +53,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     UN_MIRROR_FILE,
     UN_TOPICS_FILE,
     UN_VARIABLES_FILE,
-    VERSIONS_PREFIX,
     WALK_ARCS_FILE,
     WALK_PAGES_FILE,
     WITHHELD_VARIABLES_FILE,
@@ -63,6 +61,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
     WalkRequest,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc, UnMirror
+from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX
 from dfo_data_tools.platform.publication.jobs import Ingestion
 from dfo_data_tools.platform.publication.uri import (
     join_uri,

@@ -90,7 +90,7 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
-    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.region.candidates import _Candidate
     from search.engine.retrieval.read_plan import ReadPlan
 

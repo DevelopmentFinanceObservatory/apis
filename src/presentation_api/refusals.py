@@ -11,8 +11,8 @@ from types import MappingProxyType
 
 from fastapi.exceptions import RequestValidationError
 
-from dfo_data_tools.assembler.core.errors import BindingInvalid, FrameUnavailable
-from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME
+from dfo_data_tools.assembler.core.errors import BindingInvalid
+from dfo_data_tools.assembler.core.ports import FRAME_UNAVAILABLE_OUTCOME, FrameUnavailable
 from dfo_data_tools.platform.wire.codes import RetryMode, registered_status
 from dfo_data_tools.platform.wire.problem import (
     Alternative,

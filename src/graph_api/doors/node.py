@@ -64,6 +64,7 @@ from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
 
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -81,7 +82,6 @@ from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.materialise.reads.cadence import cadence_label
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
 from dfo_data_tools.platform.web.state import StateNotSet, StateSlot

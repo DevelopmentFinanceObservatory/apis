@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.materialise.reads.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.facet_refusals import candidate_facet_refusal

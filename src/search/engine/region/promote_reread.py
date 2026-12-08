@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_slot_value
-from dfo_data_tools.materialise.reads.graph import UNRESOLVED_NODE
 from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
 from search.engine.errors import (

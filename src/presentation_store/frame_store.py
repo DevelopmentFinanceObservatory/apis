@@ -258,6 +258,7 @@ from dfo_data_tools.assembler.core.ports import (
 )
 from dfo_data_tools.assembler.intents.bind import role_columns, series_label
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.read_tally import tallying_reads
 from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 from dfo_data_tools.description.records.facts import ComposedVariable, DescriptionRecord
@@ -289,7 +290,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_frame1,
 )
 from dfo_data_tools.materialise.output.unit_cells import composed_unit_sides
-from dfo_data_tools.materialise.reads.graph import GraphReader, GraphReadError
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.provenance_doc import (
     SourceCitation,
     provenance_names,

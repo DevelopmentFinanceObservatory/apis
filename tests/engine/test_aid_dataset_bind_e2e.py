@@ -41,8 +41,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     SourceRef,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
-from dfo_data_tools.indexes.series_coverage.index import ABSENT_ENTITY
-from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError

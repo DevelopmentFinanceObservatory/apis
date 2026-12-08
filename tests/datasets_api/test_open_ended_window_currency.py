@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.vocabulary import window as window_module
 
 from .test_definition_door import _CSV_HEADER, _RECIPIENT, _SCOPE, _STAT_VAR, _STAT_VAR_REF

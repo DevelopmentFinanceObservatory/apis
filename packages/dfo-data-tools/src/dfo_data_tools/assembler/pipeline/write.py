@@ -13,13 +13,13 @@ from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.catalogue.limits import MAX_INTENT_BYTES
 from dfo_data_tools.assembler.core.errors import (
     BindingInvalid,
-    EditConflict,
     ReleaseMismatch,
     ResourceExhausted,
     WriteRefused,
 )
 from dfo_data_tools.assembler.core.ports import (
     CompositionAppend,
+    EditConflict,
     FrameRef,
     FrameStore,
     PriorCreate,

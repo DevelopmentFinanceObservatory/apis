@@ -9,6 +9,7 @@ dropped, each with a named issue.
 from __future__ import annotations
 
 import pytest
+from dfo_provenance_docs import decode_mcf_text
 
 import dfo_data_tools.indexes.skills_index.build as build_module
 import dfo_data_tools.indexes.skills_index.decode as decode_module
@@ -20,7 +21,7 @@ from dfo_data_tools.indexes.skills_index.config import (
     SKILL_REFERENCE_MAX_BYTES,
     UNDECODABLE_CONTENT_ARC,
 )
-from dfo_data_tools.indexes.skills_index.decode import DecodedTextGraph, decode_mcf_text
+from dfo_data_tools.indexes.skills_index.decode import DecodedTextGraph
 from tests.data_tools.indexes.skills_index.conftest import (
     FakeSkillsGraph,
     skill_markdown,

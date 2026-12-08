@@ -39,6 +39,7 @@ from artifact_store import LiveArtifactInventory
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.doors.observations import observations_body
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -46,7 +47,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WireArcs
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.clients.graph import Facet as EngineFacet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable

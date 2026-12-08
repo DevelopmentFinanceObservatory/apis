@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
 
 if TYPE_CHECKING:
-    from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
+    from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from search.engine.clients.graph import EngineGraphClient
 
 type DeclaredPolicies = Mapping[str, Mapping[str, FacetDefaultPolicy]]

@@ -102,8 +102,8 @@ from search.models import (
 from .resolve import ResolvedOptionsTarget
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.index import BoundRoles
-    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
 
 logger = logging.getLogger(__name__)
 

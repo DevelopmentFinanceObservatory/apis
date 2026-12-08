@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from search.engine.core import resolve_async, resolve_events
 from search.engine.region import materialise_step as region_materialise_step
 from search.engine.region import phase_answer as region_phase_answer

@@ -65,6 +65,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
+from dfo_data_tools.datacommons.graph.wire.arc_spec import reject_unsafe_property_token
 from dfo_data_tools.indexes.skills_index.config import (
     CONSTRAINT_PROPERTIES_ARC,
     CONTENT_ARC,
@@ -126,7 +127,6 @@ from dfo_data_tools.indexes.skills_index.types import (
     UnconfirmedAttachment,
     index_may_omit_published_skills,
 )
-from dfo_data_tools.materialise.reads.graph import reject_unsafe_property_token
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 
 logger = logging.getLogger(__name__)

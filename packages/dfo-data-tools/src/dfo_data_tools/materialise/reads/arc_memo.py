@@ -19,15 +19,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterable, Mapping, Sequence
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget, SubjectPage
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
-from dfo_data_tools.materialise.reads.graph import (
-    ArcTarget,
-    Facet,
-    FacetDefaultPolicy,
-    GraphReader,
-    SubjectPage,
-    UnObservationReader,
-)
+from dfo_data_tools.materialise.reads.graph import GraphReader, UnObservationReader
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 type _SubjectKey = tuple[str, str, tuple[tuple[str, str], ...], int]

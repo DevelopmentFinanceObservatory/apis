@@ -81,6 +81,7 @@ from typing import TYPE_CHECKING, Annotated
 from dfo_provenance_docs import DocumentErrorReason
 from fastapi import APIRouter, Path, Request, Response
 
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
@@ -103,7 +104,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
     load_registry,
 )
 from dfo_data_tools.materialise.reads.cadence import cadence_label
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.materialise.reads.provenance_doc import (
     CoverageFacts,
     NotASourceNode,

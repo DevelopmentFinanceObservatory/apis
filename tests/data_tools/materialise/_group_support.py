@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 import httpx
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -15,7 +16,6 @@ from dfo_data_tools.materialise.facets.candidates import (
     MemberProbe,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_served
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.engine._fake_coverage import build_coverage_index

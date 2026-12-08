@@ -25,7 +25,7 @@ from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from search.engine import config, source_scan, studio_router
 from search.engine.binders import GeminiBinder

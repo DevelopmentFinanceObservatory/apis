@@ -13,6 +13,7 @@ from urllib.parse import unquote
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -32,7 +33,6 @@ from dfo_data_tools.materialise.facets.selection import (
     rank_pool,
     select_facet,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,

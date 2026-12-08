@@ -36,10 +36,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGenera
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPage, WalkPages
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    SlotBinding,
-    _enumerate_resolved,
-)
+from dfo_data_tools.indexes.statvar_members.enumerate import _enumerate_resolved
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
@@ -50,6 +47,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import (
     EMPTY_READINGS,
     UNRESOLVED_NODE,

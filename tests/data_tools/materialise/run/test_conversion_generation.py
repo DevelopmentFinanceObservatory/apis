@@ -6,15 +6,16 @@ import re
 
 import httpx
 import pytest
+from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest as FrameUnitRequest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import merged_record
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
-from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.output.reshape import (
     RollupNotSummableError,
     classify_columns,
@@ -27,7 +28,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     RateCoverageGapError,
     RecipeNotDeclaredError,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.group_generation import _generate_group
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,

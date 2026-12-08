@@ -23,10 +23,9 @@ from contextlib import contextmanager
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import STATUS_COLUMN
+from dfo_frame_grammar import STATUS_COLUMN, Frame
 
 from dfo_data_tools.materialise.output import formats
-from dfo_data_tools.materialise.output.formats import Frame
 from dfo_data_tools.platform.wire.problem import ProblemSpec
 from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from spec_registry.errors import SpecRegistryStoreError

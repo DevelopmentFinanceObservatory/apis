@@ -8,8 +8,6 @@ import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
     _REPROBE_BUDGET,
-    MemberQueryUnanchored,
-    SlotBinding,
     _Confirmer,
     enumerate_members,
     group_of_arcs,
@@ -23,6 +21,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )
+from dfo_data_tools.indexes.statvar_members.reverse import MemberQueryUnanchored, SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (
     _KENYA_LIFE_EXPECTANCY_ARCS,

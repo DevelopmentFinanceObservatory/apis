@@ -11,10 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from dfo_data_tools.indexes.statvar_members import member_groups
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    SlotBinding,
-    enumerate_members,
-)
+from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_members
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     MemberEnumerationTooLarge,
@@ -22,6 +19,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberReadDeadline,
     MultiValuedConstraint,
 )
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, FakeSubjectPage
 

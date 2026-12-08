@@ -7,6 +7,8 @@ keeps the column.
 
 from __future__ import annotations
 
+from dfo_frame_grammar import Frame
+
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -17,7 +19,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     IndexStamp,
     StatVarRow,
 )
-from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.output.reshape import Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 

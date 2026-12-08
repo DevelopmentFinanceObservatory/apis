@@ -14,6 +14,7 @@ import dataclasses
 import pyarrow as pa
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, Licence
@@ -43,7 +44,6 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.frames.columnar import dataset_cells, held_back_mask
 from dfo_data_tools.materialise.frames.reported_share import fold_observations, reported_share
 from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError, resolve_recipe
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,

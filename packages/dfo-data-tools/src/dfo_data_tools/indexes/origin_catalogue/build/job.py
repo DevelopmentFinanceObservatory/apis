@@ -135,13 +135,6 @@ from dfo_data_tools.datacommons.graph.client import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
-from dfo_data_tools.datacommons.graph.wire.facets import (
-    Facet,
-)
-from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
-    SubjectPage,
-)
 from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
     ResolverIndex,
     iter_base_index,
@@ -263,7 +256,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.registry import (
     registry_hash,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import (
-    POINTER_FILE,
     CatalogueManifest,
     CataloguePointer,
     UnCarryForward,
@@ -281,6 +273,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import (
     registry_exclusions,
     un_site_url,
 )
+from dfo_data_tools.platform.publication import POINTER_FILE
 from dfo_data_tools.platform.publication.jobs import (
     AliasOnlySettings,
     BigQueryReader,

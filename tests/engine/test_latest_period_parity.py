@@ -24,11 +24,11 @@ import pytest
 
 from datasets_api.manifest import year_members
 from datasets_api.manifest_models import MissingYearCoverage
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,

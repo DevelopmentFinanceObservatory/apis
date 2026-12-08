@@ -25,12 +25,12 @@ import hashlib
 from collections.abc import Iterable, Iterator
 
 import rfc8785
+from dfo_frame_grammar import Frame
 
 from datasets_api.render import reporter_warnings
 from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
-from dfo_data_tools.materialise.output.formats import Frame
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 

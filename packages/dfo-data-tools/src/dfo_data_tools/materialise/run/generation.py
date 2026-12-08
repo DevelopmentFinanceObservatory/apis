@@ -18,6 +18,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import array_kernel
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
@@ -71,11 +73,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import (
     EntityCurrencies,
 )
-from dfo_data_tools.materialise.reads.graph import (
-    GraphReader,
-    GraphReadError,
-    ProvenanceRefresh,
-)
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import (
     NO_DEFAULT_SCOPE,
     AvailabilityReader,

@@ -12,8 +12,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.reads.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.models import (
     BaseIdentity,
     IdentityBindingSet,

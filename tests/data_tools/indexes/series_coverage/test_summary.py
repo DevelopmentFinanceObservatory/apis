@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dfo_data_tools.indexes.code_index.model.types import PartyRow, RoleAxis
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.summary import FacetSummary, PartyCounts
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.data_tools.indexes.series_coverage.support import (
     DEU,
     ETH,

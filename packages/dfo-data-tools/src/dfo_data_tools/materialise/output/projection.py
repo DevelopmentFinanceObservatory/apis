@@ -51,13 +51,12 @@ from dataclasses import dataclass
 from operator import itemgetter
 from typing import Literal
 
-from dfo_frame_grammar import TIME_PERIOD_COLUMN, parse_time_period
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, DeflationBasis, parse_time_period
 from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest
 
 from dfo_data_tools.indexes.code_index.model.types import ANY_AXIS, PartyRow
 from dfo_data_tools.materialise.output.reshape import Table, TableLike
 from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
-from dfo_data_tools.materialise.rates.recipe_bodies import DeflationBasis
 from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_FIELDS,
     is_party_role,

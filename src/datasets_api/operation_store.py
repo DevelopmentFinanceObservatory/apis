@@ -126,7 +126,7 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import rendering_key
-from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,
     StatedFamily,

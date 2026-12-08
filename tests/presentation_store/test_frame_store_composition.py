@@ -19,13 +19,13 @@ from datasets_api.render import render_and_store_canonical_frame
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import VersionRecord
 from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     read_canonical_frame,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader

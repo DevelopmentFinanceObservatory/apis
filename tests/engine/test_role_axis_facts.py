@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.code_index.model.types import PartyRow, RoleAxis
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.role_scope import open_role_axis_members

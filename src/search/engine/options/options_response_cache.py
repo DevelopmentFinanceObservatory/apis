@@ -88,7 +88,7 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.options.population_memo import _population_key
 from search.engine.options.resolve import ResolvedOptionsTarget

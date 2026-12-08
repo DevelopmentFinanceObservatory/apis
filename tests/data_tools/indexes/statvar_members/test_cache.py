@@ -29,10 +29,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import served_arcs
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator, _weight
 from dfo_data_tools.indexes.statvar_members.digest import member_digest, member_family_of
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _REPROBE_BUDGET,
-    SlotBinding,
-)
+from dfo_data_tools.indexes.statvar_members.enumerate import _REPROBE_BUDGET
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     DegenerateObservationProperties,
@@ -43,6 +40,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MultiValuedConstraint,
     NotAStatisticalVariable,
 )
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,

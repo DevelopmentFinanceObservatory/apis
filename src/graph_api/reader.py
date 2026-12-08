@@ -21,9 +21,9 @@ from dfo_data_tools.datacommons.graph.wire.records import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
+    SubjectPage,
     SubjectsCoverageFlag,
 )
-from dfo_data_tools.materialise.reads.graph import SubjectPage
 
 type NodeArcsByDcid = dict[str, dict[str, tuple[str, ...]] | None]
 """`node_arcs_many`'s own return shape: every requested dcid as a key, a

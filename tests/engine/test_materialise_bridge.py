@@ -12,8 +12,8 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.errors
 import search.engine.clients.materialise_bridge as materialise_bridge
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.reads.graph import GraphReadError
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import (

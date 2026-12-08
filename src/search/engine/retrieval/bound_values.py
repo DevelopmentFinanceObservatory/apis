@@ -136,11 +136,8 @@ from dfo_data_tools.indexes.statvar_members.role_elections import (
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFiveTuple
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
-from dfo_data_tools.platform.vocabulary.declared_roles import (
-    DegenerateObservationProperties,
-    axis_for_role,
-    declared_role_for,
-)
+from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from search.engine.degraded_reads import note_lost_read
 from search.engine.errors import (
@@ -4688,7 +4685,7 @@ def undeclared_bound_roles(
     """Every member of `member_facts` that does not declare some role in
     `role_keys`, mapped to its declared roles.
 
-    The comparison is `dfo_data_tools.platform.vocabulary.declared_roles.declared_role_for` alone, the same
+    The comparison is `dfo_data_tools.platform.vocabulary.roles.declared_role_for` alone, the same
     rule `datasets_api.adapter.check_reproducible` applies at the mint door:
     a member absent from the result declares every one of `role_keys` -- a
     key spelled as a declared property, or as a flow-axis alias placing a

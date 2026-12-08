@@ -106,13 +106,11 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
     MissingYear,
+    Role,
     SeriesSelection,
     YearCount,
 )
-from dfo_data_tools.indexes.series_coverage.index import (
-    CoverageIndex,
-    Role,
-)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.reads.latest import (
     LatestRead,
     series_keys,

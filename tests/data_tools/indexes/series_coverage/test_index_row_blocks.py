@@ -15,11 +15,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pytest
 
-from dfo_data_tools.indexes.series_coverage.index import (
-    BoundRoles,
-    CoverageIndex,
-    Role,
-)
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
     _key_values,
     _run,

@@ -51,10 +51,12 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal, Self
 
+from dfo_frame_grammar import DeflationBasis
+
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.conversion.convert import TermKey, row_terms
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
-from dfo_data_tools.materialise.rates.recipe_bodies import ConversionRecipe, DeflationBasis
+from dfo_data_tools.materialise.rates.recipe_bodies import ConversionRecipe
 from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     deflation_basis,

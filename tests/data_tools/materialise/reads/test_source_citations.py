@@ -13,7 +13,9 @@ import pytest
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
+    GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     DatasetRef,
     Licence,
@@ -22,7 +24,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.materialise.reads import provenance_doc
-from dfo_data_tools.materialise.reads.graph import GraphReadError, parse_arcs
 from dfo_data_tools.materialise.reads.provenance_doc import (
     _CITATION_LINKED_PROPERTIES,
     _CITATION_NODE_PROPERTIES,

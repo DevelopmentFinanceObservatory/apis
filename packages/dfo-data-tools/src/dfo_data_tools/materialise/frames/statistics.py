@@ -34,6 +34,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from dfo_frame_grammar import (
+    Frame,
     TimePeriod,
     UnitCell,
     parse_time_period,
@@ -46,7 +47,6 @@ from dfo_data_tools.indexes.source_facts.held_back import source_of
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection, reported_sources
 from dfo_data_tools.indexes.source_facts.method_status import StatusClass, method_status_classes
 from dfo_data_tools.materialise.frames.columnar import _as_dictionary_array, row_positions
-from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continuation_leads,

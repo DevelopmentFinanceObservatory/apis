@@ -73,6 +73,8 @@ from enum import StrEnum
 from functools import partial
 from typing import TYPE_CHECKING, cast
 
+from dfo_frame_grammar import Frame
+
 from artifact_store import ArtifactStore, ArtifactStoreError
 from artifact_store.inventory import InventoryBatch, InventoryEntry
 from dataset_store.clock import utc_now
@@ -180,7 +182,8 @@ from dfo_data_tools.indexes.code_index.model.composites import (
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
 from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
-from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
 from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
@@ -193,7 +196,6 @@ from dfo_data_tools.materialise.frames.statistics import (
     SeriesStatisticsSink,
     compute_series_statistics_table,
 )
-from dfo_data_tools.materialise.output.formats import Frame
 from dfo_data_tools.materialise.output.profile import (
     MeasuredProfile,
     OutputProfile,

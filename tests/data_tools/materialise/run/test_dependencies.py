@@ -14,6 +14,8 @@ import httpx
 import pytest
 
 import dfo_data_tools.indexes.code_index.model.composites as composites_module
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import current_release
@@ -37,7 +39,6 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.reads.graph import Facet, ProvenanceRefresh
 from dfo_data_tools.materialise.run.dependencies import (
     DONOR_MEMBERSHIP,
     Dependencies,

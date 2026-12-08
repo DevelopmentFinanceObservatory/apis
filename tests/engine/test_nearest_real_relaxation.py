@@ -10,11 +10,12 @@ import functools
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.reads import default_presence
-from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     DefaultPresence,

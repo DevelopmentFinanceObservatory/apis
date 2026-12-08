@@ -19,6 +19,7 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import (
     UnUnserved,
@@ -59,7 +60,6 @@ from dfo_data_tools.materialise.facets.group_facets import (
     group_variable_breadth,
     select_group_facets,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadError

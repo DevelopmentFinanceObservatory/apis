@@ -24,8 +24,7 @@ from dfo_data_tools.indexes.code_index.model.shared import dataset_of
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.facets.candidates import MemberProbe, coverage_probe
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
-from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis, axis_for_role
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex
 from search.engine.retrieval.coverage import (
@@ -64,12 +63,9 @@ from search.models import CoverageBare, EntityRoleKey
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.index import (
-        BoundRoles,
-        CoverageIndex,
-        FacetCoverage,
-    )
-    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, FacetCoverage
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.pair_rows import (
         PairRows,
     )

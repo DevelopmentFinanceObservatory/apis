@@ -99,6 +99,7 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVer
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import ReleaseRegistry
 from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
@@ -116,7 +117,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
 from presentation_api.app import presentation_surface

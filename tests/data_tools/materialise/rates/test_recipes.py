@@ -14,11 +14,11 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.materialise.rates import recipes as recipes_module
-from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES, ConversionRecipe
 from dfo_data_tools.materialise.rates.recipes import (
     CONVERSION_NODE_PROPERTIES,
-    ConversionRecipe,
     EntityCurrencies,
     NodeArcs,
     NonCurrencyUnitError,
@@ -38,7 +38,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     resolve_entity_currencies,
     resolve_recipe,
 )
-from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.platform.wire.problem import Cause
 from tests.data_tools.materialise._dup_arcs_fixtures import doubled_wire_arcs

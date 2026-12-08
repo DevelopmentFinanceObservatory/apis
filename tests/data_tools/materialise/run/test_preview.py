@@ -8,6 +8,7 @@ import unicodedata
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -16,7 +17,6 @@ from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitReque
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import (
     finish_materialise_preview,
     materialise_preview,

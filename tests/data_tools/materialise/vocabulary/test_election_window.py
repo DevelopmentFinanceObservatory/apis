@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 
 from datasets_api.adapter import _requested_window
-from dfo_data_tools.materialise.reads.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary import window as window_module

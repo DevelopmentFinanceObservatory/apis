@@ -19,8 +19,9 @@ from datasets_api.render import render_and_store
 from dfo_analysis_engine.verbs.rank import run_rank
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DAC2A, DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, RoleAxis
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow
 from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 from ._artifact_doubles import FakeArtifactStore
 from ._render_inputs import ENRICHMENT, PREPARED_AT, SITE

@@ -44,6 +44,7 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
@@ -80,7 +81,6 @@ from dfo_data_tools.materialise.output.profile import compute_output_profile
 from dfo_data_tools.materialise.reads.enrichment import (
     EnrichmentLookup,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.reads.provenance_doc import (
     CoverageFacts,
     read_provenance_doc,

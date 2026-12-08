@@ -87,10 +87,7 @@ from typing import TYPE_CHECKING, Literal
 
 import cachetools
 
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    SlotBinding,
-    _enumerate_resolved,
-)
+from dfo_data_tools.indexes.statvar_members.enumerate import _enumerate_resolved
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
@@ -104,6 +101,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     _candidate_properties,
     _node_subjects,
 )
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.reverse import safe_slot_filters as _safe_slot_filters
 from dfo_data_tools.indexes.statvar_members.types import (
     EMPTY_READINGS,

@@ -39,7 +39,7 @@ from dfo_data_tools.materialise.conversion.series_conversion import SeriesConver
 from dfo_data_tools.materialise.download.bundle_sources import composite_bundle_label
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.models import (
     DataCommonsRef,
     EntityRoleKey,

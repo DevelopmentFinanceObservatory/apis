@@ -79,7 +79,7 @@ from urllib.parse import urlencode
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
-from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
+from dfo_frame_grammar import TIME_PERIOD_COLUMN, Frame, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
 
@@ -269,7 +269,6 @@ from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,
     TOTALS_SHEET_TITLE,
     ArrowRows,
-    Frame,
     Rendering,
     Sink,
     Table,

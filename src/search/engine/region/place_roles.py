@@ -39,7 +39,7 @@ from dfo_data_tools.indexes.code_index.views.members import (
     reports_overlapping_accounts,
 )
 from dfo_data_tools.indexes.entity_resolution.types import Group, Kind, Resolved, entity_kind
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import word_stated
 from search.engine.function_words import (

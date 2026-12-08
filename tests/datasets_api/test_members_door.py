@@ -11,9 +11,9 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
-from dfo_data_tools.materialise.reads.graph import Facet
 from spec_registry.identity import recompute_identity
 
 from ._graph_doubles import FakeMintGraphReader

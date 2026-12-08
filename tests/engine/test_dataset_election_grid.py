@@ -2059,7 +2059,7 @@ def _option_points(
     """Each option's points at the donor, by property and value, as the trailing coverage
     probe states them over the recalled members of `_DRILLED` among `rows`, each holding
     `points`."""
-    from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 
     assert outcome.shape is not None
     shape = dataclasses.replace(

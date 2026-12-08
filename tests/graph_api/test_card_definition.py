@@ -8,8 +8,8 @@ from collections.abc import Mapping, Sequence
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from graph_api.card_definition import CardDefinition, build_definitions
 from graph_api.reader import NodeArcsByDcid
 

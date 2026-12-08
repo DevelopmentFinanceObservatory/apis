@@ -10,6 +10,8 @@ from dataclasses import replace
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -24,7 +26,6 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.reads import (
     place_scope,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, ProvenanceRefresh
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
 )

@@ -31,13 +31,14 @@ from dfo_data_tools.datacommons.graph.client import (
 from dfo_data_tools.datacommons.graph.errors import (
     GraphNotAdvancingError,
     GraphOmittedDcidsError,
+    GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError, SdmxUnsupportedFilterError
 from dfo_data_tools.indexes.binding.catalogue import record_un_read_failure
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.materialise.facets import facets as facets_facets
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReadError
 from dfo_data_tools.materialise.run.finish import COUNTRIES_FALLBACK_SENTENCE, member_sentences
 from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
 from dfo_data_tools.materialise.vocabulary.errors import (
