@@ -2178,7 +2178,7 @@ _DAC_SIX = frozenset(
             _kenya_providers(unitless_provider=False),
             "financingProvider",
             ["party_total"],
-            False,
+            True,
             None,
             10,
             id="ranked-party-totals-uncounted",
@@ -2317,8 +2317,8 @@ def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverag
     beyond its limit included. A total the data names beside part of its members ("DAC
     countries" beside the United Kingdom and France) is one, and so is a named total whose
     group is undeclared, or part of a total's members where the data's scope is unknown. A
-    step that counted no members, as one stored before the count was kept, raises none for a
-    ranked total. A row dropped for want of a unit is a gap, and so
+    step that counted no members, as one built with no code index, raises one for a ranked
+    total, since its coverage is unknown. A row dropped for want of a unit is a gap, and so
     is an unallocated residual the ranking leaves out, or a provider total pooled under each
     ranked recipient beside part of its members, since their rows hold flows no kept row
     holds."""
@@ -2329,3 +2329,30 @@ def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverag
     assert isinstance(step.left_out, list)
     assert sorted(gap.reason for gap in step.left_out) == reasons
     assert [caveat.kind for caveat in caveats] == ["coverage_gap"] * caveat
+
+
+@pytest.mark.parametrize(
+    ("totals", "counts"),
+    [
+        pytest.param(["DACMultilaterals"], (0, 1), id="a-total-with-no-declared-group"),
+        pytest.param(["DACCountries"], (1, 0), id="a-total-beside-part-of-its-members"),
+        pytest.param(["DACCountries", "DACMultilaterals"], (1, 1), id="both"),
+    ],
+)
+def test_a_rank_counts_unranked_members_and_undeclared_totals_apart(
+    totals: list[str], counts: tuple[int, int]
+) -> None:
+    """The United Kingdom and France ranked beside "DAC countries", whose declared group also
+    holds Germany, leave one member unranked. "DAC multilaterals" declares no group, so its
+    members are unknown: it counts as one undeclared total and as no member."""
+    step = _rank_step(
+        _providers_to_kenya(["country/GBR", "country/FRA"], totals),
+        rank_by="financingProvider",
+        total_members=_dac2a_members(
+            {"DACGroup": _UK_FRANCE_GERMANY}, {"country/GBR", "country/FRA", *totals}
+        ),
+    )
+
+    assert isinstance(step.left_out, list)
+    (gap,) = step.left_out
+    assert (gap.unranked_members, gap.undeclared_totals) == counts

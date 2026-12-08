@@ -162,12 +162,13 @@ class LeftOut(Stored):
     across all the step's inputs. Those parties are never among the entities the step kept.
     Only that `of` takes a `role`, and it requires one.
 
-    A rank's `party_total` entry on a role it ranks may state `unranked_members`: how many
-    members of the totals it counts that the ranked data may lack hold no rank in that role,
-    plus one for each of those totals whose group is undeclared. The data may lack a member
-    that publishes in it and that its scope on the role leaves out; data covering every party
-    of the role lacks none. A member ranked beyond the `limit` is ranked. A record stored
-    before the count was kept has none.
+    A rank's `party_total` entry on a role in its `rank_by` may state two counts, both or
+    neither. `unranked_members` counts the distinct members of its totals with a declared
+    group that the ranked data may lack and that hold no rank in that role; it counts members
+    only. `undeclared_totals` counts its totals with no declared group, whose members are
+    unknown. The data may lack a member that publishes in it and that its scope on the role
+    leaves out; data covering every party of the role lacks none. A member ranked beyond the
+    `limit` is ranked. Absent, the producer did not count.
     """
 
     reason: Name
@@ -175,16 +176,20 @@ class LeftOut(Stored):
     of: Literal["entities", "periods", "entity_periods", "pooled_entities"]
     role: Role | MISSING = MISSING
     unranked_members: Count | MISSING = MISSING
+    undeclared_totals: Count | MISSING = MISSING
 
     @model_validator(mode="after")
     def _role_with_pooled_entities(self) -> Self:
         if (self.of == "pooled_entities") != (self.role is not MISSING):
             raise ValueError("a `pooled_entities` count names its `role`, and no other count does")
+        if (self.unranked_members is MISSING) != (self.undeclared_totals is MISSING):
+            raise ValueError("`unranked_members` and `undeclared_totals` come together")
         if self.unranked_members is not MISSING and (
             self.reason != "party_total" or self.of != "pooled_entities"
         ):
             raise ValueError(
-                "only a `pooled_entities` `party_total` count states `unranked_members`"
+                "only a `pooled_entities` `party_total` count states `unranked_members` and "
+                "`undeclared_totals`"
             )
         return self
 
@@ -287,10 +292,12 @@ class Step(Stored):
 
     @model_validator(mode="after")
     def _unranked_members_on_rank(self) -> Self:
+        """The schema's rule. That the counted role is in `params.rank_by` is a structure rule
+        (`check_steps`, `unranked_role_not_ranked`), checked where steps are written."""
         if (
             self.op != "rank"
             and isinstance(self.left_out, list)
             and any(gap.unranked_members is not MISSING for gap in self.left_out)
         ):
-            raise ValueError("only a `rank` step counts `unranked_members`")
+            raise ValueError("only a `rank` step counts `unranked_members` and `undeclared_totals`")
         return self

@@ -400,13 +400,27 @@ def entities_summable(
         return False
     if not ranked:
         return True
+    # Each partition gathers once, and only the columns `_values_apart` reads.
+    read = [
+        name
+        for column in ranked
+        for name in (column, _enrichment_column(column))
+        if name in table.column_names
+    ]
+    projected = table.select(list(dict.fromkeys(read)))
     groups = group_codes(table, partitions)
     starts = [0, *cast("list[int]", groups.ends.to_pylist())]
-    return all(
-        _values_apart(table.take(groups.indices.slice(start, end - start)), column)
-        for start, end in itertools.pairwise(starts)
-        for column in ranked
-    )
+    for start, end in itertools.pairwise(starts):
+        partition = projected.take(groups.indices.slice(start, end - start))
+        if not all(_values_apart(partition, column) for column in ranked):
+            return False
+    return True
+
+
+def _enrichment_column(column: str) -> str:
+    """The column naming what each of `column`'s values is: its parties' kinds for a flow
+    party role, its places' types otherwise."""
+    return kind_column(column) if column in PARTY_ROLES else type_column(column)
 
 
 def _values_apart(table: pa.Table, column: str) -> bool:
@@ -418,15 +432,14 @@ def _values_apart(table: pa.Table, column: str) -> bool:
     and neither enrichment column may have values containing one another."""
     if count_distinct(table, column) < 2:
         return True
+    enrichment = _enrichment_column(column)
+    if enrichment not in table.column_names:
+        return False
     if column in PARTY_ROLES:
-        kinds = kind_column(column)
-        if kinds not in table.column_names:
-            return False
-        cells = distinct(table, kinds)
+        cells = distinct(table, enrichment)
         return TOTAL_KIND not in cells and PARTY_KINDS.issuperset(cells)
-    types = type_column(column)
-    return types in table.column_names and at_one_level(
-        distinct(table, types), place_count=partial(count_distinct, table, column)
+    return at_one_level(
+        distinct(table, enrichment), place_count=partial(count_distinct, table, column)
     )
 
 

@@ -58,7 +58,7 @@ from dfo_analysis_engine.steps import (
     left_out_keys,
     shared_step_unit,
     step_unit,
-    unranked_members,
+    unranked_counts,
     window_params,
 )
 from dfo_analysis_engine.unit_refs import PERCENT_UNIT, growth_unit
@@ -122,8 +122,8 @@ def call_step(
         ratio: Whether the call's values are a ratio already (its derived marker).
         input_ratios: The same of each input, the first slot first.
         total_members: The members of each party total, by which a rank counts the members
-            of the totals it leaves out that it does not rank (`steps.unranked_members`);
-            `None` counts none.
+            of the totals it leaves out that it does not rank and the totals with no
+            declared group (`steps.unranked_counts`); `None` counts none.
     """
     trace = _CallTrace(
         op_spec_hash=op_spec_hash,
@@ -241,7 +241,8 @@ def _rank(
     total_members: TotalMembers | None,
 ) -> Step:
     """A rank's step. Each `party_total` entry on a role it ranks states `unranked_members`
-    when `total_members` is given, counted against the whole ranking, the `limit` aside."""
+    and `undeclared_totals` when `total_members` is given, counted against the whole ranking,
+    the `limit` aside."""
     params = window_params(caller_params(trace.execution_record.content))
     params["order"] = "ascending" if params.pop("ascending", False) else "descending"
     ranking = result.entity_ranks
@@ -278,8 +279,9 @@ def _counted_totals(
     total_members: TotalMembers | None,
 ) -> list[LeftOut]:
     """`left_out` with each `party_total` entry on a role of `rank_by` stating
-    `unranked_members`, the members of its totals that `result`'s whole ranking does not rank
-    in that role; `left_out` as it is when `total_members` is `None`."""
+    `unranked_members`, the members of its totals with a declared group that `result`'s whole
+    ranking does not rank in that role, and `undeclared_totals`, its totals with none;
+    `left_out` as it is when `total_members` is `None`."""
     if total_members is None:
         return left_out
     ranked: dict[str, set[str]] = {role: set() for role in rank_by}
@@ -287,9 +289,14 @@ def _counted_totals(
         for role, value in key:
             if role in ranked:
                 ranked[role].add(value.removeprefix("dcid:"))
-    counts = unranked_members(result.exclusions, ranked=ranked, total_members=total_members)
+    counts = unranked_counts(result.exclusions, ranked=ranked, total_members=total_members)
     return [
-        gap.model_copy(update={"unranked_members": counts[gap.role]})
+        gap.model_copy(
+            update={
+                "unranked_members": counts[gap.role].members,
+                "undeclared_totals": counts[gap.role].undeclared_totals,
+            }
+        )
         if gap.reason == "party_total" and isinstance(gap.role, str) and gap.role in counts
         else gap
         for gap in left_out
