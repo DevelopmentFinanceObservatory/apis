@@ -1822,6 +1822,61 @@ def test_a_rank_states_whether_its_values_add_up(
     assert facts_json(result, top=True).get("entities_summable") is summable
 
 
+def test_a_rank_judges_each_partition_on_one_gather_of_the_columns_it_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whether a partition's ranked values overlap reads each ranked column and its kind or
+    type column alone. Each partition gathers those columns once, and every ranked column
+    reads that one gather, so the frame's other columns are never gathered."""
+    rows = [
+        {
+            "financingProvider": provider,
+            "financingProvider_party_kind": "party",
+            "observationAbout": place,
+            "observationAbout_type": "Country",
+            "financingRecipient": recipient,
+            "financingRecipient_party_kind": "party",
+            "time_period": "2024",
+            "value": 1.0,
+            "unit": "dcid:USDollar",
+        }
+        for provider in ("dcid:P0", "dcid:P1", "dcid:P2")
+        for place, recipient in (("country/KEN", "dcid:R0"), ("country/TZA", "dcid:R1"))
+    ]
+    table = pa.Table.from_pylist(rows)
+    seen: list[tuple[pa.Table, str]] = []
+    values_apart = rank_module._values_apart
+
+    def spy(gathered: pa.Table, column: str) -> bool:
+        seen.append((gathered, column))
+        return values_apart(gathered, column)
+
+    monkeypatch.setattr(rank_module, "_values_apart", spy)
+
+    summable = rank_module.entities_summable(
+        table,
+        partition_by=["financingProvider"],
+        rank_by=["observationAbout", "financingRecipient"],
+        measure_additive=True,
+    )
+
+    assert summable is True
+    ranked = [gather for gather, column in seen if column != "financingProvider"]
+    assert [column for _, column in seen[1:]] == ["observationAbout", "financingRecipient"] * 3
+    assert {tuple(gather.column_names) for gather in ranked} == {
+        (
+            "observationAbout",
+            "observationAbout_type",
+            "financingRecipient",
+            "financingRecipient_party_kind",
+        )
+    }
+    assert all(
+        place is recipient for place, recipient in zip(ranked[0::2], ranked[1::2], strict=True)
+    )
+    assert len({id(gather) for gather in ranked}) == 3
+
+
 # Pooled parties --------------------------------------------------------------------
 
 
