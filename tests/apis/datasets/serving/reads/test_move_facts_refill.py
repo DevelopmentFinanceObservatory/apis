@@ -2001,7 +2001,7 @@ def test_every_door_delivers_its_manifest_through_deliver_manifest(
         "dfo_apis.datasets.doors.meta",
         "dfo_apis.datasets.doors.minting.definition",
         "dfo_apis.datasets.doors.minting.mint",
-        "dfo_apis.datasets.serving.reads.snapshots",
+        "dfo_apis.datasets.doors.stored.snapshot",
     }
     assert undelivered_manifest_routes(app) == []
     assert [
