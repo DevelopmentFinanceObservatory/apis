@@ -836,7 +836,7 @@ def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
     fields = _price_fields(modules)
     unpriced: list[str] = []
     for path, module in modules:
-        if path == _SRC / "ledger.py":
+        if path == _SRC / "admission" / "ledger.py":
             continue
         pricing_names = {
             alias.asname or alias.name
@@ -866,7 +866,7 @@ def test_only_pricing_builds_a_price() -> None:
 
 # Where bytes may be handed over to a send (`pricing`, rule 7): the derived file door, whose
 # response body outlives its render, and the ledger, which defines the hand-over.
-_HANDS_OVER = {"doors/derived.py": "hand_over_held", "ledger.py": "hand_over"}
+_HANDS_OVER = {"doors/computed/derived.py": "hand_over_held", "admission/ledger.py": "hand_over"}
 
 
 def _hand_overs(modules: list[tuple[Path, ast.Module]]) -> list[str]:
@@ -892,9 +892,13 @@ def test_only_the_derived_door_hands_bytes_over_to_a_send() -> None:
 @pytest.mark.parametrize(
     ("where", "call"),
     [
-        pytest.param("doors/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"),
-        pytest.param("doors/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"),
-        pytest.param("ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
+        pytest.param(
+            "doors/computed/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"
+        ),
+        pytest.param(
+            "doors/computed/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"
+        ),
+        pytest.param("admission/ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
     ],
 )
 def test_the_hand_over_check_catches_a_call_outside_its_module(where: str, call: str) -> None:
