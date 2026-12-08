@@ -1,11 +1,16 @@
-"""Tests observation row labels and descending latest-value ordering across preview paths."""
+"""Tests observation row labels, units and descending latest-value ordering across preview
+paths."""
 
 from __future__ import annotations
 
 import statvar_members
 from dc_sdmx import SdmxObservation
+from origin_catalogue import BASE, ProvenanceRow, SourceRef
+from origin_catalogue.graph import admit_facets
 from search.engine.clients.graph import Facet
+from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.retrieval.member_facts import ArcsMemberFacts
+from search.models import IdentityBindingValue
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -15,6 +20,8 @@ from tests.engine._harness import (
     materialise_double_from_obs,
 )
 from tests.fixtures import FakeGraph
+from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.origin_catalogue.support import build_arc_tables
 
 # ---------------------------------------------------------------------------
 # Rows use member facts, rank by latest value, and keep points chronological.
@@ -230,3 +237,156 @@ def test_bulk_scope_rows_order_by_latest_value_descending_and_labels_from_constr
     # BBB (9.0) outranks AAA (3.0), even though AAA was enumerated first.
     assert [s.entities[0].ref for s in observations.series] == ["country/BBB", "country/AAA"]
     assert observations.series[0].stat_var.label == "Male"
+
+
+# ---------------------------------------------------------------------------
+# A member whose `statType` fixes a unit shows it where its source states none.
+# ---------------------------------------------------------------------------
+
+_GROWTH_SV = "TEST/GrowthRate_Output"
+_GROWTH_SOURCE = "dc/base/Src"
+_GROWTH_FACTS = {
+    _GROWTH_SV: ArcsMemberFacts(arcs={"statType": {"nodes": [{"dcid": "growthRate"}]}})
+}
+
+
+def test_a_pair_preview_of_a_growth_rate_shows_per_cent():
+    """A pair read of a `growthRate` member whose source states no unit shows `Percent`,
+    the unit a mint of it writes, resolved from the member's facts."""
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(
+        {
+            f"{_GROWTH_SV}|country/KEN": [
+                {
+                    "obsCount": 1,
+                    "provenanceId": "dc/base/Src",
+                    "observations": [{"date": "2020", "value": 5.6}],
+                }
+            ]
+        }
+    )
+
+    observations, warn = build_observations_planned(
+        [_GROWTH_SV],
+        {"observationAbout": ["country/KEN"]},
+        graph=FakeGraph(nodes={}),
+        materialise_graph=materialise_graph,
+        materialise_sdmx=materialise_sdmx,
+        member_facts=_GROWTH_FACTS,
+        coverage=empty_coverage_snapshot(),
+    )
+
+    assert warn is None
+    (series,) = observations.series
+    assert series.facet["unit"].ref == "Percent"
+
+
+def test_a_scope_preview_of_a_growth_rate_shows_per_cent():
+    """A defaulted-scope bulk read of a `growthRate` member whose rows state no unit shows
+    `Percent` on every place."""
+    places = ("country/AAA", "country/BBB")
+    facet = Facet(earliest_date="2020", latest_date="2020", obs_count=1, facet_id="F1")
+    sdmx = FakeSdmxClient(
+        subject_observations={
+            _GROWTH_SV: {
+                place: [
+                    SdmxObservation(
+                        variable=_GROWTH_SV,
+                        role_values={"observationAbout": place},
+                        unit=None,
+                        measurement_method=None,
+                        observation_period=None,
+                        provenance=None,
+                        time_period="2020",
+                        value=value,
+                        scaling_factor=None,
+                        facet_id="F1",
+                    )
+                ]
+                for place, value in zip(places, ("3.0", "9.0"), strict=True)
+            }
+        }
+    )
+    scope = HarnessScope(
+        places=places,
+        sdmx=sdmx,
+        facets_by_sv_entity={_GROWTH_SV: {place: [facet] for place in places}},
+    )
+
+    observations, warn = build_observations_planned(
+        [_GROWTH_SV],
+        {"observationAbout": list(places)},
+        graph=_SCOPE_GRAPH,
+        materialise_graph=None,
+        materialise_sdmx=None,
+        scope=scope,
+        member_facts=_GROWTH_FACTS,
+        coverage=empty_coverage_snapshot(),
+    )
+
+    assert warn is None
+    assert [s.facet["unit"].ref for s in observations.series] == ["Percent", "Percent"]
+
+
+def test_a_growth_rate_preview_filtered_by_the_unit_it_shows_serves_the_same_series():
+    """A pair preview of a growth rate whose source states no unit shows `Percent`. Replayed
+    with a filter on that unit ref, it serves the same series: the origin client admits the
+    member's facet in the unit its `statType` fixes (`origin_catalogue.graph.admit_facets`),
+    so the filter, the plan and the read all see `Percent`."""
+    catalogue = restrictive_catalogue(
+        provenances=[
+            ProvenanceRow(
+                id=_GROWTH_SOURCE,
+                data_commons=BASE,
+                source=SourceRef(ref=_GROWTH_SOURCE, label=_GROWTH_SOURCE),
+                name=_GROWTH_SOURCE,
+                url="https://example.org/growth",
+            )
+        ],
+        base_variables={_GROWTH_SV: ([_GROWTH_SOURCE], ["country/KEN"])},
+        scan_places=["country/KEN"],
+        arcs=build_arc_tables(
+            dfo={},
+            base={_GROWTH_SV: {"statType": {"nodes": [{"dcid": "growthRate"}]}}},
+            schema={},
+        ),
+    )
+
+    def preview(**kwargs):
+        materialise_graph, materialise_sdmx = materialise_double_from_obs(
+            {
+                f"{_GROWTH_SV}|country/KEN": [
+                    {
+                        "obsCount": 1,
+                        "provenanceId": _GROWTH_SOURCE,
+                        "observations": [{"date": "2020", "value": 5.6}],
+                    }
+                ]
+            }
+        )
+        materialise_graph._facets = {
+            (sv, entity): admit_facets(catalogue, facets, stat_var=sv, entity=entity)
+            for (sv, entity), facets in materialise_graph._facets.items()
+        }
+        return build_observations_planned(
+            [_GROWTH_SV],
+            {"observationAbout": ["country/KEN"]},
+            graph=FakeGraph(nodes={}),
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            member_facts=_GROWTH_FACTS,
+            coverage=empty_coverage_snapshot(),
+            **kwargs,
+        )
+
+    shown, _ = preview()
+    (series,) = shown.series
+    ref = series.facet["unit"].ref
+    filtered, warn = preview(
+        facet_filter=posted_facet_filter({"unit": IdentityBindingValue(ref=ref)})
+    )
+
+    assert ref == "Percent"
+    assert warn is None
+    assert [(s.facet["unit"].ref, s.points) for s in filtered.series] == [
+        ("Percent", series.points)
+    ]

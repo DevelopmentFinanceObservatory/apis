@@ -170,6 +170,11 @@ NOT_A_FACT = "not_a_fact"
 # one states it only where it says something.
 FACT_WHEN_SET = "fact_when_set"
 
+# The `dataclasses.field` metadata key that keeps a field out of an engine
+# result's JSON facts while it is None, so a fact the engine cannot decide is not
+# stated, and a False one is.
+FACT_WHEN_KNOWN = "fact_when_known"
+
 # Per-role-column cap `smallest_distinct` applies, mirroring
 # `dfo_analysis_engine.artifact.ENTITY_CAP` (the engine layer does not import the
 # pydantic model layer).

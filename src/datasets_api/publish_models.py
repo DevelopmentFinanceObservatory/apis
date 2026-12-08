@@ -300,53 +300,87 @@ def _kit_refusal(error: StepsError, steps: list[Step]) -> ValueError | Validatio
     JSON cannot include at `steps` with the kit's reason. Any other rule on the whole list, such
     as the kit's count bound, which `MAX_STEPS` keeps out of reach, is refused at `steps` under
     the kit's reason. A step's refusal is located under `steps` at the member it names: the
-    repeated id, a compare's missing or mismatched `sides`, or the first input that names no
-    earlier step."""
+    repeated id, a compare's missing or mismatched `sides`, a rank's `left_out` counting a role
+    it does not rank, a misplaced `reporters_combined`, or the first input that names no
+    earlier step. A step-located reason this door does not map is refused at `steps` under the
+    kit's reason."""
     if error.reason is StepsErrorReason.NOT_I_JSON:
         return _step_refusal(
             "not_i_json", f"steps hold a value JSON cannot carry: {error.detail}", loc=(), posted=""
         )
     if error.reason is StepsErrorReason.STEPS_TOO_LARGE:
         return ValueError(f"steps exceed MAX_STEPS_BYTES={MAX_STEPS_BYTES}: {error.detail}")
+    unmapped = ValueError(f"steps break dfo-spec-kit's {error.reason} rule: {error.detail}")
     if error.step is None:
-        return ValueError(f"steps break dfo-spec-kit's {error.reason} rule: {error.detail}")
+        return unmapped
     step = steps[error.step]
-    if error.reason is StepsErrorReason.DUPLICATE_STEP_ID:
-        return _step_refusal(
-            "duplicate_step_id",
-            f"step id {step.id!r} is already taken by an earlier step",
-            loc=(error.step, "id"),
-            posted=step.id,
-        )
-    if error.reason is StepsErrorReason.MISSING_SIDES:
-        return _step_refusal(
-            "missing_sides",
-            f"{step.op} step {step.id!r} records no sides, the entities each input holds",
-            loc=(error.step, "sides"),
-            posted=step.id,
-        )
-    if error.reason is StepsErrorReason.SIDES_ROLES_MISMATCH:
-        return _step_refusal(
-            "sides_roles_mismatch",
-            f"sides of step {step.id!r} are keyed by other roles than its inputs",
-            loc=(error.step, "sides"),
-            posted=step.id,
-        )
-    earlier = {earlier_step.id for earlier_step in steps[: error.step]}
-    loc, named = next((loc, named) for loc, named in _named_steps(step) if named not in earlier)
-    if error.reason is StepsErrorReason.INPUT_NOT_EARLIER:
-        return _step_refusal(
-            "input_not_earlier",
-            f"input names step {named!r}, which is this step or a later one",
-            loc=(error.step, *loc),
-            posted=named,
-        )
-    return _step_refusal(
-        "unknown_input",
-        f"input names step {named!r}, which no step holds",
-        loc=(error.step, *loc),
-        posted=named,
-    )
+    match error.reason:
+        case StepsErrorReason.DUPLICATE_STEP_ID:
+            return _step_refusal(
+                "duplicate_step_id",
+                f"step id {step.id!r} is already taken by an earlier step",
+                loc=(error.step, "id"),
+                posted=step.id,
+            )
+        case StepsErrorReason.MISSING_SIDES:
+            return _step_refusal(
+                "missing_sides",
+                f"{step.op} step {step.id!r} records no sides, the entities each input holds",
+                loc=(error.step, "sides"),
+                posted=step.id,
+            )
+        case StepsErrorReason.SIDES_ROLES_MISMATCH:
+            return _step_refusal(
+                "sides_roles_mismatch",
+                f"sides of step {step.id!r} are keyed by other roles than its inputs",
+                loc=(error.step, "sides"),
+                posted=step.id,
+            )
+        case StepsErrorReason.UNRANKED_ROLE_NOT_RANKED:
+            return _step_refusal(
+                "unranked_role_not_ranked",
+                f"step {step.id!r} counts unranked members on a role its rank_by does not hold",
+                loc=(error.step, "left_out"),
+                posted=step.id,
+            )
+        case StepsErrorReason.REPORTERS_COMBINED_NOT_LAST:
+            return _step_refusal(
+                "reporters_combined_not_last",
+                f"step {step.id!r} states reporters_combined but is not the last step",
+                loc=(error.step, "reporters_combined"),
+                posted=step.id,
+            )
+        case StepsErrorReason.REPORTER_KINDS_MIXED:
+            return _step_refusal(
+                "reporter_kinds_mixed",
+                f"step {step.id!r} states reporters_combined beside a step stating "
+                "reporters_summed",
+                loc=(error.step, "reporters_combined"),
+                posted=step.id,
+            )
+        case StepsErrorReason.INPUT_NOT_EARLIER | StepsErrorReason.UNKNOWN_INPUT:
+            earlier = {earlier_step.id for earlier_step in steps[: error.step]}
+            found = next(
+                ((loc, named) for loc, named in _named_steps(step) if named not in earlier), None
+            )
+            if found is None:
+                return unmapped
+            loc, named = found
+            if error.reason is StepsErrorReason.INPUT_NOT_EARLIER:
+                return _step_refusal(
+                    "input_not_earlier",
+                    f"input names step {named!r}, which is this step or a later one",
+                    loc=(error.step, *loc),
+                    posted=named,
+                )
+            return _step_refusal(
+                "unknown_input",
+                f"input names step {named!r}, which no step holds",
+                loc=(error.step, *loc),
+                posted=named,
+            )
+        case _:
+            return unmapped
 
 
 def _step_refusal(
@@ -356,6 +390,9 @@ def _step_refusal(
         "input_not_earlier",
         "missing_sides",
         "sides_roles_mismatch",
+        "unranked_role_not_ranked",
+        "reporters_combined_not_last",
+        "reporter_kinds_mixed",
         "version_not_retrieved",
         "no_version_retrieved",
         "not_i_json",
@@ -687,9 +724,11 @@ class PublishFrameRequest(BaseModel):
         (`dfo_descriptions.check_steps`) in their stored form: a value JSON
         cannot include (a lone surrogate, a non-finite number or an integer past 2**53), more than
         `MAX_STEPS_BYTES` of RFC 8785 canonical JSON, or the first step whose id repeats an
-        earlier one, whose input names neither an earlier step nor a version, or, for a compare,
-        whose `sides` are missing or keyed by other roles than its inputs, at a pointer to that
-        id, input or `sides`."""
+        earlier one, whose input names neither an earlier step nor a version, for a compare,
+        whose `sides` are missing or keyed by other roles than its inputs, for a rank, whose
+        `left_out` counts unranked members on a role it does not rank, or whose
+        `reporters_combined` sits before the last step or beside `reporters_summed`, at a
+        pointer to that id, input, `sides`, `left_out` or `reporters_combined`."""
         if value is None:
             return value
         try:

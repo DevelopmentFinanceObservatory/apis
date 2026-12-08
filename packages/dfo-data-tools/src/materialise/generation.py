@@ -140,6 +140,7 @@ from materialise.window import (
 )
 from origin_catalogue import CatalogueNotBound, current_catalogue
 from origin_catalogue.graph import is_un_dcid
+from origin_catalogue.stat_type_units import with_stated_unit
 from series_coverage.coverage_types import SeriesSelection
 from series_coverage.schema import ABSENT_ENTITY, RoleNames
 
@@ -485,7 +486,9 @@ class _MemberOutcome:
     window (`held_runs.read_runs`). `latest_served` records, under a `latest` window, the
     observation group in the member's served rows (`_served_series`), the cross-section its
     `missing_year` is counted against (`series_coverage.index.missing_year`), and
-    `served_period` their newest period (`columnar.newest_period`).
+    `served_period` their newest period (`columnar.newest_period`). `stated_units` has the
+    trace entry of the unit the mint wrote into a row it read whose source states none
+    (`stated_unit.fill_stated_units`), empty when every row it read states one.
     """
 
     frame: Frame
@@ -507,6 +510,7 @@ class _MemberOutcome:
     held_runs: tuple[HeldRun, ...] = ()
     latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
     served_period: str | None = None
+    stated_units: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -536,7 +540,9 @@ class _GroupOutcome:
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
     group states each member's served observation group in `latest_served`, one row of its role
     columns each (`_served_series`), for the coverage index to count the rest against
-    (`series_coverage.index.missing_year`).
+    (`series_coverage.index.missing_year`). `stated_units` has the trace entry of each
+    member a read wrote a unit into a row of (`_MemberOutcome.stated_units`), by
+    `stat_var`.
     """
 
     frame_chunks: Callable[[], Iterator[Frame]]
@@ -565,6 +571,7 @@ class _GroupOutcome:
     held_runs: tuple[HeldRun, ...] = ()
     member_provenances: Mapping[str, frozenset[str | None]] = field(default_factory=dict)
     latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
+    stated_units: tuple[dict[str, object], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -704,12 +711,41 @@ class _PreparedPreview:
         return latest_period(pc.unique(self.table["TIME_PERIOD"]).to_pylist(), year=self.year)
 
 
-def _admitted(probe: MemberProbe, candidate_filter: Callable[[Facet], bool] | None) -> MemberProbe:
-    """`probe` with its candidates read as their datasets' (`facets.read_as_datasets`) and only
-    those the request's facet filter admits (`admitted_candidates`), which every election,
-    dispatch and the read that accounts for exclusions then takes. Its row admission is kept."""
-    candidates = read_as_datasets(probe.candidates)
-    return replace(probe, candidates=tuple(admitted_candidates(candidates, candidate_filter)))
+def _admitted(probe: MemberProbe, request: MaterialisationRequest) -> MemberProbe:
+    """`probe` with its candidates read as their datasets' (`facets.read_as_datasets`), each
+    one stating no unit in the unit `request` states (`stat_type_units.with_stated_unit`),
+    and only those the request's facet filter admits (`admitted_candidates`), which every
+    election, dispatch and the read that accounts for exclusions then takes. Its row
+    admission is kept."""
+    stated = request.stated_unit
+    candidates = read_as_datasets(
+        with_stated_unit(probe.candidates, None if stated is None else stated.unit)
+    )
+    return replace(
+        probe, candidates=tuple(admitted_candidates(candidates, request.candidate_filter))
+    )
+
+
+def _stated_units(requests: Iterable[MaterialisationRequest]) -> dict[str, str]:
+    """The unit each of `requests` states for its rows with none, by bare `StatVar` dcid, as
+    a read fills its rows' null `unit` cells (`stated_unit.fill_stated_units`)."""
+    return {
+        bare_stat_var_ref(request.stat_var): request.stated_unit.unit
+        for request in requests
+        if request.stated_unit is not None
+    }
+
+
+def _stated_unit_entries(
+    requests: Iterable[MaterialisationRequest], filled: AbstractSet[str]
+) -> tuple[dict[str, object], ...]:
+    """The trace entry of the unit each of `requests` stated (`StatedUnit.as_trace_entry`),
+    for those whose rows a read filled (`filled`, bare dcids), in `requests` order."""
+    return tuple(
+        request.stated_unit.as_trace_entry(request.stat_var)
+        for request in requests
+        if request.stated_unit is not None and bare_stat_var_ref(request.stat_var) in filled
+    )
 
 
 def _national_currency_probe(
@@ -1534,8 +1570,11 @@ def _fetch_member_batches(
     year: int | None = None,
     grains: Grains = _YEAR_GRAIN,
     share: _ShareRows | None = None,
+    filled: set[str] | None = None,
 ) -> tuple[pa.Schema, list[pa.RecordBatch]]:
-    """Fetches one member under a raw-row cap of `20 * ceiling`. With `year`, a year a
+    """Fetches one member under a raw-row cap of `20 * ceiling`, each row's null `unit` cell
+    in the unit `request` states, its `StatVar` joining `filled` when one was
+    (`stated_unit.fill_stated_units`). With `year`, a year a
     `latest` read's member reads again, it fetches the member's rows in that year alone, at
     `grains` (`_time_period_for_window`). A non-latest read's rows read only to count a
     partial year's reported share go to `share` (`_collect_surviving_batches`).
@@ -1570,6 +1609,8 @@ def _fetch_member_batches(
             roles=dispatch_roles,
             max_rows=raw_guard,
             deadline=deadline,
+            stated_units=_stated_units([request]),
+            filled=filled,
         ) as (roles, sdmx_batches):
             _check_role_divergence(roles, request)
             schema = observation_schema(roles)
@@ -1795,7 +1836,7 @@ def _generate_member(
         graph=graph,
         deadline=deadline,
     )
-    probe = _admitted(probe, request.candidate_filter)
+    probe = _admitted(probe, request)
     if not probe.candidates:
         _validate_empty_member_probe(request, coverage=coverage, graph=graph)
         empty = _finish_member_table(
@@ -1840,10 +1881,12 @@ def _generate_member(
     elected: _ElectedRead | None = None
     reads: _ReadLog | None = None
     share = _ShareRows(cap=ceiling) if request.window.kind != "latest" else None
+    filled: set[str] = set()
     if dispatch_ids:
         fetch = partial(
             _fetch_member_batches,
             request,
+            filled=filled,
             sdmx=sdmx,
             graph=graph,
             bare_stat_var=bare_stat_var,
@@ -1931,6 +1974,7 @@ def _generate_member(
         ),
         read_series={request.stat_var: read},
         held_runs=read_runs([(probe.candidates, frozenset(dispatch_ids))]),
+        stated_units=_stated_unit_entries([request], filled),
     )
 
 
@@ -2231,6 +2275,7 @@ def _generate_chunk(
     deadline: float | None = None,
     year: int | None = None,
     period: str | None = None,
+    filled: set[str] | None = None,
 ) -> dict[int, _MemberFetchResult]:
     """Fetches a chunk's members in one SDMX request and routes rows by `StatVar`.
 
@@ -2358,6 +2403,8 @@ def _generate_chunk(
         roles=dispatch_roles,
         max_rows=raw_budget.total,
         deadline=deadline,
+        stated_units=_stated_units(member_requests.values()),
+        filled=filled,
     )
 
     def read_year(index: int, schema: pa.Schema, year: int, grains: Grains) -> pa.Table:
@@ -2922,8 +2969,7 @@ def _probe_group_members(
             deadline=deadline,
         )
     return tuple(
-        _admitted(probe, request.candidate_filter)
-        for probe, request in zip(probed_members, requests, strict=True)
+        _admitted(probe, request) for probe, request in zip(probed_members, requests, strict=True)
     )
 
 
@@ -3181,6 +3227,9 @@ class _GroupRowStreamer:
         self.frame_columns: list[tuple[str, ...]] = []
         self.grains: dict[str, str] = {}
         self.method_periods: dict[str, tuple[str, str]] = {}
+        # The bare dcid of each member whose rows a read wrote a stated unit into
+        # (`stated_unit.fill_stated_units`). Chunks run on several workers, and each adds to it.
+        self.filled: set[str] = set()
         self.totals = _PooledCoverageTotals(shared_roles=shared_roles)
         self.parquet_sink = ParquetFrameSink()
         self.statistics_sink = SeriesStatisticsSink(continuing=continuing)
@@ -3214,6 +3263,7 @@ class _GroupRowStreamer:
                 deadline=self._deadline,
                 year=self._family_year,
                 period=self._served_period,
+                filled=self.filled,
             )
         family_year = self._family_year
         outcomes: dict[int, _ConvertedMember] = {}
@@ -3696,6 +3746,9 @@ def _assemble_group_outcome(
         latest_served=streamer.latest_served,
         read_series=streamer.read_series,
         year_totals=streamer.year_totals,
+        stated_units=_stated_unit_entries(
+            sorted(requests, key=lambda request: request.stat_var), streamer.filled
+        ),
     )
 
 
@@ -4029,7 +4082,7 @@ def _prepare_preview_member(
         graph=graph,
         deadline=deadline,
     )
-    probe = _admitted(probe, request.candidate_filter)
+    probe = _admitted(probe, request)
     election = _select_member_facets(
         request,
         probe.candidates,
@@ -4071,6 +4124,7 @@ def _prepare_preview_member(
             facet_ids=dispatch_ids,
             max_rows=raw_guard,
             deadline=deadline,
+            stated_units=_stated_units([request]),
         )
         fetched = span.fetched if span is not None else None
         periods = span.fetched_periods if span is not None else None

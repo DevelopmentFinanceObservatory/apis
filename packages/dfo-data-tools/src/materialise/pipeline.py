@@ -62,6 +62,7 @@ from materialise.rate_tables import RateTableCache
 from materialise.reported_share import YearTotals
 from materialise.reshape import TableLike
 from materialise.series_conversion import SeriesConversion, SeriesKey
+from materialise.stated_unit import StatedUnit
 from materialise.statistics import SeriesStatisticsFile
 from materialise.trace import UNKNOWN_FAMILY, ManifestTrace, StatedFamily
 from materialise.window import Coverage, LatestYear, ReadSeries, RequestedWindow
@@ -137,6 +138,10 @@ class MaterialisationRequest:
     # definition's identity states.
     stat_type: str | None = None
     measurement_denominator: str | None = None
+    # The unit the mint writes into a row whose facet states none, read from the `StatVar`'s
+    # `statType` (`materialise.stated_unit`). None when the `statType` is unknown or fixes no
+    # unit.
+    stated_unit: StatedUnit | None = None
 
     def __post_init__(self) -> None:
         for axis, binding in self.facet_bindings.items():
