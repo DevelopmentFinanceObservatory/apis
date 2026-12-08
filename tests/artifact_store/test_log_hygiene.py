@@ -19,7 +19,7 @@ from google.cloud import storage
 
 from artifact_store.inventory import ArtifactLocation
 from artifact_store.store import LiveArtifactStore, Tier
-from dfo_platform.app import Surface, create_app
+from dfo_data_tools.platform.web.app import Surface, create_app
 
 _LEAKED_SIGNED_URL = (
     "https://storage.googleapis.com/dev-fin-observatory-datasets-working/"
@@ -120,7 +120,7 @@ def test_signing_failure_with_leaked_signature_material_never_reaches_the_render
     app = create_app([surface])
     client = TestClient(app, raise_server_exceptions=False)
 
-    with caplog.at_level(logging.ERROR, logger="dfo_platform.app"):
+    with caplog.at_level(logging.ERROR, logger="dfo_data_tools.platform.web.app"):
         response = client.get("/api/artifact-test/boom")
 
     assert response.status_code == 500

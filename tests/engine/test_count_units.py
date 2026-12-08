@@ -14,7 +14,7 @@ from search.engine.region.alternate_guard import inadmissible_alternates, query_
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft, measures_count
 from search.engine.unit.count import is_count_unit
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 _KENYA = "country/KEN"
@@ -101,8 +101,8 @@ def _derive(place_dcids: list[str] | None) -> list[ShapeDraft]:
     cases, rate = "undata/who/CASES", "undata/who/RATE"
     graph = FakeGraph(
         nodes={
-            cases: {"arcs": _std_sv_arcs("undata/who/SERIES-CASES", "value", name="cases")},
-            rate: {"arcs": _std_sv_arcs("undata/who/SERIES-RATE", "value", name="rate")},
+            cases: {"arcs": std_sv_arcs("undata/who/SERIES-CASES", "value", name="cases")},
+            rate: {"arcs": std_sv_arcs("undata/who/SERIES-RATE", "value", name="rate")},
         },
         obs={
             f"{cases}|{_KENYA}": [{"obsCount": 50, "unit": _CASES}],
@@ -136,11 +136,11 @@ class TestDerivedShapesCarryPlaceUnits:
         assert serves_every_form(rate, by_label["rate"])
 
 
-_REPORTED_CASES = _value_shape(
+REPORTED_CASES = _value_shape(
     "Number of reported cases of vaccine-preventable diseases [Measles]",
     units=frozenset({_CASES}),
 )
-_MORTALITY = _value_shape(
+MORTALITY = _value_shape(
     "Cause-specific mortality rate among children [Measles]",
     units=frozenset({_MORTALITY_RATE}),
 )
@@ -151,7 +151,7 @@ def test_rate_query_rejects_a_count_unit_alternate() -> None:
         query_pins(
             "measles incidence rate", quantity=quantity_requirement(["measles incidence rate"])
         ),
-        _MORTALITY,
-        [(1, _REPORTED_CASES)],
+        MORTALITY,
+        [(1, REPORTED_CASES)],
     )
     assert rejected[1].startswith("pin:normalisation:")

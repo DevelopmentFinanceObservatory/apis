@@ -6,9 +6,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.types import NationalCurrency
-from materialise.facets import nominal_currency
-from materialise.roles import axis_noun
+from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
 from search.models import (
     Departure,
     EntityRoleKey,
@@ -23,7 +24,6 @@ from search.models import (
     SentenceToken,
     Spec,
 )
-from unit_words.currency_nouns import currency_noun
 
 from .departures import departure_tokens
 from .heading import Heading, heading_for, sibling_how_properties

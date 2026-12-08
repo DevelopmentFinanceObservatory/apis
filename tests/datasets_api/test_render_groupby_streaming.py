@@ -11,14 +11,19 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import _RenderReads, _reshape
-from materialise import groupby_codes, reshape
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import RollupNotSummableError, Table
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.output import groupby_codes, reshape
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._frame_chunks import frame_of_rows
 from ._graph_doubles import FakeMintGraphReader

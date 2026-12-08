@@ -5,7 +5,8 @@ The fixture uses two real flow members with ODA and private-finance flow codes.
 
 from __future__ import annotations
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
@@ -20,14 +21,13 @@ from search.models import (
     SlotKey,
     SlotValue,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import destination_entity, make_identity
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLE_RECIPIENT
-from tests.engine.test_resubmit_alternative_measure_round_trip import _arcs_for_row
+from tests.engine.test_candidates_measure_alternatives import ROLE_RECIPIENT
+from tests.engine.test_resubmit_alternative_measure_round_trip import arcs_for_row
 from tests.fixtures import FakeGraph
 
 _KEN = "country/KEN"
@@ -94,7 +94,7 @@ def _graph() -> FakeGraph:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
-            "arcs": _arcs_for_row(row),
+            "arcs": arcs_for_row(row),
         }
     return FakeGraph(nodes=nodes, obs={})
 
@@ -102,7 +102,7 @@ def _graph() -> FakeGraph:
 def _sdmx():
     observations = {
         dcid: {
-            ((_ROLE_RECIPIENT, _KEN),): [
+            ((ROLE_RECIPIENT, _KEN),): [
                 Facet(
                     earliest_date="2020",
                     latest_date="2020",
@@ -143,7 +143,7 @@ def _resolve(slots: list[Slot], *, monkeypatch):
         monkeypatch,
         [(dcid, "f1", "country/USA", _KEN, [2020]) for dcid in (_ODA_SV, _PRIVATE_DEV_FINANCE_SV)],
         role_names={
-            dcid: RoleNames(donor="financingProvider", recipient=_ROLE_RECIPIENT)
+            dcid: RoleNames(donor="financingProvider", recipient=ROLE_RECIPIENT)
             for dcid in (_ODA_SV, _PRIVATE_DEV_FINANCE_SV)
         },
     )

@@ -7,7 +7,7 @@ resolves pinned or described identities from the graph or code index.
 `rehydrate_definition` combines resolution and validation for stored definitions.
 `verify_sidecar_definition` checks a supplied identity against its id.
 `pinned_member_ref` extracts pinned refs for batch shape resolution.
-A composite identity (`code_index.composites`) resolves as the union of its component
+A composite identity (`dfo_data_tools.indexes.code_index.model.composites`) resolves as the union of its component
 identities' members, each shape tagged with its component (`composite_components`), and no
 reader here takes its provenance pin as a table.
 """
@@ -24,26 +24,6 @@ from typing import Literal, Protocol, cast
 
 from dfo_spec_kit.identity import IdentityError, validate_identity_core
 
-from code_index.composites import (
-    ComponentIdentity,
-    CompositeNotServable,
-    PopulationUnavailable,
-    component_identities,
-    composite_ref,
-    destination_population,
-)
-from code_index.members import (
-    FamilyQuery,
-    SourceNotInFamily,
-    antichain_minimal_rows,
-    identity_family_query,
-    index_decides,
-    index_family,
-    listed_group,
-    pinned_refs,
-)
-from code_index.query import CodeIndex
-from code_index.types import ComponentRole, CompositeDeclaration
 from datasets_api.codes_materialise import (
     CompositeUnservable,
     CompositeWindowUnsupported,
@@ -69,42 +49,75 @@ from datasets_api.mint_models import (
 )
 from datasets_api.models import CanonicalDefinition
 from datasets_api.shape import StatVarShape, resolve_shape
-from dc_sdmx import Among, EntityFilter
-from dfo_platform.named import cut
-from dfo_platform.problem import Alternative, ProblemIssue
-from graph_release.context import bound_release_or_none
-from materialise import MaterialisationRequest
-from materialise.errors import (
-    DestinationUnclassifiedError,
-    FacetNotAvailableError,
-    OverCeilingError,
+from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
+from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.indexes.code_index.model.composites import (
+    ComponentIdentity,
+    CompositeNotServable,
+    PopulationUnavailable,
+    component_identities,
+    composite_ref,
+    destination_population,
 )
-from materialise.facets import ElectedDataset, FacetBinding, NationalCurrency, UnitRequest
-from materialise.graph import GraphReader
-from materialise.recipes import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import ComponentRole, CompositeDeclaration
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    SourceNotInFamily,
+    antichain_minimal_rows,
+    identity_family_query,
+    index_decides,
+    index_family,
+    listed_group,
+    pinned_refs,
+)
+from dfo_data_tools.indexes.statvar_members.cache import (
+    MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
+    MemberFamily,
+    member_family_of,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    DegenerateObservationProperties,
+    MemberEnumerationTooLarge,
+    MemberRoleDisagreement,
+    MultiValuedConstraint,
+    NotAStatisticalVariable,
+)
+from dfo_data_tools.indexes.statvar_members.reverse import (
+    MemberQueryUnanchored,
+)
+from dfo_data_tools.indexes.statvar_members.types import (
+    AbsentReading,
+)
+from dfo_data_tools.materialise.facets.candidates import (
+    ElectedDataset,
+    FacetBinding,
+    NationalCurrency,
+    UnitRequest,
+)
+from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     RoleAxisConflictError,
     SpecRole,
     graph_role_for_spec_role,
 )
-from materialise.roles import axis_ambiguous_for, axis_for_role, declared_role_for
-from materialise.window import RequestedWindow, election_window
-from origin_catalogue import scoped_reads
-from origin_catalogue.context import current_build_id
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+    OverCeilingError,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_ambiguous_for
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
+from dfo_data_tools.platform.wire.named import cut
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
 from spec_registry import SpecIdMismatch, recompute_identity
 from spec_registry.reader import StoredDefinition
-from statvar_members import (
-    AbsentReading,
-    DegenerateObservationProperties,
-    MemberEnumerationTooLarge,
-    MemberEnumerator,
-    MemberFamily,
-    MemberQueryUnanchored,
-    MemberRoleDisagreement,
-    MultiValuedConstraint,
-    NotAStatisticalVariable,
-    member_family_of,
-)
 
 # Identity documents store bare dcids. Shapes include the `dcid:` prefix.
 _STAT_VAR_PREFIX = "dcid:"
@@ -401,7 +414,7 @@ def to_materialisation_request(
     A shape resolved for a component of a composite (`StatVarShape.component`) reads that
     component's identity in place of `identity`, and the request identifies the component. A role
     the component binds to a population (`ComponentIdentity.populations`) is sent as
-    `dc_sdmx.Among` its members, so readers of rows read the members and readers of the names
+    `dfo_data_tools.datacommons.sdmx.query.Among` its members, so readers of rows read the members and readers of the names
     a caller asked for read the role as open.
     """
     component = shape.component
@@ -502,7 +515,7 @@ def provenance_pin(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> frozenset[str] | None:
     """The provenances `identity`'s `facets.provenance` binds, as a `ref` or a set of
-    `refs` (`code_index.members.pinned_refs`), or `None` when it binds none, whose facets the
+    `refs` (`dfo_data_tools.indexes.code_index.views.members.pinned_refs`), or `None` when it binds none, whose facets the
     catalogue admits, as Search scopes a ref (`search.engine.source_scope.read_provenances`).
     A declared dataset's id binds every member provenance (`CodeIndex.provenances_of`), and a
     member provenance or a plain table's provenance binds itself alone."""
@@ -521,7 +534,7 @@ def pinned_provenance_scope(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> AbstractContextManager[object]:
     """Bind the request's catalogue narrowed to `identity`'s pinned provenances
-    (`provenance_pin`, `origin_catalogue.scoped_reads`) for every read of a mint of it, so
+    (`provenance_pin`, `dfo_data_tools.indexes.binding.catalogue.scoped_reads`) for every read of a mint of it, so
     a pinned source is admitted before DFO precedence and a base pin serves at a place
     where a DFO table also has data. A declared dataset's id binds its member provenances,
     so the pin admits each member, and a member's id admits that member alone. Binds
@@ -529,7 +542,7 @@ def pinned_provenance_scope(
 
     A composite identity's pin names no table, so a caller derives its components first
     (`composite_components`) and scopes each component's reads by its component identity.
-    Handed a composite, `provenance_pin` raises `code_index.composites.CompositeProvenanceRead`."""
+    Handed a composite, `provenance_pin` raises `dfo_data_tools.indexes.code_index.model.composites.CompositeProvenanceRead`."""
     return scoped_reads(provenance_pin(identity, code_index=code_index))
 
 
@@ -537,7 +550,7 @@ def composite_components(
     identity: Mapping[str, object], *, code_index: CodeIndex
 ) -> tuple[ComponentIdentity, ...] | None:
     """The component identities of a composite `identity`
-    (`code_index.composites.component_identities`), or `None` for a plain identity. Every
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`), or `None` for a plain identity. Every
     reader of an identity's provenance pin in this package asks this first.
 
     Raises `FacetNotAvailableError` for a composite that reads one side's destinations bound
@@ -561,7 +574,7 @@ def _off_side_refusal(
     exc: CompositeNotServable, *, code_index: CodeIndex
 ) -> FacetNotAvailableError | None:
     """The 422 `facet_not_available` for a composite whose component reads one side's
-    destinations (`code_index.types.ComponentRecipe.destinations`) and whose identity binds
+    destinations (`dfo_data_tools.indexes.code_index.model.types.ComponentRecipe.destinations`) and whose identity binds
     destinations off that side (`CompositeNotServable.key`, `refs`), the client's fault: the
     composite has no rows there. `None` for every other derivation refusal.
 
@@ -652,7 +665,7 @@ def definition_read_scope(
     (`pinned_provenance_scope`). A composite's reads over every request run unscoped, since no
     table publishes the composite, and a mint reads each component under its component
     identity's pins (`serve.build_version`). The one read over every request, the head fingerprint
-    (`materialise.dependencies.refreshed_dependencies`), consults the scope only to elect a
+    (`dfo_data_tools.materialise.run.dependencies.refreshed_dependencies`), consults the scope only to elect a
     `latest` request's year, and a composite has no `latest` window
     (`CompositeWindowUnsupported`), so it reads the same unscoped."""
     if composite_components(identity, code_index=code_index) is not None:
@@ -682,8 +695,8 @@ class BasisDeps(Protocol):
 def family_basis(deps: BasisDeps) -> str:
     """The inputs a definition's member family is resolved from, as one comparable text: the
     code index's content hash (`IndexStamp.content_hash`), which decides an index-sourced family
-    (`code_index.members.identity_family_query`); the bound graph release's id, which a member
-    walk keys its cached group on (`statvar_members.cache`). The bound origin catalogue's build
+    (`dfo_data_tools.indexes.code_index.views.members.identity_family_query`); the bound graph release's id, which a member
+    walk keys its cached group on (`dfo_data_tools.indexes.statvar_members.cache`). The bound origin catalogue's build
     id, which decides whether the walk reads the release's graph
     (`ReleaseOrigin.holds_family`); and `deps.materialiser_build`, the image that resolves it. `-`
     stands for a release or catalogue that is not bound. All four are fixed for a request's
@@ -701,7 +714,7 @@ def family_basis(deps: BasisDeps) -> str:
 
 
 def _identity_is_index_sourced(identity: Mapping[str, object], *, code_index: CodeIndex) -> bool:
-    """Return whether `resolve_definition_members` resolves a described arm from `code_index`.
+    """Return whether `resolve_definition_members` resolves a described arm from `dfo_data_tools.indexes.code_index`.
 
     The test is `index_decides` on the identity's query, the one `index_family` applies.
     Pinned arms resolve against the graph. `identity` is a plain identity or one component's
@@ -768,7 +781,7 @@ def _requested_window(
     window: Mapping[str, object], *, clock_year: int | None = None
 ) -> RequestedWindow:
     """The window a request reads for an identity's `requested_window`: a range with no end
-    year ends at `clock_year`, the current year when None (`materialise.window.election_window`),
+    year ends at `clock_year`, the current year when None (`dfo_data_tools.materialise.vocabulary.window.election_window`),
     the years a Search answer for the same identity elects and reads under. The identity keeps
     its open end."""
     kind = cast('Literal["all", "latest", "range"]', window.get("kind", "all"))
@@ -817,12 +830,12 @@ def _resolve_index_members(
     query: FamilyQuery, *, spec_id: str, code_index: CodeIndex
 ) -> ResolvedMembers | None:
     """Resolve a described identity's `query` from the in-memory code index, or return
-    `None` when the index does not decide its membership (`code_index.members.index_family`).
+    `None` when the index does not decide its membership (`dfo_data_tools.indexes.code_index.views.members.index_family`).
 
     The family is one role class of one dataset's rows, elected by
-    `code_index.members.elect_dataset`: the dataset the query names, else the one elected
+    `dfo_data_tools.indexes.code_index.views.members.elect_dataset`: the dataset the query names, else the one elected
     among the five-tuple's publishers, and its rows of the role class the shared election
-    reads for the query's role keys (`statvar_members.elect_role_class`). Return its
+    reads for the query's role keys (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`). Return its
     antichain-minimal rows as shapes. Each shape includes the elected dataset, every dataset
     the index records its row under, and the dcids of every family row. Raise
     `SpecNotExportable` when none match, `FacetNotAvailableError` when the query identifies a
@@ -900,7 +913,7 @@ def resolve_definition_members(
     `ResolvedMembers.family` every member before that reduction: the pinned dcid,
     every matching index row of the elected dataset, or every confirmed walked candidate.
 
-    `code_index` is the caller's resolved index, shared by enumeration and
+    `dfo_data_tools.indexes.code_index` is the caller's resolved index, shared by enumeration and
     frame rendering so both use the same declarations.
 
     `bounds` lets the graph walk settle a first page that truncates without a confirmed
@@ -922,13 +935,13 @@ def resolve_definition_members(
 
     A family with a row the index lists outside its code systems, as IDS families do,
     resolves in memory to the members the graph walk would elect, with no graph read
-    (`code_index.members.listed_group`).
+    (`dfo_data_tools.indexes.code_index.views.members.listed_group`).
 
     If the identity's slot keys have every constraint property of at least one
     index row of the five-tuple (`index_decides`), resolve the elected
     dataset's minimal rows in memory. `facets.provenance` names the dataset when it
     binds one distinct ref the index has rows of
-    (`code_index.members.named_dataset`). A pin on a provenance only listed rows record,
+    (`dfo_data_tools.indexes.code_index.views.members.named_dataset`). A pin on a provenance only listed rows record,
     as on IDS, scopes the reads alone (`pinned_provenance_scope`) and resolves the
     unpinned members. An identity whose keys cover a row and whose values match none
     refuses `SpecNotExportable` on this path. This bounded index path shares
@@ -961,7 +974,7 @@ def resolve_definition_members(
     values is set aside likewise (`MemberGroup.multi_valued_candidates`), and each shape names
     it (`StatVarShape.multi_valued_candidates`) only when it states the family, from a walk
     that read every candidate.
-    Both paths elect one role class (`statvar_members.elect_role_class`): the
+    Both paths elect one role class (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`): the
     members whose declared roles cover the role keys `entities` is bound under,
     least-constrained first, then those declaring the fewest roles, so a member
     lacking a role its sibling includes answers as the aggregate over that role.
@@ -975,7 +988,7 @@ def resolve_definition_members(
 
     An identity that binds a slot to an invariant of the dataset it names and one that
     leaves it unbound resolve the same members, since their canonical forms agree
-    (`code_index.members.canonical_identity`).
+    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`).
 
     A composite identity resolves each component identity as above
     (`composite_components`), with `role_keys` and `open_role_keys` applied to each, and
@@ -1220,7 +1233,7 @@ def rehydrate_definition(
     Pinned identities return one shape and request. Described identities
     return one pair per current member. `index_sourced` is shared across the
     requests and lets multi-member facet grouping accept shared provenance
-    and unit. Reuse the caller's `code_index`. `bounds` bounds the member walk as in
+    and unit. Reuse the caller's `dfo_data_tools.indexes.code_index`. `bounds` bounds the member walk as in
     `resolve_definition_members`.
     """
     shapes = resolve_definition_members(

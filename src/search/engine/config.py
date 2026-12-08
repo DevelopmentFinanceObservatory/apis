@@ -18,22 +18,27 @@ from urllib.parse import urlparse
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_platform.flags import lenient_bool
-from dfo_platform.schema_annotations import strip_schema_annotations
-from materialise.recipe_bodies import RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES
-from origin_catalogue.graph import (
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
     UN_BASE_URL,
     UN_BASE_URL_ENV,
 )
-from origin_catalogue.topic_walk import TOPIC_EXPAND_MAX_DEPTH, TOPIC_EXPAND_MAX_MEMBERS
+from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import (
+    TOPIC_EXPAND_MAX_DEPTH,
+    TOPIC_EXPAND_MAX_MEMBERS,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import DEFAULT_SUBJECT_CEILING
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.materialise.rates.recipe_bodies import (
+    RECIPE_CLASSES as _MATERIALISE_RECIPE_CLASSES,
+)
+from dfo_data_tools.platform.runtime.flags import lenient_bool
+from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 from search.engine.extraction_store import is_extraction_store_mode
 from search.observations import observation_settings
 from search.scope_window import scope_window_settings
-from statvar_members import DEFAULT_SUBJECT_CEILING
-from unit_words.currency_codes import ISO_4217_CODES
 
 # Accepted values for SEARCH boolean flags. Whitespace is significant.
 _SEARCH_BOOL_TRUTHY = frozenset({"1", "true", "yes"})
@@ -100,7 +105,7 @@ SEARCH_UNIT_REF_SOURCE: str = "graph:currency_units"
 SEARCH_UNIT_REF_PRICES_VOCABULARY: tuple[str, ...] = ("current",)
 
 # The conversion recipe members this deployment applies, the sorted keys of
-# materialise.recipe_bodies.RECIPE_BODIES. Published as capabilities' recipe_classes.
+# dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_BODIES. Published as capabilities' recipe_classes.
 SEARCH_RECIPE_CLASSES: tuple[str, ...] = _MATERIALISE_RECIPE_CLASSES
 
 # Cap on NoData.unit_alternatives. The binder's largest candidate set is three, either
@@ -258,7 +263,7 @@ class SearchSettings(BaseSettings):
     sdmx_max_rows: int = 200_000
     sdmx_max_bytes: int = 64 * 1024 * 1024
 
-    # Per-call width for chunked SDMX reads. Defaults to dc_sdmx's 8 and is bounded by the total.
+    # Per-call width for chunked SDMX reads. Defaults to dfo_data_tools.datacommons.sdmx's 8 and is bounded by the total.
     sdmx_chunk_concurrency: int = 8
 
     # Both SDMX clients share the process-wide GET semaphore from clients/sdmx.py.
@@ -349,7 +354,7 @@ class SearchSettings(BaseSettings):
 
     # Seconds past the soft deadline before resolve's hard cap ends the request with a 504
     # (JSON) or a terminal error event (SSE). The hard cap also bounds every graph and SDMX
-    # read the request makes (`dfo_platform.request_deadline`). Cancelling unfinished
+    # read the request makes (`dfo_data_tools.platform.runtime.request_deadline`). Cancelling unfinished
     # variables and assembling the partial answer take milliseconds, so the grace covers
     # that work only. The `ai` repository's data-mcp gives up on a resolve at 50 s.
     finalise_grace_s: float = 2

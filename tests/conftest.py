@@ -20,34 +20,42 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-import dfo_platform.heap as heap_module
-import graph_release.context as release_context_module
-import origin_catalogue.service as catalogue_service_module
-from graph_release.context import URI_ENV_VAR, bound_release, bound_served_release
-from graph_release.service import Release, get_release_service, reset_release_service
-from materialise import place_scope
-from origin_catalogue import Catalogue, bound_catalogue, unbind_catalogue
-from origin_catalogue import bind_catalogue as _bind
-from statvar_members import shared_enumerator
+import dfo_data_tools.indexes.binding.release as release_context_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
+import dfo_data_tools.platform.runtime.heap as heap_module
+from dfo_data_tools.indexes.binding.catalogue import bind_catalogue as _bind
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, unbind_catalogue
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_release, bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.release.serving.service import (
+    Release,
+    get_release_service,
+    reset_release_service,
+)
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
+from tests.data_tools.release.support import build_session_release
 from tests.file_shards import (  # noqa: F401  (hooks pytest collects here)
     pytest_addoption,
     pytest_collect_file,
     pytest_sessionstart,
 )
-from tests.graph_release.support import build_session_release
 from tests.llm_miss_guard import (  # noqa: F401  (hooks pytest collects here)
     pytest_runtest_makereport,
     pytest_runtest_setup,
 )
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 
 if TYPE_CHECKING:
-    from entity_resolution import SharedResolver
+    from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
     from search.engine.config import SearchSettings
 
 # Set defaults at import time because tests build surfaces during collection.
 # Every surface serves the release `pytest_configure` publishes here, through the process's
-# release service (`graph_release.service.get_release_service`). Set unconditionally, so no
+# release service (`dfo_data_tools.release.serving.service.get_release_service`). Set unconditionally, so no
 # test opens a release a developer's environment names.
 _SESSION_RELEASE_DIR = Path(tempfile.mkdtemp(prefix="session-graph-release-"))
 os.environ[URI_ENV_VAR] = (_SESSION_RELEASE_DIR / "releases").as_uri()
@@ -80,7 +88,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "opting out of `_doubles_read_no_exclusion`",
     )
     _session_services.enter_context(
-        catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service())
+        catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service())
     )
     build_session_release(os.environ[URI_ENV_VAR])
     global _session_release
@@ -333,7 +341,7 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
 @pytest.fixture(autouse=True)
 def _fresh_member_groups() -> Iterator[None]:
     """Start each test with no member group cached in the process's shared enumerator
-    (`statvar_members.shared_enumerator`), so no test reads a group another test's graph
+    (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), so no test reads a group another test's graph
     double resolved under the same stamp key."""
     shared_enumerator().clear()
     yield
@@ -342,24 +350,24 @@ def _fresh_member_groups() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _fresh_heap() -> Iterator[None]:
     """Start and end each test with no heap freeze held and no refreeze due
-    (`dfo_platform.heap`), so a freeze assertion does not depend on test order."""
+    (`dfo_data_tools.platform.runtime.heap`), so a freeze assertion does not depend on test order."""
     _release_heap()
     yield
     _release_heap()
 
 
 def _release_heap() -> None:
-    if heap_module._freezers:
+    if heap_module.freezers:
         gc.unfreeze()
-    heap_module._freezers = 0
-    heap_module._due = False
-    heap_module._last_freeze = 0.0
+    heap_module.freezers = 0
+    heap_module.due = False
+    heap_module.last_freeze = 0.0
 
 
 @pytest.fixture(autouse=True)
 def _fresh_default_scope_memo() -> Iterator[None]:
     """Start and end each test with no default place scope memoised and no availability read
-    in flight (`materialise.place_scope`), so no test reads a scope another test settled."""
+    in flight (`dfo_data_tools.materialise.reads.place_scope`), so no test reads a scope another test settled."""
     _settle_default_scopes()
     yield
     _settle_default_scopes()
@@ -367,10 +375,10 @@ def _fresh_default_scope_memo() -> Iterator[None]:
 
 def _settle_default_scopes() -> None:
     """Wait up to 10 s for every availability read in flight, those a read queued included, then
-    clear the memo. A flight leaves `place_scope._flights` before it resolves, so a finished
+    clear the memo. A flight leaves `place_scope.flights` before it resolves, so a finished
     flight still listed is a leak and fails the test."""
     deadline = time.monotonic() + 10
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         pending = [flight for flight in flights if not flight.done()]
         assert pending, f"finished flights left in place_scope._flights: {flights}"
         assert time.monotonic() < deadline, "availability reads in flight never ended"
@@ -391,7 +399,7 @@ def _bound_fake_catalogue() -> Iterator[None]:
 @pytest.fixture(scope="session")
 def _fixture_index_release() -> Release:
     """The session's served graph release (`pytest_configure`), whose code index is the
-    recorded index document (`tests.code_index.support.INDEX_FIXTURE`)."""
+    recorded index document (`tests.data_tools.indexes.code_index.support.INDEX_FIXTURE`)."""
     assert _session_release is not None
     return _session_release
 
@@ -402,11 +410,11 @@ def _bound_fixture_index_release(request: pytest.FixtureRequest) -> Iterator[Non
     request binds its served release, and bind none for a test that is. A surface's own
     request scope binds over it."""
     if request.node.get_closest_marker("unbound_release"):
-        token = release_context_module._BOUND.set(None)
+        token = release_context_module.BOUND.set(None)
         try:
             yield
         finally:
-            release_context_module._BOUND.reset(token)
+            release_context_module.BOUND.reset(token)
         return
     with bound_release(request.getfixturevalue("_fixture_index_release")):
         yield
@@ -433,7 +441,7 @@ def serve_catalogue() -> Iterator[Callable[[Catalogue], None]]:
 
         def install(catalogue: Catalogue) -> None:
             stack.enter_context(
-                catalogue_service_module._singleton.poisoned_for_test(
+                catalogue_service_module.singleton.poisoned_for_test(
                     fake_catalogue_service(catalogue)
                 )
             )
@@ -447,7 +455,7 @@ def published_catalogue_uri(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
 
     For code that builds its own catalogue service, such as a subprocess.
     """
-    from tests.origin_catalogue.support import publish_sample
+    from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
     uri = f"file://{tmp_path / 'origin-catalogue'}"
     publish_sample(uri)
@@ -507,7 +515,7 @@ def _shared_resolvekit_pack(
     Yield None when resolvekit is absent in a reduced install. Other import errors propagate.
     """
     try:
-        from entity_resolution import acquire_shared, release_shared
+        from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     except ModuleNotFoundError as exc:
         if exc.name != "resolvekit" and not (exc.name or "").startswith("resolvekit."):
             raise
@@ -776,13 +784,13 @@ def worked_example_response() -> dict:
 
 @pytest.fixture
 def fresh_composite_reads() -> Iterator[None]:
-    """Clear the caches of `code_index.types` that read the declared composites
+    """Clear the caches of `dfo_data_tools.indexes.code_index.model.types` that read the declared composites
     (`declared_composite_reads` and the component tables built from it) around a test that
     patches `DECLARED_COMPOSITES`, `COMPOSITES` or `BILATERAL_SOURCES`, so neither the test
     nor a later one reads a cache built from other declarations."""
-    from code_index import types as code_index_types
+    from dfo_data_tools.indexes.code_index.model import types as code_index_types
 
-    caches = (code_index_types.declared_composite_reads, code_index_types._component_tables)
+    caches = (code_index_types.declared_composite_reads, code_index_types.component_tables)
     for cache in caches:
         cache.cache_clear()
     yield

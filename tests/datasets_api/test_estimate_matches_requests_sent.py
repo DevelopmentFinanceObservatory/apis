@@ -14,22 +14,26 @@ import pytest
 
 from datasets_api.admission import sync_estimate
 from datasets_api.config import DatasetsBuildSettings
-from dc_sdmx import SdmxClient
-from materialise import (
-    MaterialisationRequest,
-    materialise_group,
-)
-from materialise.facets import CoverageAdmission, FacetBinding
-from materialise.generation import (
-    _MemberFetchPlan,
-    _order_group_by_dcid,
-    dispatch_lanes,
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, FacetBinding
+from dfo_data_tools.materialise.run.generation import (
+    MemberFetchPlan,
     stat_var_chunk_positions,
 )
-from materialise.window import RequestedWindow
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.run.group_generation import (
+    dispatch_lanes,
+    order_group_by_dcid,
+)
+from dfo_data_tools.materialise.run.pipeline import (
+    materialise_group,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise.conftest import FakeGraphReader
 
 from .test_serve_bounds import (
     _BASE_URL,
@@ -252,7 +256,7 @@ def test_five_covered_members_with_one_the_election_idles_are_not_estimated_shor
     requests = [_aggregate_ceiling_request(stat_var=sv, recipient=_RECIPIENT) for sv in stat_vars]
     coverage = _coverage_index([(sv, _RECIPIENT) for sv in stat_vars])
     plans = [
-        _MemberFetchPlan(
+        MemberFetchPlan(
             selections={},
             dispatch_ids=() if index == 2 else ("facet1",),
             admission=CoverageAdmission(),
@@ -264,7 +268,7 @@ def test_five_covered_members_with_one_the_election_idles_are_not_estimated_shor
     estimate = sync_estimate(
         requests, index=coverage, member_concurrency=_SETTINGS.mint_member_max_concurrency
     )
-    ordered = _order_group_by_dcid(
+    ordered = order_group_by_dcid(
         requests,
         plans,
         member_concurrency=_SETTINGS.mint_member_max_concurrency,

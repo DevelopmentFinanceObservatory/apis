@@ -4,7 +4,7 @@ The read plan (`read_plan.PairPlan` with `scope`) names the facet every place se
 `subject_observations` call reads it, or for UN System Data Commons variables one dated facet
 read through the origin graph client. The read fetches each place's latest point of the
 facet. Under `latest` the read serves one period, the newest across every variable
-(`materialise.window.latest_period`), at the places its plan serves (`PairPlan.served`) that
+(`dfo_data_tools.materialise.vocabulary.window.latest_period`), at the places its plan serves (`PairPlan.served`) that
 contain it, as a mint of the same scope does. A dateless read serves each place's latest point.
 Under a unit request the served points convert as a bulk role read's do (`bulk_conversion`).
 Coverage names the span the served points fall in (`retrieval.coverage`).
@@ -18,12 +18,13 @@ from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index
-from dc_graph import GraphCapExceededError
-from dc_sdmx import SdmxCapExceededError, SdmxObservation
-from materialise.place_scope import is_worldwide
-from materialise.window import latest_period
-from origin_catalogue.origins import UN_ID_PREFIX
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
+from dfo_data_tools.materialise.reads.place_scope import is_worldwide
+from dfo_data_tools.materialise.vocabulary.window import latest_period
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.config import settings
@@ -198,7 +199,7 @@ def _bulk_scope_series(
     serves only when it includes the chosen facet and the probe admitted that facet for its
     `StatVar` at its entity. `total_obs` sums those pairs' probe counts. Under `latest` a place
     whose point is not at the read's latest period across the served pairs
-    (`materialise.window.latest_period`) does not serve either. `conversion` converts the
+    (`dfo_data_tools.materialise.vocabulary.window.latest_period`) does not serve either. `conversion` converts the
     served points to its unit (`bulk_conversion.convert_pairs`); a `StatVar` it leaves out, and
     a place whose point it leaves out for a missing deflator or currency, is named in an
     `OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED` warning, or in an omission with that reason

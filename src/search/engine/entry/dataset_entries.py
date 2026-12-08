@@ -15,11 +15,13 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from entity_resolution import Admission, EntityResolver
-from materialise import GraphReader
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.asked import (
     carried_asked,
     restated_response_warnings,
@@ -56,7 +58,6 @@ from search.models import (
 )
 from search.scope.provider import elect_latest_window
 from search.scope.tables import ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 
 def spec_resubmit_input_for_identity(entry: ResubmitIdentityEntry) -> ResubmitIdentityPayload:

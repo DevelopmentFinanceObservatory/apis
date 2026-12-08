@@ -38,11 +38,11 @@ def _make_diagnostics() -> Diagnostics:
     )
 
 
-def _make_coverage(has_data: bool = True) -> CoverageBare:
+def make_coverage(has_data: bool = True) -> CoverageBare:
     return CoverageBare(has_data=has_data)
 
 
-def _make_entity(dcid: str, label: str) -> Entity:
+def make_entity(dcid: str, label: str) -> Entity:
     return Entity(
         ref=GraphRef(ref=dcid, label=label),
         entity_type=None,
@@ -63,7 +63,7 @@ def _make_five_tuple_refs() -> dict[str, GraphRef]:
     }
 
 
-def _standard_shape_draft() -> ShapeDraft:
+def standard_shape_draft() -> ShapeDraft:
     """A minimal three-slot (what/how/where) standard ShapeDraft, built
     directly rather than through any resolver. The fixtures below only need
     a shape shaped enough for build_shape_model/build_spec to ground."""
@@ -83,7 +83,7 @@ def _standard_shape_draft() -> ShapeDraft:
     )
 
 
-def _make_spec(
+def make_spec(
     sv_dcid: str,
     purpose_dcid: str,
     place_dcid: str,
@@ -96,7 +96,7 @@ def _make_spec(
 
     Pass `identity_entities` when its identity differs from `entities`.
     """
-    shape_draft = _standard_shape_draft()
+    shape_draft = standard_shape_draft()
     five_tuple_refs = _make_five_tuple_refs()
 
     # Build slots: scheme=ODAGrants (value), purpose=<purpose_dcid> (value),
@@ -158,8 +158,8 @@ def _make_spec(
         shape=shape_model,
         slots=slots,
         stat_vars=stat_vars,
-        entities=entities if entities is not None else [_make_entity("country/ETH", "Ethiopia")],
-        coverage=_make_coverage(),
+        entities=entities if entities is not None else [make_entity("country/ETH", "Ethiopia")],
+        coverage=make_coverage(),
         identity_entities=identity_entities,
     )
 
@@ -169,12 +169,12 @@ _PROMOTING_SV_DCID = "Test_Measured_Property_GDP"
 _PROMOTING_SV_NAME = "test measured property gdp"
 
 
-def _make_promoting_spec(purpose_dcid: str | None, place_dcid: str):
+def make_promoting_spec(purpose_dcid: str | None, place_dcid: str):
     """Leave `what` unbound so `_fallback_what` can promote to `_PROMOTING_SV_DCID`.
 
     `purpose_dcid=None` also leaves `how` unbound for candidate-merge tests.
     """
-    shape_draft = _standard_shape_draft()
+    shape_draft = standard_shape_draft()
     five_tuple_refs = _make_five_tuple_refs()
 
     purpose_draft = (
@@ -230,12 +230,12 @@ def _make_promoting_spec(purpose_dcid: str | None, place_dcid: str):
         shape=shape_model,
         slots=slots,
         stat_vars=stat_vars,
-        entities=[_make_entity("country/ETH", "Ethiopia")],
-        coverage=_make_coverage(),
+        entities=[make_entity("country/ETH", "Ethiopia")],
+        coverage=make_coverage(),
     )
 
 
-def _directional_entity(dcid: str, axis: str, label: str | None = None) -> Entity:
+def directional_entity(dcid: str, axis: str, label: str | None = None) -> Entity:
     return Entity(
         ref=GraphRef(ref=dcid, label=label or dcid),
         entity_type=None,

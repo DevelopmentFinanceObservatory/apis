@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from materialise.place_scope import scope_places
+from dfo_data_tools.materialise.reads.place_scope import scope_places
 from search.engine.retrieval.coverage import scope_members
 from search.models import EntityRoleKey, ResolvedEntity, ResolvedScope
 

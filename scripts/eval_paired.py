@@ -122,10 +122,11 @@ import httpx
 from dfo_evals.records import write_run
 from pydantic_evals.reporting import EvaluationReport
 
-from graph_release.context import bound_served_release
-from graph_release.service import ReleaseService, get_release_service
-from origin_catalogue import Catalogue, bound_catalogue
-from origin_catalogue.service import get_catalogue_service
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from search.eval.apis_auth import apis_auth
 from search.eval.cases import (
     CHECK_NAMES,
@@ -177,9 +178,9 @@ from search.eval.runner import (
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
     from search.engine.clients.sdmx import EngineSdmxClient
     from search.eval.graph import GraphClient
-    from series_coverage.shared import ServedCoverage
 
 type Side = Literal["head", "base"]
 type Round = Literal["head", "base_probe", "base", "confirm_head", "confirm_base"]

@@ -36,9 +36,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from code_index.shared import get_index, get_measure_index
-from code_index.tokens import Token, word_tokens
-from entity_resolution.pack import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.tokens import Token, word_tokens
+from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     longest_geo_name_tokens,
     names_a_geo_place,
     organisations_named,
@@ -155,7 +155,7 @@ class ExcludedSource:
     wording names it as the publisher of the numbers ("data from the World Bank") rather than
     by its bare name ("excluding the World Bank"), which may name the organisation as a party
     to the flow, and the parties the entity pack stores for an organisation (`parties`,
-    `entity_resolution.pack.organisations_named`, read on its English name, else its words
+    `dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`, read on its English name, else its words
     less a leading "the"): IDA and IBRD for the World Bank. `inside` says the query writes
     the item inside the stretch's phrase. An item it writes only elsewhere yields to a
     request for the same source (`source_scan.scan_sources`)."""
@@ -916,7 +916,7 @@ def _places_kept(read: ExclusionRead, fold: Callable[[str], str]) -> ExclusionRe
 def _place_tail(phrase: str, spans: Sequence[str]) -> int | None:
     """The offset in `phrase` where its place tail starts, else `None`. The tail runs to the
     phrase's end and has only function words (`FUNCTION_WORDS`) and names of countries and
-    regions (`entity_resolution.pack.names_a_geo_place`), at least one of them a place, and it
+    regions (`dfo_data_tools.indexes.entity_resolution.pack.pack.names_a_geo_place`), at least one of them a place, and it
     starts at a function word inside an item's span (`spans`, the items' words) that follows a
     word of that span naming no place and no function: "from France" in "excluding standard
     grants from France", read as "standard grants from France". Where the tail could start at

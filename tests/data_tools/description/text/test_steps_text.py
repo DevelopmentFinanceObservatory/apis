@@ -1,0 +1,1124 @@
+"""Tests for the step sentences and computed names, `dfo_data_tools.description.text.steps_text`."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+from dfo_descriptions import operations, schema_dir
+from pydantic import TypeAdapter
+
+from dfo_data_tools.description.records.facts import ComposedVariable
+from dfo_data_tools.description.records.steps import (
+    ComposedUnit,
+    EntityCoverage,
+    LeftOut,
+    SimpleUnit,
+    Step,
+    StepRef,
+    Summed,
+    VersionRef,
+)
+from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH
+from dfo_data_tools.description.text.citation import FIGURE_CHANGING_OPS, FIGURE_PRESERVING_OPS
+from dfo_data_tools.description.text.steps_text import (
+    composed_names,
+    describe_steps,
+    name_computed,
+    templated_operations,
+)
+from dfo_data_tools.description.words.vocabulary import (
+    COMPOSER_VERSION,
+    Vocabulary,
+    build_vocabulary,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, MeasureIndex
+
+_STEPS = TypeAdapter(list[Step])
+
+_ODA = VersionRef(
+    id="spec_4b1f0c2d9e8a7b6c5d4e3f2a1b0c9d8e",
+    content_version="cv_0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    label="Gross ODA disbursements",
+)
+_GNI = VersionRef(
+    id="spec_7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d",
+    content_version="cv_1a2b3c4d5e6f708192a3b4c5d6e7f809",
+    label="Gross national income",
+)
+_PER_USD = ComposedUnit(
+    numerator=SimpleUnit(ref="USDollar", label="US dollars"),
+    denominator=SimpleUnit(ref="USDollar", label="US dollars"),
+)
+
+_INDEX = CodeIndex(
+    stamp=IndexStamp(
+        graph_endpoint="https://graph.test",
+        code_counts={},
+        statvar_shape_counts={},
+        content_hash="index-hash",
+    ),
+    declarations=[],
+    codes=[],
+    statvars=(),
+)
+
+
+def _vocabulary(labels: Mapping[str, str] | None = None) -> Vocabulary:
+    return build_vocabulary(
+        index=_INDEX,
+        measure_index=MeasureIndex(axes=(), values=(), partition_labels=()),
+        labels=labels or {},
+        sources={},
+        graph_generation=None,
+        catalogue_build=None,
+    )
+
+
+def _retrieve(step_id: str, version: VersionRef) -> Step:
+    return Step(id=step_id, op="retrieve", input=version, options={})
+
+
+def _quotient(op: str = "quotient", params: dict[str, Any] | None = None) -> Step:
+    return Step(
+        id="s3",
+        op=op,
+        inputs={"numerator": "s1", "denominator": "s2"},
+        policy="quotient_of_intersect_periods",
+        params={"numerator_by": ["recipient"]} if params is None else params,
+        kept={"entities": 38, "periods": 15, "entities_with_fewer_periods": 6},
+        left_out=[
+            LeftOut(reason="unmatched_key", count=9, of="entities"),
+            LeftOut(reason="period_unmatched", count=5, of="entities"),
+            LeftOut(reason="zero_denominator", count=2, of="entities"),
+        ],
+        unit=_PER_USD,
+    )
+
+
+def _ratio(op: str, inputs: dict[str, Any] | None = None) -> Step:
+    return Step(
+        id="s3",
+        op=op,
+        inputs={"numerator": "s1", "denominator": "s2"} if inputs is None else inputs,
+    )
+
+
+def _chain(op: str = "quotient") -> list[Step]:
+    return [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _quotient(op)]
+
+
+def _texts(steps: list[Step], **context: Any) -> list[str]:
+    served = describe_steps(steps, _vocabulary(), **context).served
+    assert served is not None
+    return [str(step["text"]) for step in served]
+
+
+# The quotient chain
+
+
+def test_quotient_chain_reads_one_sentence_per_step_with_counts_from_the_record() -> None:
+    """38 of 54 is the 38 kept plus the 16 entities left out; the parties are the recipients
+    the numerator groups by, and the periods the version's grain."""
+    assert _texts(_chain(), grain="year") == [
+        "Retrieved gross ODA disbursements.",
+        "Retrieved gross national income.",
+        "Divided gross ODA disbursements by gross national income for each year both report: "
+        "38 of 54 recipients kept, 6 of them with fewer than 15 years; 16 left out, 9 with no "
+        "gross national income figure, 5 sharing no year with it and 2 with zero gross "
+        "national income.",
+    ]
+
+
+def test_a_share_within_its_own_total_reads_each_party_against_the_total() -> None:
+    steps = [
+        _retrieve("s1", _ODA),
+        Step(id="s2", op="aggregate", input="s1"),
+        Step(
+            id="s3",
+            op="share",
+            inputs={"numerator": "s1", "denominator": "s2"},
+            params={"numerator_by": ["recipient"]},
+        ),
+    ]
+
+    assert _texts(steps, grain="year")[-1] == (
+        "Took each recipient's share of the total of gross ODA disbursements for each year."
+    )
+
+
+@pytest.mark.parametrize(
+    ("context", "params", "parties", "periods"),
+    [
+        pytest.param({"grain": "year"}, None, "recipients", "years", id="aid-generic"),
+        pytest.param(
+            {"grain": "year", "family": "debt_stock"}, None, "debtors", "years", id="debt-family"
+        ),
+        pytest.param({}, None, "recipients", "periods", id="no-grain-reads-periods"),
+        pytest.param({"grain": "year"}, {}, "entities", "years", id="no-role-reads-entities"),
+    ],
+)
+def test_parties_and_periods_take_their_nouns_from_data(
+    context: dict[str, Any], params: dict[str, Any] | None, parties: str, periods: str
+) -> None:
+    steps = [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _quotient(params=params)]
+
+    text = _texts(steps, **context)[-1]
+
+    assert f"38 of 54 {parties} kept" in text
+    assert f"fewer than 15 {periods}" in text
+
+
+def test_a_step_record_is_served_whole_with_its_sentence() -> None:
+    described = describe_steps(_chain(), _vocabulary())
+
+    assert described.gaps == []
+    assert described.served is not None
+    quotient = described.served[-1]
+    assert {key: value for key, value in quotient.items() if key != "text"} == json.loads(
+        _quotient().model_dump_json()
+    )
+
+
+def test_growth_counts_what_it_kept_of_all_it_was_given() -> None:
+    growth = Step(
+        id="s2",
+        op="growth",
+        input="s1",
+        policy="growth_endpoint_years",
+        params={"start": "2015", "end": "2024"},
+        kept={"entities": 20},
+        left_out=[LeftOut(reason="endpoint_missing", count=25, of="entities")],
+    )
+
+    assert _texts([_retrieve("s1", _ODA), growth], grain="year")[-1] == (
+        "Took the change in gross ODA disbursements from 2015 to 2024: 20 of 45 entities "
+        "kept; 25 left out with no value in 2015 or 2024."
+    )
+
+
+@pytest.mark.parametrize(
+    ("derivation", "text"),
+    [
+        pytest.param(
+            "percent_change",
+            "Took the percent change in gross ODA disbursements from 2015 to 2024.",
+            id="percent-change",
+        ),
+        pytest.param(
+            "difference",
+            "Took the difference in gross ODA disbursements from 2015 to 2024.",
+            id="difference",
+        ),
+    ],
+)
+def test_a_stat_cards_change_names_its_derivation_and_basis(derivation: str, text: str) -> None:
+    select = Step(id="select", op="select", input=_ODA, policy="card_selection")
+    change = Step(
+        id="change",
+        op="change",
+        input="select",
+        policy="change_between_basis_periods",
+        params={"derivation": derivation, "basis": ["2015", "2024"]},
+    )
+
+    assert _texts([select, change])[-1] == text
+
+
+def test_rank_counts_shortfall_from_entity_coverage() -> None:
+    rank = Step(
+        id="s2",
+        op="rank",
+        input="s1",
+        policy="rank_what_is_present",
+        params={"limit": 2, "order": "descending"},
+        kept={"entities": 2},
+        entity_coverage=[
+            EntityCoverage(entity=StepRef(ref="country/NGA"), periods=15, of=15),
+            EntityCoverage(entity=StepRef(ref="country/ETH"), periods=14, of=15),
+        ],
+    )
+
+    text = _texts([_retrieve("s1", _ODA), rank], grain="year")[-1]
+
+    assert text == (
+        "Ranked entities by gross ODA disbursements, keeping the top 2: 2 entities kept, "
+        "1 of them with fewer than 15 years."
+    )
+
+
+@pytest.mark.parametrize(
+    ("op", "params", "family", "text"),
+    [
+        pytest.param(
+            "share",
+            {"numerator_by": ["financingRecipient"]},
+            None,
+            "Took each recipient's share of the total of gross ODA disbursements for each year: "
+            "2 recipients kept; left out 1 provider that totals other providers.",
+            id="share",
+        ),
+        pytest.param(
+            "aggregate",
+            {"group_by": ["financingRecipient"]},
+            None,
+            "Aggregated gross ODA disbursements, skipping absent values: 2 recipients kept; "
+            "left out 1 provider that totals other providers.",
+            id="aggregate",
+        ),
+        pytest.param(
+            "aggregate",
+            {"group_by": ["financingRecipient"]},
+            "debt_stock",
+            "Aggregated gross ODA disbursements, skipping absent values: 2 debtors kept; "
+            "left out 1 creditor that totals other creditors.",
+            id="aggregate-debt-family",
+        ),
+    ],
+)
+def test_a_pooled_party_total_is_worded_by_its_role_outside_the_kept_count(
+    op: str, params: dict[str, Any], family: str | None, text: str
+) -> None:
+    """A party total of the pooled role is named by that role's noun and never joins the
+    kept parties' "of N"."""
+    inputs: dict[str, Any] = (
+        {"inputs": {"numerator": "s1", "denominator": "s1"}} if op == "share" else {"input": "s1"}
+    )
+    step = Step(
+        id="s2",
+        op=op,
+        **inputs,
+        params=params,
+        kept={"entities": 2},
+        left_out=[
+            LeftOut(reason="party_total", count=1, of="pooled_entities", role="financingProvider")
+        ],
+    )
+
+    assert _texts([_retrieve("s1", _ODA), step], grain="year", family=family)[-1] == text
+
+
+def test_a_pooled_count_of_a_role_with_no_noun_reads_parties_with_a_gap() -> None:
+    step = Step(
+        id="s2",
+        op="aggregate",
+        input="s1",
+        params={"group_by": ["financingRecipient"]},
+        kept={"entities": 2},
+        left_out=[LeftOut(reason="party_total", count=3, of="pooled_entities", role="sector")],
+    )
+
+    described = describe_steps([_retrieve("s1", _ODA), step], _vocabulary(), grain="year")
+
+    assert described.served is not None
+    assert str(described.served[-1]["text"]).endswith(
+        "2 recipients kept; left out 3 parties that total other parties."
+    )
+    assert described.gaps == ["steps.s2.left_out.0.role"]
+
+
+# Labels
+
+
+@pytest.mark.parametrize(
+    ("labels", "stored", "evidence", "label", "at_mint", "gap"),
+    [
+        pytest.param(
+            {"country/NGA": "Nigeria"}, "Old name", {}, "Nigeria", False, False, id="today"
+        ),
+        pytest.param({}, "Old name", {}, "Old name", True, False, id="stored-keeps-at-mint"),
+        pytest.param(
+            {},
+            "Old name",
+            {"country/NGA": "Kept name"},
+            "Old name",
+            True,
+            False,
+            id="stored-before-evidence",
+        ),
+        pytest.param(
+            {},
+            None,
+            {"country/NGA": "Kept name"},
+            "Kept name",
+            True,
+            False,
+            id="evidence-marks-at-mint",
+        ),
+        pytest.param({}, None, {}, None, False, True, id="none-is-a-gap"),
+    ],
+)
+def test_a_ref_takes_todays_label_then_the_stored_one_then_the_kept_one_else_a_gap(
+    labels: dict[str, str],
+    stored: str | None,
+    evidence: dict[str, str],
+    label: str | None,
+    at_mint: bool,
+    gap: bool,
+) -> None:
+    entity = (
+        StepRef(ref="country/NGA", label=stored, at_mint=True)
+        if stored
+        else StepRef(ref="country/NGA")
+    )
+    rank = Step(
+        id="s2",
+        op="rank",
+        input="s1",
+        entity_coverage=[EntityCoverage(entity=entity, periods=15, of=15)],
+    )
+
+    described = describe_steps(
+        [_retrieve("s1", _ODA), rank], _vocabulary(labels), evidence=evidence
+    )
+
+    assert described.served is not None
+    step: dict[str, Any] = described.served[-1]
+    served = step["entity_coverage"][0]["entity"]
+    assert served.get("label") == label
+    assert served.get("at_mint", False) is at_mint
+    assert ("steps.s2.entity_coverage.0.entity.label" in described.gaps) is gap
+
+
+def test_a_summed_variable_s_sentence_names_it_by_the_label_its_record_kept() -> None:
+    """A sum step's sentence names a variable with no label today and none stored by the
+    label its record kept at mint, as the served reference beside it does."""
+    summed = Step(
+        id="s1",
+        op="sum_variables",
+        policy="sum_family_members",
+        summed=Summed(count=2, variables=[StepRef(ref="dc/aid"), StepRef(ref="dc/grants")]),
+    )
+
+    described = describe_steps(
+        [summed], _vocabulary({"dc/aid": "Aid"}), evidence={"dc/grants": "Grants"}
+    )
+
+    assert described.served is not None
+    assert described.served[0]["text"] == "Summed 2 variables: Aid and Grants."
+    assert described.served[0]["summed"]["variables"] == [
+        {"ref": "dc/aid", "label": "Aid"},
+        {"ref": "dc/grants", "label": "Grants", "at_mint": True},
+    ]
+    assert described.gaps == []
+
+
+def test_an_input_with_no_label_is_named_by_its_id_with_a_gap() -> None:
+    bare = VersionRef(id=_ODA.id, content_version=_ODA.content_version)
+
+    described = describe_steps([_retrieve("s1", bare)], _vocabulary())
+
+    assert described.served is not None
+    assert described.served[0]["text"] == f"Retrieved {_ODA.id}."
+    assert described.gaps == ["steps.s1.input.label"]
+
+
+# What cannot be worded
+
+
+def test_unknown_operation_reads_neutrally_with_a_gap_and_no_name() -> None:
+    described = describe_steps(_chain("quotient_v2"), _vocabulary())
+
+    assert described.served is not None
+    assert described.served[-1]["text"] == (
+        "Applied quotient_v2, an operation this release does not describe."
+    )
+    assert described.gaps == ["steps.s3.op"]
+    assert name_computed(_chain("quotient_v2"), _vocabulary()) is None
+
+
+def test_unknown_reason_is_worded_by_its_name_with_a_gap() -> None:
+    growth = Step(
+        id="s2",
+        op="growth",
+        input="s1",
+        kept={"entities": 3},
+        left_out=[LeftOut(reason="cosmic_rays", count=1, of="entities")],
+    )
+
+    described = describe_steps([_retrieve("s1", _ODA), growth], _vocabulary())
+
+    assert described.served is not None
+    assert str(described.served[-1]["text"]).endswith("1 left out for cosmic_rays.")
+    assert described.gaps == ["steps.s2.left_out.0.reason"]
+
+
+@pytest.mark.parametrize(
+    ("params", "text", "gaps"),
+    [
+        pytest.param(
+            {"title": "Aggregate totals", "description": "Activities are summed."},
+            "Activities are summed.",
+            [],
+            id="description-as-recorded",
+        ),
+        pytest.param(
+            {"title": "Aggregate totals"},
+            "Aggregate totals.",
+            ["steps.p1.params.description"],
+            id="title-with-a-gap",
+        ),
+        pytest.param(
+            {"description": "A" * 30_000},
+            "A" * (LONG_TEXT_MAX_LENGTH - 1) + "…",
+            [],
+            id="overlong-description-clipped",
+        ),
+    ],
+)
+def test_a_source_pipeline_step_reads_as_its_recorded_description(
+    params: dict[str, Any], text: str, gaps: list[str]
+) -> None:
+    step = Step(id="p1", op="source_step", params={"source": "provenance/X", **params})
+
+    described = describe_steps([step], _vocabulary())
+
+    assert described.served is not None
+    assert (described.served[0]["text"], described.gaps) == (text, gaps)
+
+
+@pytest.mark.parametrize(
+    ("periods", "grain", "text"),
+    [
+        pytest.param(
+            ["2026", "2030"],
+            "year",
+            "Took the same source's estimated values for 2026 to 2030, after its reported "
+            "series ends.",
+            id="first-and-last-period",
+        ),
+        pytest.param(
+            ["2030", "2030"],
+            "year",
+            "Took the same source's estimated values for 2030, after its reported series ends.",
+            id="one-period",
+        ),
+        pytest.param(
+            None,
+            "year",
+            "Took the same source's estimated values for the later years, after its reported "
+            "series ends.",
+            id="no-periods-recorded",
+        ),
+    ],
+)
+def test_a_continued_series_reads_as_the_same_sources_estimates(
+    periods: list[str] | None, grain: str, text: str
+) -> None:
+    params: dict[str, Any] = {"method": "Estimated"}
+    if periods is not None:
+        params["periods"] = periods
+    step = Step(
+        id="m2", op="continue_series", policy="continue_with_source_estimates", params=params
+    )
+
+    described = describe_steps([step], _vocabulary(), grain=grain)
+
+    assert described.served is not None
+    assert (described.served[0]["text"], described.gaps) == (text, [])
+
+
+def test_no_steps_is_null_with_a_gap() -> None:
+    described = describe_steps(None, _vocabulary())
+
+    assert (described.served, described.gaps) == (None, ["steps"])
+
+
+# Computed names
+
+
+@pytest.mark.parametrize(
+    ("steps", "name"),
+    [
+        pytest.param(_chain(), "gross ODA disbursements per gross national income", id="quotient"),
+        pytest.param(
+            [_retrieve("s1", _ODA), Step(id="s2", op="growth", input="s1")],
+            "change in gross ODA disbursements",
+            id="growth",
+        ),
+        pytest.param(
+            [_retrieve("s1", _ODA), _ratio("share", {"numerator": "s1", "denominator": "s1"})],
+            "share of gross ODA disbursements",
+            id="share-within-its-own-step",
+        ),
+        pytest.param(
+            [_ratio("share", {"numerator": _ODA, "denominator": _ODA})],
+            "share of gross ODA disbursements",
+            id="share-within-its-own-version",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                Step(id="s2", op="aggregate", input="s1"),
+                _ratio("share", {"numerator": "s1", "denominator": "s2"}),
+            ],
+            "share of gross ODA disbursements",
+            id="share-of-its-aggregate",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _GNI),
+                Step(id="s4", op="aggregate", input="s2"),
+                _ratio("share", {"numerator": "s1", "denominator": "s4"}),
+            ],
+            "gross ODA disbursements as a share of gross national income",
+            id="share-of-another-variables-aggregate",
+        ),
+        pytest.param(
+            [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _ratio("share")],
+            "gross ODA disbursements as a share of gross national income",
+            id="share-of-one-variable-in-another",
+        ),
+        pytest.param(
+            [_retrieve("s1", _ODA), _ratio("quotient", {"numerator": "s1", "denominator": "s1"})],
+            "gross ODA disbursements per gross ODA disbursements",
+            id="quotient-of-one-variable-keeps-per",
+        ),
+        pytest.param(
+            [_retrieve("s1", VersionRef(id=_ODA.id, content_version=_ODA.content_version))],
+            None,
+            id="unlabelled-input",
+        ),
+        pytest.param([Step(id="m1", op="choose_source")], None, id="mint-choice"),
+        pytest.param([], None, id="no-steps"),
+    ],
+)
+def test_name_computed_derives_the_name_from_the_steps(steps: list[Step], name: str | None) -> None:
+    assert name_computed(steps, _vocabulary()) == name
+
+
+# The comparison
+
+_GBR = {"donor": "dcid:country/GBR"}
+_FRA = {"donor": "dcid:country/FRA"}
+_KEN = "dcid:country/KEN"
+_BILATERAL = "spec_9c8b7a6f5e4d3c2b1a0f9e8d7c6b5a49"
+_COMPARED = {
+    "country/GBR": "United Kingdom",
+    "country/FRA": "France",
+    "country/KEN": "Kenya",
+    "country/ETH": "Ethiopia",
+    _BILATERAL: "Bilateral ODA, gross disbursements",
+}
+
+
+_ODA_FROM_GBR = VersionRef(
+    id="spec_" + "b" * 32,
+    content_version="cv_" + "b" * 32,
+    label="Gross ODA disbursements from United Kingdom",
+)
+_ODA_FROM_FRA = VersionRef(
+    id="spec_" + "f" * 32,
+    content_version="cv_" + "f" * 32,
+    label="Gross ODA disbursements from France",
+)
+
+
+def _retrieval(step_id: str, content_version: str) -> Step:
+    """A retrieval of the bilateral ODA variable, labelled by today's vocabulary alone."""
+    return _retrieve(step_id, VersionRef(id=_BILATERAL, content_version=content_version))
+
+
+def _compare(left: dict[str, str] | None = None, right: dict[str, str] | None = None) -> Step:
+    """A comparison whose sides hold the entities `left` and `right`."""
+    return Step(
+        id="s3",
+        op="compare",
+        inputs={"left": "s1", "right": "s2"},
+        sides={"left": left or {}, "right": right or {}},
+        policy="compare_intersect_periods",
+    )
+
+
+@pytest.mark.parametrize(
+    ("steps", "text", "name"),
+    [
+        pytest.param(
+            [_retrieve("s1", _ODA), _retrieve("s2", _GNI), _compare()],
+            "Calculated gross national income minus gross ODA disbursements for each year both "
+            "report.",
+            "gross national income minus gross ODA disbursements",
+            id="two-variables",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _GNI),
+                _compare(_GBR).model_copy(update={"params": {"left_entity": _GBR}}),
+            ],
+            "Calculated gross national income minus gross ODA disbursements (United Kingdom) "
+            "for each year both report.",
+            "gross national income minus gross ODA disbursements (United Kingdom)",
+            id="two-variables-one-side-narrowed",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA_FROM_GBR),
+                _retrieve("s2", _ODA_FROM_FRA),
+                _compare(_GBR, _FRA),
+            ],
+            "Calculated gross ODA disbursements from France minus gross ODA disbursements from "
+            "United Kingdom for each year both report.",
+            "gross ODA disbursements from France minus gross ODA disbursements from United Kingdom",
+            id="separate-retrievals-for-two-donors",
+        ),
+        pytest.param(
+            [
+                _retrieval("s1", "cv_0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"),
+                _retrieval("s2", "cv_1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b"),
+                _compare(_GBR, _FRA),
+            ],
+            "Calculated bilateral ODA, gross disbursements, France minus United Kingdom for "
+            "each year both report.",
+            "bilateral ODA, gross disbursements, France minus United Kingdom",
+            id="one-variable-retrieved-twice-for-two-donors",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _ODA),
+                _compare({**_GBR, "recipient": _KEN}, {**_FRA, "recipient": _KEN}),
+            ],
+            "Calculated gross ODA disbursements, France minus United Kingdom for each year "
+            "both report.",
+            "gross ODA disbursements, France minus United Kingdom",
+            id="one-variable-two-donors-to-one-recipient",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _ODA),
+                _compare({**_GBR, "recipient": _KEN}, {**_GBR, "recipient": "dcid:country/ETH"}),
+            ],
+            "Calculated gross ODA disbursements, Ethiopia minus Kenya for each year both report.",
+            "gross ODA disbursements, Ethiopia minus Kenya",
+            id="one-variable-one-donor-to-two-recipients",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA_FROM_FRA),
+                _retrieve(
+                    "s2",
+                    _ODA_FROM_FRA.model_copy(
+                        update={"id": "spec_" + "e" * 32, "content_version": "cv_" + "e" * 32}
+                    ),
+                ),
+                _compare(_FRA, _FRA),
+            ],
+            "Calculated the difference between two series of gross ODA disbursements from "
+            "France for each year both report.",
+            "difference in gross ODA disbursements from France",
+            id="two-versions-with-one-title",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _ODA),
+                _compare(_FRA, _FRA),
+            ],
+            "Calculated the difference between two series of gross ODA disbursements for each "
+            "year both report.",
+            "difference in gross ODA disbursements",
+            id="one-variable-same-donor",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _ODA),
+                _compare({**_GBR, "recipient": _KEN}, {**_FRA, "recipient": "dcid:country/ETH"}),
+            ],
+            "Calculated the difference between two series of gross ODA disbursements for each "
+            "year both report.",
+            "difference in gross ODA disbursements",
+            id="one-variable-two-roles-differ",
+        ),
+        pytest.param(
+            [_retrieve("s1", _ODA), _retrieve("s2", _ODA), _compare()],
+            "Calculated the difference between two series of gross ODA disbursements for each "
+            "year both report.",
+            "difference in gross ODA disbursements",
+            id="one-variable-no-side-narrowed",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _ODA),
+                _compare().model_copy(
+                    update={"params": {"left_entity": _GBR, "right_entity": _FRA}}
+                ),
+            ],
+            "Calculated the difference between two series of gross ODA disbursements for each "
+            "year both report.",
+            "difference in gross ODA disbursements",
+            id="one-variable-bindings-without-sides-name-no-entity",
+        ),
+        pytest.param(
+            [
+                _retrieve("s1", _ODA),
+                _retrieve("s2", _ODA),
+                _compare(_GBR, {"donor": "dcid:country/XYZ"}),
+            ],
+            "Calculated the difference between two series of gross ODA disbursements for each "
+            "year both report.",
+            "difference in gross ODA disbursements",
+            id="one-variable-unlabelled-entity",
+        ),
+    ],
+)
+def test_a_comparison_reads_in_the_order_it_subtracts(
+    steps: list[Step], text: str, name: str | None
+) -> None:
+    """Compare writes right minus left. With one variable on both sides, only the one role
+    whose entity differs between the sides tells them apart."""
+    vocabulary = _vocabulary(_COMPARED)
+    served = describe_steps(steps, vocabulary, grain="year").served
+
+    assert served is not None
+    assert (served[-1]["text"], name_computed(steps, vocabulary)) == (text, name)
+
+
+def _narrowed(op: str, numerator: dict[str, str], denominator: dict[str, str]) -> list[Step]:
+    """A share or quotient of one retrieved version against itself, each side narrowed by
+    its own `<role>_entity` binding."""
+    return _bound(op, ("numerator", _ODA, numerator), ("denominator", _ODA, denominator))
+
+
+def _bound(
+    op: str,
+    first: tuple[str, VersionRef, dict[str, str]],
+    second: tuple[str, VersionRef, dict[str, str]],
+) -> list[Step]:
+    """Each side's version retrieved, then a two-sided step over them that narrows each side
+    by its own `<role>_entity` binding. One version on both sides is retrieved once."""
+    retrieved = {first[1].id: "s1"} | ({} if second[1] == first[1] else {second[1].id: "s2"})
+    params = {f"{role}_entity": binding for role, _, binding in (first, second) if binding}
+    step = Step(
+        id="s3",
+        op=op,
+        inputs={role: retrieved[version.id] for role, version, _ in (first, second)},
+        params=params,
+    )
+    versions = {version.id: version for _, version, _ in (first, second)}
+    return [*(_retrieve(i, versions[v]) for v, i in retrieved.items()), step]
+
+
+def _labelled(digit: str, label: str) -> VersionRef:
+    """A version labelled `label` by the step that stores it alone."""
+    return VersionRef(id="spec_" + digit * 32, content_version="cv_" + digit * 32, label=label)
+
+
+_GTM = {"place": "dcid:country/GTM"}
+_DEBT_OF_GTM = _labelled("1", "Outstanding external debt of Guatemala")
+_GDP_OF_GTM = _labelled("2", "GDP in Guatemala")
+_ODA_GBR_TO_GHA = _labelled(
+    "3", "Net disbursements from United Kingdom to Ghana for official development assistance"
+)
+_ODA_TO_GHA = _labelled("4", "Net disbursements to Ghana for official development assistance")
+_ODA_FROM_FRANCE = _labelled("5", "Gross disbursements from France for ODA")
+_IMPUTED_FROM_FRANCE = _labelled("6", "Imputed multilateral ODA from France")
+_GRANT_EQUIVALENTS = _labelled("7", "Grant equivalents for official development assistance")
+_POPULATION = _labelled("8", "Total population")
+_ODA_TO_ETH = _labelled("9", "Gross disbursements to Ethiopia for official development assistance")
+_PARTY_LABELS = {
+    "country/GTM": "Guatemala",
+    "country/NGA": "Nigeria",
+    "Earth": "World",
+    "DACCountriesTotal": "DAC countries",
+    "DACNonDACCountries": "non-DAC countries (DAC)",
+    "country/DEU": "Germany",
+    "DACOfficialDonors": "official donors (DAC)",
+}
+
+
+@pytest.mark.parametrize(
+    ("steps", "text", "name"),
+    [
+        pytest.param(
+            _narrowed("share", _GBR, {}),
+            "Took gross ODA disbursements (United Kingdom) as a share of gross ODA "
+            "disbursements for each period both report.",
+            "gross ODA disbursements (United Kingdom) as a share of gross ODA disbursements",
+            id="share-numerator-narrowed",
+        ),
+        pytest.param(
+            _narrowed("share", _GBR, _FRA),
+            "Took gross ODA disbursements (United Kingdom) as a share of gross ODA "
+            "disbursements (France) for each period both report.",
+            "gross ODA disbursements (United Kingdom) as a share of gross ODA disbursements "
+            "(France)",
+            id="share-sides-narrowed-apart",
+        ),
+        pytest.param(
+            _narrowed("share", {**_GBR, "recipient": _KEN}, {"recipient": _KEN}),
+            "Took gross ODA disbursements (United Kingdom, Kenya) as a share of gross ODA "
+            "disbursements (Kenya) for each period both report.",
+            "gross ODA disbursements (United Kingdom, Kenya) as a share of gross ODA "
+            "disbursements (Kenya)",
+            id="share-two-columns-narrowed",
+        ),
+        pytest.param(
+            _narrowed("share", _GBR, _GBR),
+            "Took each entity's share of the total of gross ODA disbursements (United Kingdom) "
+            "for each period.",
+            "share of gross ODA disbursements (United Kingdom)",
+            id="share-sides-narrowed-alike-are-one-series",
+        ),
+        pytest.param(
+            _narrowed("quotient", _GBR, _FRA),
+            "Divided gross ODA disbursements (United Kingdom) by gross ODA disbursements "
+            "(France) for each period both report.",
+            "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+            id="quotient-sides-narrowed-apart",
+        ),
+        pytest.param(
+            _narrowed("share", {"donor": "dcid:country/XYZ"}, {}),
+            "Took gross ODA disbursements as a share of gross ODA disbursements for each "
+            "period both report.",
+            "gross ODA disbursements as a share of gross ODA disbursements",
+            id="share-unlabelled-narrowing-names-no-entity",
+        ),
+        pytest.param(
+            _bound(
+                "share",
+                ("numerator", _POPULATION, {"place": "dcid:country/NGA"}),
+                ("denominator", _POPULATION, {"place": "dcid:Earth"}),
+            ),
+            "Took total population (Nigeria) as a share of total population (World) for each "
+            "period both report.",
+            "total population (Nigeria) as a share of total population (World)",
+            id="share-of-one-variable-names-each-place",
+        ),
+        pytest.param(
+            _bound(
+                "quotient", ("numerator", _DEBT_OF_GTM, _GTM), ("denominator", _GDP_OF_GTM, _GTM)
+            ),
+            "Divided outstanding external debt of Guatemala by GDP in Guatemala for each "
+            "period both report.",
+            "outstanding external debt of Guatemala per GDP in Guatemala",
+            id="quotient-sides-that-read-apart-name-no-place",
+        ),
+        pytest.param(
+            _bound("share", ("numerator", _ODA_GBR_TO_GHA, _GBR), ("denominator", _ODA_TO_GHA, {})),
+            "Took net disbursements from United Kingdom to Ghana for official development "
+            "assistance as a share of net disbursements to Ghana for official development "
+            "assistance for each period both report.",
+            "net disbursements from United Kingdom to Ghana for official development assistance "
+            "as a share of net disbursements to Ghana for official development assistance",
+            id="share-donor-on-one-side-that-reads-apart",
+        ),
+        pytest.param(
+            _bound("sum", ("left", _ODA_FROM_FRANCE, _FRA), ("right", _IMPUTED_FROM_FRANCE, _FRA)),
+            "Added gross disbursements from France for ODA and imputed multilateral ODA from "
+            "France for each period both report.",
+            "gross disbursements from France for ODA plus imputed multilateral ODA from France",
+            id="sum-of-two-flows-from-one-donor",
+        ),
+        pytest.param(
+            _bound(
+                "sum",
+                ("left", _GRANT_EQUIVALENTS, {"donor": "dcid:DACCountriesTotal"}),
+                ("right", _GRANT_EQUIVALENTS, {"donor": "dcid:DACNonDACCountries"}),
+            ),
+            "Added grant equivalents for official development assistance (DAC countries) and "
+            "grant equivalents for official development assistance (non-DAC countries [DAC]) for "
+            "each period both report.",
+            "grant equivalents for official development assistance (DAC countries) plus grant "
+            "equivalents for official development assistance (non-DAC countries [DAC])",
+            id="sum-of-dac-and-non-dac-totals-nests-no-round-bracket",
+        ),
+        pytest.param(
+            _bound(
+                "share",
+                ("numerator", _ODA_TO_ETH, {"donor": "dcid:country/DEU"}),
+                ("denominator", _ODA_TO_ETH, {"donor": "dcid:DACOfficialDonors"}),
+            ),
+            "Took gross disbursements to Ethiopia for official development assistance (Germany) "
+            "as a share of gross disbursements to Ethiopia for official development assistance "
+            "(official donors [DAC]) for each period both report.",
+            "gross disbursements to Ethiopia for official development assistance (Germany) as a "
+            "share of gross disbursements to Ethiopia for official development assistance "
+            "(official donors [DAC])",
+            id="share-of-one-recipient-names-each-donor",
+        ),
+    ],
+)
+def test_a_side_names_the_entities_its_words_do_not_state(
+    steps: list[Step], text: str, name: str
+) -> None:
+    """Each side is named with the entities the step narrows it to that its own words do not
+    state, in the sentence and in the name, so sides that read alike read apart and a version
+    whose label names its entity is not named twice."""
+    vocabulary = _vocabulary(_COMPARED | _PARTY_LABELS)
+    served = describe_steps(steps, vocabulary).served
+
+    assert served is not None
+    assert (served[-1]["text"], name_computed(steps, vocabulary)) == (text, name)
+
+
+_NAME_BY_COMPOSER_VERSION = {
+    "8": "gross ODA disbursements (United Kingdom) per gross ODA disbursements (France)",
+}
+"""The name each composer version gives a quotient whose step narrows its sides apart."""
+
+
+def test_a_wording_change_ships_with_its_composer_version() -> None:
+    """A stored card description is revalidated by its `voc_` revision, which moves with
+    `COMPOSER_VERSION` but not with the composer's code. Wording the composer changes must
+    raise the version and record its wording here, else a conditional read keeps the old
+    words."""
+    steps = _narrowed("quotient", _GBR, _FRA)
+
+    name = name_computed(steps, _vocabulary(_COMPARED))
+
+    assert _NAME_BY_COMPOSER_VERSION.get(COMPOSER_VERSION) == name
+
+
+def _composed(variable: str, relation: str, first: str, second: str) -> ComposedVariable:
+    return ComposedVariable(variable=variable, relation=relation, first=[first], second=[second])
+
+
+_COMPOSED_LABELS = {"ODA": "Aid", "GDP": "Nominal GDP"}
+
+
+def _bracketed(first: str, joiner: str, second: str) -> str:
+    return f"[{first}] {joiner} [{second}]"
+
+
+@pytest.mark.parametrize(
+    ("entries", "names"),
+    [
+        pytest.param(
+            [_composed("ops_a", "share", "ODA", "ODA")], {"ops_a": "Share of Aid"}, id="equal-share"
+        ),
+        pytest.param(
+            [_composed("ops_a", "quotient", "ODA", "ODA")],
+            {"ops_a": "Ratio of Aid"},
+            id="equal-quotient",
+        ),
+        pytest.param([_composed("ops_a", "sum", "ODA", "ODA")], {"ops_a": "Aid"}, id="equal-sum"),
+        pytest.param(
+            [_composed("ops_a", "share", "ODA", "GDP")],
+            {"ops_a": "[Aid] as a share of [Nominal GDP]"},
+            id="two-sides-take-the-join",
+        ),
+        pytest.param(
+            [
+                _composed("ops_a", "sum", "ODA", "GDP"),
+                _composed("ops_b", "quotient", "ops_a", "GDP"),
+            ],
+            {
+                "ops_a": "[Aid] plus [Nominal GDP]",
+                "ops_b": "[[Aid] plus [Nominal GDP]] per [Nominal GDP]",
+            },
+            id="a-later-entry-reads-an-earlier-joined-name",
+        ),
+        pytest.param(
+            [_composed("ops_a", "difference", "ODA", "GDP")],
+            {"ops_a": "[Aid] minus [Nominal GDP]"},
+            id="difference",
+        ),
+        pytest.param(
+            [_composed("ops_a", "difference", "ODA", "ODA")],
+            {"ops_a": "Difference in Aid"},
+            id="equal-difference",
+        ),
+        pytest.param([_composed("ops_a", "product", "ODA", "GDP")], {}, id="unworded-relation"),
+    ],
+)
+def test_composed_names_word_each_entry_from_its_sides(
+    entries: list[ComposedVariable], names: dict[str, str]
+) -> None:
+    """Two unequal sides are joined by `join`; equal sides take the relation's prefix."""
+    assert composed_names(entries, _COMPOSED_LABELS, join=_bracketed) == names
+
+
+def test_every_operation_is_classed_as_changing_or_preserving_figures() -> None:
+    """A citation reads "processed by" for a step in `FIGURE_CHANGING_OPS`, so an operation
+    added to the vocabulary fails here until it is placed in exactly one of the two sets."""
+    assert FIGURE_CHANGING_OPS.isdisjoint(FIGURE_PRESERVING_OPS)
+    assert templated_operations() == FIGURE_CHANGING_OPS | FIGURE_PRESERVING_OPS
+
+
+# The kit's operation list and vectors.
+
+
+@pytest.mark.parametrize("op", [item["op"] for item in operations()["operations"]])
+def test_every_kit_operation_has_a_template(op: str) -> None:
+    assert op in templated_operations()
+
+
+def _kit_described_vectors() -> list[str]:
+    """The file names of the kit's accepted description vectors."""
+    vectors = schema_dir().parent / "vectors"
+    return sorted(
+        path.name
+        for path in vectors.glob("description-*.json")
+        if json.loads(path.read_text(encoding="utf-8")).get("expect") == "accept"
+    )
+
+
+@pytest.mark.parametrize("name", _kit_described_vectors())
+def test_templates_reproduce_every_served_step_in_the_kit_vectors(name: str) -> None:
+    """Every served step's `text` in an accepted kit description is the template's sentence
+    for its stored step, and every step gap the templates raise is one the vector names."""
+    vector = json.loads((schema_dir().parent / "vectors" / name).read_text(encoding="utf-8"))
+    description = vector["input"]
+    steps = description["steps"]
+    stored = (
+        None
+        if steps is None
+        else _STEPS.validate_python(
+            [{key: value for key, value in step.items() if key != "text"} for step in steps]
+        )
+    )
+    grain = (description["about"].get("period") or {}).get("grain")
+
+    described = describe_steps(stored, _vocabulary(), grain=grain)
+
+    if steps is None:
+        assert described.served is None
+    else:
+        assert described.served is not None
+        assert [step["text"] for step in described.served] == [step["text"] for step in steps]
+    assert set(described.gaps) <= set(description["gaps"])
+
+
+def test_importing_the_step_sentences_loads_no_reader_or_extra() -> None:
+    script = (
+        "import sys\n"
+        "import dfo_data_tools.description.text.steps_text\n"
+        "leaked = sorted(\n"
+        "    m for m in sys.modules\n"
+        "    if m.startswith(('dfo_data_tools.materialise', 'dfo_data_tools.datacommons')) or m.split('.')[0] in {'httpx', 'search', 'dfo_descriptions'}\n"
+        ")\n"
+        "assert not leaked, f'description.steps_text import pulled in: {leaked}'\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("basis", "into"),
+    [
+        pytest.param({}, "US dollars in constant 2023 prices", id="no-basis"),
+        pytest.param(
+            {"deflation_basis": "donor"}, "US dollars in constant 2023 donor prices", id="donor"
+        ),
+    ],
+)
+def test_a_conversion_names_whose_prices_deflated_it(basis: dict[str, str], into: str) -> None:
+    step = Step(
+        id="m1",
+        op="convert",
+        policy="convert_by_rate_and_deflator",
+        unit=SimpleUnit(currency="USD", prices="constant", base_year=2023, **basis),
+    )
+    assert _texts([step]) == [f"Converted the values to {into}."]

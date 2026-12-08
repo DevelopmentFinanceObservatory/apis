@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Final, cast
 
-from series_coverage.coverage_types import Role
+from dfo_data_tools.indexes.series_coverage.coverage_types import Role
 
 PLACE_SLOT: Final[str] = "{place}"
 """The slot a template fills with a place's name."""

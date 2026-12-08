@@ -14,13 +14,22 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from code_index.composites import component_identities
-from code_index.declarations import COMPOSITES, CRS_INCLUSIVE, DAC2A_INCLUSIVE
-from code_index.shared import get_index
 from datasets_api.config import DatasetsBuildSettings
-from graph_release.context import bound_release, current_release
-from materialise import composite as composite_module
-from origin_catalogue import CatalogueNotBound, current_catalogue, scoped_reads
+from dfo_data_tools.indexes.binding.catalogue import (
+    CatalogueNotBound,
+    current_catalogue,
+    scoped_reads,
+)
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.composites import component_identities
+from dfo_data_tools.indexes.code_index.model.declarations import (
+    COMPOSITES,
+    CRS_INCLUSIVE,
+    DAC2A_INCLUSIVE,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.run import composite as composite_module
 from search.models import BaseIdentity, ResolvedStatVars
 from search.scope.composite import (
     CompositeMint,
@@ -31,7 +40,6 @@ from search.scope.composite import (
     served_components,
 )
 from search.scope.tables import ScopeFacts
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._artifact_doubles import FakeArtifactStore

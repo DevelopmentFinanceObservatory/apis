@@ -82,7 +82,7 @@ from datasets_api.operations.task_create_pool import (
 from datasets_api.origin import catalogue_build_id
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import phase
-from series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 logger = logging.getLogger(__name__)
 

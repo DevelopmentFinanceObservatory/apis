@@ -174,9 +174,9 @@ class TestRestatementIsNullPerCase:
 
     def test_no_phrase_inputs_on_an_identity_entry(self):
         """Identity entries contain no phrase inputs to echo."""
-        from tests.engine.test_dataset_resubmit import _gdp_entry
+        from tests.engine.test_dataset_resubmit import gdp_entry
 
-        entry = _gdp_entry("country/IND", "GDP")
+        entry = gdp_entry("country/IND", "GDP")
         part = offline_resolve(ResolveRequest(input=DatasetResubmitInput(entries=[entry]))).parts[0]
         assert part.status == "definite"
         assert part.restatement is None

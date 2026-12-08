@@ -34,7 +34,8 @@ from datasets_api.kinds.spec_id import EntityKindRefused, WindowOverCap
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,
@@ -46,8 +47,29 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_platform.problem import Refusal
-from materialise.errors import (
+from dfo_data_tools.indexes.statvar_members.member_groups import MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.output.formats import (
+    ExcelIllegalCharacterError,
+    ExcelLimitError,
+    ParquetSizeBoundError,
+)
+from dfo_data_tools.materialise.output.reshape import (
+    ColumnNotDroppableError,
+    ColumnUnknownError,
+    PivotNotHomogeneousError,
+    PivotNotUniqueError,
+    PivotOverCellCapError,
+    PivotOverColumnCapError,
+    RollupNotSummableError,
+)
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipes import (
+    NonCurrencyUnitError,
+    RateCoverageGapError,
+    RecipeNotDeclaredError,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
@@ -61,24 +83,11 @@ from materialise.errors import (
     UpstreamVersionChangedError,
     VariableBreadthUnreadError,
 )
-from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from materialise.rate_tables import RateTableInvalidError
-from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
-from materialise.reshape import (
-    ColumnNotDroppableError,
-    ColumnUnknownError,
-    PivotNotHomogeneousError,
-    PivotNotUniqueError,
-    PivotOverCellCapError,
-    PivotOverColumnCapError,
-    RollupNotSummableError,
-)
+from dfo_data_tools.platform.wire.problem import Refusal
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused
 from search.scope_window import WindowTooLong
 from spec_registry import SpecIdMismatch
-from statvar_members import FiveTuple, MemberReadDeadline
 
 MINT_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # Every door renders any refusal (`datasets_api.refusals`).

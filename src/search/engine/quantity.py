@@ -33,7 +33,8 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.tokens import word_tokens
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
+from dfo_data_tools.indexes.unit_words.unit_class import is_per_head_denominator
 from search.engine.function_words import FUNCTION_WORDS, JOINING_WORDS
 from search.engine.measure_verdict import shape_pairs
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
@@ -41,7 +42,6 @@ from search.engine.retrieval.bound_values import ratio_twins_of, shape_five_tupl
 from search.engine.retrieval.facts import _dcids_for, read_constraints, read_five_tuple, read_name
 from search.engine.shape import ShapeDraft, counts_persons, is_role_bearing, measures_count
 from search.models import GraphRef, Operation, QuantityForm
-from unit_words.unit_class import is_per_head_denominator
 
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient
@@ -51,7 +51,7 @@ type NamedNormalisation = QuantityForm
 type DenominatorKind = Literal["person", "area", "other", "unknown"]
 
 # The measurementDenominator dcid of a per-area reading. A per-person one is a
-# `unit_words.unit_class.PER_HEAD_DENOMINATORS` dcid.
+# `dfo_data_tools.indexes.unit_words.unit_class.PER_HEAD_DENOMINATORS` dcid.
 PER_AREA_DENOMINATOR = "area"
 
 
@@ -462,7 +462,7 @@ SHARE_FORMS: frozenset[NamedNormalisation] = frozenset({"share", "rate"})
 def share_spans_variable(variable: str, operations: Iterable[Operation]) -> bool:
     """Whether a `share_of` among `operations` has `variable` itself as its phrase, their
     words equal once casing, spacing and joining words (`JOINING_WORDS`) are set aside
-    (`code_index.tokens.word_tokens`): "the share of bilateral ODA" spans "share of
+    (`dfo_data_tools.indexes.code_index.tokens.word_tokens`): "the share of bilateral ODA" spans "share of
     bilateral ODA". Flow cues, conjunctions and "per" stay, so "share of aid to China" does
     not span "share of aid from China". The variable then names the share, and the part
     reads as the share's numerator measure: "share of bilateral ODA" asks for bilateral

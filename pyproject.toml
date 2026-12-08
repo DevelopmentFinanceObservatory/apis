@@ -11,7 +11,7 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     # datasets_api/manifest_models.py's `TraceModel` declares `extra_items` (PEP 728).
     "typing-extensions>=4.13",
-    # search/models.py imports WarningSeverity from dfo_platform's pure core.
+    # search/models.py imports WarningSeverity from dfo_data_tools.platform's pure core.
     "dfo-data-tools",
     # Every generation-keyed cache (search's response/options/SDMX caches,
     # LiveGraphClient, EntityResolver, Admission) moves its no-expiry LRU to
@@ -40,23 +40,23 @@ eval = [
     # Impersonated ID token credentials post through google-auth's requests transport.
     "google-auth[requests]>=2.63.1",
 ]
-# Shared ASGI stack for every door that mounts onto dfo_platform's app.
+# Shared ASGI stack for every door that mounts onto dfo_data_tools.platform's app.
 # engine, datasets, and graph all pull this in rather than pinning fastapi
 # themselves, so the whole repo resolves to one fastapi version. 0.139.2 is the
 # first release that locks the route table an included router builds on its first
-# request (tests/platform/test_route_table_race.py). The upper bound holds the private
+# request (tests/data_tools/platform/web/test_route_table_race.py). The upper bound holds the private
 # `fastapi._compat` API that src/datasets_api/doors/publish.py's publish route imports
 # (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
 api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
-# dc_sdmx's and materialise's own dependency (httpx, pyarrow), with none of
+# dfo_data_tools.datacommons.sdmx's and materialise's own dependency (httpx, pyarrow), with none of
 # engine's other dependencies -- sdmx-live.yml syncs with this extra and
-# `coverage` (no `api`/`engine`) so that dc_sdmx's and materialise.graph's own
+# `coverage` (no `api`/`engine`) so that dfo_data_tools.datacommons.sdmx's and dfo_data_tools.materialise.reads.graph's own
 # imports work without pulling in FastAPI or the Search engine, which
-# tests/dc_sdmx/test_independence.py asserts stays true.
+# tests/data_tools/datacommons/sdmx/test_independence.py asserts stays true.
 sdmx = ["dfo-data-tools[sdmx]"]
 # series_coverage's own dependencies (numpy, google-cloud-storage,
 # google-cloud-bigquery, and sdmx's), with no FastAPI. tests/conftest.py
-# binds the session release through graph_release.service, so every job that
+# binds the session release through dfo_data_tools.release.serving.service, so every job that
 # runs pytest under tests/ needs numpy; engine and datasets carry it already,
 # and sdmx-live.yml syncs this extra.
 coverage = ["dfo-data-tools[coverage]"]
@@ -79,10 +79,10 @@ engine = [
     # engine builds the shared resolver alongside its other clients.
     # `coverage` is the series_coverage package's own extra (numpy,
     # google-cloud-storage) that the release's coverage view, which
-    # search_surface() reads through series_coverage.shared.get_coverage_service,
-    # needs; same fail-at-startup discipline as code_index.shared.get_index().
-    # `sdmx` is materialise's and dc_sdmx's own dependency (httpx, pyarrow):
-    # search.engine imports both directly (dc_sdmx clients, materialise's
+    # search_surface() reads through dfo_data_tools.indexes.series_coverage.shared.get_coverage_service,
+    # needs; same fail-at-startup discipline as dfo_data_tools.indexes.code_index.model.shared.get_index().
+    # `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency (httpx, pyarrow):
+    # search.engine imports both directly (dfo_data_tools.datacommons.sdmx clients, materialise's
     # bridge/entries).
     "dfo-data-tools[surface,resolve,coverage,sdmx]",
     # engine/spec_id.py's spec1 identity projection and minting -- the
@@ -90,14 +90,14 @@ engine = [
     "dfo-spec-kit",
 ]
 datasets = [
-    # datasets_api mounts a FastAPI door and imports dfo_platform.app
+    # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
     "search[api]",
-    # materialise.formats's spreadsheet/Parquet writers, and the coverage
+    # dfo_data_tools.materialise.output.formats's spreadsheet/Parquet writers, and the coverage
     # artifact datasets_surface() loads at construction, used by
-    # datasets_api. `sdmx` is materialise's and dc_sdmx's own dependency
+    # datasets_api. `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency
     # (httpx, pyarrow): datasets_api imports both directly. `graph-release`
-    # is the Spanner client of graph_release.job, which runs from this image.
+    # is the Spanner client of dfo_data_tools.release.jobs.job, which runs from this image.
     # `resolve` is resolvekit, whose stores build the membership policy that
     # search.role_kinds classes a role-bearing mint's entities by.
     "dfo-data-tools[formats,coverage,sdmx,graph-release,resolve]",
@@ -128,16 +128,16 @@ datasets = [
     "dfo-analysis-engine",
 ]
 graph = [
-    # graph_api mounts a FastAPI door and imports dfo_platform.app
+    # graph_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
     "search[api]",
     # graph_api's resolve door: offline, deterministic entity matching, via
     # entity_resolution's resolvekit dependency. The exact pin lives on
     # dfo-data-tools's `resolve` extra, the one source of truth for it.
-    # `sdmx` is materialise's and dc_sdmx's own dependency (httpx, pyarrow):
+    # `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency (httpx, pyarrow):
     # graph_api imports both directly. `coverage` carries numpy, which
-    # graph_api.app needs through graph_release.service (the served release's
-    # mask words) and series_coverage.shared (its coverage view).
+    # graph_api.app needs through dfo_data_tools.release.serving.service (the served release's
+    # mask words) and dfo_data_tools.indexes.series_coverage.shared (its coverage view).
     "dfo-data-tools[resolve,sdmx,coverage]",
 ]
 
@@ -145,6 +145,8 @@ graph = [
 lint = [
     "ruff>=0.17.6",
     "pre-commit>=4.7.0",
+    # Enforces the layer contracts in .importlinter.
+    "import-linter>=2.17",
 ]
 typecheck = [
     "ty>=0.0.112",
@@ -156,7 +158,7 @@ typecheck = [
 ]
 test = [
     "pytest>=9.2.0",
-    # tests/materialise/test_bundle.py round-trips a Frictionless Data Package.
+    # tests/data_tools/materialise/download/test_bundle.py round-trips a Frictionless Data Package.
     "frictionless>=5.21.0",
     "pytest-xdist>=3.8.0",
     "pytest-split>=0.10.0",
@@ -297,8 +299,8 @@ dfo-analysis-engine = { workspace = true }
 # whose client contract is recorded at dfo-apis 70c2157aa, where each answered Search part
 # carries `asked.question`. It contains 47958e7, whose
 # frame grammar counts and lists the periods a window spans at a frame's grain
-# (`dfo_frame_grammar.count_periods`, `period_sequence`), which `assembler.bind` and
-# `assembler.pipeline.candidate` read, and whose client contract posts every part a
+# (`dfo_frame_grammar.count_periods`, `period_sequence`), which `dfo_data_tools.assembler.intents.bind` and
+# `dfo_data_tools.assembler.pipeline.candidate` read, and whose client contract posts every part a
 # several-part choice leaves as the part's own `entry`. It contains cca44be, whose served document carries each Search
 # part's `sources`, `entry` and `asked`, and whose `search-sources-offered` scenario
 # replays a `follow_source` click on an offered row. It contains 7955fef, which keeps a relative growth a fraction under the unit
@@ -395,7 +397,7 @@ dfo-analysis-engine = { workspace = true }
 # request spelling of the cut, is recorded at dfo-apis 7af2d8dd, and its
 # role-keys rule names the frame party columns of each role key.
 # It holds `dfo_spec_kit.registry.FLOW_ROLE_AXES`, the map of graph role names to the
-# `origin` and `destination` flow axes that `dfo_platform.roles.ROLE_AXES` reads.
+# `origin` and `destination` flow axes that `dfo_data_tools.platform.vocabulary.roles.ROLE_AXES` reads.
 # It maps the share slot reads' frame refusals on presentation.shares,
 # `frame_not_served` (404) and `frame_expired` (410), and the client contract
 # adds their action rows.
@@ -406,7 +408,7 @@ dfo-analysis-engine = { workspace = true }
 # forms. Its frame-grammar
 # hashes canonical frame bytes a column at a time, with bytes and digests identical to
 # the per-row path, and exports the canonical slice bound, 16,384 rows
-# (`CANONICAL_SLICE_ROWS`), which `materialise.formats.write_frame1` slices by.
+# (`CANONICAL_SLICE_ROWS`), which `dfo_data_tools.materialise.output.formats.write_frame1` slices by.
 # Its frame grammar is 1.3.0, whose optional `reporting_organisation` column names
 # the member provenance that reported a row of a declared dataset, outside the
 # grain. Its registry holds the `reporters_summed` warning on the Datasets mint,
@@ -420,6 +422,8 @@ dfo-evals = { git = "https://github.com/DevelopmentFinanceObservatory/evals.git"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/dfo-analysis-engine/tests"]
+# Pytest's default list, less `build`: the origin catalogue's tests sit in a `build` folder.
+norecursedirs = ["*.egg", ".*", "_darcs", "CVS", "dist", "node_modules", "venv", "{arch}"]
 filterwarnings = ["ignore::starlette.exceptions.StarletteDeprecationWarning"]
 markers = [
   # Exempts a test from tests/conftest.py's outbound-HTTP guard, which
@@ -465,9 +469,10 @@ python = ".venv"
 # heading_words_specs.json holds graph labels verbatim ("Assitance" in a UNICEF series).
 # "chanel" is the CHANEL Foundation, a private donor in the code index, and "ans"
 # is French for "years" in the relative-date phrases time_bind reads.
+# "exclues" is French query text in tests/engine/test_source_scan.py.
 # geo_names.json is the resolver's export of place names, in several languages.
-skip = "tests/render/heading_words_specs.json,packages/dfo-data-tools/src/entity_resolution/data/geo_names.json"
-ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans"
+skip = "tests/render/heading_words_specs.json,*/fixtures/*.json,*/data/*.json"
+ignore-words-list = "caf,nam,som,tha,fro,zar,nd,retuned,unparseable,uncomplete,re-use,pre-empt,pre-empting,fo,convertor,convertors,disjointness,meaned,dependant,chanel,ans,exclues"
 
 [tool.ruff]
 target-version = "py312"
@@ -488,11 +493,24 @@ exclude = [
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4", "RUF", "PERF"]
 # SLF001 keeps Search from reading a presence's scopes around `place.ConsultedPresence`,
 # which notes the countries fallbacks a decision consults. It applies to Search alone.
-extend-select = ["SLF001"]
+extend-select = ["SLF001", "TID252"]
 # The formatter owns line length; E501 only ever fires on strings it cannot split.
 ignore = ["E501"]
 
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
 [tool.ruff.lint.per-file-ignores]
+# These trees still use relative imports, so TID252 is off there.
+"src/search/**" = ["TID252"]
+"tests/artifact_store/**" = ["TID252"]
+"tests/dataset_store/**" = ["TID252"]
+"tests/datasets_api/**" = ["TID252"]
+"tests/graph_api/**" = ["TID252"]
+"tests/presentation_api/**" = ["TID252"]
+"tests/presentation_store/**" = ["TID252"]
+"tests/skills_api/**" = ["TID252"]
+"tests/spec_registry/**" = ["TID252"]
 "!src/search/**" = ["SLF001"]
 # These reach a partner object's private state by design: the LLM client's memo and model,
 # the response cache's waiters, and the models' private attributes set at construction.
@@ -512,4 +530,4 @@ ignore = ["E501"]
 "tests/engine/test_unit_bind.py" = ["RUF001", "RUF003"]
 # FastAPI's own body-parameter marker, the same idiom as `Depends()`, evaluated
 # once at route-registration time by construction, not a mutable-default bug.
-"tests/platform/test_validation.py" = ["B008"]
+"tests/data_tools/platform/wire/test_validation.py" = ["B008"]

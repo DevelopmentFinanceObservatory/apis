@@ -1,0 +1,296 @@
+[importlinter]
+root_packages =
+    dfo_data_tools
+    dfo_analysis_engine
+include_external_packages = True
+exclude_type_checking_imports = False
+
+[importlinter:contract:distributions]
+name = A distribution imports only the distributions below it
+type = layers
+layers =
+    dfo_data_tools
+    dfo_analysis_engine
+
+[importlinter:contract:data-tools-layers]
+name = dfo_data_tools: platform at the bottom, release and assembler on top
+type = layers
+containers = dfo_data_tools
+exhaustive = True
+layers =
+    release | assembler
+    materialise | description
+    indexes
+    datacommons
+    platform
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.entity_resolution.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.series_coverage.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.skills_index.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.statvar_members.cache -> dfo_data_tools.release.serving.service
+
+[importlinter:contract:platform-layers]
+name = Platform: telemetry and runtime at the bottom, the web surface on top
+type = layers
+containers = dfo_data_tools.platform
+exhaustive = True
+layers =
+    web
+    single_flight_cache
+    generation | publication | cloud_run_auth
+    wire | vocabulary
+    runtime
+    telemetry
+
+[importlinter:contract:datacommons-independent]
+name = The graph and SDMX clients do not import each other
+type = independence
+modules =
+    dfo_data_tools.datacommons.graph
+    dfo_data_tools.datacommons.sdmx
+
+[importlinter:contract:indexes-layers]
+name = Indexes: request bindings at the bottom, serving indexes on top
+type = layers
+containers = dfo_data_tools.indexes
+exhaustive = True
+layers =
+    skills_index | entity_resolution | series_coverage
+    source_facts
+    origin_catalogue | code_index
+    statvar_members | unit_words
+    binding
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.catalogue -> dfo_data_tools.indexes.origin_catalogue.serving.catalogue
+    dfo_data_tools.indexes.binding.catalogue -> dfo_data_tools.indexes.origin_catalogue.serving.unit_hold
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index
+    dfo_data_tools.indexes.entity_resolution.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.series_coverage.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.skills_index.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.statvar_members.cache -> dfo_data_tools.release.serving.service
+    dfo_data_tools.release.serving.origin -> dfo_data_tools.indexes.origin_catalogue.serving.catalogue
+    dfo_data_tools.release.serving.origin -> dfo_data_tools.indexes.statvar_members.types
+
+[importlinter:contract:code-index-layers]
+name = Code index: token rules at the bottom, export and load on top
+type = layers
+containers = dfo_data_tools.indexes.code_index
+exhaustive = True
+layers =
+    exchange
+    views
+    model
+    tokens
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index
+
+[importlinter:contract:origin-catalogue-layers]
+name = Origin catalogue: arc tables at the bottom, the build job on top
+type = layers
+containers = dfo_data_tools.indexes.origin_catalogue
+exhaustive = True
+layers =
+    build
+    serving
+    tables
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+
+[importlinter:contract:entity-resolution-layers]
+name = Entity resolution: record types and the resolver pack at the bottom, the resolver on top
+type = layers
+containers = dfo_data_tools.indexes.entity_resolution
+exhaustive = True
+layers =
+    resolver
+    shared
+    group_wordings
+    gate | admission | graph | kinds
+    types | pack
+
+[importlinter:contract:materialise-layers]
+name = Materialise: shared vocabulary at the bottom, the run and the download bundle on top
+type = layers
+containers = dfo_data_tools.materialise
+exhaustive = True
+layers =
+    run | download
+    conversion | output
+    frames
+    facets
+    rates
+    reads
+    vocabulary
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.materialise.conversion.member_conversion -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.facets.candidates -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.facets.facets -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.facets.group_facets -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.vocabulary.errors -> dfo_data_tools.materialise.run.request
+
+[importlinter:contract:description-layers]
+name = Description: stored records at the bottom, composed text on top
+type = layers
+containers = dfo_data_tools.description
+exhaustive = True
+layers =
+    text
+    words
+    records
+
+[importlinter:contract:assembler-layers]
+name = Assembler: the catalogue at the bottom, test fakes on top
+type = layers
+containers = dfo_data_tools.assembler
+exhaustive = True
+layers =
+    testing
+    pipeline
+    mint
+    intents
+    core
+    catalogue
+
+[importlinter:contract:release-layers]
+name = Release: the part format at the bottom, the jobs on top
+type = layers
+containers = dfo_data_tools.release
+exhaustive = True
+layers =
+    jobs
+    serving
+    parts
+    format
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+
+[importlinter:contract:engine-layers]
+name = Analysis engine: unit vocabulary at the bottom, the call surface on top
+type = layers
+containers = dfo_analysis_engine
+exhaustive = True
+layers =
+    run
+    identity
+    spec
+    paired_verbs
+    verbs
+    kernel | refusal
+    vocabulary
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_analysis_engine.verbs.filter -> dfo_analysis_engine.spec.op_spec
+
+[importlinter:contract:platform-core-without-web]
+name = The platform's pure core loads no web framework
+type = forbidden
+source_modules =
+    dfo_data_tools.platform.runtime
+    dfo_data_tools.platform.wire
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+ignore_imports =
+    dfo_data_tools.platform.wire.problem -> fastapi
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.platform.wire.caller -> starlette
+    dfo_data_tools.platform.wire.validation -> fastapi
+
+[importlinter:contract:bare-install]
+name = The assembler modules a bare dfo-data-tools install imports need no extra
+type = forbidden
+source_modules =
+    dfo_data_tools.assembler.catalogue
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+    httpx
+    numpy
+    openpyxl
+    resolvekit
+
+[importlinter:contract:assembler-direct-imports]
+name = No assembler module imports an extra's package itself
+type = forbidden
+source_modules =
+    dfo_data_tools.assembler
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+    httpx
+    numpy
+    openpyxl
+    resolvekit
+allow_indirect_imports = True
+
+[importlinter:contract:graph-client-layers]
+name = Graph client: the facade on top, the wire types at the bottom
+type = layers
+containers = dfo_data_tools.datacommons.graph
+exhaustive = True
+layers =
+    client
+    reads
+    transport
+    wire
+    errors | presence | read_tally | visible_arcs
+
+[importlinter:contract:graph-reads-layers]
+name = Graph reads: the three readers above their caches
+type = layers
+containers = dfo_data_tools.datacommons.graph.reads
+exhaustive = True
+layers =
+    node_arcs | arc_walks | observations
+    caches
+
+[importlinter:contract:sdmx-client-layers]
+name = SDMX client: the client on top, the error types at the bottom
+type = layers
+containers = dfo_data_tools.datacommons.sdmx
+exhaustive = True
+layers =
+    client
+    hedge
+    concurrency
+    response
+    deadline
+    results | query
+    errors | slots
+
+[importlinter:contract:series-coverage-layers]
+name = Series coverage: the loaders on top, the schema and types at the bottom
+type = layers
+containers = dfo_data_tools.indexes.series_coverage
+exhaustive = True
+layers =
+    served_variables | shared
+    index
+    reads
+    kernels
+    facets | summary
+    schema | coverage_types
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index

@@ -15,11 +15,11 @@ from typing import cast
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse
 
-from assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
-from assembler.limits import chart_limits
-from assembler.ports import ReleaseRegistry
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry, CatalogueRelease
+from dfo_data_tools.assembler.catalogue.limits import chart_limits
+from dfo_data_tools.assembler.core.ports import ReleaseRegistry
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from presentation_api.codes import CODE_RETRY_MODE
 from presentation_api.models import ReleaseDocumentResponse
 

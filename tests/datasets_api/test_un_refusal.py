@@ -14,24 +14,30 @@ import pytest
 from datasets_api.codes_materialise import UnSystemUnavailable
 from datasets_api.doors.mint_errors import classify_mint_exception
 from datasets_api.serve import DescribedVersion
-from dc_sdmx import SdmxClient
-from materialise import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.materialise.facets.candidates import (
     CollectionFacetProbe,
-    MaterialisationRequest,
-    materialise_preview,
+)
+from dfo_data_tools.materialise.facets.facets import (
     probe_collection_facets,
 )
-from materialise.errors import DefaultFacetUndefinedError
-from materialise.place_scope import DefaultPlaceScope
-from materialise.window import RequestedWindow
-from origin_catalogue.graph import OriginGraphClient
-from tests.materialise._scope_availability import ScopeAvailability, ScopeTransport
-from tests.materialise.test_observation_rows import (
-    _sdmx_never_called,
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
+from dfo_data_tools.materialise.run.pipeline import (
+    materialise_preview,
+)
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationRequest,
+)
+from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
+from tests.data_tools.materialise.frames.test_observation_rows import (
     deployments,  # noqa: F401  (fixture)
     graph,  # noqa: F401  (fixture)
+    sdmx_never_called,
 )
-from tests.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
+from tests.data_tools.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
 
 from ._prewrite import prewrite
 
@@ -200,7 +206,7 @@ def test_a_preview_of_a_place_with_no_data_refuses_default_facet_undefined(
     # refuses, which its callers handle.
     with pytest.raises(DefaultFacetUndefinedError):
         materialise_preview(
-            _request("country/NGA"), sdmx=_sdmx_never_called(), graph=graph, limit=10
+            _request("country/NGA"), sdmx=sdmx_never_called(), graph=graph, limit=10
         )
 
 

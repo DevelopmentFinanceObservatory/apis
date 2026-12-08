@@ -14,11 +14,11 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from dc_graph import GraphClient
-from dc_graph.read_tally import UNPHASED, ReadTally
-from dfo_platform.build import build_commit
-from dfo_platform.caller import UNRESOLVED_IDENTITY
-from dfo_platform.request_deadline import bounded_deadline
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
+from dfo_data_tools.platform.wire.caller import UNRESOLVED_IDENTITY
 from search.engine.clients.llm import LLM
 from search.engine.config import settings
 from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
@@ -1187,7 +1187,10 @@ def test_sse_pipeline_failure_logs_its_traceback_once(monkeypatch):
     monkeypatch.setattr("search.engine.app.resolve_events", _failing_events)
     # Handlers on the emitting loggers, since the `search` logger may stop propagation.
     handler = BufferingHandler(capacity=1000)
-    loggers = [logging.getLogger("search.engine.app"), logging.getLogger("dfo_platform.app")]
+    loggers = [
+        logging.getLogger("search.engine.app"),
+        logging.getLogger("dfo_data_tools.platform.web.app"),
+    ]
     for each in loggers:
         each.addHandler(handler)
     try:

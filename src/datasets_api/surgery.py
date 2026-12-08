@@ -15,7 +15,7 @@ from typing import cast
 
 from datasets_api.adapter import facets_to_identity, window_to_identity
 from datasets_api.mint_models import Scope
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 
 def open_roles_left_open(identity: Mapping[str, object], bound_roles: Collection[str]) -> list[str]:

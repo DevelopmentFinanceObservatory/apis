@@ -22,25 +22,32 @@ from pydantic import MISSING
 
 import datasets_api.current as current_module
 import datasets_api.serve as serve_module
-import materialise.generation as generation_module
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
-from description.facts import SCHEMA_VERSION, CaveatFact
-from origin_catalogue import DFO, Catalogue
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.run import group_generation
 from spec_registry.identity import recompute_identity
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,
     documenting,
     provenance_row,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._frame_doubles import _canonical_frame_row, _version_artifact_rows
 from ._graph_doubles import FakeMintGraphReader
@@ -153,7 +160,7 @@ def _code_index() -> CodeIndex:
                 plain_name="test axis",
             ),
         ),
-        # `code_index.members`'s index-backed described-arm enumeration
+        # `dfo_data_tools.indexes.code_index.views.members`'s index-backed described-arm enumeration
         # (`datasets_api.adapter._resolve_index_members`) matches a posted
         # identity's own slot refs -- always bare dcids, `dfo_spec_kit`'s
         # own identity grammar refuses a `dcid:`-prefixed one outright --
@@ -453,7 +460,7 @@ def test_a_multi_chunk_group_mint_streams_the_canonical_frame_of_its_single_chun
     spec_id, sidecar = _spec_id_and_sidecar()
     frame_digests: list[str] = []
     for target_rows in (100_000, 1):
-        monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
         version_store = FakeVersionRecordDatasetStore()
         client = _client(
             graph=_graph(),
@@ -998,7 +1005,7 @@ def test_a_sum_over_two_member_provenances_of_one_dataset_folds_to_one_total(
 ):
     """The members' rows carry different provenances of one dataset, which agree
     (`render._reshape_groupby_collapse`), so the sum is one row for the recipient."""
-    monkeypatch.setattr(generation_module, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+    monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     spec_id, sidecar = _ledger_spec()
 
     collapsed = _mint(

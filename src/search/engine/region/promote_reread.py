@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import cast
 
-from code_index.members import FamilyQuery, bind_slot_value
-from code_index.shared import get_index, get_measure_index
-from dfo_platform.named import named_capped
-from materialise.graph import UNRESOLVED_NODE
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery, bind_slot_value
+from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.envelope import now_ms
 from search.engine.errors import (
     EngineInfraError,
@@ -47,7 +47,7 @@ def _family_measurement_qualifier(arcs: dict) -> str | None:
 
 def _index_family_members(state: _PromoteState, query: FamilyQuery) -> list[str] | RegionResult:
     """The rows of the family the code index resolves for `query`, an index-decided
-    identity's query, read through `code_index.members.index_family` as the mint reads
+    identity's query, read through `dfo_data_tools.indexes.code_index.views.members.index_family` as the mint reads
     it (`shape_member_facts`), or `no_matching_slice` when the family has no row."""
     # A synthetic shape has no members, so it must not read as an exact elected set,
     # which `shape_member_facts` would return as its (empty) members.
@@ -69,7 +69,7 @@ def _elected_members(state: _PromoteState) -> list[str] | RegionResult:
     resubmit mode), which reads the whole filtered set up to the subject ceiling when its
     first page truncates without proof. A family containing a row the index lists outside its
     code systems, as IDS families do, is elected from the index with no graph read
-    (`code_index.members.listed_group`).
+    (`dfo_data_tools.indexes.code_index.views.members.listed_group`).
 
     An index family with no row and a settled walk that does not find any member return
     `no_matching_slice`, where the mint refuses `spec_not_exportable`. A family the mint

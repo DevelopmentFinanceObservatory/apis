@@ -12,13 +12,14 @@ import pydantic
 import pytest
 
 from datasets_api.mint_models import Scope
-from dc_sdmx import SdmxClient, SdmxQueryError
-from materialise.graph import Facet
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.data_tools.materialise._scope_availability import ScopeAvailability, ScopeTransport
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._scope_availability import ScopeAvailability, ScopeTransport
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

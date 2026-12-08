@@ -32,7 +32,6 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.current import (
     DefinitionDeps,
@@ -47,27 +46,31 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_graph import GraphClient
-from dc_sdmx import SdmxClient
-from dfo_platform.timings import PhaseTimings, collecting
-from graph_generation import FakeGeneration
-from graph_release.context import bound_release, current_release
-from graph_release.format import PartRef
-from graph_release.service import Release
-from graph_release.views import CODE_INDEX_PART, DECLARATIONS_PART
-from materialise import EnrichmentLookup, MaterialisationRequest
-from materialise.content_version import recipe_dependency_fingerprint
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.window import RequestedWindow
-from origin_catalogue import Catalogue, bound_catalogue, current_catalogue
-from origin_catalogue.origins import BASE, DFO, DataCommons
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, DataCommons
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
+from dfo_data_tools.release.format import PartRef
+from dfo_data_tools.release.serving.service import Release
+from dfo_data_tools.release.serving.views import CODE_INDEX_PART, DECLARATIONS_PART
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-from statvar_members import MemberEnumerator, MemberFamily
-from tests.graph_release.support import release_with
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.release.support import release_with
 
 from . import test_serve_party_totals as party_totals
 from ._graph_doubles import FakeMintGraphReader

@@ -7,8 +7,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from assembler.fakes import FakeRevisionStore
-from dfo_platform import ProblemDetails
+from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
+from dfo_data_tools.platform.wire.problem import ProblemDetails
 
 _WRITE_TOKEN_HEADER = "x-dfo-write-token"
 

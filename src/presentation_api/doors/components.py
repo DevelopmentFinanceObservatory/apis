@@ -1,5 +1,5 @@
 """The components door adapts create, revise, and read requests to
-`assembler.pipeline.write_component` and `get_component`. It validates component IDs, then maps
+`dfo_data_tools.assembler.pipeline.write.write_component` and `get_component`. It validates component IDs, then maps
 pipeline refusals to HTTP. The `cmp_` id grants read to any caller. Revising a component needs
 the write token its create returned, sent as `x-dfo-write-token`, and a create into an existing
 composition needs that composition's token in the same header. A create may include its `cmw_`
@@ -16,7 +16,7 @@ refused intent or write token then refuses after the resolve.
 
 A create or a revise spends one unit of its caller's daily `card` limit
 (`datasets_api.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
-`dfo_platform.caller.resolve_caller` as the share create names it, and refuses 429
+`dfo_data_tools.platform.wire.caller.resolve_caller` as the share create names it, and refuses 429
 `allowance_exhausted` with `Retry-After` once it is spent. A write that fails gives its unit back
 (`datasets_api.allowance.spending`), so a refused intent costs nothing. A caller whose
 `x-dfo-principal` has the `publish` grant (`datasets_api.principals`), `ai` writing cards for
@@ -53,29 +53,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.errors import (
-    AssemblerRefusal,
-    BindingInvalid,
-    ConstraintViolation,
-    DraftNotFound,
-    EditConflict,
-    FrameUnavailable,
-    ReleaseMismatch,
-    ResourceExhausted,
-    RevisionNotFound,
-    SchemaInvalid,
-    WriteRefused,
-)
-from assembler.pipeline import bare_frame_ref, get_component, write_component
-from assembler.ports import (
-    FrameRef,
-    FrameStore,
-    ReleaseRegistry,
-    RevisionStore,
-    VocabularySource,
-)
-from assembler.write_token import CreateRequestInvalid, write_token_digest
 from dataset_store import LiveDatasetStore
 from dataset_store import close_shared_pool as close_dataset_pool
 from dataset_store import shared_pool as dataset_shared_pool
@@ -96,12 +73,41 @@ from datasets_api.principals import Grant, Principals
 from datasets_api.recipe_store import RecipeReader
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform import Alternative, ProblemSpec, refused
-from dfo_platform.caller import Caller, CallerHeaderInvalid, CallerUnresolved, resolve_caller
-from dfo_platform.config import CallerSettings, PublicSiteSettings
-from dfo_platform.doors import DoorContribution, combine_classifiers
-from dfo_platform.store_errors import store_failure_is_permanent
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.errors import (
+    AssemblerRefusal,
+    BindingInvalid,
+    ConstraintViolation,
+    ReleaseMismatch,
+    ResourceExhausted,
+    RevisionNotFound,
+    SchemaInvalid,
+    WriteRefused,
+)
+from dfo_data_tools.assembler.core.ports import (
+    DraftNotFound,
+    EditConflict,
+    FrameRef,
+    FrameStore,
+    FrameUnavailable,
+    ReleaseRegistry,
+    RevisionStore,
+    VocabularySource,
+)
+from dfo_data_tools.assembler.core.write_token import CreateRequestInvalid, write_token_digest
+from dfo_data_tools.assembler.pipeline.describe_component import get_component
+from dfo_data_tools.assembler.pipeline.write import bare_frame_ref, write_component
+from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
+from dfo_data_tools.platform.web.doors import DoorContribution, combine_classifiers
+from dfo_data_tools.platform.wire.caller import (
+    Caller,
+    CallerHeaderInvalid,
+    CallerUnresolved,
+    resolve_caller,
+)
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemSpec, refused
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from presentation_api.codes import retryable_for
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,

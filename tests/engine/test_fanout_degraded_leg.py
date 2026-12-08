@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution import Admission
-from materialise.place_scope import DefaultPlaceScope, DefaultPresence
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from search.engine.binders import GeminiBinder
 from search.engine.degraded_reads import DegradedReads, recording_degraded_reads
 from search.engine.errors import GraphInfraError

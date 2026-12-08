@@ -13,7 +13,7 @@ The single read is a batch of one: a missing node answers 404 `node_not_held`, a
 it is `{ref, status: "not_held"}`. A group or region the membership policy has opens with or
 without a graph node, since the membership authority vouches for it until the graph includes it,
 as the members route and resolve have it. A code row the code index has opens the same way:
-a parent code DFO declares (`code_index.declarations.DeclaredParent`) is a row with no graph
+a parent code DFO declares (`dfo_data_tools.indexes.code_index.model.declarations.DeclaredParent`) is a row with no graph
 node until the graph enumerates one, and its envelope takes the row's name as the label and
 its definition as the description. A graph that has the node serves its name and
 description.
@@ -21,9 +21,9 @@ description.
 Labels skip names equal to the target dcid. A Provenance's label prefers its parent Dataset's
 name. A group, and a region the membership policy has, take the membership authority's
 canonical name, as resolve labels them. The code index fills the code system and code blocks, the membership policy the group
-block and a region's membership, `unit_words` the unit block, and the origin catalogue a
+block and a region's membership, `dfo_data_tools.indexes.unit_words` the unit block, and the origin catalogue a
 source family's `data_commons`. An organisation's or aggregate's roles come from the role
-ranges the graph declares (`entity_resolution.admission.Admission`), over the role properties
+ranges the graph declares (`dfo_data_tools.indexes.entity_resolution.admission.Admission`), over the role properties
 the code index's variables declare, under the deadline the availability read takes; that read
 failing, refused by a busy or shut DCP-read executor, or due after the deadline leaves `roles`
 null with a transient gap.
@@ -64,23 +64,29 @@ from fastapi import APIRouter, Body, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, TypeAdapter
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index, get_measure_index, per_index
-from code_index.types import MeasureIndex
-from dc_graph import display_name
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.refusal import TIMEOUT_DEFAULT
-from dfo_platform.state import StateNotSet, StateSlot
-from dfo_platform.static_response import gapped_public_json
-from entity_resolution.admission import Admission
-from entity_resolution.membership import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
+from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     AsOfNotRecorded,
     Membership,
     MembershipPolicy,
     NotRecorded,
     Projection,
 )
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import price_basis
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.reads.cadence import cadence_label
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.refusal import TIMEOUT_DEFAULT
+from dfo_data_tools.platform.web.state import StateNotSet, StateSlot
+from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from graph_api import routing
 from graph_api.availability import NOT_SERVED, UNAVAILABLE, AvailabilityRead
 from graph_api.card_definition import CardDefinition, build_definitions
@@ -122,12 +128,6 @@ from graph_api.openapi_examples import AS_OF, NODE_DCID, NODES_BODY
 from graph_api.origin_models import DataCommonsRef
 from graph_api.reader import GraphNodeReader, NodeArcsByDcid
 from graph_api.refs import DOCUMENTATION_PATH, NodeRef, first_value
-from materialise.cadence import cadence_label
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from origin_catalogue import current_catalogue
-from unit_words.currency_nouns import currency_noun
-from unit_words.price_basis import price_basis
-from unit_words.unit_class import classify_unit
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +164,7 @@ _ALLOWLIST: tuple[str, ...] = (
 _LABEL_PROPERTY = "name"
 _SOURCE_FAMILY: frozenset[Kind] = frozenset({"source", "dataset", "provenance"})
 # The base Data Commons names a `Currency` member by its ISO 4217 code (`INR`) and gives it no
-# `iso4217AlphaCode` arc, as `dc_graph.GraphClient.currency_units` reads it.
+# `iso4217AlphaCode` arc, as `dfo_data_tools.datacommons.graph.client.GraphClient.currency_units` reads it.
 _CURRENCY_TYPE = "Currency"
 
 _ADMISSION_STATE = "graph_node_admission"

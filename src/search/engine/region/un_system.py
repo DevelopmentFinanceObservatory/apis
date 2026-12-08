@@ -27,9 +27,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
-from dfo_platform.named import named_capped
-from origin_catalogue import UnBlockedPlaces
-from origin_catalogue.graph import is_un_dcid
+from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.departures import (
     NO_ENTITY_WORDS,
     unavailable_entity_facts,

@@ -7,11 +7,12 @@ import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from graph_generation import FakeGeneration, GenerationStamp
-from materialise.graph import Facet, FacetDefaultPolicy
-from statvar_members import CANDIDATE_CAP
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from tests.data_tools.materialise.conftest import as_read
 from tests.fixtures.provenance import arc_targets
-from tests.materialise.conftest import as_read
 
 
 @dataclass(frozen=True)
@@ -23,7 +24,7 @@ class _FakeSubjectPage:
 
 
 # Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`materialise.place_scope`).
+# default scopes (`dfo_data_tools.materialise.reads.place_scope`).
 _FAKE_GENERATIONS = itertools.count()
 
 _PLACE_NODE: Mapping[str, tuple[str, ...]] = {"typeOf": ("Place",)}

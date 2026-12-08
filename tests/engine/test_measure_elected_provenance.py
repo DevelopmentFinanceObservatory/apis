@@ -18,21 +18,21 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine.test_measure_election_inapplicable_slots import (
-    _COVERAGE_ROWS,
-    _DETECT,
-    _EXTRA_PURPOSE,
-    _EXTRA_SV,
-    _FORCED_FLOW_TYPE_VALUE,
-    _KEN_DCID,
-    _NODES,
-    _OBS,
-    _PROP_FLOW_TYPE,
-    _PROP_PURPOSE,
-    _QUERY,
-    _ROLE_NAMES,
+    COVERAGE_ROWS,
+    DETECT,
+    EXTRA_PURPOSE,
+    EXTRA_SV,
+    FORCED_FLOW_TYPE_VALUE,
+    KEN_DCID,
+    NODES,
+    OBS,
+    PROP_FLOW_TYPE,
+    PROP_PURPOSE,
+    QUERY,
+    ROLE_NAMES,
 )
 from tests.engine.test_measure_election_inapplicable_slots import (
-    _run as _run_purpose_only,
+    run as _run_purpose_only,
 )
 from tests.fixtures import FakeGraph, make_resolver
 
@@ -54,11 +54,11 @@ def test_a_single_value_slot_the_reply_leaves_out_reads_binder(monkeypatch):
     spec = result.specs[0]
 
     assert all(f.provenance != "measure_elected" for f in spec.resolved.trace.slot_filters)
-    flow_type_filter = _filter_for(spec, _PROP_FLOW_TYPE)
+    flow_type_filter = _filter_for(spec, PROP_FLOW_TYPE)
     assert flow_type_filter.provenance == "binder"
-    assert flow_type_filter.refs and flow_type_filter.refs[0].ref == _FORCED_FLOW_TYPE_VALUE
+    assert flow_type_filter.refs and flow_type_filter.refs[0].ref == FORCED_FLOW_TYPE_VALUE
 
-    purpose_filter = _filter_for(spec, _PROP_PURPOSE)
+    purpose_filter = _filter_for(spec, PROP_PURPOSE)
     assert purpose_filter.provenance == "binder"
 
 
@@ -74,15 +74,15 @@ class _BindPurposeAndFlowTypeLLM:
             bindings=[
                 SlotBindingDraft(
                     axis="how",
-                    property_dcid=_PROP_PURPOSE,
+                    property_dcid=PROP_PURPOSE,
                     kind="value",
-                    value_dcids=[_EXTRA_PURPOSE],
+                    value_dcids=[EXTRA_PURPOSE],
                 ),
                 SlotBindingDraft(
                     axis="how",
-                    property_dcid=_PROP_FLOW_TYPE,
+                    property_dcid=PROP_FLOW_TYPE,
                     kind="value",
-                    value_dcids=[_FORCED_FLOW_TYPE_VALUE],
+                    value_dcids=[FORCED_FLOW_TYPE_VALUE],
                 ),
             ],
             also_plausible=[],
@@ -91,21 +91,21 @@ class _BindPurposeAndFlowTypeLLM:
 
 def _run_purpose_and_flow_type(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _COVERAGE_ROWS, role_names={_EXTRA_SV: _ROLE_NAMES}
+        monkeypatch, COVERAGE_ROWS, role_names={EXTRA_SV: ROLE_NAMES}
     )
-    graph = FakeGraph(nodes=_NODES, detect=_DETECT, resolve={"Kenya": _KEN_DCID}, obs={})
+    graph = FakeGraph(nodes=NODES, detect=DETECT, resolve={"Kenya": KEN_DCID}, obs={})
     return asyncio.run(
         resolve_variable(
-            _QUERY,
+            QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_QUERY,
-            role_query=_QUERY,
-            entity_roles=door_roles_for_test_query(_QUERY, ["Kenya"]),
+            detect_query=QUERY,
+            role_query=QUERY,
+            entity_roles=door_roles_for_test_query(QUERY, ["Kenya"]),
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),
-            sdmx=FakeSdmxClient(observations=_OBS, availability={}),
+            sdmx=FakeSdmxClient(observations=OBS, availability={}),
             llm=_BindPurposeAndFlowTypeLLM(),
             base_timing={},
             coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -121,4 +121,4 @@ def test_no_axis_forced_means_no_filter_reads_measure_elected(monkeypatch):
 
     assert spec.resolved.trace.slot_filters
     assert all(f.provenance != "measure_elected" for f in spec.resolved.trace.slot_filters)
-    assert _filter_for(spec, _PROP_FLOW_TYPE).provenance == "binder"
+    assert _filter_for(spec, PROP_FLOW_TYPE).provenance == "binder"

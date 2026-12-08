@@ -10,7 +10,6 @@ from datetime import timedelta
 from typing import cast
 
 from artifact_store import ArtifactStore
-from code_index.query import CodeIndex
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import SnapshotReader
 from datasets_api.admission import RebuildFlights
@@ -26,15 +25,16 @@ from datasets_api.versions import (
     VersionLister,
     VersionRecordWriter,
 )
-from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup
-from materialise.facets import VariableBreadthReader
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
-from series_coverage.shared import ServedCoverage
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
-from statvar_members import MemberEnumerator
 
 
 @dataclass
@@ -48,7 +48,7 @@ class MintDeps:
     capability_version: str
     ceiling: int
     member_concurrency: int
-    # The process's shared enumerator (`statvar_members.shared_enumerator`), which has no
+    # The process's shared enumerator (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), which has no
     # graph. Direct kind resolvers use it.
     enumerator: MemberEnumerator
     # Shares `graph` and caches country-code and label lookups for the process lifetime.

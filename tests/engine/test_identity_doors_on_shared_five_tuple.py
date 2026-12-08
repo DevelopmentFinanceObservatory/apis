@@ -3,7 +3,7 @@ datasets publish, and read that dataset's pins as implied.
 
 The Datasets mint (`resolve_definition_members`), the options door (`options_population`)
 and the Search resubmit (`canonicalise_identity`, `refuse_source_outside_family`) each read
-the identity through `code_index.members`. On a synthetic index where two default datasets
+the identity through `dfo_data_tools.indexes.code_index.views.members`. On a synthetic index where two default datasets
 share a five-tuple and one row, and an opt-in dataset alone publishes another, every door
 serves the same dataset and the same members whether the identity binds that dataset's pins
 or leaves them unbound, and both forms canonicalise to one identity.
@@ -15,11 +15,17 @@ from typing import cast
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import CodeSystemDeclaration, DatasetDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import resolve_definition_members
-from materialise.errors import FacetNotAvailableError
-from materialise.facets import ElectedDataset
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import EngineInputError
 from search.engine.options import population as population_module
@@ -32,10 +38,9 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.spec_id import mint_identity
 from search.models import IdentityBindingUnbound, OptionsFor, OptionsRequest
-from statvar_members import MemberEnumerator
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
-from tests.statvar_members.conftest import FakeMemberArcReader
 
 _FIRST = "provenance/First"
 _SECOND = "provenance/Second"

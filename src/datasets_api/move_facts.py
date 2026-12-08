@@ -1,9 +1,9 @@
 """The move facts of a frame-layout Parquet file (`render.FRAME_LAYOUT`): the facts that guard
 analysis calls over the frame an analysis root reads of it
-(`dfo_analysis_engine.engine.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
+(`dfo_analysis_engine.run.move_facts.MoveFacts`), as `manifest_models.MoveFactsModel`.
 
 The Parquet writer hands `MoveFactsTap.add` the Arrow table of each row group as the file has
-it (`materialise.formats.write_parquet`). The tap keeps the distinct rows of every column but
+it (`dfo_data_tools.materialise.output.formats.write_parquet`). The tap keeps the distinct rows of every column but
 `status`, merged across row groups: its cells, each with its value. A frame has one row per
 cell, and the frame-layout reader drops `status` (`datasets_api.frame_layout`), so the facts
 over the cells are the facts over the file's frame, the growth the facts run over its values
@@ -45,7 +45,7 @@ A root with two or more statistical variables is read summed (`analysis_roots.im
 definition's `StatVar` ref, `dcid:<subject_id>`, and drops the `stat_var_<code system>`
 columns. The facts of a file of several statistical variables describe that read when it sums. Once the file
 is written, the tap runs the read's checks over the frame the file was rendered from
-(`render.check_summed_read`, the fold of `materialise.groupby_codes.collapse_codes`), every
+(`render.check_summed_read`, the fold of `dfo_data_tools.materialise.output.groupby_codes.collapse_codes`), every
 refusal the read makes before or as it folds included, and builds none of its output. When
 the read refuses `rollup_not_summable`, the root reads the file unsummed, and the facts describe
 the file's cells. Otherwise they describe one cell per group the fold keeps, with the
@@ -59,7 +59,7 @@ group (`CodesCollapse.cells`).
 
 `additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
 `measurementDenominator` of every `StatVar` the file's cells have, the members a summed read adds
-(`code_index.additivity`), from the code index, the arcs the mint's trace states
+(`dfo_data_tools.indexes.code_index.views.additivity`), from the code index, the arcs the mint's trace states
 (`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum has the
 definition's ref, so its statistical variables are those the definition resolved. `periods.complete_through` stops before
 the first period the frame serves partly reported or projected (`served_partial_years`), and
@@ -92,24 +92,28 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
-from code_index.query import CodeIndex
-from code_index.types import summable_axes
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layout_units
 from datasets_api.manifest_models import CoverageModel, FactsKey, MoveFactsModel
-from dfo_analysis_engine import calls
-from dfo_analysis_engine.engine.columnar import distinct
-from dfo_analysis_engine.engine.common import Units, entity_roles
-from dfo_analysis_engine.engine.move_facts import MoveFacts, SummedRead
-from dfo_analysis_engine.place_type import TYPED_ROLES, enrichment_role
-from graph_release.context import current_release
-from graph_release.service import Release
-from graph_release.views import ViewRefused
-from materialise.errors import OverCeilingError
-from materialise.groupby_codes import CodesCollapse
-from materialise.reshape import RollupNotSummableError
-from statvar_members import FiveTuple
+from dfo_analysis_engine.kernel.columnar import distinct
+from dfo_analysis_engine.kernel.common import Units, entity_roles
+from dfo_analysis_engine.run import calls, checked_calls
+from dfo_analysis_engine.run.move_facts import MoveFacts, SummedRead
+from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import summable_axes
+from dfo_data_tools.indexes.code_index.views.additivity import (
+    additive_across_entities,
+    dimensionless,
+    stat_var_five_tuples,
+)
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.output.groupby_codes import CodesCollapse
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.release.serving.service import Release
+from dfo_data_tools.release.serving.views import ViewRefused
 
 __all__ = [
     "MOVE_FACTS_MAX_CELLS",
@@ -170,7 +174,7 @@ _FACTS_FORMAT = "6"
 def coverage_key(release: Release) -> str:
     """The key of the coverage `release` serves, which the summed read's reporter check reads
     (`render.member_coverage`, `groupby.ReporterCheck`): the release's imported data digest
-    (`graph_release.service.Release.imported_data`), which digests every input the coverage
+    (`dfo_data_tools.release.serving.service.Release.imported_data`), which digests every input the coverage
     view is built from, so a release that changes the coverage moves it and one that changes
     only its builder, declarations text or serving revision does not. The release id, which
     moves with every input, for a release lacking a part that digest reads."""
@@ -193,7 +197,7 @@ def serving_facts_stamp(index: CodeIndex) -> str:
     worker run computes once and hands on (`current.DefinitionDeps.facts_stamp`).
 
     Raises:
-        graph_release.context.ReleaseNotBound: No release is bound.
+        dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
     """
     return facts_stamp(index, coverage_key(current_release()))
 
@@ -682,7 +686,7 @@ class MoveFactsTap:
             return None
         units = Units.of(frame.table).declared() if frame.num_rows else []
         try:
-            facts = calls.move_facts(
+            facts = checked_calls.move_facts(
                 frame,
                 rows=rows,
                 partial_periods=self._partial_periods(distinct(frame.table, TIME_PERIOD_COLUMN)),

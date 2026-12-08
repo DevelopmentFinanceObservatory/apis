@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 
-from materialise.roles import RoleAxis
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.extract import DateRequest
 from search.engine.region.observations.bulk_role_series import (
@@ -26,11 +28,9 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
 from search.models import TimeWindow
 from search.observations import observation_settings
-from series_coverage.schema import CoverageManifest
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.series_coverage.support import COVERAGE_SLICE_BUILD, slice_index
 from tests.engine._fake_sdmx import CountingSdmxClient, plan_observations
 from tests.fixtures import FakeGraph
-from tests.series_coverage.support import COVERAGE_SLICE_BUILD, slice_index
 
 _FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
 _GOLDEN = _FIXTURES / "role_scope_open_oda.json"

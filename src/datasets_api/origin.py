@@ -2,7 +2,7 @@
 `origin_catalogue_stale`, `withheld_by_registry` and `un_system_unavailable` warnings, and the
 `excluded_by_registry` refusal.
 
-Each request binds one catalogue (`origin_catalogue.current_catalogue`), so a manifest's trace,
+Each request binds one catalogue (`dfo_data_tools.indexes.binding.catalogue.current_catalogue`), so a manifest's trace,
 its citation sources and its warnings name one build.
 
 The graph withholds a facet whose provenance the catalogue does not admit. Finding what it
@@ -31,11 +31,11 @@ In the last two a failed re-read is logged and leaves the answer as it was, sinc
 itself was read in full.
 
 A subject-only request that binds no entity covers its default place scope, every place where it
-has data or its countries with data (`materialise.place_scope`). The warning takes those places
+has data or its countries with data (`dfo_data_tools.materialise.reads.place_scope`). The warning takes those places
 from the materialisation's result, which includes the ones its facet probe read. The refusal reads
 the scope again (`_refusal_scopes`) to cover every place a country-only fallback could serve.
 
-A mint materialises inside `origin_catalogue.recording_un_blocked_places`, whose record has
+A mint materialises inside `dfo_data_tools.indexes.binding.catalogue.recording_un_blocked_places`, whose record has
 what UN observation reads could not serve. These are places the UN front door refuses, and UN
 reads that failed inside a read that served our variables. A facet probe made
 before the record opened includes its record, and the materialisation that reuses the probe
@@ -57,30 +57,32 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal, Protocol, runtime_checkable
 
-from code_index.donor_classes import provenance_exclusions
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.manifest_models import CountedRefsModel, WarningModel
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dc_graph import GraphCapExceededError, GraphReadError
-from dc_sdmx import Among, ContainedIn
-from dfo_platform.roles import axis_for_role
-from materialise import MaterialisationRequest
-from materialise.facets import binds_no_place
-from materialise.finish import MAX_COUNTED_REFS
-from materialise.graph import GraphReader
-from materialise.place_scope import (
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
+from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces, current_catalogue
+from dfo_data_tools.indexes.code_index.views.donor_classes import provenance_exclusions
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
+from dfo_data_tools.materialise.facets.candidates import binds_no_place
+from dfo_data_tools.materialise.reads.default_presence import (
+    read_default_presence,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.place_scope import (
     DEFAULT_SCOPE_PARENT,
     AvailabilityReader,
     earth_countries,
-    read_default_presence,
 )
-from materialise.window import Coverage
-from origin_catalogue import UnBlockedPlaces, current_catalogue
-from origin_catalogue.graph import is_un_dcid
+from dfo_data_tools.materialise.run.finish import MAX_COUNTED_REFS
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.window import Coverage
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +120,7 @@ class OriginGap:
 @runtime_checkable
 class WithheldReader(Protocol):
     """The re-read behind `withheld_by_registry` and `excluded_by_registry`, which
-    `origin_catalogue.graph.OriginGraphClient` implements."""
+    `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` implements."""
 
     def withheld_at(
         self,
@@ -139,7 +141,7 @@ def catalogue_build_id() -> str:
 
 
 def stale_warnings() -> tuple[WarningModel, ...]:
-    """`origin_catalogue_stale` when the bound catalogue is older than `origin_catalogue.STALE_AFTER`."""
+    """`origin_catalogue_stale` when the bound catalogue is older than `dfo_data_tools.indexes.origin_catalogue.serving.catalogue.STALE_AFTER`."""
     catalogue = current_catalogue()
     if not catalogue.is_stale():
         return ()
@@ -510,7 +512,7 @@ def _left_out_donors(
 ) -> frozenset[str]:
     """The providers `request`'s provider side would read but for its variable counting official
     finance alone under its dataset's member provenances
-    (`code_index.donor_classes.provenance_exclusions`).
+    (`dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`).
 
     A side binding no provider, a containment or a population reads every provider the coverage
     build left out of the variable (`CoverageIndex.withheld_donors`), within the population's

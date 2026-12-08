@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.state import EngineOptions

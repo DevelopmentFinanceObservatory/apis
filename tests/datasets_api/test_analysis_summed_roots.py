@@ -20,8 +20,6 @@ import pytest
 
 from artifact_store import LiveArtifactInventory
 from artifact_store.errors import ArtifactNotFoundError
-from assembler.ports import FrameRef
-from code_index import CodeIndex, CodeRow
 from dataset_store import snapshot
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import (
@@ -63,11 +61,14 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.pricing import Price, PriceKind
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
-from dfo_analysis_engine.frame_ref import FrameRef as EngineFrameRef
-from dfo_analysis_engine.op_spec import Verb
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise import method_status
-from materialise.trace import ResolvedStatVar
+from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
+from dfo_data_tools.indexes.source_facts import method_status
+from dfo_data_tools.materialise.vocabulary.trace import ResolvedStatVar
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry.identity import recompute_identity
 
@@ -178,7 +179,7 @@ def _rig(
     """A client over a minted dataset of two StatVars (one with `sole`), each 2020 value of one
     recipient, its version store, and the root naming that version with no enrichment. With
     `two_axes` its StatVars decode a second summable axis (`_two_axis_code_index`, unless
-    `code_index` is given). `operation_store` and `artifact_store` build the client's operation
+    `dfo_data_tools.indexes.code_index` is given). `operation_store` and `artifact_store` build the client's operation
     and artifact stores over the version store, and `task_client` and `task_creates` are its task
     client and task create pool. `release` is the client's release service."""
     store = FakeVersionRecordDatasetStore()
@@ -1066,10 +1067,10 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
 def _reclassified(monkeypatch: pytest.MonkeyPatch) -> None:
     """Class one more measurement method as estimated, a change the sum's fold reads
     (`method_status.method_status_classes`)."""
-    status = method_status._method_status()
+    status = method_status.method_status()
     monkeypatch.setattr(
         method_status,
-        "_method_status",
+        "method_status",
         lambda: replace(status, classes={**status.classes, "Imputed": "estimated"}),
     )
 

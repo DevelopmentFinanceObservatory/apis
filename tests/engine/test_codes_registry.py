@@ -43,7 +43,7 @@ _WARNING_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
 # re-raise of an already-caught EngineInputError (its own code was already
 # resolved, and registered, at its original raise site), or a code fixed
 # inside another exception class's own __init__ outside src/search
-# (materialise.recipes' NonCurrencyUnitError/RecipeNotDeclaredError/
+# (dfo_data_tools.materialise.rates.recipes' NonCurrencyUnitError/RecipeNotDeclaredError/
 # RateCoverageGapError, whose literal `code=` this sweep's own directory
 # scope cannot see).
 _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
@@ -58,7 +58,7 @@ _REFUSAL_KNOWN_PASSTHROUGHS: frozenset[tuple[str, str]] = frozenset(
         ("engine/facet_refusals.py", "refusal.code"),
         # Carries the code fixed in NonCurrencyUnitError's/
         # RecipeNotDeclaredError's/RateCoverageGapError's own __init__
-        # (materialise.recipes, outside src/search).
+        # (dfo_data_tools.materialise.rates.recipes, outside src/search).
         ("engine/options/surface.py", "exc.code"),
         # Same as above, for the resubmit promote door.
         ("engine/region/promote_ground.py", "exc.code"),

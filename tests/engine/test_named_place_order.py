@@ -14,30 +14,30 @@ from typing import Any
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.models import CoverageExact
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
     materialise_double_from_obs,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _KEN, _GHA = "country/KEN", "country/GHA"
 _SOURCE = "dc/base/PlaceOrderFixture"
@@ -222,7 +222,7 @@ def test_naming_order_does_not_change_the_answer(case: str, status: str) -> None
 # ---------------------------------------------------------------------------
 
 _NOR, _FRA = "country/NOR", "country/FRA"
-_FLOW = role_bearing._SV_DCID
+_FLOW = role_bearing.SV_DCID
 _PLACE_NAMES = {"Kenya": _KEN, "Ghana": _GHA, "Norway": _NOR, "France": _FRA}
 _FLOW_YEARS = [2018, 2019, 2020]
 
@@ -247,18 +247,18 @@ def _flow_answer(
         requests.append(sorted(params.multi_items()))
         debtors = params.get("c[debtor]", "").split(",")
         creditors = params.get("c[creditor]")
-        body = _csv_header(["creditor", "debtor"])
+        body = csv_header(["creditor", "debtor"])
         for creditor, debtor in pairs:
             if debtor in debtors and (creditors is None or creditor in creditors.split(",")):
                 for year in _FLOW_YEARS:
-                    body += _csv_row(
+                    body += csv_row(
                         stat_var=_FLOW,
                         role_dcids=[creditor, debtor],
                         fixture=ObsFacetFixture(facet_id="f1", provenance_id=_SOURCE),
                         date_str=str(year),
                         value=1.0,
                     )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     years = [str(year) for year in _FLOW_YEARS]
     facet = Facet(
@@ -282,10 +282,10 @@ def _flow_answer(
     if origins:
         query += f" from {' and '.join(origins)}"
     query += f" to {' and '.join(destinations)}"
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=[*origins, *destinations],
         sv_dcid=_FLOW,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve=_PLACE_NAMES,
         sv_score=0.9,
         role_query=query,

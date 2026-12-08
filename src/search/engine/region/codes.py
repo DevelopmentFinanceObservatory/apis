@@ -165,7 +165,7 @@ UN_SYSTEM_UNAVAILABLE = "un_system_unavailable"
 # A no-data answer's elected variables have data only under provenances the origin
 # registry does not admit. The message names them.
 WITHHELD_BY_REGISTRY = "withheld_by_registry"
-# The loaded origin catalogue is older than `origin_catalogue.STALE_AFTER`.
+# The loaded origin catalogue is older than `dfo_data_tools.indexes.origin_catalogue.serving.catalogue.STALE_AFTER`.
 ORIGIN_CATALOGUE_STALE = "origin_catalogue_stale"
 # The origin catalogue and coverage builds the request bound read different ingestions,
 # so an answer may miss data added by the newer build until both use the same

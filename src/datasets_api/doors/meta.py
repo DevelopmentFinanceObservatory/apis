@@ -81,8 +81,6 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from code_index.query import CodeIndex
-from code_index.shared import per_index_read
 from dataset_store.clock import Clock
 from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
@@ -132,13 +130,15 @@ from datasets_api.schema import (
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import VersionRecordWriter
-from dfo_platform import HealthResponse, ProblemSpec, health_response
-from dfo_platform.build import build_commit
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.problem import PROBLEM_JSON, Cause, Refusal
-from dfo_platform.static_response import FrozenJSON, freeze_public_json
-from graph_release.context import current_release
-from materialise.trace import family_stated_at, with_family
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import per_index_read
+from dfo_data_tools.materialise.vocabulary.trace import family_stated_at, with_family
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
+from dfo_data_tools.platform.wire.health import HealthResponse, health_response
+from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, Cause, ProblemSpec, Refusal
 from spec_registry import IdentityQuarantined
 from spec_registry.reader import SpecReader
 
@@ -249,7 +249,7 @@ def _load_done_manifest(
     the row recorded in place of the stored version's while it was recorded at that
     `confirmed_at` under the basis `serving_basis` returns (`adapter.family_basis`), read only
     for a done row, and the family stated unknown otherwise
-    (`materialise.trace.family_stated_at`). It includes the version's `retention`
+    (`dfo_data_tools.materialise.vocabulary.trace.family_stated_at`). It includes the version's `retention`
     (`datasets_api.retention`).
 
     The rendering keys are `resolved_rendering_keys` of the row's `options` under this
@@ -447,7 +447,7 @@ def build_meta_door(
 ) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
     capability limits. The capabilities document reads the serving code index as a request
-    does (`datasets_api.deps.index_source`): `code_index` when given, else `get_index()`. It
+    does (`datasets_api.deps.index_source`): `dfo_data_tools.indexes.code_index` when given, else `get_index()`. It
     reads no lifespan dependency, so it answers before the lifespan opens them. Operation
     polls run on the read executor.
     """

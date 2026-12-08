@@ -11,12 +11,12 @@ from io import BytesIO
 import pytest
 
 from datasets_api import manifest, serve
-from dc_sdmx import SdmxClient
-from materialise.graph import GraphReadError
-from materialise.provenance_doc import (
-    _CITATION_LINKED_PROPERTIES,
-    _CITATION_NODE_PROPERTIES,
-    _NODE_PROPERTIES,
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    CITATION_LINKED_PROPERTIES,
+    CITATION_NODE_PROPERTIES,
+    NODE_PROPERTIES,
     CoverageFacts,
 )
 from spec_registry import LiveSpecRegistry
@@ -96,7 +96,7 @@ def _graph_for(
     return graph_type(arcs=arcs, facets=facets, labels={_RECIPIENT: "Kenya"})
 
 
-_CITATION_PROPERTIES = {_CITATION_NODE_PROPERTIES, _CITATION_LINKED_PROPERTIES}
+_CITATION_PROPERTIES = {CITATION_NODE_PROPERTIES, CITATION_LINKED_PROPERTIES}
 
 
 def _citation_reads(graph: _RecordingGraphReader) -> list[tuple[str, ...]]:
@@ -107,7 +107,7 @@ def _citation_reads(graph: _RecordingGraphReader) -> list[tuple[str, ...]]:
 
 def _documentation_reads(graph: _RecordingGraphReader) -> list[tuple[str, ...]]:
     """Returns the dcids of each documentation read's first read, the documented node."""
-    return [dcids for dcids, properties in graph.arc_reads if properties == _NODE_PROPERTIES]
+    return [dcids for dcids, properties in graph.arc_reads if properties == NODE_PROPERTIES]
 
 
 class _DocumentationFailingGraphReader(_RecordingGraphReader):
@@ -199,7 +199,7 @@ def test_a_failed_documentation_read_mints_with_the_citation_and_no_documentatio
         graph=graph, sdmx=sdmx, stat_vars=[stat_var], artifact_store=FakeArtifactStore()
     )
 
-    with caplog.at_level(logging.WARNING, logger="materialise.provenance_doc"):
+    with caplog.at_level(logging.WARNING, logger="dfo_data_tools.materialise.reads.provenance_doc"):
         resp = client.post("/api/datasets", json=_bundled_mint_body(statvars=[stat_var]))
 
     assert resp.status_code == 200, resp.text
@@ -219,8 +219,8 @@ def test_a_failed_documentation_read_mints_with_the_citation_and_no_documentatio
         for record in caplog.records
     ] == [
         # The describe stage's read, then the bundle render's read of the empty fields.
-        ("materialise.provenance_doc", logging.WARNING, GraphReadError),
-        ("materialise.provenance_doc", logging.WARNING, GraphReadError),
+        ("dfo_data_tools.materialise.reads.provenance_doc", logging.WARNING, GraphReadError),
+        ("dfo_data_tools.materialise.reads.provenance_doc", logging.WARNING, GraphReadError),
         ("datasets_api.serve", logging.WARNING, None),
     ]
     assert caplog.records[2].getMessage().startswith(serve.BUNDLE_LINKED_INCOMPLETE_MARKER)

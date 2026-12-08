@@ -10,6 +10,8 @@ import re
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
@@ -27,8 +29,6 @@ from search.models import (
     IdentityWindowRange,
     ResubmitIdentityPayload,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._base_identity import (
     GDP_SHAPE,
     make_base,
@@ -47,18 +47,18 @@ from tests.engine._harness import walk_options
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
-_SV_DCID = "TESTFIXTURE/ResubmitDonorRoleE2E/Flow"
+SV_DCID = "TESTFIXTURE/ResubmitDonorRoleE2E/Flow"
 _RECIPIENT_ONLY_SV_DCID = "TESTFIXTURE/ResubmitDonorRoleE2E/RecipientOnlyFlow"
-_FRA = "country/FRA"
-_KEN = "country/KEN"
+FRA = "country/FRA"
+KEN = "country/KEN"
 _GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 # The bilateral flow shape declares creditor/debtor observationProperties
 # (_bilateral_arcs), placing creditor on the origin axis and debtor on the
-# destination axis (materialise.roles._ROLE_AXES).
-_FLOW_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
+# destination axis (dfo_data_tools.platform.vocabulary.declared_roles._ROLE_AXES).
+FLOW_ROLE_NAMES = RoleNames(donor="creditor", recipient="debtor")
 
 
-def _facet(*, facet_id: str = "f1") -> Facet:
+def facet(*, facet_id: str = "f1") -> Facet:
     return Facet(
         earliest_date="2015",
         latest_date="2020",
@@ -69,7 +69,7 @@ def _facet(*, facet_id: str = "f1") -> Facet:
     )
 
 
-def _bilateral_arcs() -> dict:
+def bilateral_arcs() -> dict:
     """A creditor/debtor flow shape -- a donor lands on the creditor
     (origin) role, discovery runs on the debtor (destination) role when no
     recipient is posted."""
@@ -83,9 +83,9 @@ def _bilateral_arcs() -> dict:
 
 def _debt_service_arcs() -> dict:
     """`_bilateral_arcs` as World Bank IDS debt service, a `FinancialFlow` whose
-    `financialFlowType` is `ServicingPayment` (`code_index.flow_family`)."""
+    `financialFlowType` is `ServicingPayment` (`dfo_data_tools.indexes.code_index.views.flow_family`)."""
     return {
-        **_bilateral_arcs(),
+        **bilateral_arcs(),
         "populationType": {"nodes": [{"dcid": "FinancialFlow"}]},
         "constraintProperties": {"nodes": [{"dcid": "financialFlowType"}]},
         "financialFlowType": {"nodes": [{"dcid": "ServicingPayment"}]},
@@ -106,7 +106,7 @@ def _recipient_only_arcs() -> dict:
 _UNBOUND_DONOR = "TESTFIXTURE/ResubmitDonorRoleE2E/UnboundDonor"
 
 
-def _coverage_rows_for(
+def coverage_rows_for(
     members: list[str], svs: list[str], *, origin_dcids: list[str] | None = None
 ) -> list[tuple[str, str, str, str, list[int]]]:
     """Builds destination rows for each member and origin; an open origin uses a placeholder."""
@@ -129,7 +129,7 @@ class _FixedBindLLM:
         return elected_reply(0), None
 
 
-def _nodes(*, resolve: dict[str, str], label_dcids: list[str], sv_dcid: str, sv_arcs: dict) -> dict:
+def nodes(*, resolve: dict[str, str], label_dcids: list[str], sv_dcid: str, sv_arcs: dict) -> dict:
     return {
         **{dcid: {"label": name, "type": "Country"} for name, dcid in resolve.items()},
         sv_dcid: {"label": "Test flow", "arcs": sv_arcs},
@@ -137,7 +137,7 @@ def _nodes(*, resolve: dict[str, str], label_dcids: list[str], sv_dcid: str, sv_
     }
 
 
-def _fresh_discover(
+def fresh_discover(
     *,
     sv_dcid: str,
     sv_arcs: dict,
@@ -147,7 +147,7 @@ def _fresh_discover(
 ):
     """Creates a place-less spec so a posted origin is a new resubmit constraint."""
     graph = FakeGraph(
-        nodes=_nodes(resolve=resolve, label_dcids=["source/A"], sv_dcid=sv_dcid, sv_arcs=sv_arcs),
+        nodes=nodes(resolve=resolve, label_dcids=["source/A"], sv_dcid=sv_dcid, sv_arcs=sv_arcs),
         detect={"aid disbursed": {"svs": [sv_dcid], "cosine_scores": [0.9]}},
         resolve=resolve,
         obs={},
@@ -185,7 +185,7 @@ def _resubmit(
     extra_nodes: dict | None = None,
 ):
     graph = FakeGraph(
-        nodes=_nodes(resolve=resolve, label_dcids=["source/A"], sv_dcid=sv_dcid, sv_arcs=sv_arcs)
+        nodes=nodes(resolve=resolve, label_dcids=["source/A"], sv_dcid=sv_dcid, sv_arcs=sv_arcs)
         | (extra_nodes or {}),
         detect={},
         resolve={},
@@ -215,23 +215,23 @@ def _resubmit(
 
 
 def test_one_origin_lands_on_origin_role_and_discovers_recipient_scope(monkeypatch):
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     # One donor-recipient row serves both open- and bound-origin lookups.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID], origin_dcids=[_FRA]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID], origin_dcids=[FRA]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
     fresh_sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=fresh_sdmx,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -242,43 +242,43 @@ def test_one_origin_lands_on_origin_role_and_discovers_recipient_scope(monkeypat
     region = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=resubmit_sdmx,
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
     assert region.status == "definite", region.no_data_reason
     spec = region.specs[0]
-    assert [e.ref for e in spec.resolved.entities] == [_FRA]
+    assert [e.ref for e in spec.resolved.entities] == [FRA]
     assert [e.role for e in spec.resolved.entities] == ["origin"]
-    assert spec.definition.identity.entities.get("origin") == [_FRA]
+    assert spec.definition.identity.entities.get("origin") == [FRA]
     assert spec.resolved.scope is not None
     assert spec.resolved.scope.axis == "destination"
-    assert [m.ref for m in spec.resolved.scope.members] == [_KEN]
+    assert [m.ref for m in spec.resolved.scope.members] == [KEN]
     # Destination discovery reads coverage, not SDMX availability.
     assert resubmit_sdmx.availability_calls == []
 
 
 def test_resubmit_promote_discovered_scope_populates_entity_options(monkeypatch):
     """Standard-promote fills open-axis facts and entity options on resubmit."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID], origin_dcids=[_FRA]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID], origin_dcids=[FRA]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
     fresh_sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=fresh_sdmx,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -289,10 +289,10 @@ def test_resubmit_promote_discovered_scope_populates_entity_options(monkeypatch)
     region = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=resubmit_sdmx,
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         include_option_coverage=True,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
@@ -307,7 +307,7 @@ def test_resubmit_promote_discovered_scope_populates_entity_options(monkeypatch)
     entity_options_by_role = {eo.role: eo for eo in spec.resolved.entity_options}
     assert "destination" in entity_options_by_role
     eo = entity_options_by_role["destination"]
-    assert {o.value.ref.ref for o in eo.options if o.value.ref} == {_KEN}
+    assert {o.value.ref.ref for o in eo.options if o.value.ref} == {KEN}
     assert "options" in region.timing_by_step
 
 
@@ -317,22 +317,22 @@ def test_resubmit_promote_discovered_scope_populates_entity_options(monkeypatch)
 
 
 def test_origin_dcids_and_posted_recipient_both_bind_with_no_discovery(monkeypatch):
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _KEN, [2020])],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        [(SV_DCID, "f1", FRA, KEN, [2020])],
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
     fresh_sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=fresh_sdmx,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -343,11 +343,11 @@ def test_origin_dcids_and_posted_recipient_both_bind_with_no_discovery(monkeypat
     region = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=resubmit_sdmx,
-        origin_dcids=[_FRA],
-        recipient_dcid=_KEN,
+        origin_dcids=[FRA],
+        recipient_dcid=KEN,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
@@ -355,9 +355,9 @@ def test_origin_dcids_and_posted_recipient_both_bind_with_no_discovery(monkeypat
     spec = region.specs[0]
     assert spec.resolved.scope is None
     roles_by_dcid = {e.ref: e.role for e in spec.resolved.entities}
-    assert roles_by_dcid == {_FRA: "origin", _KEN: "destination"}
-    assert spec.definition.identity.entities.get("origin") == [_FRA]
-    assert spec.definition.identity.entities.get("destination") == [_KEN]
+    assert roles_by_dcid == {FRA: "origin", KEN: "destination"}
+    assert spec.definition.identity.entities.get("origin") == [FRA]
+    assert spec.definition.identity.entities.get("destination") == [KEN]
     # Both bound axes use the named-pair coverage lookup.
     assert resubmit_sdmx.availability_calls == []
 
@@ -368,15 +368,15 @@ def test_origin_dcids_and_posted_recipient_both_bind_with_no_discovery(monkeypat
 
 
 def test_origin_dcids_against_a_recipient_only_shape_is_role_incompatible(monkeypatch):
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_RECIPIENT_ONLY_SV_DCID]),
+        coverage_rows_for([KEN], [_RECIPIENT_ONLY_SV_DCID]),
         role_names={_RECIPIENT_ONLY_SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
     )
-    observations = {_RECIPIENT_ONLY_SV_DCID: {(("debtor", _KEN),): [_facet()]}}
+    observations = {_RECIPIENT_ONLY_SV_DCID: {(("debtor", KEN),): [facet()]}}
     sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
+    fresh = fresh_discover(
         sv_dcid=_RECIPIENT_ONLY_SV_DCID,
         sv_arcs=_recipient_only_arcs(),
         resolve=resolve,
@@ -391,7 +391,7 @@ def test_origin_dcids_against_a_recipient_only_shape_is_role_incompatible(monkey
         sv_dcid=_RECIPIENT_ONLY_SV_DCID,
         sv_arcs=_recipient_only_arcs(),
         sdmx=sdmx,
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
@@ -421,7 +421,7 @@ def _standard_shape_with_origin_inp() -> ResubmitIdentityPayload:
         identity=make_base(
             GDP_SHAPE,
             slots=[activity_source_slot],
-            entities=[*entities, origin_entity(_FRA)],
+            entities=[*entities, origin_entity(FRA)],
         )[1],
     )
 
@@ -468,22 +468,22 @@ def test_a_reversed_requested_window_refuses_before_the_role_check():
 
 
 def test_resubmit_with_the_same_origin_dcids_yields_the_same_spec_id(monkeypatch):
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID], origin_dcids=[_FRA]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID], origin_dcids=[FRA]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
     fresh_sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=fresh_sdmx,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -493,10 +493,10 @@ def test_resubmit_with_the_same_origin_dcids_yields_the_same_spec_id(monkeypatch
     region_a = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert region_a.status == "definite", region_a.no_data_reason
@@ -504,10 +504,10 @@ def test_resubmit_with_the_same_origin_dcids_yields_the_same_spec_id(monkeypatch
     region_e = _resubmit(
         fresh_spec=region_a.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
@@ -523,22 +523,22 @@ def test_resubmit_with_the_same_origin_dcids_yields_the_same_spec_id(monkeypatch
 
 
 def test_resubmit_of_a_bound_donor_and_recipient_spec_stays_definite(monkeypatch):
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _KEN, [2020])],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        [(SV_DCID, "f1", FRA, KEN, [2020])],
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
     fresh_sdmx = FakeSdmxClient(observations=observations, availability={})
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=fresh_sdmx,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -548,55 +548,55 @@ def test_resubmit_of_a_bound_donor_and_recipient_spec_stays_definite(monkeypatch
     region_a = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
-        recipient_dcid=_KEN,
+        origin_dcids=[FRA],
+        recipient_dcid=KEN,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert region_a.status == "definite", region_a.no_data_reason
     roles_by_dcid = {e.ref: e.role for e in region_a.specs[0].resolved.entities}
-    assert roles_by_dcid == {_FRA: "origin", _KEN: "destination"}
+    assert roles_by_dcid == {FRA: "origin", KEN: "destination"}
 
     # Repost the emitted definition verbatim. The base's bound recipient
     # must be re-accounted through its where slot, not treated as absent.
     region_b = _resubmit(
         fresh_spec=region_a.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
     assert region_b.status == "definite", region_b.no_data_reason
     roles_by_dcid = {e.ref: e.role for e in region_b.specs[0].resolved.entities}
-    assert roles_by_dcid == {_FRA: "origin", _KEN: "destination"}
+    assert roles_by_dcid == {FRA: "origin", KEN: "destination"}
 
 
 def test_resubmit_preserves_every_posted_destination_ref_on_an_untouched_echo(monkeypatch):
     """A role-bearing where BindingSet is the complete destination contract."""
-    resolve = {"France": _FRA, "Kenya": _KEN, "United States": "country/USA"}
+    resolve = {"France": FRA, "Kenya": KEN, "United States": "country/USA"}
     usa = resolve["United States"]
     observations = {
-        _SV_DCID: {
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
-            (("creditor", _FRA), ("debtor", usa)): [_facet(facet_id="f2")],
+        SV_DCID: {
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
+            (("creditor", FRA), ("debtor", usa)): [facet(facet_id="f2")],
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, "f1", _FRA, _KEN, [2020]),
-            (_SV_DCID, "f2", _FRA, usa, [2020]),
+            (SV_DCID, "f1", FRA, KEN, [2020]),
+            (SV_DCID, "f2", FRA, usa, [2020]),
         ],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -606,27 +606,27 @@ def test_resubmit_preserves_every_posted_destination_ref_on_an_untouched_echo(mo
     resolved = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
-        recipient_dcids=[_KEN, usa],
+        origin_dcids=[FRA],
+        recipient_dcids=[KEN, usa],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert resolved.status == "definite", resolved.no_data_reason
     assert {(entity.ref, entity.role) for entity in resolved.specs[0].resolved.entities} == {
-        (_FRA, "origin"),
-        (_KEN, "destination"),
+        (FRA, "origin"),
+        (KEN, "destination"),
         (usa, "destination"),
     }
 
     echoed = _resubmit(
         fresh_spec=resolved.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert echoed.status == "definite", echoed.no_data_reason
@@ -635,16 +635,16 @@ def test_resubmit_preserves_every_posted_destination_ref_on_an_untouched_echo(mo
 
 def test_self_flow_keeps_both_role_identities_and_round_trips(monkeypatch):
     """One DCID can bind both ends of a directional flow."""
-    resolve = {"France": _FRA}
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _FRA)): [_facet()]}}
+    resolve = {"France": FRA}
+    observations = {SV_DCID: {(("creditor", FRA), ("debtor", FRA)): [facet()]}}
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _FRA, [2020])],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        [(SV_DCID, "f1", FRA, FRA, [2020])],
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -654,28 +654,28 @@ def test_self_flow_keeps_both_role_identities_and_round_trips(monkeypatch):
     resolved = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
-        recipient_dcid=_FRA,
+        origin_dcids=[FRA],
+        recipient_dcid=FRA,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert resolved.status == "definite", resolved.no_data_reason
     spec = resolved.specs[0]
     assert {(entity.ref, entity.role) for entity in spec.resolved.entities} == {
-        (_FRA, "origin"),
-        (_FRA, "destination"),
+        (FRA, "origin"),
+        (FRA, "destination"),
     }
-    assert spec.definition.identity.entities == {"origin": [_FRA], "destination": [_FRA]}
+    assert spec.definition.identity.entities == {"origin": [FRA], "destination": [FRA]}
 
     echoed = _resubmit(
         fresh_spec=spec,
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
+        origin_dcids=[FRA],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert echoed.status == "definite", echoed.no_data_reason
@@ -684,7 +684,7 @@ def test_self_flow_keeps_both_role_identities_and_round_trips(monkeypatch):
 
 @pytest.mark.parametrize(
     ("recipient_dcids", "expected_recipients"),
-    [([_KEN], {_KEN}), ([_KEN, "country/SEN"], {_KEN, "country/SEN"})],
+    [([KEN], {KEN}), ([KEN, "country/SEN"], {KEN, "country/SEN"})],
 )
 def test_plural_donors_round_trip_with_every_destination(
     monkeypatch, recipient_dcids: list[str], expected_recipients: set[str]
@@ -692,26 +692,26 @@ def test_plural_donors_round_trip_with_every_destination(
     """An emitted role-bearing spec preserves every provider and recipient."""
     usa = "country/USA"
     senegal = "country/SEN"
-    resolve = {"France": _FRA, "United States": usa, "Kenya": _KEN, "Senegal": senegal}
+    resolve = {"France": FRA, "United States": usa, "Kenya": KEN, "Senegal": senegal}
     observations = {
-        _SV_DCID: {
-            (provider, recipient): [_facet(facet_id=f"{provider[1]}-{recipient[1]}")]
-            for provider in (("creditor", _FRA), ("creditor", usa))
+        SV_DCID: {
+            (provider, recipient): [facet(facet_id=f"{provider[1]}-{recipient[1]}")]
+            for provider in (("creditor", FRA), ("creditor", usa))
             for recipient in (("debtor", dcid) for dcid in recipient_dcids)
         }
     }
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         [
-            (_SV_DCID, f"{provider}-{recipient}", provider, recipient, [2020])
-            for provider in (_FRA, usa)
+            (SV_DCID, f"{provider}-{recipient}", provider, recipient, [2020])
+            for provider in (FRA, usa)
             for recipient in recipient_dcids
         ],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -721,30 +721,30 @@ def test_plural_donors_round_trip_with_every_destination(
     resolved = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA, usa],
+        origin_dcids=[FRA, usa],
         recipient_dcids=recipient_dcids,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert resolved.status == "definite", resolved.no_data_reason
     spec = resolved.specs[0]
     assert {(entity.ref, entity.role) for entity in spec.resolved.entities} == {
-        (_FRA, "origin"),
+        (FRA, "origin"),
         (usa, "origin"),
         *{(dcid, "destination") for dcid in expected_recipients},
     }
     assert spec.definition.identity.entities == {
-        "origin": [_FRA, usa],
+        "origin": [FRA, usa],
         "destination": sorted(expected_recipients),
     }
 
     echoed = _resubmit(
         fresh_spec=spec,
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         origin_dcids=spec.definition.identity.entities["origin"],
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -755,16 +755,16 @@ def test_plural_donors_round_trip_with_every_destination(
 
 def test_missing_origin_refs_refuse_at_the_role_confirmation_boundary(monkeypatch):
     """Origin input identifies its invalid wire field."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
+    resolve = {"France": FRA, "Kenya": KEN}
+    observations = {SV_DCID: {(("creditor", FRA), ("debtor", KEN)): [facet()]}}
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -773,16 +773,16 @@ def test_missing_origin_refs_refuse_at_the_role_confirmation_boundary(monkeypatc
 
     for kwargs in (
         {"origin_dcids": ["country/MISSING"]},
-        {"origin_dcids": [_FRA, "country/MISSING"]},
+        {"origin_dcids": [FRA, "country/MISSING"]},
     ):
         with pytest.raises(EngineInputError) as exc_info:
             _resubmit(
                 fresh_spec=fresh.specs[0],
                 resolve=resolve,
-                sv_dcid=_SV_DCID,
-                sv_arcs=_bilateral_arcs(),
+                sv_dcid=SV_DCID,
+                sv_arcs=bilateral_arcs(),
                 sdmx=FakeSdmxClient(observations=observations, availability={}),
-                recipient_dcid=_KEN,
+                recipient_dcid=KEN,
                 **kwargs,
             )
         assert exc_info.value.code == "invalid_role_ref"
@@ -810,7 +810,7 @@ def test_missing_origin_refs_refuse_at_the_role_confirmation_boundary(monkeypatc
 @pytest.mark.parametrize(
     ("sv_arcs", "noun"),
     [
-        pytest.param(_bilateral_arcs(), "provider", id="no-family"),
+        pytest.param(bilateral_arcs(), "provider", id="no-family"),
         pytest.param(_debt_service_arcs(), "creditor", id="debt-service"),
     ],
 )
@@ -821,15 +821,15 @@ def test_an_origin_of_a_kind_the_role_does_not_take_refuses_naming_its_kind(
     providers take (`search.role_kinds`), naming the node's kind and the role in the
     series' flow-family wording: a creditor for debt service, the generic provider for a
     series in no family."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
+    resolve = {"France": FRA, "Kenya": KEN}
+    observations = {SV_DCID: {(("creditor", FRA), ("debtor", KEN)): [facet()]}}
     coverage_index = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
         sv_arcs=sv_arcs,
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -841,11 +841,11 @@ def test_an_origin_of_a_kind_the_role_does_not_take_refuses_naming_its_kind(
         _resubmit(
             fresh_spec=fresh.specs[0],
             resolve=resolve,
-            sv_dcid=_SV_DCID,
+            sv_dcid=SV_DCID,
             sv_arcs=sv_arcs,
             sdmx=FakeSdmxClient(observations=observations, availability={}),
-            origin_dcids=[_FRA, dcid],
-            recipient_dcid=_KEN,
+            origin_dcids=[FRA, dcid],
+            recipient_dcid=KEN,
             extra_nodes={dcid: node},
         )
     assert exc_info.value.code == "invalid_role_ref"
@@ -855,8 +855,8 @@ def test_an_origin_of_a_kind_the_role_does_not_take_refuses_naming_its_kind(
 
 
 def test_origin_role_is_carried_by_the_nested_identity_entities_map():
-    inp = ResubmitIdentityPayload(identity=make_base(GDP_SHAPE, entities=[origin_entity(_FRA)])[1])
-    assert inp.identity.entities == {"origin": [_FRA]}
+    inp = ResubmitIdentityPayload(identity=make_base(GDP_SHAPE, entities=[origin_entity(FRA)])[1])
+    assert inp.identity.entities == {"origin": [FRA]}
 
 
 @pytest.mark.parametrize(
@@ -957,19 +957,19 @@ def test_zero_observation_bilateral_resubmit_carries_a_flagged_match(monkeypatch
 
     The fresh request has data; resubmit uses an empty role-keyed observation store.
     """
-    resolve = {"France": _FRA, "Kenya": _KEN}
-    role_tuple = (("creditor", _FRA), ("debtor", _KEN))
+    resolve = {"France": FRA, "Kenya": KEN}
+    role_tuple = (("creditor", FRA), ("debtor", KEN))
     # Coverage supports discovery; the resubmit confirms the bound pair against an empty store.
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_rows_for([_KEN], [_SV_DCID]),
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        coverage_rows_for([KEN], [SV_DCID]),
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
-        sdmx=FakeSdmxClient(observations={_SV_DCID: {role_tuple: [_facet()]}}, availability={}),
+        sdmx=FakeSdmxClient(observations={SV_DCID: {role_tuple: [facet()]}}, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert fresh.status == "definite", fresh.no_data_reason
@@ -977,11 +977,11 @@ def test_zero_observation_bilateral_resubmit_carries_a_flagged_match(monkeypatch
     region = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        origin_dcids=[_FRA],
-        recipient_dcid=_KEN,
+        origin_dcids=[FRA],
+        recipient_dcid=KEN,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
@@ -991,21 +991,21 @@ def test_zero_observation_bilateral_resubmit_carries_a_flagged_match(monkeypatch
     assert region.flagged_match is not None
     assert len(region.flagged_match) == 1
     assert region.flagged_match[0].resolved.available_at_place is False
-    assert [sv.ref.ref for sv in region.flagged_match[0].resolved.members] == [_SV_DCID]
+    assert [sv.ref.ref for sv in region.flagged_match[0].resolved.members] == [SV_DCID]
 
 
 def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(monkeypatch):
     """An open donor axis emits a warning; posting both ends suppresses it."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
-    observations = {_SV_DCID: {(("creditor", _FRA), ("debtor", _KEN)): [_facet()]}}
+    resolve = {"France": FRA, "Kenya": KEN}
+    observations = {SV_DCID: {(("creditor", FRA), ("debtor", KEN)): [facet()]}}
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _KEN, [2020])],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        [(SV_DCID, "f1", FRA, KEN, [2020])],
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
@@ -1015,11 +1015,11 @@ def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(mo
     control = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
-        recipient_dcid=_KEN,
+        origin_dcids=[FRA],
+        recipient_dcid=KEN,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
     assert control.status == "definite", control.no_data_reason
@@ -1028,10 +1028,10 @@ def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(mo
     region = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        recipient_dcid=_KEN,
+        recipient_dcid=KEN,
         coverage=FakeCoverageService(_auto_coverage_index_1).snapshot(),
     )
 
@@ -1055,26 +1055,26 @@ def test_bound_recipient_open_donor_resubmit_warns_about_the_open_origin_axis(mo
 def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
     """Resolve France to Kenya over facet `f1` (Recorded, US dollars), then resubmit that
     definition with `binding` on `axis`."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     index = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _KEN, [2020])],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        [(SV_DCID, "f1", FRA, KEN, [2020])],
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
         facet_metadata={
             "f1": FacetMetadata(
                 provenance_id="source/A", measurement_method="Recorded", unit="CurrencyUSD"
             )
         },
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(index).snapshot(),
@@ -1082,11 +1082,11 @@ def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
     named = _resubmit(
         fresh_spec=fresh.specs[0],
         resolve=resolve,
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         sdmx=FakeSdmxClient(observations=observations, availability={}),
-        origin_dcids=[_FRA],
-        recipient_dcid=_KEN,
+        origin_dcids=[FRA],
+        recipient_dcid=KEN,
         coverage=FakeCoverageService(index).snapshot(),
     )
     assert named.status == "definite", named.no_data_reason
@@ -1098,11 +1098,11 @@ def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
     return resolve_spec_resubmit(
         inp=inp,
         graph=FakeGraph(
-            nodes=_nodes(
+            nodes=nodes(
                 resolve=resolve,
                 label_dcids=["source/A"],
-                sv_dcid=_SV_DCID,
-                sv_arcs=_bilateral_arcs(),
+                sv_dcid=SV_DCID,
+                sv_arcs=bilateral_arcs(),
             ),
             detect={},
             resolve={},
@@ -1112,11 +1112,11 @@ def _pinned_resubmit(monkeypatch, axis: str, binding: IdentityFacetBinding):
         coverage=FakeCoverageService(index).snapshot(),
         options=walk_options(
             FakeGraph(
-                nodes=_nodes(
+                nodes=nodes(
                     resolve=resolve,
                     label_dcids=["source/A"],
-                    sv_dcid=_SV_DCID,
-                    sv_arcs=_bilateral_arcs(),
+                    sv_dcid=SV_DCID,
+                    sv_arcs=bilateral_arcs(),
                 ),
                 detect={},
                 resolve={},
@@ -1153,25 +1153,25 @@ def test_a_named_role_resubmit_pinning_the_carried_value_stays_definite(monkeypa
     assert region.status == "definite", region.no_data_reason
 
 
-@pytest.mark.parametrize("recipient", [_KEN, None], ids=["named", "discovered"])
+@pytest.mark.parametrize("recipient", [KEN, None], ids=["named", "discovered"])
 def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, recipient) -> None:
     """France funds Kenya from 2015 to 2020. A resubmit asking for 2023 to 2025, with Kenya
     named or discovered, answers for the window and names the span the series runs."""
-    resolve = {"France": _FRA, "Kenya": _KEN}
+    resolve = {"France": FRA, "Kenya": KEN}
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet()],
-            (("creditor", _FRA), ("debtor", _KEN)): [_facet()],
+        SV_DCID: {
+            (("debtor", KEN),): [facet()],
+            (("creditor", FRA), ("debtor", KEN)): [facet()],
         }
     }
     index = patch_coverage(
         monkeypatch,
-        [(_SV_DCID, "f1", _FRA, _KEN, list(range(2015, 2021)))],
-        role_names={_SV_DCID: _FLOW_ROLE_NAMES},
+        [(SV_DCID, "f1", FRA, KEN, list(range(2015, 2021)))],
+        role_names={SV_DCID: FLOW_ROLE_NAMES},
     )
-    fresh = _fresh_discover(
-        sv_dcid=_SV_DCID,
-        sv_arcs=_bilateral_arcs(),
+    fresh = fresh_discover(
+        sv_dcid=SV_DCID,
+        sv_arcs=bilateral_arcs(),
         resolve=resolve,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
         coverage=FakeCoverageService(index).snapshot(),
@@ -1191,7 +1191,7 @@ def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, r
         }
     )
     identity = windowed.definition.identity
-    entities = {**dict(identity.entities), "origin": [_FRA]}
+    entities = {**dict(identity.entities), "origin": [FRA]}
     if recipient is not None:
         entities["destination"] = [recipient]
     region = resolve_spec_resubmit(
@@ -1199,11 +1199,11 @@ def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, r
             identity=identity.model_copy(update={"entities": entities}),
         ),
         graph=FakeGraph(
-            nodes=_nodes(
+            nodes=nodes(
                 resolve=resolve,
                 label_dcids=["source/A"],
-                sv_dcid=_SV_DCID,
-                sv_arcs=_bilateral_arcs(),
+                sv_dcid=SV_DCID,
+                sv_arcs=bilateral_arcs(),
             ),
             detect={},
             resolve={},
@@ -1213,11 +1213,11 @@ def test_a_role_resubmit_whose_years_hold_no_point_names_the_span(monkeypatch, r
         coverage=FakeCoverageService(index).snapshot(),
         options=walk_options(
             FakeGraph(
-                nodes=_nodes(
+                nodes=nodes(
                     resolve=resolve,
                     label_dcids=["source/A"],
-                    sv_dcid=_SV_DCID,
-                    sv_arcs=_bilateral_arcs(),
+                    sv_dcid=SV_DCID,
+                    sv_arcs=bilateral_arcs(),
                 ),
                 detect={},
                 resolve={},

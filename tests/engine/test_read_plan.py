@@ -10,9 +10,20 @@ from dataclasses import dataclass, field, replace
 import pytest
 
 import search.engine.retrieval.read_plan as read_plan
-from materialise.facets import ElectedDataset, bound_variable_breadth, coverage_probe
-from materialise.group_facets import group_served
-from materialise.series_conversion import series_key
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    FacetMetadata,
+    RoleNames,
+    YearHorizon,
+)
+from dfo_data_tools.materialise.conversion.series_conversion import series_key
+from dfo_data_tools.materialise.facets.candidates import (
+    ElectedDataset,
+    bound_variable_breadth,
+    coverage_probe,
+)
+from dfo_data_tools.materialise.facets.group_facets import group_served
 from search.engine.app import _note_breadth_fallback
 from search.engine.clients.graph import Facet
 from search.engine.degraded_reads import recording_degraded_reads
@@ -56,8 +67,6 @@ from search.engine.unit.refs import unit_prices
 from search.models import CoverageBreadth, CoverageExact, TimeWindow
 from search.observations import observation_settings
 from search.scope_window import WindowTooLong
-from series_coverage.coverage_types import BoundRoles
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames, YearHorizon
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient, plan_observations
 from tests.engine._harness import lead_selected
@@ -1902,7 +1911,7 @@ def test_narrowing_a_bulk_plan_equals_planning_the_admitted_candidates(search_se
 def test_named_and_discovered_pairs_elect_over_the_same_in_window_counts(search_settings) -> None:
     """Kenya holds `f-long` 1970-2021 and `f-short` 2020-2022. Inside 2020 to 2022 a named
     Kenya and a discovered Kenya plan the same group, elected over the points each facet
-    holds in those years (`materialise.facets.rank_pool`): `f-short` holds three, `f-long`
+    holds in those years (`dfo_data_tools.materialise.facets.selection.rank_pool`): `f-short` holds three, `f-long`
     two, though `f-long` holds 52 over its lifetime."""
     index = build_coverage_index(
         [
@@ -2485,8 +2494,8 @@ def test_a_monthly_facet_is_cut_at_its_source_partial_month(complete):
     """A monthly source marked partial from June 2025 serves its facet through May 2025, as a
     mint judging each row keeps 2025-01 to 2025-05 of a range and serves 2025-05 under
     `latest`, whether the facet lists every date or only its span."""
-    from origin_catalogue import bound_catalogue
-    from tests.origin_catalogue.fake_catalogue import documenting
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 
     source = "provenance/SomeMonthlySource"
     months = tuple(f"{year}-{month:02d}" for year in (2024, 2025) for month in range(1, 13))
@@ -2517,8 +2526,11 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
     2020, and `fE`, an estimate of CRS in the same unit, to 2026. A mint over 2015 to 2026
     cuts `fM1`'s 2025 and every `fE` row from 2025, so `fM1` ends at `_AAA` in 2024 and `fE`
     continues it with no row, and no continuation year is counted."""
-    from origin_catalogue import bound_catalogue
-    from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+        dev_provenance_nodes,
+        documenting,
+    )
 
     crs = "provenance/OECDCreditorReportingSystem"
     search_settings(obs_preview_max_pairs=1)
@@ -2565,9 +2577,12 @@ def test_a_continuation_starts_after_the_selection_s_last_year_its_partial_cut_k
 def test_a_download_counting_kept_years_leaves_out_the_partial_year():
     """A CRS series to 2025, a year CRS marks partial, read from 2020 with a conversion
     keeping 2020 to 2025 writes the five rows to 2024 a mint keeps, and serves those years."""
-    from origin_catalogue import bound_catalogue
+    from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
     from search.engine.retrieval.download import _series_years, series_rows
-    from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+        dev_provenance_nodes,
+        documenting,
+    )
 
     crs = "provenance/OECDCreditorReportingSystem"
     dates = tuple(str(year) for year in range(2015, 2026))

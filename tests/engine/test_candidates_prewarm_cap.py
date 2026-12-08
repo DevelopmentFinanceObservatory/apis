@@ -10,8 +10,8 @@ import dataclasses
 
 import pytest
 
-from code_index.shared import get_index
-from materialise.place_scope import DefaultPresence, scope_of_places
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.reads.place_scope import DefaultPresence, scope_of_places
 from search.engine.config import settings
 from search.engine.place import ConsultedPresence
 from search.engine.region.place_context import PlaceContext

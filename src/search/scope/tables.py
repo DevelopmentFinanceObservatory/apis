@@ -7,11 +7,12 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from code_index.query import CodeIndex, IndexFamily
-from origin_catalogue.context import current_source_scope
+from dfo_data_tools.indexes.binding.catalogue import current_source_scope
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.models import EntityGroup, Operation, Option, ScopeAxis
 from search.scope.edits import AXIS_BINDING, PUBLISHED_BINDING, ScopeTableError
-from series_coverage.shared import CoverageSnapshot
 
 
 @dataclass(frozen=True, kw_only=True)

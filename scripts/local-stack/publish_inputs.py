@@ -23,10 +23,10 @@ from urllib.parse import urlparse
 
 from upstream import load_fixture
 
-from origin_catalogue.arc_tables import ArcTables
-from origin_catalogue.un_mirror import UnArc
-from tests.graph_release.support import build_session_release
-from tests.origin_catalogue.support import publish_sample, sample_arc_tables
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from tests.data_tools.indexes.origin_catalogue.support import publish_sample, sample_arc_tables
+from tests.data_tools.release.support import build_session_release
 
 
 def _published(uri: str) -> bool:

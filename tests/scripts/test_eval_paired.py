@@ -26,9 +26,9 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 import scripts.eval_paired as m
-from graph_release.context import bound_release_or_none
-from graph_release.service import ReleaseService, get_release_service
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release_or_none
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from search.engine.errors import GraphReadFailure
 from search.eval.cases import Case, asserted_checks, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result
@@ -37,8 +37,8 @@ from search.eval.runner import Sample, run_cases
 from search.eval.summary import pr_comment_markdown
 from search.models import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
-from tests.graph_release.support import build_view_release
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.release.support import build_view_release
 
 REGRESSING = "health ODA grants to Ethiopia since 2015"
 STEADY = "health ODA to Ethiopia"

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dc_graph.client import _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.extract import DateRequest
@@ -26,7 +27,6 @@ from search.engine.retrieval.read_plan import (
     role_election,
 )
 from search.models import BreadthDim, CoverageBare, CoverageBreadth, CoverageExact, TimeWindow
-from series_coverage.schema import ABSENT_ENTITY, RoleNames
 from tests.engine._fake_coverage import build_coverage_index
 from tests.engine._harness import dimensions_of
 from tests.engine._role_candidates import role_candidate
@@ -688,7 +688,7 @@ def test_window_on_exact_is_concrete_time_window() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Facet count reflects _parse_ordered_facets's facetId merge: repeated blocks
+# Facet count reflects parse_ordered_facets's facetId merge: repeated blocks
 # already folded into one Facet per distinct id.
 # ---------------------------------------------------------------------------
 
@@ -707,7 +707,7 @@ def test_sources_dim_count_after_facet_id_merge_excludes_an_id_less_block() -> N
         "A": {"provenanceId": "prov-a"},
         "B": {"provenanceId": "prov-b"},
     }
-    facets = _parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
+    facets = parse_ordered_facets(facets_raw, top_facets_map, with_dates=True)
     assert len(facets) == 3  # two merged-by-id facets plus the id-less block
 
     cov = _served_each(facets)
@@ -719,7 +719,7 @@ def test_sources_dim_count_after_facet_id_merge_excludes_an_id_less_block() -> N
 
 def test_windowed_duplicate_facet_id_with_undated_block_stays_breadth() -> None:
     """Merging dated and undated blocks preserves inexact windowed coverage."""
-    facets = _parse_ordered_facets(
+    facets = parse_ordered_facets(
         [
             {
                 "facetId": "A",

@@ -6,8 +6,6 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import PartyRow, RoleAxis, StatVarRow, WholeMarker
 from datasets_api import render
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
@@ -19,9 +17,19 @@ from datasets_api.render import (
     rendering_options,
 )
 from datasets_api.version_store import rendering_key
-from materialise.content_version import mint_version
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import OverCeilingError
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    StatVarRow,
+    WholeMarker,
+)
+from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader

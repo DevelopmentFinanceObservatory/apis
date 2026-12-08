@@ -11,10 +11,10 @@ from __future__ import annotations
 import httpx
 
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex, IndexStamp
-from code_index.types import PartyRow, StatVarRow
 from datasets_api.recorded_rendering import MintingOptions, recorded_mintings
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

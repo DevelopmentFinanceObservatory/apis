@@ -4,17 +4,17 @@ from __future__ import annotations
 
 from search.engine.assemble import build_candidates_part
 from search.models import CandidatesPart
-from tests.engine._assemble_fixtures import _make_spec
+from tests.engine._assemble_fixtures import make_spec
 
 
 def test_build_candidates_part_returns_candidates_part():
     """Build a candidates response part."""
-    spec_health = _make_spec(
+    spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_malaria = _make_spec(
+    spec_malaria = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -32,12 +32,12 @@ def test_build_candidates_part_returns_candidates_part():
 
 def test_assemble_candidates_has_two_or_more_distinct_spec_ids():
     """Candidate spec ids are unique."""
-    spec_health = _make_spec(
+    spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_malaria = _make_spec(
+    spec_malaria = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -60,19 +60,19 @@ def test_assemble_candidates_has_two_or_more_distinct_spec_ids():
 def test_assemble_candidates_keeps_the_order_given_as_intent_rank():
     """The status rule gives the elected reading first and its rivals in menu order, and
     assembly keeps that order whatever the member counts, under `intent_rank`."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         member_count=5,
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
         member_count=1,
     )
-    spec_c = _make_spec(
+    spec_c = make_spec(
         sv_dcid="Count_Person_Employed",
         purpose_dcid="DAC/Education",
         place_dcid="country/ETH",
@@ -93,8 +93,8 @@ def test_assemble_candidates_keeps_the_order_given_as_intent_rank():
 
 
 def test_assemble_candidates_states_the_ordering_a_resubmit_posted():
-    spec_a = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
-    spec_b = _make_spec(
+    spec_a = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec_b = make_spec(
         sv_dcid="Count_Household", purpose_dcid="DAC/Malariacontrol", place_dcid="country/ETH"
     )
 
@@ -112,12 +112,12 @@ def test_assemble_candidates_states_the_ordering_a_resubmit_posted():
 
 def test_assemble_candidates_truncated_false_default_config():
     """The default cap marks an uncut list as complete."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -135,19 +135,19 @@ def test_assemble_candidates_truncated_false_default_config():
 
 def test_assemble_candidates_truncated_true_when_max_candidates_cuts():
     """Clamping three specs to two sets truncated while respecting the two-spec minimum."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         member_count=1,
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
         member_count=3,
     )
-    spec_c = _make_spec(
+    spec_c = make_spec(
         sv_dcid="Count_Person_Employed",
         purpose_dcid="DAC/Education",
         place_dcid="country/ETH",
@@ -168,12 +168,12 @@ def test_assemble_candidates_truncated_true_when_max_candidates_cuts():
 
 def test_assemble_candidates_truncated_true_when_budget_truncated_flag_set():
     """An upstream candidate-budget cut marks the response truncated."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -193,19 +193,19 @@ def test_assemble_candidates_truncated_true_when_budget_truncated_flag_set():
 def test_assemble_candidates_sentence_truncated_with_known_total():
     """The count gives the known total and says the first two are shown, then states
     each shown reading."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
         member_count=1,
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
         member_count=3,
     )
-    spec_c = _make_spec(
+    spec_c = make_spec(
         sv_dcid="Count_Person_Employed",
         purpose_dcid="DAC/Education",
         place_dcid="country/ETH",
@@ -229,12 +229,12 @@ def test_assemble_candidates_sentence_truncated_with_known_total():
 
 def test_assemble_candidates_sentence_truncated_with_unknown_total():
     """An unknown total produces a count that reports only the shown readings."""
-    spec_a = _make_spec(
+    spec_a = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_b = _make_spec(
+    spec_b = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",
@@ -260,12 +260,12 @@ def test_assemble_candidates_sentence_truncated_with_unknown_total():
 def test_assemble_candidates_sentence_states_each_reading():
     """The sentence counts the readings, then states each one, with the bound purpose
     that sets it apart."""
-    spec_health = _make_spec(
+    spec_health = make_spec(
         sv_dcid="Count_Person",
         purpose_dcid="DAC/Health",
         place_dcid="country/ETH",
     )
-    spec_malaria = _make_spec(
+    spec_malaria = make_spec(
         sv_dcid="Count_Household",
         purpose_dcid="DAC/Malariacontrol",
         place_dcid="country/ETH",

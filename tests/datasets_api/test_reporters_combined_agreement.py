@@ -20,7 +20,6 @@ from typing import Any, cast
 import pytest
 
 from artifact_store import LiveArtifactInventory, Tier
-from assembler.ports import FrameRef
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.analysis import overlap_policy_key
 from datasets_api.description_store import LiveDescriptionStore
@@ -33,9 +32,10 @@ from datasets_api.maintenance import (
 from datasets_api.render import stored_frame_location
 from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.warnings import reporters_combined_message
+from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
-from tests.description._kit import validate_description
+from tests.data_tools.description._kit import validate_description
 from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
 from ._version_record_store import FakeVersionRecordDatasetStore
@@ -287,7 +287,7 @@ def _backfill_lines(
     code_index: Any = None,
     budget: int = 1 << 30,
 ) -> list[dict]:
-    """Run the backfill under `overlapping`, else the policy of `code_index`, else the rig's
+    """Run the backfill under `overlapping`, else the policy of `dfo_data_tools.indexes.code_index`, else the rig's
     code index's, and return every line it emitted."""
     codes = (
         code_index

@@ -3,17 +3,17 @@ definition leaves open.
 
 Flow datasets such as OECD DAC2A list group totals (the DAC total, the G7, DAC EU members) as
 parties beside their members, so a frame for an open party side mixes members with sums of
-members. A party role is a role on a flow axis (`materialise.enrichment.is_party_role`). It is
+members. A party role is a role on a flow axis (`dfo_data_tools.materialise.reads.enrichment.is_party_role`). It is
 bound when the served identity's `entities` name an entity on its axis
-(`dfo_platform.roles.role_key_axis`), which a request's `scope.entities` replaces whole
+(`dfo_data_tools.platform.vocabulary.roles.role_key_axis`), which a request's `scope.entities` replaces whole
 (`datasets_api.surgery.apply_scope_surgery`). Every other party role of the frame is open.
 
 For each open party role, in column-name order, the rows whose party the code index declares a
-`total` in the row's dataset (`materialise.enrichment.party_kind_of` for the row's `provenance`)
+`total` in the row's dataset (`dfo_data_tools.materialise.reads.enrichment.party_kind_of` for the row's `provenance`)
 can be left out, each role reading the rows the roles before it kept. A party can be a total in
-one dataset and a party in another (`code_index.types.PartyRow.dataset_kinds`), so the cut keys
+one dataset and a party in another (`dfo_data_tools.indexes.code_index.model.types.PartyRow.dataset_kinds`), so the cut keys
 on the party and the dataset together. A composite's rows read the kind of its component
-tables (`code_index.types.PartyRow.kinds_over`), so a cut of the DAC2a bilateral composite
+tables (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`), so a cut of the DAC2a bilateral composite
 leaves out the IMF trust funds that DAC2A declares a total, though the CRS declares them a
 party. Parties of kind `party` or `residual`, and parties the index declares no kind for,
 stay. A bound role is left alone whatever its parties' kinds.
@@ -25,7 +25,7 @@ no two rows share (every column but `value` and `status`, `dfo_frame_grammar.col
 receipts and Ghana's form two observation groups of the provider role, and each keeps its totals.
 
 A cell in which the role has another party loses its totals. A cell in which it has only
-totals keeps the totals whose row reads as a whole total (`materialise.enrichment.row_party_cell`
+totals keeps the totals whose row reads as a whole total (`dfo_data_tools.materialise.reads.enrichment.row_party_cell`
 gives `party_whole` `true`, the cell the analysis engine reads as `{role}_party_whole`), since
 whole totals cover disjoint populations, and loses the rest. A totals-only cell with no whole total
 loses its totals when the role has another party in the same group in any period or provenance,
@@ -71,23 +71,26 @@ from dfo_frame_grammar import (
 )
 from pydantic import JsonValue
 
-from code_index.types import PartyRow
 from datasets_api.manifest_models import PartyTotalsKeptSeriesModel, PartyTotalsLeftOutModel
-from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
-from dfo_platform.roles import RoleAxis, role_key_axis
-from materialise.content_version import stream_frame_sha256
-from materialise.enrichment import (
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.materialise.frames.content_version import stream_frame_sha256
+from dfo_data_tools.materialise.reads.enrichment import (
     PARTY_WHOLE_FIELD,
     is_party_role,
     party_kind_of,
     row_party_cell,
 )
+from dfo_data_tools.platform.vocabulary.columns import (
+    PROVENANCE_COLUMN,
+    REPORTING_ORGANISATION_COLUMN,
+)
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
 _TOTAL_KIND = "total"
 
 YEARS_DIMENSION = "years"
 """The coverage dimension counting a frame's distinct leading years
-(`materialise.columnar.coverage`)."""
+(`dfo_data_tools.materialise.frames.columnar.coverage`)."""
 
 TRACE_KEY = "party_totals_left_out"
 """The trace key of the totals a version left out (`PartyTotalsCut.trace_entries`)."""
@@ -230,7 +233,7 @@ class CutFrame:
     hash (`dfo_frame_grammar.frame_sha256`), `rows` counts its rows, and `distinct` counts the
     distinct non-null values of each of its role columns and its leading years
     (`YEARS_DIMENSION`), as a materialisation's coverage counts them
-    (`materialise.columnar.coverage`).
+    (`dfo_data_tools.materialise.frames.columnar.coverage`).
     `left_out` has the cut's trace entries (`PartyTotalsCut.trace_entries`)."""
 
     frame_chunks: Callable[[], Iterator[Frame]]

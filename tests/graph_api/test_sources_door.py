@@ -11,28 +11,34 @@ from pathlib import Path
 
 import pytest
 
-from graph_api import app as app_module
-from graph_api import deps as deps_module
-from graph_api.config import DCP_QUEUE_WAIT_WARN_SECONDS
-from graph_api.doors import sources as sources_door
-from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import FakeGeneration
-from materialise import provenance_doc
-from materialise.graph import GraphDeadlineExceededError, GraphReadError, SubjectPage, parse_arcs
-from materialise.provenance_doc import (
-    _DATASET_PROPERTIES,
-    _NODE_PROPERTIES,
-    _ROLLUP_PROPERTIES,
-    _SOLE_CHILD_PROPERTIES,
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.indexes.series_coverage.index import ProvenanceShape
+from dfo_data_tools.materialise.reads import provenance_doc
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    DATASET_PROPERTIES,
+    NODE_PROPERTIES,
+    ROLLUP_PROPERTIES,
+    SOLE_CHILD_PROPERTIES,
     UNCONDITIONAL_GAPS,
     NotASourceNode,
     SourceDocumentNotFound,
     TooManyChildProvenances,
 )
-from origin_catalogue import BASE, DFO, UN_SYSTEM, DatasetRef
-from series_coverage.index import ProvenanceShape
-from tests.materialise._ledger import LEDGER, NORTH, SOUTH
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from graph_api import app as app_module
+from graph_api import deps as deps_module
+from graph_api.config import DCP_QUEUE_WAIT_WARN_SECONDS
+from graph_api.doors import sources as sources_door
+from graph_api.version import GRAPH_CAPABILITY_VERSION
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH
 
 from .conftest import FakeGraphNodeReader, make_client, send_past_a_full_pool, wait_until
 
@@ -710,13 +716,13 @@ class TestLiveFixtures:
         dataset_arcs = _wire_arcs(
             "dataset_world_bank_wdi.json",
             "dc/d/WorldBank_WorldDevelopmentIndicators",
-            _NODE_PROPERTIES,
+            NODE_PROPERTIES,
         )
         publisher_arcs = _wire_arcs("source_world_bank_name.json", "dc/s/WorldBank", ("name",))
         child_arcs = _wire_arcs(
             "node_world_development_indicators.json",
             "dc/base/WorldDevelopmentIndicators",
-            (*_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         graph = FakeGraphNodeReader(
             nodes={
@@ -754,7 +760,7 @@ class TestLiveFixtures:
         dataset_arcs = _wire_arcs(
             "dataset_us_census_acs.json",
             "dc/d/UsCensusBureau_AmericanCommunitySurveyAcs",
-            (*_DATASET_PROPERTIES, "typeOf"),
+            (*DATASET_PROPERTIES, "typeOf"),
         )
         child_dcids = _wire_subject_dcids(
             "dataset_us_census_acs_children.json",
@@ -800,7 +806,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance.json",
             "provenance/OECDCreditorReportingSystem",
-            (*_NODE_PROPERTIES, *_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         graph = FakeGraphNodeReader(nodes={"provenance/OECDCreditorReportingSystem": arcs})
         client = make_client(graph=graph)
@@ -824,7 +830,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance_documents.json",
             dcid,
-            (*_NODE_PROPERTIES, *_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         graph = FakeGraphNodeReader(nodes={dcid: arcs})
         client = make_client(graph=graph)

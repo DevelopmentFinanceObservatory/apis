@@ -5,7 +5,7 @@ from __future__ import annotations
 from search.engine.config import settings
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.topics import expand_topics
-from tests.engine._discover_fixtures import _sdg_taxonomy_graph
+from tests.engine._discover_fixtures import sdg_taxonomy_graph
 from tests.fixtures import FakeGraph
 
 
@@ -23,14 +23,14 @@ class TestExpandTopicsMultiHop:
         """A root three container hops away from its leaves is fully reached
         within the default max_depth (BFS keeps descending through nested
         Topic/StatVarPeerGroup containers, not just one relevantVariable hop)."""
-        graph = _sdg_taxonomy_graph()
+        graph = sdg_taxonomy_graph()
         leaf_to_root = expand_topics(["dc/topic/HIV"], graph=graph)
         assert set(leaf_to_root) == {"sdg/SH_HIV_INCD.SEX--F", "sdg/SH_HIV_INCD.SEX--M"}
         assert all(root == "dc/topic/HIV" for root in leaf_to_root.values())
 
     def test_max_depth_bound_stops_short_of_leaves(self):
         """A two-hop limit stops before the four-hop chain reaches a leaf."""
-        graph = _sdg_taxonomy_graph()
+        graph = sdg_taxonomy_graph()
         # The HIV chain has four edges to its leaves.
         leaf_to_root = expand_topics(["dc/topic/HIV"], graph=graph, max_depth=2)
         assert leaf_to_root == {}
@@ -38,7 +38,7 @@ class TestExpandTopicsMultiHop:
     def test_each_level_is_one_batched_call(self):
         """BFS issues one batch call per level, regardless of frontier size."""
         calls: list[list[str]] = []
-        graph = _sdg_taxonomy_graph()
+        graph = sdg_taxonomy_graph()
         orig = graph.node_arcs_batch
 
         def _counting_batch(dcids):
@@ -103,7 +103,7 @@ class TestExpandTopicsMultiHop:
 
     def test_multiple_roots_are_independent_and_deduped(self):
         """Shared leaves appear once and keep the first root's attribution."""
-        graph = _sdg_taxonomy_graph()
+        graph = sdg_taxonomy_graph()
         # Both roots lead to the same HIV leaves.
         leaf_to_root = expand_topics(["dc/topic/sdg_3.3.1", "dc/topic/HIV"], graph=graph)
         assert set(leaf_to_root) == {"sdg/SH_HIV_INCD.SEX--F", "sdg/SH_HIV_INCD.SEX--M"}
@@ -124,7 +124,7 @@ class TestExpandTopicsMultiHop:
                 }
             },
         }
-        graph = _sdg_taxonomy_graph()
+        graph = sdg_taxonomy_graph()
         graph._nodes.update(huge_nodes)
         leaf_to_root = expand_topics(["dc/topic/Huge", "dc/topic/HIV"], graph=graph, max_members=2)
         assert "Huge_Member_0" not in leaf_to_root

@@ -64,8 +64,9 @@ from unittest import mock
 
 import pytest
 
-from materialise import place_scope
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.materialise.reads import default_presence
 from search.engine.clients import materialise_bridge
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import assemble_region
@@ -86,7 +87,7 @@ from search.engine.region.state import EngineOptions
 from search.engine.retrieval import bound_values
 from search.models import Assumption, Resolution, Spec
 from search.render.assumptions import assumptions_for
-from series_coverage.schema import RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, listing
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds
@@ -98,10 +99,9 @@ from tests.engine._fake_coverage import (
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine._request_log import _UNRECORDED_METHODS, _plain, _RequestLog
+from tests.engine._request_log import UNRECORDED_METHODS, RequestLog, plain
 from tests.engine._virtual_clock import VirtualRequests
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, listing
 
 
 class _WithheldGraph(FakeGraph):
@@ -110,12 +110,12 @@ class _WithheldGraph(FakeGraph):
     def withheld_provenances(
         self, variables: Sequence[str], entities: Sequence[str], *, deadline: float | None = None
     ) -> tuple[str, ...]:
-        return (_SOURCE,)
+        return (SOURCE,)
 
 
 _RECORD_ENV = "SEARCH_RECORD_SCENARIOS"
 _RECORD_BASELINE_ENV = "SEARCH_RECORD_BASELINE_DEPTH"
-_SNAPSHOT = Path(__file__).parent.parent / "fixtures" / "first_answer_place_scenarios.json"
+SNAPSHOT = Path(__file__).parent.parent / "fixtures" / "first_answer_place_scenarios.json"
 _RECORDED_CLASSES: tuple[type, ...] = (
     FakeGraph,
     _WithheldGraph,
@@ -123,18 +123,18 @@ _RECORDED_CLASSES: tuple[type, ...] = (
     FakeMintGraphReader,
 )
 # The modules whose thread pools fan requests out inside one executor function.
-_POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, resubmit_request)
+POOL_MODULES = (observation_fetch, materialise_bridge, candidate_grounding, resubmit_request)
 # The pools a module builds at import, on which requests run beside the resolve.
-_EXECUTORS = (
+EXECUTORS = (
     (phase_place_materialise, "_ALTERNATES_POOL"),
     (phase_place_materialise, "_WALK_POOL"),
     (grounding, "_LABEL_POOL"),
 )
 # The doubles' methods the live graph client answers without a request
-# (`dc_graph.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
+# (`dfo_data_tools.datacommons.graph.client.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
 # `observation_read_groups`, `source_key`, `un_availability`), which take no tick of the
 # virtual clock: the origin client reads a held variable's declarations from the catalogue.
-_FREE_CALLS = frozenset(
+FREE_CALLS = frozenset(
     {
         "default_facet_policies",
         "default_facet_policy",
@@ -145,16 +145,16 @@ _FREE_CALLS = frozenset(
     }
 )
 
-_KEN, _GHA, _TZA, _NOR, _USA = (
+KEN, GHA, TZA, NOR, USA = (
     "country/KEN",
     "country/GHA",
     "country/TZA",
     "country/NOR",
     "country/USA",
 )
-_AFRICA = "africa"
-_EARTH = "Earth"
-_SOURCE = "dc/base/ScenarioFixture"
+AFRICA = "africa"
+EARTH = "Earth"
+SOURCE = "dc/base/ScenarioFixture"
 # The graph's node for `_SOURCE`, which a scenario the catalogue does not list it in reads.
 _SOURCE_NODE = {"label": "ScenarioFixture", "type": "Provenance"}
 
@@ -162,31 +162,31 @@ _SOURCE_NODE = {"label": "ScenarioFixture", "type": "Provenance"}
 # the bind step can flag. The unrelated reading's label holds every word of the query, so the
 # question does not pick the elected count over it, and a nomination of it is a rival
 # (status rule 2(b)).
-_MORT = "Count_MortalityEventScenario"
-_MORT_EST = "Count_MortalityEventEstimatedScenario"
-_MORT_PROJ = "Count_MortalityEventProjectedScenario"
-_FAR = "Count_UnrelatedTopicScenario"
+MORT = "Count_MortalityEventScenario"
+MORT_EST = "Count_MortalityEventEstimatedScenario"
+MORT_PROJ = "Count_MortalityEventProjectedScenario"
+FAR = "Count_UnrelatedTopicScenario"
 # An estimated per-capita reading of the unrelated population. No scenario recalls it. It is
 # part of the graph every scenario's member walk reads.
 _FAR_PC_EST = "Count_UnrelatedTopicPerCapitaEstimatedScenario"
 # A reading of another population whose label repeats the query's words and scores close to
 # the elected count.
-_LIVESTOCK = "Count_LivestockMortalityScenario"
+LIVESTOCK = "Count_LivestockMortalityScenario"
 
 # Gross national income: two role-bearing IDS series (one by creditor) and three subject-only
 # readings. All five are qualifier variants of one another. The IDS series read at a price
 # basis off the declared default one, so a question naming none leaves the price basis open
 # beside them, and each other reading the bind step names is a rival (status rule 2(a)).
 _IDS_QUALIFIER = "CurrentPricesScenario"
-_IDS = "Amount_EconomicActivity_GrossNationalIncome_NominalScenario"
-_IDS_BC = "Amount_EconomicActivity_GrossNationalIncome_Nominal_ByCreditorScenario"
+IDS = "Amount_EconomicActivity_GrossNationalIncome_NominalScenario"
+IDS_BC = "Amount_EconomicActivity_GrossNationalIncome_Nominal_ByCreditorScenario"
 _REAL = "Amount_EconomicActivity_GrossNationalIncome_RealValueScenario"
-_PPP = "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
-_ATLAS = "Amount_EconomicActivity_GrossNationalIncome_AtlasScenario"
-_YEARS = [2020, 2021, 2022]
-_ROLE_NAMES = {
-    _IDS: RoleNames(donor=None, recipient="financingRecipient"),
-    _IDS_BC: RoleNames(donor="financingProvider", recipient="financingRecipient"),
+PPP = "Amount_EconomicActivity_GrossNationalIncome_PPPScenario"
+ATLAS = "Amount_EconomicActivity_GrossNationalIncome_AtlasScenario"
+YEARS = [2020, 2021, 2022]
+ROLE_NAMES = {
+    IDS: RoleNames(donor=None, recipient="financingRecipient"),
+    IDS_BC: RoleNames(donor="financingProvider", recipient="financingRecipient"),
     _REAL: RoleNames(donor=None, recipient="financingRecipient"),
 }
 
@@ -213,7 +213,7 @@ def _constrained(arcs: dict, prop: str, value: str) -> dict:
     }
 
 
-def _income_arcs(qualifier: str, constraints: dict[str, str], roles: tuple[str, ...] = ()) -> dict:
+def income_arcs(qualifier: str, constraints: dict[str, str], roles: tuple[str, ...] = ()) -> dict:
     arcs = {
         "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
         "populationType": {"nodes": [{"dcid": "EconomicActivity"}]},
@@ -228,39 +228,39 @@ def _income_arcs(qualifier: str, constraints: dict[str, str], roles: tuple[str, 
     return arcs
 
 
-def _sv(label: str, arcs: dict) -> dict:
+def sv(label: str, arcs: dict) -> dict:
     return {"label": label, "type": "StatisticalVariable", "arcs": arcs}
 
 
-_NODES = {
-    _EARTH: {"label": "Earth", "type": "Place"},
-    _KEN: {"label": "Kenya", "type": "Country"},
-    _GHA: {"label": "Ghana", "type": "Country"},
-    _TZA: {"label": "Tanzania", "type": "Country"},
-    _NOR: {"label": "Norway", "type": "Country"},
-    _USA: {"label": "United States", "type": "Country"},
-    _AFRICA: {"label": "Africa", "type": "Continent", "arcs": {}},
-    _MORT: _sv(
+NODES = {
+    EARTH: {"label": "Earth", "type": "Place"},
+    KEN: {"label": "Kenya", "type": "Country"},
+    GHA: {"label": "Ghana", "type": "Country"},
+    TZA: {"label": "Tanzania", "type": "Country"},
+    NOR: {"label": "Norway", "type": "Country"},
+    USA: {"label": "United States", "type": "Country"},
+    AFRICA: {"label": "Africa", "type": "Continent", "arcs": {}},
+    MORT: sv(
         "Mortality event count",
         _mortality_arcs("Mortality event count", pop_type="MortalityEvent"),
     ),
-    _MORT_EST: _sv(
+    MORT_EST: sv(
         "Estimated mortality event count",
         _mortality_arcs(
             "Estimated mortality event count", pop_type="MortalityEvent", meas_qual="Estimated"
         ),
     ),
-    _MORT_PROJ: _sv(
+    MORT_PROJ: sv(
         "Projected mortality event count",
         _mortality_arcs(
             "Projected mortality event count", pop_type="MortalityEvent", meas_qual="Projected"
         ),
     ),
-    _FAR: _sv(
+    FAR: sv(
         "Mortality count of an unrelated topic",
         _mortality_arcs("Mortality count of an unrelated topic", pop_type="UnrelatedThing"),
     ),
-    _FAR_PC_EST: _sv(
+    _FAR_PC_EST: sv(
         "Estimated mortality count of an unrelated topic per capita",
         {
             **_mortality_arcs(
@@ -271,13 +271,13 @@ _NODES = {
             "measurementDenominator": {"nodes": [{"dcid": "Count_Person"}]},
         },
     ),
-    _LIVESTOCK: _sv(
+    LIVESTOCK: sv(
         "Mortality count of livestock",
         _mortality_arcs("Mortality count of livestock", pop_type="LivestockMortality"),
     ),
-    _IDS: _sv(
+    IDS: sv(
         "Gross national income (current US$)",
-        _income_arcs(
+        income_arcs(
             _IDS_QUALIFIER,
             {
                 "economicActivityType": "GrossNationalIncome",
@@ -285,9 +285,9 @@ _NODES = {
             ("financingRecipient",),
         ),
     ),
-    _IDS_BC: _sv(
+    IDS_BC: sv(
         "Gross national income (current US$), by creditor",
-        _income_arcs(
+        income_arcs(
             _IDS_QUALIFIER,
             {
                 "economicActivityType": "GrossNationalIncome",
@@ -295,9 +295,9 @@ _NODES = {
             ("financingProvider", "financingRecipient"),
         ),
     ),
-    _REAL: _sv(
+    _REAL: sv(
         "Gross national income (constant US$)",
-        _income_arcs(
+        income_arcs(
             "RealValue",
             {
                 "economicActivityType": "GrossNationalIncome",
@@ -305,38 +305,38 @@ _NODES = {
             ("financingRecipient",),
         ),
     ),
-    _PPP: _sv(
+    PPP: sv(
         "Gross national income based on purchasing power parity",
-        _income_arcs("PurchasingPowerParity", {"activitySource": "GrossNationalIncome"}),
+        income_arcs("PurchasingPowerParity", {"activitySource": "GrossNationalIncome"}),
     ),
-    _ATLAS: _sv(
+    ATLAS: sv(
         "Gross national income, Atlas method",
-        _income_arcs("AtlasMethod", {"activitySource": "GrossNationalIncome"}),
+        income_arcs("AtlasMethod", {"activitySource": "GrossNationalIncome"}),
     ),
 }
-_RESOLVE = {
-    "Kenya": _KEN,
-    "Ghana": _GHA,
-    "Tanzania": _TZA,
-    "Norway": _NOR,
-    "United States": _USA,
+RESOLVE = {
+    "Kenya": KEN,
+    "Ghana": GHA,
+    "Tanzania": TZA,
+    "Norway": NOR,
+    "United States": USA,
 }
-_PLACES = {"Africa": {"dcid": _AFRICA, "type_of": "Continent"}}
-_CHILDREN = {
-    _EARTH: {"Country": [_KEN, _GHA, _TZA, _NOR, _USA]},
-    _AFRICA: {"Country": [_KEN, _GHA, _TZA]},
+PLACES = {"Africa": {"dcid": AFRICA, "type_of": "Continent"}}
+CHILDREN = {
+    EARTH: {"Country": [KEN, GHA, TZA, NOR, USA]},
+    AFRICA: {"Country": [KEN, GHA, TZA]},
 }
 
 
 @pytest.fixture(autouse=True)
 def _listed_catalogue(bind_catalogue) -> None:
-    bind_catalogue(listing({_SOURCE: "Scenario fixture", FIXTURE_PROVENANCE: "Coverage fixture"}))
+    bind_catalogue(listing({SOURCE: "Scenario fixture", FIXTURE_PROVENANCE: "Coverage fixture"}))
 
 
 @pytest.fixture(autouse=True)
 def _regions(declare_regions):
     """Search reads Africa's members from the membership policy."""
-    declare_regions({_AFRICA: _CHILDREN[_AFRICA]["Country"]})
+    declare_regions({AFRICA: CHILDREN[AFRICA]["Country"]})
 
 
 @pytest.fixture(autouse=True)
@@ -347,20 +347,20 @@ def _no_wall_clock_budgets(monkeypatch):
     back when their budget runs out, which a stalled worker can reach.
     """
     monkeypatch.setattr(bound_values, "_ROLE_CLASS_WALK_BUDGET_S", 1e6)
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 1e6)
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 1e6)
 
 
 def _facets(*, count: int = 5, start: str = "2015", end: str = "2022") -> list[dict]:
-    return [{"earliestDate": start, "latestDate": end, "obsCount": count, "provenanceId": _SOURCE}]
+    return [{"earliestDate": start, "latestDate": end, "obsCount": count, "provenanceId": SOURCE}]
 
 
-def _at(stat_var: str, *places: str, count: int = 5) -> dict[str, list[dict]]:
+def at(stat_var: str, *places: str, count: int = 5) -> dict[str, list[dict]]:
     """The facet fixture rows giving `stat_var` data at each of `places`."""
     return {f"{stat_var}|{place}": _facets(count=count) for place in places}
 
 
 @dataclass(frozen=True)
-class _Scenario:
+class Scenario:
     """One query part and the graph it resolves against."""
 
     query: str
@@ -388,7 +388,7 @@ class _Scenario:
     withheld: bool = False
 
 
-class _Bind:
+class Bind:
     """Elects `chosen` and flags `also_plausible`."""
 
     def __init__(self, chosen: int, also_plausible: tuple[int, ...]) -> None:
@@ -402,456 +402,454 @@ class _Bind:
         return elected_reply(self._chosen, bindings=[], also_plausible=self._also_plausible), None
 
 
-_MORTALITY = "mortality count"
-_GNI = "gross national income"
-_SIBLINGS = (_MORT, _MORT_EST, _MORT_PROJ)
-_SIBLING_SCORES = (0.90, 0.85, 0.82)
+MORTALITY = "mortality count"
+GNI = "gross national income"
+SIBLINGS = (MORT, MORT_EST, MORT_PROJ)
+SIBLING_SCORES = (0.90, 0.85, 0.82)
 
-_SCENARIOS: dict[str, _Scenario] = {
+SCENARIOS: dict[str, Scenario] = {
     # First election, no place named.
-    "placeless-definite-countries": _Scenario(
-        _MORTALITY, (), (_MORT,), (0.9,), _at(_MORT, _KEN, _GHA)
+    "placeless-definite-countries": Scenario(MORTALITY, (), (MORT,), (0.9,), at(MORT, KEN, GHA)),
+    "placeless-definite-one-country": Scenario(MORTALITY, (), (MORT,), (0.9,), at(MORT, TZA)),
+    "placeless-definite-earth": Scenario(MORTALITY, (), (MORT,), (0.9,), at(MORT, EARTH)),
+    "placeless-definite-earth-and-country": Scenario(
+        MORTALITY, (), (MORT,), (0.9,), at(MORT, EARTH, KEN)
     ),
-    "placeless-definite-one-country": _Scenario(_MORTALITY, (), (_MORT,), (0.9,), _at(_MORT, _TZA)),
-    "placeless-definite-earth": _Scenario(_MORTALITY, (), (_MORT,), (0.9,), _at(_MORT, _EARTH)),
-    "placeless-definite-earth-and-country": _Scenario(
-        _MORTALITY, (), (_MORT,), (0.9,), _at(_MORT, _EARTH, _KEN)
+    "placeless-no-data": Scenario(MORTALITY, (), (MORT,), (0.9,)),
+    "placeless-definite-observations": Scenario(
+        MORTALITY, (), (MORT,), (0.9,), at(MORT, KEN, GHA), include_observations=True
     ),
-    "placeless-no-data": _Scenario(_MORTALITY, (), (_MORT,), (0.9,)),
-    "placeless-definite-observations": _Scenario(
-        _MORTALITY, (), (_MORT,), (0.9,), _at(_MORT, _KEN, _GHA), include_observations=True
-    ),
-    "placeless-flagged-alternate-elsewhere": _Scenario(
-        _MORTALITY,
+    "placeless-flagged-alternate-elsewhere": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _FAR),
+        (MORT, FAR),
         (0.90, 0.84),
-        {**_at(_MORT, _KEN), **_at(_FAR, _TZA)},
+        {**at(MORT, KEN), **at(FAR, TZA)},
         also_plausible=(1,),
     ),
-    "placeless-flagged-alternate-elsewhere-option-coverage": _Scenario(
-        _MORTALITY,
+    "placeless-flagged-alternate-elsewhere-option-coverage": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _FAR),
+        (MORT, FAR),
         (0.90, 0.84),
-        {**_at(_MORT, _KEN), **_at(_FAR, _TZA)},
+        {**at(MORT, KEN), **at(FAR, TZA)},
         also_plausible=(1,),
         include_option_coverage=True,
     ),
-    "placeless-flagged-alternate-empty": _Scenario(
-        _MORTALITY, (), (_MORT, _FAR), (0.90, 0.84), _at(_MORT, _KEN), also_plausible=(1,)
+    "placeless-flagged-alternate-empty": Scenario(
+        MORTALITY, (), (MORT, FAR), (0.90, 0.84), at(MORT, KEN), also_plausible=(1,)
     ),
-    "placeless-worldwide-elected-country-alternate": _Scenario(
-        _MORTALITY,
+    "placeless-worldwide-elected-country-alternate": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _FAR),
+        (MORT, FAR),
         (0.90, 0.84),
-        {**_at(_MORT, _EARTH), **_at(_FAR, _KEN)},
+        {**at(MORT, EARTH), **at(FAR, KEN)},
         also_plausible=(1,),
     ),
-    "placeless-empty-elected-flagged-alternate-data": _Scenario(
-        _MORTALITY, (), (_MORT, _FAR), (0.90, 0.84), _at(_FAR, _KEN), also_plausible=(1,)
+    "placeless-empty-elected-flagged-alternate-data": Scenario(
+        MORTALITY, (), (MORT, FAR), (0.90, 0.84), at(FAR, KEN), also_plausible=(1,)
     ),
     # The elected count holds data beside a qualifier sibling, no place named. Re-election
     # does not run. The sibling's StatVar rides the elected count's presence read.
-    "placeless-definite-beside-sibling": _Scenario(
-        _MORTALITY, (), _SIBLINGS[:2], _SIBLING_SCORES[:2], _at(_MORT, _KEN)
+    "placeless-definite-beside-sibling": Scenario(
+        MORTALITY, (), SIBLINGS[:2], SIBLING_SCORES[:2], at(MORT, KEN)
     ),
     # No place named, beside a subject-only shape the code index sources, which can take no
     # default scope. The answer does not rest on that shape: it is left out of every presence
     # read and out of the offer, and the request answers. In the first three the baseline
     # gives the same answer: a sibling of an elected count with data, a widened search's
     # reading when the tied reading holds data, and a flagged alternate with no data.
-    "placeless-definite-beside-index-sourced-sibling": _Scenario(
-        _MORTALITY,
+    "placeless-definite-beside-index-sourced-sibling": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT, _KEN),
-        index_sourced=(_MORT_EST,),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT, KEN),
+        index_sourced=(MORT_EST,),
     ),
-    "placeless-index-sourced-flagged-alternate-empty": _Scenario(
-        _MORTALITY,
+    "placeless-index-sourced-flagged-alternate-empty": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _FAR),
+        (MORT, FAR),
         (0.90, 0.84),
-        _at(_MORT, _KEN),
+        at(MORT, KEN),
         also_plausible=(1,),
-        index_sourced=(_FAR,),
+        index_sourced=(FAR,),
     ),
     # The dropped shape holds data the baseline offers or adopts: a flagged alternate with
     # data elsewhere, and the one sibling of an elected count with none.
-    "placeless-index-sourced-flagged-alternate-elsewhere": _Scenario(
-        _MORTALITY,
+    "placeless-index-sourced-flagged-alternate-elsewhere": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _FAR),
+        (MORT, FAR),
         (0.90, 0.84),
-        {**_at(_MORT, _KEN), **_at(_FAR, _TZA)},
+        {**at(MORT, KEN), **at(FAR, TZA)},
         also_plausible=(1,),
-        index_sourced=(_FAR,),
+        index_sourced=(FAR,),
     ),
-    "placeless-reelect-index-sourced-sibling": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-index-sourced-sibling": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _KEN, _GHA),
-        index_sourced=(_MORT_EST,),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, KEN, GHA),
+        index_sourced=(MORT_EST,),
     ),
     # Zero-observation re-election, no place named.
-    "placeless-reelect-adopt": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-adopt": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _KEN, _GHA),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, KEN, GHA),
     ),
-    "placeless-reelect-adopt-observations": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-adopt-observations": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _KEN, _GHA),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, KEN, GHA),
         include_observations=True,
     ),
-    "placeless-reelect-adopt-earth": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-adopt-earth": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _EARTH),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, EARTH),
     ),
-    "placeless-reelect-no-data": _Scenario(_MORTALITY, (), _SIBLINGS[:2], _SIBLING_SCORES[:2]),
-    "placeless-reelect-two-siblings-apart": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-no-data": Scenario(MORTALITY, (), SIBLINGS[:2], SIBLING_SCORES[:2]),
+    "placeless-reelect-two-siblings-apart": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS,
-        _SIBLING_SCORES,
-        {**_at(_MORT_EST, _KEN, _GHA), **_at(_MORT_PROJ, _TZA)},
+        SIBLINGS,
+        SIBLING_SCORES,
+        {**at(MORT_EST, KEN, GHA), **at(MORT_PROJ, TZA)},
     ),
-    "placeless-reelect-two-siblings-apart-option-coverage": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-two-siblings-apart-option-coverage": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS,
-        _SIBLING_SCORES,
-        {**_at(_MORT_EST, _KEN, _GHA), **_at(_MORT_PROJ, _TZA)},
+        SIBLINGS,
+        SIBLING_SCORES,
+        {**at(MORT_EST, KEN, GHA), **at(MORT_PROJ, TZA)},
         include_option_coverage=True,
     ),
-    "placeless-reelect-two-siblings-together": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-two-siblings-together": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS,
-        _SIBLING_SCORES,
-        {**_at(_MORT_EST, _KEN), **_at(_MORT_PROJ, _KEN)},
+        SIBLINGS,
+        SIBLING_SCORES,
+        {**at(MORT_EST, KEN), **at(MORT_PROJ, KEN)},
     ),
-    "placeless-reelect-one-of-two-siblings": _Scenario(
-        _MORTALITY, (), _SIBLINGS, _SIBLING_SCORES, _at(_MORT_EST, _KEN)
+    "placeless-reelect-one-of-two-siblings": Scenario(
+        MORTALITY, (), SIBLINGS, SIBLING_SCORES, at(MORT_EST, KEN)
     ),
-    "placeless-reelect-earth-sibling-and-country-sibling": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-earth-sibling-and-country-sibling": Scenario(
+        MORTALITY,
         (),
-        _SIBLINGS,
-        _SIBLING_SCORES,
-        {**_at(_MORT_EST, _EARTH), **_at(_MORT_PROJ, _KEN)},
+        SIBLINGS,
+        SIBLING_SCORES,
+        {**at(MORT_EST, EARTH), **at(MORT_PROJ, KEN)},
     ),
-    "placeless-reelect-flagged-alternate-elsewhere": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-flagged-alternate-elsewhere": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _MORT_EST, _FAR),
+        (MORT, MORT_EST, FAR),
         (0.90, 0.85, 0.84),
-        {**_at(_MORT_EST, _KEN, _GHA), **_at(_FAR, _TZA)},
+        {**at(MORT_EST, KEN, GHA), **at(FAR, TZA)},
         also_plausible=(2,),
     ),
-    "placeless-reelect-flagged-alternate-overlapping": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-flagged-alternate-overlapping": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _MORT_EST, _FAR),
+        (MORT, MORT_EST, FAR),
         (0.90, 0.85, 0.84),
-        {**_at(_MORT_EST, _KEN, _GHA), **_at(_FAR, _KEN, _TZA)},
+        {**at(MORT_EST, KEN, GHA), **at(FAR, KEN, TZA)},
         also_plausible=(2,),
     ),
-    "placeless-reelect-flagged-alternate-empty": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-flagged-alternate-empty": Scenario(
+        MORTALITY,
         (),
-        (_MORT, _MORT_EST, _FAR),
+        (MORT, MORT_EST, FAR),
         (0.90, 0.85, 0.84),
-        _at(_MORT_EST, _KEN, _GHA),
+        at(MORT_EST, KEN, GHA),
         also_plausible=(2,),
     ),
-    "placeless-reelect-menu-beside-flagged-alternate": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-menu-beside-flagged-alternate": Scenario(
+        MORTALITY,
         (),
-        (*_SIBLINGS, _FAR),
-        (*_SIBLING_SCORES, 0.80),
-        {**_at(_MORT_EST, _KEN), **_at(_MORT_PROJ, _TZA), **_at(_FAR, _GHA)},
+        (*SIBLINGS, FAR),
+        (*SIBLING_SCORES, 0.80),
+        {**at(MORT_EST, KEN), **at(MORT_PROJ, TZA), **at(FAR, GHA)},
         also_plausible=(3,),
     ),
-    "placeless-reelect-menu-beside-flagged-alternate-together": _Scenario(
-        _MORTALITY,
+    "placeless-reelect-menu-beside-flagged-alternate-together": Scenario(
+        MORTALITY,
         (),
-        (*_SIBLINGS, _FAR),
-        (*_SIBLING_SCORES, 0.80),
-        {**_at(_MORT_EST, _KEN), **_at(_MORT_PROJ, _KEN), **_at(_FAR, _KEN)},
+        (*SIBLINGS, FAR),
+        (*SIBLING_SCORES, 0.80),
+        {**at(MORT_EST, KEN), **at(MORT_PROJ, KEN), **at(FAR, KEN)},
         also_plausible=(3,),
     ),
     # No place named, role-bearing and subject-only readings together.
-    "placeless-role-bearing-definite": _Scenario(
-        _GNI, (), (_IDS,), (0.85,), coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),)
+    "placeless-role-bearing-definite": Scenario(
+        GNI, (), (IDS,), (0.85,), coverage_rows=((IDS, "f_ids", "", USA, YEARS),)
     ),
-    "placeless-role-bearing-elected-subject-alternate": _Scenario(
-        _GNI,
+    "placeless-role-bearing-elected-subject-alternate": Scenario(
+        GNI,
         (),
-        (_IDS, _PPP),
+        (IDS, PPP),
         (0.85, 0.84),
-        _at(_PPP, _GHA),
+        at(PPP, GHA),
         also_plausible=(1,),
-        coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", USA, YEARS),),
     ),
-    "placeless-role-bearing-elected-subject-alternate-at-recipient": _Scenario(
-        _GNI,
+    "placeless-role-bearing-elected-subject-alternate-at-recipient": Scenario(
+        GNI,
         (),
-        (_IDS, _PPP),
+        (IDS, PPP),
         (0.85, 0.84),
-        _at(_PPP, _USA),
+        at(PPP, USA),
         also_plausible=(1,),
-        coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", USA, YEARS),),
     ),
-    "placeless-subject-elected-role-bearing-alternate": _Scenario(
-        _GNI,
+    "placeless-subject-elected-role-bearing-alternate": Scenario(
+        GNI,
         (),
-        (_PPP, _IDS),
+        (PPP, IDS),
         (0.85, 0.84),
-        _at(_PPP, _GHA),
+        at(PPP, GHA),
         also_plausible=(1,),
-        coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", USA, YEARS),),
     ),
-    "placeless-reelect-subject-and-role-bearing-siblings": _Scenario(
-        _GNI,
+    "placeless-reelect-subject-and-role-bearing-siblings": Scenario(
+        GNI,
         (),
-        (_ATLAS, _PPP, _IDS),
+        (ATLAS, PPP, IDS),
         (0.85, 0.84, 0.83),
-        _at(_PPP, _GHA),
-        coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),),
+        at(PPP, GHA),
+        coverage_rows=((IDS, "f_ids", "", USA, YEARS),),
     ),
-    "placeless-reelect-role-bearing-sibling-widens-scope": _Scenario(
-        _GNI,
+    "placeless-reelect-role-bearing-sibling-widens-scope": Scenario(
+        GNI,
         (),
-        (_ATLAS, _PPP, _IDS),
+        (ATLAS, PPP, IDS),
         (0.85, 0.84, 0.83),
-        {**_at(_PPP, _GHA), **_at(_IDS, _NOR)},
-        coverage_rows=((_IDS, "f_ids", "", _NOR, _YEARS),),
+        {**at(PPP, GHA), **at(IDS, NOR)},
+        coverage_rows=((IDS, "f_ids", "", NOR, YEARS),),
     ),
-    "placeless-reelect-role-bearing-sibling-only": _Scenario(
-        _GNI,
+    "placeless-reelect-role-bearing-sibling-only": Scenario(
+        GNI,
         (),
-        (_ATLAS, _IDS),
+        (ATLAS, IDS),
         (0.85, 0.84),
-        coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", USA, YEARS),),
     ),
-    "placeless-reelect-subject-sibling-beside-empty-role-bearing": _Scenario(
-        _GNI,
+    "placeless-reelect-subject-sibling-beside-empty-role-bearing": Scenario(
+        GNI,
         (),
-        (_ATLAS, _PPP, _IDS),
+        (ATLAS, PPP, IDS),
         (0.85, 0.84, 0.83),
-        _at(_PPP, _GHA, _NOR),
+        at(PPP, GHA, NOR),
     ),
     # No place named, a role-bearing elected shape beside subject-only qualifier siblings and
     # no flagged alternate. The elected shape discovers its scope, so re-election does not
     # follow it and the siblings take no presence read.
-    "placeless-role-bearing-elected-subject-siblings": _Scenario(
-        _GNI, (), (_IDS, _PPP, _ATLAS), (0.85, 0.84, 0.83), _at(_PPP, _GHA)
+    "placeless-role-bearing-elected-subject-siblings": Scenario(
+        GNI, (), (IDS, PPP, ATLAS), (0.85, 0.84, 0.83), at(PPP, GHA)
     ),
-    "placeless-role-bearing-elected-with-data-subject-siblings": _Scenario(
-        _GNI,
+    "placeless-role-bearing-elected-with-data-subject-siblings": Scenario(
+        GNI,
         (),
-        (_IDS, _PPP, _ATLAS),
+        (IDS, PPP, ATLAS),
         (0.85, 0.84, 0.83),
-        _at(_PPP, _GHA),
-        coverage_rows=((_IDS, "f_ids", "", _USA, _YEARS),),
+        at(PPP, GHA),
+        coverage_rows=((IDS, "f_ids", "", USA, YEARS),),
     ),
     # One named place.
-    "named-definite": _Scenario(
-        "mortality count in Kenya", ("Kenya",), (_MORT,), (0.9,), _at(_MORT, _KEN)
+    "named-definite": Scenario(
+        "mortality count in Kenya", ("Kenya",), (MORT,), (0.9,), at(MORT, KEN)
     ),
-    "named-no-data": _Scenario("mortality count in Kenya", ("Kenya",), (_MORT,), (0.9,)),
+    "named-no-data": Scenario("mortality count in Kenya", ("Kenya",), (MORT,), (0.9,)),
     # Its baseline depth is the engine's that named an unlisted provenance by one read of its
     # citation arcs, so naming it by one read of its arcs and their targets keeps the depth.
-    "named-withheld-unlisted-source": _Scenario(
+    "named-withheld-unlisted-source": Scenario(
         "mortality count in Kenya",
         ("Kenya",),
-        (_MORT,),
+        (MORT,),
         (0.9,),
         withheld=True,
     ),
-    "named-reelect-adopt": _Scenario(
+    "named-reelect-adopt": Scenario(
         "mortality count in Kenya",
         ("Kenya",),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _KEN),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, KEN),
     ),
-    "named-reelect-adopt-observations": _Scenario(
+    "named-reelect-adopt-observations": Scenario(
         "mortality count in Kenya",
         ("Kenya",),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _KEN),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, KEN),
         include_observations=True,
     ),
-    "named-reelect-menu": _Scenario(
+    "named-reelect-menu": Scenario(
         "mortality count in Kenya",
         ("Kenya",),
-        _SIBLINGS,
-        _SIBLING_SCORES,
-        {**_at(_MORT_EST, _KEN), **_at(_MORT_PROJ, _KEN)},
+        SIBLINGS,
+        SIBLING_SCORES,
+        {**at(MORT_EST, KEN), **at(MORT_PROJ, KEN)},
     ),
-    "named-flagged-alternate": _Scenario(
+    "named-flagged-alternate": Scenario(
         "mortality count in Kenya",
         ("Kenya",),
-        (_MORT, _FAR),
+        (MORT, FAR),
         (0.90, 0.84),
-        {**_at(_MORT, _KEN), **_at(_FAR, _KEN)},
+        {**at(MORT, KEN), **at(FAR, KEN)},
         also_plausible=(1,),
     ),
-    "named-two-places": _Scenario(
+    "named-two-places": Scenario(
         "mortality count in Kenya and Ghana",
         ("Kenya", "Ghana"),
-        (_MORT,),
+        (MORT,),
         (0.9,),
-        _at(_MORT, _KEN, _GHA),
+        at(MORT, KEN, GHA),
     ),
-    "named-region": _Scenario(
-        "mortality count in Africa", ("Africa",), (_MORT,), (0.9,), _at(_MORT, _KEN, _TZA)
+    "named-region": Scenario(
+        "mortality count in Africa", ("Africa",), (MORT,), (0.9,), at(MORT, KEN, TZA)
     ),
-    "named-region-reelect": _Scenario(
+    "named-region-reelect": Scenario(
         "mortality count in Africa",
         ("Africa",),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _GHA),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, GHA),
     ),
-    "named-region-and-country": _Scenario(
+    "named-region-and-country": Scenario(
         "mortality count in Africa and Norway",
         ("Africa", "Norway"),
-        (_MORT,),
+        (MORT,),
         (0.9,),
-        _at(_MORT, _KEN, _NOR),
+        at(MORT, KEN, NOR),
     ),
     # Two named places over a bound of one, so the elected shape refuses and reads no place.
-    "named-over-bound": _Scenario(
+    "named-over-bound": Scenario(
         "mortality count in Kenya and Ghana",
         ("Kenya", "Ghana"),
-        (_MORT,),
+        (MORT,),
         (0.9,),
-        _at(_MORT, _KEN),
+        at(MORT, KEN),
         max_child_places=1,
     ),
-    "named-directed-reelect": _Scenario(
+    "named-directed-reelect": Scenario(
         "mortality count from Kenya",
         ("Kenya",),
-        _SIBLINGS[:2],
-        _SIBLING_SCORES[:2],
-        _at(_MORT_EST, _KEN),
+        SIBLINGS[:2],
+        SIBLING_SCORES[:2],
+        at(MORT_EST, KEN),
         directed=True,
     ),
     # Named places, role-bearing and subject-only readings together.
-    "income-role-bearing-elected-subject-alternate": _Scenario(
+    "income-role-bearing-elected-subject-alternate": Scenario(
         "gross national income of Ghana",
         ("Ghana",),
-        (_IDS, _PPP),
+        (IDS, PPP),
         (0.75, 0.74),
-        _at(_PPP, _GHA),
+        at(PPP, GHA),
         also_plausible=(1,),
-        coverage_rows=((_IDS, "f_ids", "", _GHA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", GHA, YEARS),),
     ),
-    "income-subject-elected-role-bearing-alternate": _Scenario(
+    "income-subject-elected-role-bearing-alternate": Scenario(
         "gross national income of Ghana",
         ("Ghana",),
-        (_PPP, _IDS),
+        (PPP, IDS),
         (0.75, 0.74),
-        _at(_PPP, _GHA),
+        at(PPP, GHA),
         also_plausible=(1,),
-        coverage_rows=((_IDS, "f_ids", "", _GHA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", GHA, YEARS),),
     ),
-    "income-reelect-subject-from-role-bearing": _Scenario(
+    "income-reelect-subject-from-role-bearing": Scenario(
         "gross national income of Ghana",
         ("Ghana",),
-        (_IDS, _PPP),
+        (IDS, PPP),
         (0.85, 0.84),
-        _at(_PPP, _GHA),
-        coverage_rows=((_IDS, "f_ids", "", _NOR, _YEARS),),
+        at(PPP, GHA),
+        coverage_rows=((IDS, "f_ids", "", NOR, YEARS),),
     ),
-    "income-reelect-directed-two-places": _Scenario(
+    "income-reelect-directed-two-places": Scenario(
         "gross national income of Ghana from Norway",
         ("Ghana", "Norway"),
-        (_IDS, _IDS_BC, _PPP),
+        (IDS, IDS_BC, PPP),
         (0.85, 0.85, 0.84),
-        {**_at(_PPP, _GHA, count=21), **_at(_PPP, _NOR, count=35)},
+        {**at(PPP, GHA, count=21), **at(PPP, NOR, count=35)},
         coverage_rows=(
-            (_IDS, "f_ids", "", _USA, _YEARS),
-            (_IDS_BC, "f_ids", _USA, _USA, _YEARS),
+            (IDS, "f_ids", "", USA, YEARS),
+            (IDS_BC, "f_ids", USA, USA, YEARS),
         ),
         directed=True,
     ),
-    "income-reelect-siblings-in-separate-scopes": _Scenario(
+    "income-reelect-siblings-in-separate-scopes": Scenario(
         "gross national income of Ghana from Norway",
         ("Ghana", "Norway"),
-        (_IDS, _IDS_BC, _PPP, _REAL, _ATLAS),
+        (IDS, IDS_BC, PPP, _REAL, ATLAS),
         (0.85, 0.85, 0.84, 0.83, 0.82),
-        {**_at(_PPP, _GHA), **_at(_ATLAS, _GHA)},
+        {**at(PPP, GHA), **at(ATLAS, GHA)},
         coverage_rows=(
-            (_IDS, "f_ids", "", _USA, _YEARS),
-            (_IDS_BC, "f_ids", _USA, _USA, _YEARS),
-            (_REAL, "f_real", "", _GHA, _YEARS),
+            (IDS, "f_ids", "", USA, YEARS),
+            (IDS_BC, "f_ids", USA, USA, YEARS),
+            (_REAL, "f_real", "", GHA, YEARS),
         ),
         directed=True,
     ),
-    "income-alternate-role-cannot-take-the-place": _Scenario(
+    "income-alternate-role-cannot-take-the-place": Scenario(
         "gross national income from Norway",
         ("Norway",),
-        (_PPP, _IDS),
+        (PPP, IDS),
         (0.75, 0.74),
-        _at(_PPP, _NOR),
+        at(PPP, NOR),
         also_plausible=(1,),
-        coverage_rows=((_IDS, "f_ids", "", _GHA, _YEARS),),
+        coverage_rows=((IDS, "f_ids", "", GHA, YEARS),),
         directed=True,
     ),
-    "income-role-bearing-elected-subject-alternate-at-both": _Scenario(
+    "income-role-bearing-elected-subject-alternate-at-both": Scenario(
         "gross national income of Ghana from Norway",
         ("Ghana", "Norway"),
-        (_IDS, _IDS_BC, _PPP),
+        (IDS, IDS_BC, PPP),
         (0.85, 0.85, 0.84),
-        _at(_PPP, _GHA, _NOR),
+        at(PPP, GHA, NOR),
         also_plausible=(1,),
         coverage_rows=(
-            (_IDS, "f_ids", "", _GHA, _YEARS),
-            (_IDS_BC, "f_ids", _NOR, _GHA, _YEARS),
+            (IDS, "f_ids", "", GHA, YEARS),
+            (IDS_BC, "f_ids", NOR, GHA, YEARS),
         ),
         directed=True,
     ),
-    "income-discovered-recipients-subject-alternate-at-origin": _Scenario(
+    "income-discovered-recipients-subject-alternate-at-origin": Scenario(
         "gross national income from Norway",
         ("Norway",),
-        (_IDS_BC, _PPP),
+        (IDS_BC, PPP),
         (0.85, 0.84),
-        _at(_PPP, _NOR),
+        at(PPP, NOR),
         also_plausible=(1,),
         coverage_rows=(
-            (_IDS_BC, "f_ids", _NOR, _GHA, _YEARS),
-            (_IDS_BC, "f_ids", _NOR, _USA, _YEARS),
+            (IDS_BC, "f_ids", NOR, GHA, YEARS),
+            (IDS_BC, "f_ids", NOR, USA, YEARS),
         ),
         directed=True,
     ),
-    "income-discovered-recipients-subject-alternate-at-recipient": _Scenario(
+    "income-discovered-recipients-subject-alternate-at-recipient": Scenario(
         "gross national income from Norway",
         ("Norway",),
-        (_IDS_BC, _PPP),
+        (IDS_BC, PPP),
         (0.85, 0.84),
-        _at(_PPP, _GHA),
+        at(PPP, GHA),
         also_plausible=(1,),
         coverage_rows=(
-            (_IDS_BC, "f_ids", _NOR, _GHA, _YEARS),
-            (_IDS_BC, "f_ids", _NOR, _USA, _YEARS),
+            (IDS_BC, "f_ids", NOR, GHA, YEARS),
+            (IDS_BC, "f_ids", NOR, USA, YEARS),
         ),
         directed=True,
     ),
@@ -873,7 +871,7 @@ class _ObservationEntities:
         def recorded(shape, **kwargs):
             entities, warning = real(shape, **kwargs)
             with self._lock:
-                self.reads.append([name, _plain(entities)])
+                self.reads.append([name, plain(entities)])
             return entities, warning
 
         return recorded
@@ -915,7 +913,7 @@ def _settle_job(job: Future[Any], ran: Future[Any]) -> None:
 
 
 @contextlib.contextmanager
-def _index_sourced(stat_vars: tuple[str, ...]) -> Iterator[None]:
+def index_sourced(stat_vars: tuple[str, ...]) -> Iterator[None]:
     """Report every shape holding one of `stat_vars` as index-sourced where the engine
     decides which shapes take a default scope. The baseline engine makes no such decision
     and probes these shapes as any other."""
@@ -936,15 +934,15 @@ def _index_sourced(stat_vars: tuple[str, ...]) -> Iterator[None]:
         yield
 
 
-def _resolve(
-    scenario: _Scenario,
+def resolve(
+    scenario: Scenario,
     run: Callable[[Coroutine[Any, Any, RegionResult]], RegionResult] = asyncio.run,
 ) -> RegionResult:
-    with _index_sourced(scenario.index_sourced):
+    with index_sourced(scenario.index_sourced):
         return _resolve_scenario(scenario, run)
 
 
-def _materialise_graph(graph: FakeGraph, scenario: _Scenario) -> FakeMintGraphReader:
+def materialise_graph(graph: FakeGraph, scenario: Scenario) -> FakeMintGraphReader:
     """What materialise reads for a scenario: `graph`'s nodes, facets and places. The role
     class election walks the mint's member enumeration through it (`RoleClassWalks`), as the
     request path walks the live graph. Its facets are read off `graph` unrecorded."""
@@ -955,43 +953,43 @@ def _materialise_graph(graph: FakeGraph, scenario: _Scenario) -> FakeMintGraphRe
             (stat_var, place): facets_of(graph, stat_var=stat_var, entity=place)
             for stat_var, place in pairs
         },
-        labels={dcid: node["label"] for dcid, node in _NODES.items()},
+        labels={dcid: node["label"] for dcid, node in NODES.items()},
         arcs={
             dcid: {
                 prop: tuple(n["dcid"] for n in arc["nodes"] if "dcid" in n)
                 for prop, arc in node.get("arcs", {}).items()
             }
-            for dcid, node in _NODES.items()
+            for dcid, node in NODES.items()
         },
         child_places={
             (parent, child_type): children
-            for parent, by_type in _CHILDREN.items()
+            for parent, by_type in CHILDREN.items()
             for child_type, children in by_type.items()
         },
     )
 
 
-def _scenario_graph(scenario: _Scenario) -> FakeGraph:
+def scenario_graph(scenario: Scenario) -> FakeGraph:
     """The graph `scenario` resolves against."""
     return (_WithheldGraph if scenario.withheld else FakeGraph)(
-        nodes={**_NODES, _SOURCE: _SOURCE_NODE} if scenario.withheld else _NODES,
+        nodes={**NODES, SOURCE: _SOURCE_NODE} if scenario.withheld else NODES,
         obs=dict(scenario.obs),
         detect={
             scenario.query: {"svs": list(scenario.svs), "cosine_scores": list(scenario.scores)}
         },
-        resolve=_RESOLVE,
-        places=_PLACES,
-        children=_CHILDREN,
+        resolve=RESOLVE,
+        places=PLACES,
+        children=CHILDREN,
     )
 
 
 def _resolve_scenario(
-    scenario: _Scenario,
+    scenario: Scenario,
     run: Callable[[Coroutine[Any, Any, RegionResult]], RegionResult],
 ) -> RegionResult:
-    graph = _scenario_graph(scenario)
+    graph = scenario_graph(scenario)
     coverage = FakeCoverageService(
-        build_coverage_index(list(scenario.coverage_rows), role_names=_ROLE_NAMES)
+        build_coverage_index(list(scenario.coverage_rows), role_names=ROLE_NAMES)
     )
     entities = list(scenario.entities)
     resolved = resolve_variable(
@@ -1006,7 +1004,7 @@ def _resolve_scenario(
         pac=True,
         graph=graph,
         resolver=make_resolver(graph),
-        llm=_Bind(scenario.chosen, scenario.also_plausible),
+        llm=Bind(scenario.chosen, scenario.also_plausible),
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
         ),
@@ -1016,7 +1014,7 @@ def _resolve_scenario(
             include_observations=scenario.include_observations,
             include_option_coverage=scenario.include_option_coverage,
             stream_slot_options=scenario.stream_slot_options,
-            materialise_graph=_materialise_graph(graph, scenario),
+            materialise_graph=materialise_graph(graph, scenario),
         ),
     )
     if not scenario.withheld:
@@ -1040,17 +1038,17 @@ def _with_deadline_marked(arguments: dict[str, Any]) -> dict[str, Any]:
     return {**arguments, "deadline": "set"}
 
 
-def _without_timings(value: Any) -> Any:
+def without_timings(value: Any) -> Any:
     """`value` without the step timings (`ms`) a trace records."""
     if isinstance(value, dict):
-        return {key: _without_timings(item) for key, item in value.items() if key != "ms"}
+        return {key: without_timings(item) for key, item in value.items() if key != "ms"}
     if isinstance(value, list):
-        return [_without_timings(item) for item in value]
+        return [without_timings(item) for item in value]
     return value
 
 
 def _spec(spec: Spec) -> dict[str, Any]:
-    resolved = _without_timings(
+    resolved = without_timings(
         spec.resolved.model_dump(mode="json", exclude={"shape", "coverage_stamp"})
     )
     return {
@@ -1060,7 +1058,7 @@ def _spec(spec: Spec) -> dict[str, Any]:
     }
 
 
-def _projection(result: RegionResult) -> dict[str, Any]:
+def projection(result: RegionResult) -> dict[str, Any]:
     return {
         "status": result.status,
         "no_data_reason": result.no_data_reason,
@@ -1080,7 +1078,7 @@ def _projection(result: RegionResult) -> dict[str, Any]:
     }
 
 
-def _response(result: RegionResult, query: str) -> Resolution:
+def assembled_response(result: RegionResult, query: str) -> Resolution:
     """The one-part response the raw-text door assembles from `result`, with sentences."""
     return assemble_region(
         result,
@@ -1120,7 +1118,7 @@ def _sentence_violations(response: Resolution) -> list[str]:
     naming more than three entities. Every sentence the response carries is checked: the
     composed one, each part's own, and each offered spec's."""
     violations: list[str] = []
-    labels = {dcid: node["label"] for dcid, node in _NODES.items()}
+    labels = {dcid: node["label"] for dcid, node in NODES.items()}
 
     def visit(value: Any, path: str) -> None:
         if isinstance(value, list):
@@ -1167,7 +1165,7 @@ def _offered(result: RegionResult) -> list[Any]:
     ]
 
 
-def _answer_record(result: RegionResult) -> dict[str, str]:
+def answer_record(result: RegionResult) -> dict[str, str]:
     """The answer's status and a hash of the series it serves: for each offered spec its
     StatVars, the places it binds and is read over, and the coverage it states."""
     served = []
@@ -1176,7 +1174,7 @@ def _answer_record(result: RegionResult) -> dict[str, str]:
         served.append(
             {
                 "stat_vars": [stat_var.ref.ref for stat_var in spec.resolved.members],
-                "identity_entities": _plain(spec.definition.identity.entities),
+                "identity_entities": plain(spec.definition.identity.entities),
                 "entities": resolved["entities"],
                 "scope": resolved["scope"],
                 "coverage": resolved["coverage"],
@@ -1209,7 +1207,7 @@ def _first_difference(expected: Any, observed: Any, path: str = "") -> str | Non
     return None if expected == observed else f"{path}: expected {expected!r}, got {observed!r}"
 
 
-def _patch_settings(scenario: _Scenario, search_settings: Callable[..., Any]) -> None:
+def patch_settings(scenario: Scenario, search_settings: Callable[..., Any]) -> None:
     if scenario.max_child_places is not None:
         search_settings(max_child_places=scenario.max_child_places)
 
@@ -1223,47 +1221,47 @@ def _recording(env: str = _RECORD_ENV) -> bool:
 
 
 def _stored(scenario_id: str, key: str, env: str = _RECORD_ENV) -> Any:
-    snapshot = json.loads(_SNAPSHOT.read_text()) if _SNAPSHOT.exists() else {}
+    snapshot = json.loads(SNAPSHOT.read_text()) if SNAPSHOT.exists() else {}
     if key not in snapshot.get(scenario_id, {}):
-        pytest.fail(f"no stored {key} for {scenario_id} in {_SNAPSHOT}; record with {env}=1")
+        pytest.fail(f"no stored {key} for {scenario_id} in {SNAPSHOT}; record with {env}=1")
     return snapshot[scenario_id][key]
 
 
 def _store(scenario_id: str, key: str, value: Any) -> None:
-    snapshot = json.loads(_SNAPSHOT.read_text()) if _SNAPSHOT.exists() else {}
+    snapshot = json.loads(SNAPSHOT.read_text()) if SNAPSHOT.exists() else {}
     snapshot.setdefault(scenario_id, {})[key] = value
-    _SNAPSHOT.write_text(json.dumps(snapshot, indent=1, sort_keys=True) + "\n")
+    SNAPSHOT.write_text(json.dumps(snapshot, indent=1, sort_keys=True) + "\n")
 
 
-@pytest.mark.parametrize("scenario_id", list(_SCENARIOS))
+@pytest.mark.parametrize("scenario_id", list(SCENARIOS))
 def test_first_answer_matches_its_snapshot(scenario_id, monkeypatch, search_settings) -> None:
     """The answer, its warnings in order, the entities its observation reads are built over,
     the graph and SDMX requests in canonical order, and the sentence the assembled response
     states with its part's departures equal the stored projection. Every sentence the
     response carries keeps the sentence invariants (`_sentence_violations`)."""
-    scenario = _SCENARIOS[scenario_id]
-    _patch_settings(scenario, search_settings)
-    log = _RequestLog()
+    scenario = SCENARIOS[scenario_id]
+    patch_settings(scenario, search_settings)
+    log = RequestLog()
     for owner in _RECORDED_CLASSES:
         for name, method in list(vars(owner).items()):
             if (
                 not name.startswith("_")
-                and name not in _UNRECORDED_METHODS
+                and name not in UNRECORDED_METHODS
                 and inspect.isfunction(method)
             ):
                 monkeypatch.setattr(owner, name, log.wrap(owner, name, method))
     reads = _ObservationEntities()
     for module in (phase_answer, candidate_grounding, phase_place_materialise):
         monkeypatch.setattr(module, "_observation_entities", reads.wrap(module))
-    pools = [_JoinedPool(getattr(module, name)) for module, name in _EXECUTORS]
-    for (module, name), pool in zip(_EXECUTORS, pools, strict=True):
+    pools = [_JoinedPool(getattr(module, name)) for module, name in EXECUTORS]
+    for (module, name), pool in zip(EXECUTORS, pools, strict=True):
         monkeypatch.setattr(module, name, pool)
 
-    result = _resolve(scenario)
+    result = resolve(scenario)
     _join(pools)
-    answer = _projection(result)
+    answer = projection(result)
     calls = [[name, _with_deadline_marked(arguments)] for name, arguments in log.calls]
-    response = _response(result, scenario.query)
+    response = assembled_response(result, scenario.query)
     assert _sentence_violations(response) == []
     observed = json.loads(
         json.dumps(
@@ -1424,12 +1422,12 @@ def test_every_serial_step_table_entry_names_one_scenario_and_a_step() -> None:
         _SERIAL_STEPS_SAVED,
     )
     named = [scenario_id for table in tables for scenario_id in table]
-    assert set(named) <= set(_SCENARIOS)
+    assert set(named) <= set(SCENARIOS)
     assert len(named) == len(set(named))
     assert all(steps > 0 for table in tables for steps in table.values())
 
 
-@pytest.mark.parametrize("scenario_id", list(_SCENARIOS))
+@pytest.mark.parametrize("scenario_id", list(SCENARIOS))
 def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_settings) -> None:
     """On a virtual clock where every request takes one tick, the longest chain of requests
     each awaiting the one before equals the scenario's baseline depth. A scenario in
@@ -1439,15 +1437,15 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     make (`_maybe_build_facet_options`) are left out of the chain when the scenario sets no
     option coverage, since the baseline engine built them only under it; every other
     request counts."""
-    scenario = _SCENARIOS[scenario_id]
-    _patch_settings(scenario, search_settings)
+    scenario = SCENARIOS[scenario_id]
+    patch_settings(scenario, search_settings)
     requests = VirtualRequests()
     requests.install(
         monkeypatch,
         doubles=_RECORDED_CLASSES,
-        pools=_POOL_MODULES,
-        executors=_EXECUTORS,
-        free=_FREE_CALLS,
+        pools=POOL_MODULES,
+        executors=EXECUTORS,
+        free=FREE_CALLS,
     )
     facet_spans: set[int] = set()
 
@@ -1466,7 +1464,7 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
     if not scenario.include_option_coverage:
         wrap_facet_option_builds(monkeypatch, spanned)
 
-    answer = _answer_record(_resolve(scenario, requests.run))
+    answer = answer_record(resolve(scenario, requests.run))
     depth = requests.serial_depth(excluding=facet_spans)
 
     if _recording(_RECORD_BASELINE_ENV):
@@ -1490,8 +1488,8 @@ def test_first_answer_keeps_its_serial_depth(scenario_id, monkeypatch, search_se
 @pytest.mark.parametrize(
     ("scenario_id", "offered"),
     [
-        ("placeless-role-bearing-definite", [[_IDS]]),
-        ("placeless-role-bearing-elected-subject-alternate", [[_IDS], [_PPP]]),
+        ("placeless-role-bearing-definite", [[IDS]]),
+        ("placeless-role-bearing-elected-subject-alternate", [[IDS], [PPP]]),
     ],
 )
 def test_a_placeless_one_role_question_discovers_its_recipients_from_coverage(
@@ -1500,16 +1498,16 @@ def test_a_placeless_one_role_question_discovers_its_recipients_from_coverage(
     """With no place named, the recipient-only series stays in the election, alone or beside
     a subject-only reading, and answers over the recipients its one-role coverage rows name.
     The role scope default warns beside the open recipients the answer assumes."""
-    scenario = _SCENARIOS[scenario_id]
-    _patch_settings(scenario, search_settings)
+    scenario = SCENARIOS[scenario_id]
+    patch_settings(scenario, search_settings)
 
-    result = _resolve(scenario)
+    result = resolve(scenario)
 
     assert [[sv.ref.ref for sv in spec.resolved.members] for spec in result.specs] == offered
     ids_spec = result.specs[0]
     assert ids_spec.resolved.scope is not None
     assert ids_spec.resolved.scope.axis == "destination"
-    assert [member.ref for member in ids_spec.resolved.scope.members] == [_USA]
+    assert [member.ref for member in ids_spec.resolved.scope.members] == [USA]
     assert "role_scope_defaulted" in [warning.code for warning in result.warnings]
     assert assumptions_for(ids_spec) == [
         Assumption(kind="open_role", binding_ref="where:", text="every recipient")
@@ -1520,70 +1518,70 @@ def test_a_placeless_one_role_question_discovers_its_recipients_from_coverage(
 # no role bound, the mint's walk elects the subject-only class, so a shape recalled through
 # `_IDS` is answered through this series.
 _GNI_SUBJECT = "Amount_EconomicActivity_GrossNationalIncome_Nominal_SubjectScenario"
-_IDS_AT_USA = ((_IDS, "f_ids", "", _USA, _YEARS),)
-_WALKS_TO_SUBJECT: dict[str, tuple[_Scenario, str, list[tuple[str, list[str]]]]] = {
+_IDS_AT_USA = ((IDS, "f_ids", "", USA, YEARS),)
+_WALKS_TO_SUBJECT: dict[str, tuple[Scenario, str, list[tuple[str, list[str]]]]] = {
     # The walked shape is elected: its presence is read and it answers over its own scope.
     "elected": (
-        _Scenario(_GNI, (), (_IDS,), (0.85,), _at(_GNI_SUBJECT, _KEN), coverage_rows=_IDS_AT_USA),
+        Scenario(GNI, (), (IDS,), (0.85,), at(_GNI_SUBJECT, KEN), coverage_rows=_IDS_AT_USA),
         "definite",
-        [(_GNI_SUBJECT, [_KEN])],
+        [(_GNI_SUBJECT, [KEN])],
     ),
     # GNI at purchasing power parity shares the walked series' family and holds
     # `activitySource`, which the walked series leaves open and the query does not name, so
     # the guard refuses it and the walked shape answers alone.
     "elected-beside-subject-alternate": (
-        _Scenario(
-            _GNI,
+        Scenario(
+            GNI,
             (),
-            (_IDS, _PPP),
+            (IDS, PPP),
             (0.85, 0.84),
-            {**_at(_GNI_SUBJECT, _KEN), **_at(_PPP, _GHA)},
+            {**at(_GNI_SUBJECT, KEN), **at(PPP, GHA)},
             also_plausible=(1,),
             coverage_rows=_IDS_AT_USA,
         ),
         "definite",
-        [(_GNI_SUBJECT, [_KEN])],
+        [(_GNI_SUBJECT, [KEN])],
     ),
     # The walked shape is a flagged alternate: it is offered over its own scope when it holds
     # data there, and left out when it holds none.
     "alternate": (
-        _Scenario(
-            _GNI,
+        Scenario(
+            GNI,
             (),
-            (_PPP, _IDS),
+            (PPP, IDS),
             (0.85, 0.84),
-            {**_at(_PPP, _GHA), **_at(_GNI_SUBJECT, _KEN)},
+            {**at(PPP, GHA), **at(_GNI_SUBJECT, KEN)},
             also_plausible=(1,),
             coverage_rows=_IDS_AT_USA,
         ),
         "candidates",
-        [(_PPP, [_GHA]), (_GNI_SUBJECT, [_KEN])],
+        [(PPP, [GHA]), (_GNI_SUBJECT, [KEN])],
     ),
     "alternate-without-data": (
-        _Scenario(
-            _GNI,
+        Scenario(
+            GNI,
             (),
-            (_PPP, _IDS),
+            (PPP, IDS),
             (0.85, 0.84),
-            _at(_PPP, _GHA),
+            at(PPP, GHA),
             also_plausible=(1,),
             coverage_rows=_IDS_AT_USA,
         ),
         "definite",
-        [(_PPP, [_GHA])],
+        [(PPP, [GHA])],
     ),
     # The walked shape is a re-election sibling of an elected shape with no data.
     "sibling": (
-        _Scenario(
-            _GNI,
+        Scenario(
+            GNI,
             (),
-            (_ATLAS, _IDS),
+            (ATLAS, IDS),
             (0.85, 0.84),
-            _at(_GNI_SUBJECT, _KEN),
+            at(_GNI_SUBJECT, KEN),
             coverage_rows=_IDS_AT_USA,
         ),
         "definite",
-        [(_GNI_SUBJECT, [_KEN])],
+        [(_GNI_SUBJECT, [KEN])],
     ),
 }
 
@@ -1597,19 +1595,19 @@ def test_a_shape_the_walk_makes_subject_only_takes_the_default_scope_of_its_own_
     re-elected as a sibling, the walked shape has its presence read and is offered over the
     default scope of its own StatVars, with exact coverage and the scope warning."""
     scenario, status, offered = _WALKS_TO_SUBJECT[case]
-    _patch_settings(scenario, search_settings)
-    subject = _sv(
+    patch_settings(scenario, search_settings)
+    subject = sv(
         "Gross national income (current US$), subject",
-        _income_arcs(
+        income_arcs(
             _IDS_QUALIFIER,
             {
                 "economicActivityType": "GrossNationalIncome",
             },
         ),
     )
-    monkeypatch.setitem(_NODES, _GNI_SUBJECT, subject)
+    monkeypatch.setitem(NODES, _GNI_SUBJECT, subject)
 
-    result = _resolve(scenario)
+    result = resolve(scenario)
 
     assert result.status == status, result
     assert [
@@ -1628,21 +1626,21 @@ def test_a_bound_recipient_keeps_the_recipient_only_shape_beside_a_subject_only_
 ) -> None:
     """With the recipient named, the walk keeps the recipient-only class, which answers at
     the named place from coverage."""
-    scenario = _Scenario(
+    scenario = Scenario(
         "gross national income of Ghana",
         ("Ghana",),
-        (_IDS,),
+        (IDS,),
         (0.85,),
-        _at(_GNI_SUBJECT, _GHA),
-        coverage_rows=((_IDS, "f_ids", "", _GHA, _YEARS),),
+        at(_GNI_SUBJECT, GHA),
+        coverage_rows=((IDS, "f_ids", "", GHA, YEARS),),
     )
-    _patch_settings(scenario, search_settings)
+    patch_settings(scenario, search_settings)
     monkeypatch.setitem(
-        _NODES,
+        NODES,
         _GNI_SUBJECT,
-        _sv(
+        sv(
             "Gross national income, subject",
-            _income_arcs(
+            income_arcs(
                 _IDS_QUALIFIER,
                 {
                     "economicActivityType": "GrossNationalIncome",
@@ -1651,10 +1649,10 @@ def test_a_bound_recipient_keeps_the_recipient_only_shape_beside_a_subject_only_
         ),
     )
 
-    result = _resolve(scenario)
+    result = resolve(scenario)
 
     assert result.status == "definite", result
-    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [_IDS]
+    assert [sv.ref.ref for sv in result.specs[0].resolved.members] == [IDS]
 
 
 @pytest.mark.parametrize("scenario_id", _ANSWERS_AS_THE_BASELINE_BESIDE_AN_INDEX_SOURCED_SHAPE)
@@ -1665,11 +1663,11 @@ def test_an_index_sourced_shape_the_answer_does_not_rest_on_leaves_the_answer_st
     request. As a sibling, a widened search's reading or a flagged alternate holding nothing
     the answer rests on, it is dropped with a log line and the request gives the baseline's
     answer."""
-    scenario = _SCENARIOS[scenario_id]
-    _patch_settings(scenario, search_settings)
+    scenario = SCENARIOS[scenario_id]
+    patch_settings(scenario, search_settings)
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.phase_place_materialise"):
-        answer = _answer_record(_resolve(scenario))
+        answer = answer_record(resolve(scenario))
 
     assert answer == _stored(scenario_id, "baseline_answer", _RECORD_BASELINE_ENV)
     assert any("takes no default scope" in record.getMessage() for record in caplog.records)
@@ -1679,29 +1677,29 @@ def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> Non
     """The re-elected sibling's availability read runs past every window. Its presence is read
     at the election and topped up by each later read of the request, and the request waits
     its window for that read once, taking its countries thereafter."""
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.05)
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.05)
     release = threading.Event()
-    every_place = place_scope._every_place
+    every_place = default_presence.every_place
 
     def slow(stat_var, reader, *, deadline):
-        if stat_var == _MORT_EST:
+        if stat_var == MORT_EST:
             assert release.wait(timeout=30)
         return every_place(stat_var, reader, deadline=deadline)
 
     windows: list[str] = []
-    wait_for = place_scope._await
+    wait_for = default_presence.await_outcomes
 
     def counting(waiting, **kwargs):
         outcomes = wait_for(waiting, **kwargs)
         windows.extend(sv for sv, flight in waiting.items() if not flight.done())
         return outcomes
 
-    monkeypatch.setattr(place_scope, "_every_place", slow)
-    monkeypatch.setattr(place_scope, "_await", counting)
+    monkeypatch.setattr(default_presence, "every_place", slow)
+    monkeypatch.setattr(default_presence, "await_outcomes", counting)
     try:
-        result = _resolve(_SCENARIOS["placeless-reelect-one-of-two-siblings"])
+        result = resolve(SCENARIOS["placeless-reelect-one-of-two-siblings"])
     finally:
         release.set()
 
     assert result.status == "definite"
-    assert windows == [_MORT_EST]
+    assert windows == [MORT_EST]

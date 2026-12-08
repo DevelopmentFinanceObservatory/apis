@@ -7,10 +7,15 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from code_index import absent_readings
-from code_index.shared import get_index
-from dc_graph import declared_role_refresh_deadline
-from materialise.roles import roles_by_axis
+from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import absent_readings
+from dfo_data_tools.indexes.statvar_members.role_elections import (
+    constraints_resolve,
+    elect_role_class,
+)
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.errors import GraphInfraError, RoleSignatureError
 from search.engine.retrieval.bound_values import (
@@ -63,11 +68,13 @@ from search.engine.retrieval.standard import _bind_aware_order
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.models import CoverageBare
 from search.scope_window import WindowTooLong
-from statvar_members import UNRESOLVED_NODE, constraints_resolve, elect_role_class
 
 if TYPE_CHECKING:
-    from code_index.members import FamilyQuery
-    from materialise.roles import RoleAxis
+    from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.sdmx import EngineSdmxClient
     from search.engine.extract import DateRequest
@@ -78,8 +85,6 @@ if TYPE_CHECKING:
         NoDataDraft,
         UnsupportedDraft,
     )
-    from series_coverage.index import BoundRoles, CoverageIndex, Role
-    from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -161,7 +166,7 @@ def _decide_scope(
 def _constraints_resolve(member: MemberFacts, *, excluding: Collection[str] = ()) -> bool:
     """Whether every constraint property `member` declares, apart from those in
     `excluding`, includes a value that resolves to a node, by the mint's walk's test
-    (`statvar_members.constraints_resolve`)."""
+    (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`)."""
     values = {
         **dict.fromkeys(member.read_unresolved_constraints(), UNRESOLVED_NODE),
         **member.read_constraints(),
@@ -362,7 +367,7 @@ def _elect_role_class(
     """Reduce admitted members to the role class the mint elects, or return `None` on a
     tie.
 
-    The rule is `statvar_members.elect_role_class`, the one the mint, the code-index
+    The rule is `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`, the one the mint, the code-index
     election and the graph walk run: the constraint antichain under each code system's
     `absent_reading`, then the role-twin collapse, so a breakdown over an unbound
     constraint or role gives way to the total that the mint serves. A member whose
@@ -370,7 +375,7 @@ def _elect_role_class(
     (`_filter_and_rank_surviving`) already keeps only members the mint can admit
     (`_mint_admits`), and `_drop_undeclared_role_members` only members declaring every
     bound role. `open_role_keys` are the open axes no entity binds, which join `role_keys`
-    softly (`statvar_members.electing_role_keys`).
+    softly (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`).
     """
     electing = [sv for sv in surviving_svs if member_facts[sv].constraints_known()]
     election = elect_role_class(
@@ -729,9 +734,9 @@ def _admit_population(
     The population read here is one family already: the index's elected rows, a walked
     family, or the recalled members of one role set (`shape_member_facts`). Electing among
     it joins every open axis its role set places. The election that chose the family among
-    every candidate can have set one of them aside (`statvar_members.electing_role_keys`),
+    every candidate can have set one of them aside (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`),
     and the mint is sure to elect the same dataset and members only under the open keys
-    that joined that election (`code_index.members.elect_dataset`). The identity's open
+    that joined that election (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`). The identity's open
     roles (`_AdmittedPopulation.open_axes`) are therefore those keys where the index
     elected the family (`index_open_role_keys`), and the open axes the survivors declare
     a role on where a walk or the recall did.
@@ -997,7 +1002,7 @@ def graph_confirm_resolve(
     is a preference in the role-class election, whatever roles the recalled shape
     declares, since recall is a sample of the family. A family with a by-creditor twin
     answers with the twin, and one whose members all lack the axis elects as it would
-    without it (`statvar_members.electing_role_keys`). The result's `open_axes` records the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
+    without it (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`). The result's `open_axes` records the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
     outcome over the elected members (`NoDataDraft.open_axes`). `within` limits discovery on each open flow axis to its listed members (`role_scope.discover_role_scope`):
     the population a composite binds the role to, which the caller posted open.
 

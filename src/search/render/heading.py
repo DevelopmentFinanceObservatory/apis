@@ -13,19 +13,27 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Literal, NamedTuple, Protocol
 
-from code_index.flow_family import flow_family
-from code_index.labels import PRICE_BASIS_AXIS
-from code_index.shared import get_index
-from dfo_platform.columns import plural_noun
-from dfo_platform.roles import (
+from dfo_frame_grammar import DeflationBasis
+
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import (
+    PriceBasis,
+    price_basis,
+    price_basis_phrase,
+)
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.reads.enrichment import PartySplit, party_split
+from dfo_data_tools.platform.vocabulary.columns import plural_noun
+from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
     RoleNoun,
     RoleWording,
     residual_members_text,
     role_wording,
 )
-from materialise.enrichment import PartySplit, party_split
-from materialise.recipe_bodies import DeflationBasis
 from search.heading.pins import identity_pinned_properties
 from search.models import (
     UNIT_REF,
@@ -58,9 +66,6 @@ from search.models import (
     Spec,
     TimeWindow,
 )
-from unit_words.currency_nouns import currency_noun
-from unit_words.price_basis import PriceBasis, price_basis, price_basis_phrase
-from unit_words.unit_class import classify_unit
 
 from .how import HowValue, _shared_constraint_values, how_values
 from .labels import (
@@ -450,7 +455,7 @@ def heading_from_parts(
     follows the noun with its family preposition, destination first ("owed to China",
     "from the 27 EU member states"), and before the how values the heading states ("to
     Nigeria for basic health care"). Role wording comes from
-    ``dfo_platform.roles.role_wording`` for the members' flow family, else
+    ``dfo_data_tools.platform.vocabulary.roles.role_wording`` for the members' flow family, else
     ``GENERIC_ROLE_WORDING``, and graph role names do not reach the text. A role of more
     than three entities reads as a count, a role asked for as a group
     (``entity_groups``) by the group's size and name, and an open role by its count, or

@@ -36,8 +36,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dfo_platform.problem import Alternative, Cause
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.wire.problem import Alternative, Cause
 from search.engine.errors import EngineInputError
 from search.models import (
     ChoiceOrigin,

@@ -10,11 +10,17 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import FamilyQuery
-from code_index.members import canonical_identity, elected_pins
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
-from materialise.errors import FacetNotAvailableError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    canonical_identity,
+    elected_pins,
+)
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.errors import EngineInputError
 from search.engine.region import promote_ground, resolve_spec_resubmit
 from search.engine.region.result import RegionResult
@@ -30,10 +36,8 @@ from search.models import (
 )
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
-from statvar_members import MemberEnumerator, member_digest
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
@@ -54,26 +58,26 @@ from tests.engine._fake_coverage import (
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
-from tests.engine.test_candidates_measure_alternatives import _ROLES
+from tests.engine.test_candidates_measure_alternatives import ROLES
 from tests.engine.test_resubmit_alternative_measure_round_trip import (
-    _KEN,
-    _family_graph,
-    _sibling_sdmx,
+    KEN,
+    family_graph,
+    sibling_sdmx,
 )
 from tests.engine.test_resubmit_edit_accounting import (
-    _EXTRA_PROVENANCE_DCID,
-    _GDP_ENTITY_DCID,
-    _GDP_SV_DCID,
-    _MEASUREMENT_METHOD_A,
-    _MEASUREMENT_METHOD_B,
-    _PROVENANCE_DCID,
-    _edited_identity,
-    _method_facet,
+    EXTRA_PROVENANCE_DCID,
+    GDP_ENTITY_DCID,
+    GDP_SV_DCID,
+    MEASUREMENT_METHOD_A,
+    MEASUREMENT_METHOD_B,
+    PROVENANCE_DCID,
     _unbound_slot,
+    edited_identity,
+    method_facet,
 )
 from tests.fixtures import FakeGraph
 
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
+_ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
 
 
 def _mint_family(identity: dict, spec_id: str = "spec_test") -> frozenset[str]:
@@ -96,13 +100,13 @@ def _resubmit_education(
     resubmit serves."""
     served = _mint_family(imputed_education_aid_identity()) | _mint_family(education_aid_identity())
     rows = [row for row in get_index().statvars if row.dcid in served]
-    graph = _family_graph(rows)
+    graph = family_graph(rows)
     # Each member's facet carries the provenance of the dataset that publishes it, as the
     # coverage build records it.
     coverage_index = patch_coverage(
         monkeypatch,
         [
-            (row.dcid, f"f_{provenance}", "country/USA", _KEN, [2020])
+            (row.dcid, f"f_{provenance}", "country/USA", KEN, [2020])
             for row in rows
             for provenance in row.datasets
         ],
@@ -118,7 +122,7 @@ def _resubmit_education(
             identity=identity,
         ),
         graph=graph,
-        sdmx=_sibling_sdmx(min(served)),
+        sdmx=sibling_sdmx(min(served)),
         coverage=FakeCoverageService(coverage_index).snapshot(),
         options=walk_options(
             graph,
@@ -130,7 +134,7 @@ def _resubmit_education(
 
 
 def _canonical_spec_id(document: dict) -> str:
-    """The spec_id of `document`'s canonical form (`code_index.members.canonical_identity`),
+    """The spec_id of `document`'s canonical form (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`),
     which binds the imputed table's invariants."""
     return mint_identity(canonical_identity(get_index(), document))[0]
 
@@ -168,7 +172,7 @@ def test_a_resubmit_naming_the_imputed_dataset_resolves_the_mints_family(monkeyp
     # The served members' measure family is read under the dataset the identity names.
     assert [query.source for query in measure_queries] == [IMPUTED_PROVENANCE]
     # The named dataset binds the source slot and leaves the where slot its place.
-    assert _where_dcid(spec) == _KEN
+    assert _where_dcid(spec) == KEN
 
 
 def _aid_type_binding(spec: Spec) -> object:
@@ -289,20 +293,18 @@ def test_a_posted_seed_does_not_stand_in_for_a_family_the_election_refuses(monke
 def _resubmit_gdp_of_india(facets: dict[str, IdentityBindingValue]) -> Spec:
     """Resubmit nominal GDP of India, an identity the index does not carry, with one posted
     StatVar and `facets`. The graph holds one facet of each of two provenances."""
-    entities = [subject_entity(_GDP_ENTITY_DCID)]
+    entities = [subject_entity(GDP_ENTITY_DCID)]
     graph = FakeGraph(
         obs={
-            f"{_GDP_SV_DCID}|{_GDP_ENTITY_DCID}": [
-                _method_facet(_PROVENANCE_DCID, _MEASUREMENT_METHOD_A, dates=["2020"]),
-                _method_facet(
-                    _EXTRA_PROVENANCE_DCID, _MEASUREMENT_METHOD_B, dates=["2015", "2016"]
-                ),
+            f"{GDP_SV_DCID}|{GDP_ENTITY_DCID}": [
+                method_facet(PROVENANCE_DCID, MEASUREMENT_METHOD_A, dates=["2020"]),
+                method_facet(EXTRA_PROVENANCE_DCID, MEASUREMENT_METHOD_B, dates=["2015", "2016"]),
             ]
         }
     )
     region = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(
-            identity=_edited_identity(
+            identity=edited_identity(
                 GDP_SHAPE,
                 [
                     _unbound_slot("how", "activitySource", "activity source"),
@@ -321,12 +323,12 @@ def _resubmit_gdp_of_india(facets: dict[str, IdentityBindingValue]) -> Spec:
 
 
 def test_a_resubmit_naming_a_source_keeps_its_where_slot_and_its_sentence():
-    spec = _resubmit_gdp_of_india({"provenance": IdentityBindingValue(ref=_PROVENANCE_DCID)})
+    spec = _resubmit_gdp_of_india({"provenance": IdentityBindingValue(ref=PROVENANCE_DCID)})
 
-    assert _where_dcid(spec) == _GDP_ENTITY_DCID
+    assert _where_dcid(spec) == GDP_ENTITY_DCID
     source = next(slot for slot in spec.resolved.slots if slot.key.axis == "source")
     assert isinstance(source.binding, BindingValue)
-    assert source.binding.value.ref.ref == _PROVENANCE_DCID
+    assert source.binding.value.ref.ref == PROVENANCE_DCID
     sentence = sentence_from_plan(render_sentence_plan(spec))
     assert sentence.startswith("India's ")
     assert "WorldDevelopmentIndicators" not in sentence
@@ -337,10 +339,10 @@ def test_an_identity_the_mint_walks_states_the_walked_family():
     family, and the resubmit runs the same walk. Search serves its one member and states
     the mint's served count and family digest."""
     spec = _resubmit_gdp_of_india(
-        {"measurementMethod": IdentityBindingValue(ref=_MEASUREMENT_METHOD_A)}
+        {"measurementMethod": IdentityBindingValue(ref=MEASUREMENT_METHOD_A)}
     )
 
-    assert [stat_var.ref.ref for stat_var in spec.resolved.members] == [_GDP_SV_DCID]
+    assert [stat_var.ref.ref for stat_var in spec.resolved.members] == [GDP_SV_DCID]
     assert spec.resolved.shape.member_count == 1
     assert spec.resolved.stat_vars.served_count == 1
-    assert spec.resolved.shape.member_digest == member_digest([_GDP_SV_DCID])
+    assert spec.resolved.shape.member_digest == member_digest([GDP_SV_DCID])

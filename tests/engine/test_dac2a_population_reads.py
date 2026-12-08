@@ -3,7 +3,7 @@ the caller posted, within the population's members: at the resubmit door's role-
 discovery and whole totals, in each component's preview, in the part memo key, and at the
 options door. A posted identity binding the composite to an agency or the total spanning
 both sides refuses, naming the dataset whose total ODA reads it. Search's SDMX reads key a
-population filter (`dc_sdmx.Among`) by its members.
+population filter (`dfo_data_tools.datacommons.sdmx.query.Among`) by its members.
 
 The fixture is `test_dac2a_destination_populations`': France's 206 to Ethiopia, to the
 European Commission and to `DACAllRecipients`, and its imputed 106 to Ethiopia. The United
@@ -16,15 +16,17 @@ import time
 
 import pytest
 
-from code_index.composites import (
+from dfo_data_tools.datacommons.sdmx.query import Among
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity
+from dfo_data_tools.indexes.code_index.model.composites import (
     PopulationUnavailable,
     UnclassifiedDestinations,
     destination_population,
 )
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
-from dc_sdmx import Among
-from origin_catalogue.read_identity import ReadIdentity
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine import identity_edit
 from search.engine.clients.materialise_sdmx_cache import _entities_key
 from search.engine.entry import dataset_entries
@@ -50,98 +52,96 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitIdentityPayload,
 )
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._harness import offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.engine.test_dac2a_destination_populations import (
-    _AGENCY,
-    _BILATERAL,
-    _HELD,
-    _NAMES,
-    _SPURIOUS,
-    _YEARS,
-    _graph_with_parties,
-    _identity,
-    _resolve_resubmit,
-    _resubmit,
-    _sdmx,
+    AGENCY,
+    BILATERAL,
+    HELD,
+    NAMES,
+    SPURIOUS,
+    YEARS,
+    base_identity,
+    fake_sdmx,
+    graph_with_parties,
+    resolve_resubmit,
+    resubmit_request,
 )
 from tests.engine.test_whole_total_bind_e2e import (
-    _ALL_RECIPIENTS,
-    _DAC2A,
-    _DAC2A_ATTRIBUTED,
-    _DAC2A_MEMBER,
-    _ETH,
-    _VARIABLE,
+    ALL_RECIPIENTS,
+    DAC2A,
+    DAC2A_ATTRIBUTED,
+    DAC2A_MEMBER,
+    ETH,
+    VARIABLE,
 )
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _USA = "country/USA"
 _DEVELOPING = "DACDevelopingCountries"
 _COMPOSITES = [
-    pytest.param(_BILATERAL, id="bilateral"),
+    pytest.param(BILATERAL, id="bilateral"),
     pytest.param(DAC2A_INCLUSIVE, id="inclusive"),
 ]
 
 
 def _rows(held: dict[tuple[str, str, str], int]) -> list:
-    return [(sv, "dac2a", donor, recipient, list(_YEARS)) for (sv, donor, recipient) in held]
+    return [(sv, "dac2a", donor, recipient, list(YEARS)) for (sv, donor, recipient) in held]
 
 
 def _patch(monkeypatch: pytest.MonkeyPatch, held: dict[tuple[str, str, str], int]):
     return patch_coverage(
         monkeypatch,
         _rows(held),
-        role_names=dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), _NAMES),
-        facet_metadata={"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")},
+        role_names=dict.fromkeys((DAC2A_MEMBER, DAC2A_ATTRIBUTED), NAMES),
+        facet_metadata={"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")},
     )
 
 
 @pytest.fixture(autouse=True)
 def _coverage(monkeypatch: pytest.MonkeyPatch):
-    return _patch(monkeypatch, {**_HELD, (_DAC2A_MEMBER, _USA, _AGENCY): 50})
+    return _patch(monkeypatch, {**HELD, (DAC2A_MEMBER, _USA, AGENCY): 50})
 
 
 @pytest.mark.parametrize("provenance", _COMPOSITES)
 def test_a_resubmit_discovers_its_open_destination_within_the_population(provenance: str) -> None:
-    part = _resolve_resubmit(_identity(provenance))
+    part = resolve_resubmit(base_identity(provenance))
 
     scope = part.spec.resolved.scope
     assert scope is not None
-    assert {member.ref for member in scope.members} == {_ETH}
+    assert {member.ref for member in scope.members} == {ETH}
 
 
 @pytest.mark.parametrize("provenance", _COMPOSITES)
 def test_a_resubmit_offers_the_population_total_in_place_of_the_spanning_one(
     provenance: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _patch(monkeypatch, {**_HELD, (_DAC2A_MEMBER, "country/FRA", _DEVELOPING): 600})
+    _patch(monkeypatch, {**HELD, (DAC2A_MEMBER, "country/FRA", _DEVELOPING): 600})
 
-    part = _resolve_resubmit(_identity(provenance))
+    part = resolve_resubmit(base_identity(provenance))
 
     totals = {w.params["total"] for w in part.warnings if w.code == "whole_total_available"}
     assert totals == {_DEVELOPING}
 
 
-@pytest.mark.parametrize("destination", [_AGENCY, _ALL_RECIPIENTS])
+@pytest.mark.parametrize("destination", [AGENCY, ALL_RECIPIENTS])
 @pytest.mark.parametrize("provenance", _COMPOSITES)
 def test_a_composite_posted_with_a_destination_off_its_side_refuses(
     provenance: str, destination: str
 ) -> None:
     identity = BaseIdentity.model_validate(
-        _identity(provenance).model_dump(exclude_none=True)
+        base_identity(provenance).model_dump(exclude_none=True)
         | {"entities": {"origin": ["country/FRA"], "destination": [destination]}, "open_roles": []}
     )
 
     with pytest.raises(EngineInputError) as refused:
         offline_resolve(
-            _resubmit(identity),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            resubmit_request(identity),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     error = refused.value
@@ -149,13 +149,13 @@ def test_a_composite_posted_with_a_destination_off_its_side_refuses(
     assert error.pointer == "/input/entries/0/identity/entities/destination"
     assert error.cause is not None
     assert (error.cause.code, error.cause.entities) == ("multilateral_destination", [destination])
-    assert [alternative.ref for alternative in error.alternatives or ()] == [_DAC2A]
+    assert [alternative.ref for alternative in error.alternatives or ()] == [DAC2A]
 
 
 def test_a_population_read_and_a_named_list_of_its_members_key_apart() -> None:
-    population = destination_population(get_index(), _DAC2A)
+    population = destination_population(get_index(), DAC2A)
     identity = BaseIdentity.model_validate(
-        _identity(_DAC2A).model_dump(exclude_none=True)
+        base_identity(DAC2A).model_dump(exclude_none=True)
         | {"entities": {"origin": ["country/FRA"], "destination": list(population.members)}}
         | {"open_roles": []}
     )
@@ -193,10 +193,10 @@ def test_each_component_preview_reads_its_destination_within_the_population(
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", spy)
 
     offline_resolve(
-        _resubmit(_identity(provenance), observations=True),
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(),
+        resubmit_request(base_identity(provenance), observations=True),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
     )
 
     assert posted
@@ -206,11 +206,11 @@ def test_each_component_preview_reads_its_destination_within_the_population(
 def _target(role: str, provenance: str | None, coverage: CoverageIndex):
     """The options target of `role` for the fixture identity under `provenance`, or under
     none, the table identity a DAC2a composite's option was set on."""
-    identity = _identity(provenance or _DAC2A)
+    identity = base_identity(provenance or DAC2A)
     if provenance is None:
         identity = identity.model_copy(update={"facets": None})
     request = OptionsRequest(identity=identity, **{"for": OptionsFor(role=role)})
-    graph = _graph_with_parties()
+    graph = graph_with_parties()
     graph._nodes.setdefault(_USA, {"label": "United States", "type": "Country"})
     return (
         request,
@@ -240,8 +240,8 @@ def _options(role: str, provenance: str, coverage) -> set[str]:
 def test_the_destination_options_offer_no_agency_or_spanning_total(provenance: str, _coverage):
     offered = _options("destination", provenance, _coverage)
 
-    assert _ETH in offered
-    assert not offered & _SPURIOUS
+    assert ETH in offered
+    assert not offered & SPURIOUS
 
 
 @pytest.mark.parametrize("provenance", _COMPOSITES)
@@ -268,7 +268,7 @@ def test_a_composite_s_options_key_apart_from_its_table_identity_s(role: str, _c
             ),
         )
 
-    assert key(_BILATERAL) != key(None)
+    assert key(BILATERAL) != key(None)
 
 
 def test_a_population_filter_keys_search_s_sdmx_reads_by_its_members() -> None:
@@ -289,7 +289,7 @@ def _refused_as_unavailable(
     assert (error.code, error.status, error.pointer) == (code, 422, pointer)
     assert error.cause is not None
     assert (error.cause.code, error.cause.entities) == ("provider_not_offered", [_UNPLACED])
-    assert [alternative.ref for alternative in error.alternatives or ()] == [_DAC2A]
+    assert [alternative.ref for alternative in error.alternatives or ()] == [DAC2A]
 
 
 @pytest.mark.parametrize("provenance", _COMPOSITES)
@@ -300,14 +300,14 @@ def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_at_re
     population would leave it out without a word (`population_check`): a posted composite
     refuses as its scope option reads, not offered, with the destination named and total
     ODA as the alternative, where Search would otherwise answer a scope the mint refuses."""
-    _patch(monkeypatch, {**_HELD, (_DAC2A_MEMBER, "country/FRA", _UNPLACED): 5})
+    _patch(monkeypatch, {**HELD, (DAC2A_MEMBER, "country/FRA", _UNPLACED): 5})
 
     with pytest.raises(EngineInputError) as refused:
         offline_resolve(
-            _resubmit(_identity(provenance)),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            resubmit_request(base_identity(provenance)),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     _refused_as_unavailable(refused.value, pointer="/input/entries/0/identity/facets/provenance")
@@ -319,7 +319,7 @@ def _unavailable(provenance: str):
     def read(_index, _identity):
         raise PopulationUnavailable(
             UnclassifiedDestinations(
-                dataset=_DAC2A, destinations=(_UNPLACED,), found_in="code_index"
+                dataset=DAC2A, destinations=(_UNPLACED,), found_in="code_index"
             ),
             ref=provenance,
         )
@@ -339,10 +339,10 @@ def test_a_composite_whose_code_index_places_no_side_refuses_at_resubmit(
 
     with pytest.raises(EngineInputError) as refused:
         offline_resolve(
-            _resubmit(_identity(provenance)),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            resubmit_request(base_identity(provenance)),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
 
     _refused_as_unavailable(refused.value, pointer="/input/entries/0/identity/facets/provenance")
@@ -351,10 +351,10 @@ def test_a_composite_whose_code_index_places_no_side_refuses_at_resubmit(
 def test_a_composite_whose_coverage_holds_a_destination_on_no_side_refuses_its_options(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    coverage = _patch(monkeypatch, {**_HELD, (_DAC2A_MEMBER, "country/FRA", _UNPLACED): 5})
+    coverage = _patch(monkeypatch, {**HELD, (DAC2A_MEMBER, "country/FRA", _UNPLACED): 5})
 
     with pytest.raises(EngineInputError) as refused:
-        _target("destination", _BILATERAL, coverage)
+        _target("destination", BILATERAL, coverage)
 
     # The options door registers no scope refusal, so it refuses the facet it cannot serve.
     _refused_as_unavailable(
@@ -368,12 +368,12 @@ def test_a_reader_of_a_composite_s_table_refuses_an_unavailable_population(
 ) -> None:
     """A reader of the table a composite reads, its pins or its family query, refuses an
     unavailable population as Search's doors refuse it, not as a server fault."""
-    monkeypatch.setattr(pins, "table_identity", _unavailable(_BILATERAL))
-    monkeypatch.setattr(bound_values, "table_identity", _unavailable(_BILATERAL))
+    monkeypatch.setattr(pins, "table_identity", _unavailable(BILATERAL))
+    monkeypatch.setattr(bound_values, "table_identity", _unavailable(BILATERAL))
     read = identity_pinned_properties if reader == "pins" else identity_query
 
     with pytest.raises(EngineInputError) as refused:
-        read(_identity(_BILATERAL))
+        read(base_identity(BILATERAL))
 
     _refused_as_unavailable(refused.value, pointer="/input/identity/facets/provenance")
 
@@ -398,22 +398,22 @@ def test_the_candidate_door_reads_each_composite_s_table_identity_once(
             input=DatasetResubmitInput(
                 entries=[
                     ResubmitCandidatesEntry(
-                        variable_text=_VARIABLE,
+                        variable_text=VARIABLE,
                         ordering="intent_rank",
                         truncated=False,
                         candidates=[
-                            ResubmitCandidate(identity=_identity(provenance))
-                            for provenance in (_BILATERAL, DAC2A_INCLUSIVE)
+                            ResubmitCandidate(identity=base_identity(provenance))
+                            for provenance in (BILATERAL, DAC2A_INCLUSIVE)
                         ],
                     )
                 ]
             )
         ),
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
     )
 
     (part,) = response.parts
     assert isinstance(part, CandidatesPart), part
-    assert sorted(derived) == sorted([_BILATERAL, DAC2A_INCLUSIVE])
+    assert sorted(derived) == sorted([BILATERAL, DAC2A_INCLUSIVE])

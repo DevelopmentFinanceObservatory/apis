@@ -1,9 +1,9 @@
-"""The `unit_label` a long download writes beside each split unit (`materialise.projection`).
+"""The `unit_label` a long download writes beside each split unit (`dfo_data_tools.materialise.output.projection`).
 
 A currency reads as its price basis and plural noun, the byline's unit token in sentence case:
 "Current US dollars", "Constant 2023 US dollars", and a conversion to constant prices adds
 whose prices deflated it, `"Constant 2024 Nigerian naira, donor prices"`. The nouns come from Search
-(`unit_words.currency_nouns`), so a download names a currency as the answer above it does.
+(`dfo_data_tools.indexes.unit_words.currency_nouns`), so a download names a currency as the answer above it does.
 Any other unit reads as its graph name, else as `UNNAMED_UNIT_LABELS` for the units the graph
 leaves unnamed or never names, else stays empty.
 """
@@ -14,17 +14,17 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Final
 
-from dfo_analysis_engine.unit_refs import RELATIVE_CHANGE_UNIT
-from materialise.projection import NativeCurrency, UnitParts
-from unit_words.currency_nouns import currency_noun
-from unit_words.price_basis import PriceBasis, price_basis_phrase
-from unit_words.unit_class import classify_unit
+from dfo_analysis_engine.vocabulary.unit_refs import RELATIVE_CHANGE_UNIT
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.indexes.unit_words.price_basis import PriceBasis, price_basis_phrase
+from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
+from dfo_data_tools.materialise.output.projection import NativeCurrency, UnitParts
 
 UNNAMED_UNIT_LABELS: Final[Mapping[str, str]] = MappingProxyType(
     {"Percent": "Percent", "SDG_PERCENT": "Percent", RELATIVE_CHANGE_UNIT: "Relative change"}
 )
 """Labels of the units the graph names nowhere: unit nodes with no graph `name`, and the unit
-the analysis engine writes on a growth rate (`dfo_analysis_engine.unit_refs`), whose values a
+the analysis engine writes on a growth rate (`dfo_analysis_engine.vocabulary.unit_refs`), whose values a
 download keeps as fractions of the start value."""
 
 

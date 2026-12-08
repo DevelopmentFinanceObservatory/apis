@@ -5,7 +5,7 @@ The FinancialFlow/amount/measuredValue/Nominal family has four populated partiti
 
 from __future__ import annotations
 
-from code_index.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import (
     measure_family_partitions,
     observed_measure_family,
@@ -32,7 +32,7 @@ def _crs_shape() -> ShapeDraft:
     )
 
 
-def _members_for(dcids: tuple[str, ...]) -> list[IndexMemberFacts]:
+def members_for(dcids: tuple[str, ...]) -> list[IndexMemberFacts]:
     index = get_index()
     rows_by_dcid = {row.dcid: row for row in index.statvars}
     return [IndexMemberFacts(row=rows_by_dcid[dcid]) for dcid in dcids]
@@ -64,7 +64,7 @@ def test_observed_values_match_each_of_the_four_populated_partitions_taken_as_se
     assert len(partitions) == 4
 
     for partition in partitions:
-        members = _members_for(partition.members)
+        members = members_for(partition.members)
         observed = observed_measure_values(axes, members)
         assert observed is not None
         assert dict(observed.values) == dict(partition.values)
@@ -76,7 +76,7 @@ def test_observed_measure_family_finds_the_family_partition_object_and_its_sibli
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))
 
     for partition in partitions:
-        members = _members_for(partition.members)
+        members = members_for(partition.members)
         observed, siblings = observed_measure_family(
             _crs_shape(), index, axes, query_for(_crs_shape(), {}), members
         )
@@ -95,7 +95,7 @@ def test_disagreeing_members_publish_none_for_both():
     # Members drawn from two distinct partitions: they cannot share every
     # axis value, so there is no single partition to observe.
     a, b = partitions[0], partitions[1]
-    members = _members_for((a.members[0], b.members[0]))
+    members = members_for((a.members[0], b.members[0]))
 
     assert observed_measure_values(axes, members) is None
     assert observed_measure_family(
@@ -116,7 +116,7 @@ def test_a_shape_absent_from_the_index_publishes_none_regardless_of_members():
     index = get_index()
     axes = get_measure_index().axes
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))
-    members = _members_for(partitions[0].members)
+    members = members_for(partitions[0].members)
     unindexed_shape = ShapeDraft(
         shape_id="unindexed",
         label="unindexed",
@@ -140,7 +140,7 @@ def test_arcs_member_facts_and_index_member_facts_observe_the_same_partition():
     partitions = measure_family_partitions(_crs_shape(), index, axes, query_for(_crs_shape(), {}))
     partition = partitions[0]
 
-    index_members = _members_for(partition.members)
+    index_members = members_for(partition.members)
     arcs_members = [ArcsMemberFacts(arcs=_arcs_from_real_row(dcid)) for dcid in partition.members]
 
     from_index = observed_measure_values(axes, index_members)

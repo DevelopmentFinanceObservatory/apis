@@ -14,21 +14,21 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from materialise.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.app import create_app, search_surface
 from search.engine.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_options
 from search.engine.events import PlaceOptionsEvent
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.region.result import RegionResult
 from search.models import ResubmitIdentityEntry
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import PINNED_DATE
 from tests.engine._search_app import search_app
-from tests.engine.test_option_coverage import _fertility_kenya_materialise
+from tests.engine.test_option_coverage import fertility_kenya_materialise
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _QUERY = "fertility rate in Kenya"
 _KENYA = "country/KEN"
@@ -37,7 +37,7 @@ _FERTILITY_SV = "FertilityRate_Person_Female"
 # graph_obs.json's own facets (built for the observations/coverage-probe
 # tests it was written for) -- no node_subjects/node_arcs_many rows, so
 # options.population.options_population's own graph branch (through
-# statvar_members.enumerate_members) would find no population at all for
+# dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members) would find no population at all for
 # this shape. Reusing that same facets mapping (grounding/coverage keep
 # working unchanged) plus a self-authored arcs/subjects pair for
 # FertilityRate_Person_Female -- mirroring test_place_options_event.py's own
@@ -62,9 +62,9 @@ _FERTILITY_SUBJECTS = {
 }
 
 
-def _fertility_kenya_materialise_with_population():
+def fertility_kenya_materialise_with_population():
     """Add the arcs and subjects needed to derive the option population."""
-    obs_graph, materialise_sdmx = _fertility_kenya_materialise()
+    obs_graph, materialise_sdmx = fertility_kenya_materialise()
     combined = FakeGraphReader(
         facets=obs_graph._facets,
         arcs=_FERTILITY_ARCS,
@@ -100,7 +100,7 @@ class TestPlaceOptionsPipelineLaunch:
 
         The TestClient context starts the lifespan that creates the worker pool.
         """
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = create_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),
@@ -155,7 +155,7 @@ class TestPlaceOptionsPipelineLaunch:
 
     def test_sse_without_include_option_coverage_never_emits_place_options(self):
         """The event requires both SSE and `include_option_coverage`."""
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = search_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),
@@ -218,7 +218,7 @@ class TestPlaceOptionsResubmitLaunch:
 
     def test_place_options_events_stream_for_a_dataset_resubmit_binding_a_place(self):
         """The resubmitted place emits both scopes between `response` and `done`."""
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = create_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),
@@ -266,7 +266,7 @@ class TestPlaceOptionsResubmitLaunch:
 
     def test_sse_without_include_option_coverage_never_emits_place_options(self):
         """The resubmit event also requires `include_option_coverage`."""
-        materialise_graph, materialise_sdmx = _fertility_kenya_materialise_with_population()
+        materialise_graph, materialise_sdmx = fertility_kenya_materialise_with_population()
         app = search_app(
             graph=FakeGraph(),
             resolver=make_resolver(FakeGraph()),

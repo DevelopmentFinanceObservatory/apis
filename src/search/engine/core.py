@@ -22,14 +22,25 @@ from functools import partial
 from typing import Protocol
 
 import search.engine.config as config  # module-attribute access: SEARCH_ENGINE_MODEL/SEARCH_LLM_SEED are runtime-resolved
-from code_index.shared import get_index
-from dc_graph.read_tally import ReadTally, tallying_reads
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import refusal
-from dfo_platform.build import build_commit
-from dfo_platform.caller import DeliveryIdentity, current_delivery_identity
-from dfo_platform.executor import submit_with_context
-from dfo_platform.trace import (
+from dfo_data_tools.datacommons.graph.read_tally import ReadTally, tallying_reads
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import STALE_AFTER
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueSettings
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, get_coverage_service
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.trace import (
     get_cloud_trace_id,
     get_trace_id,
     reset_cloud_trace_id,
@@ -37,12 +48,8 @@ from dfo_platform.trace import (
     set_cloud_trace_id,
     set_trace_id,
 )
-from entity_resolution import Admission, EntityResolver, acquire_shared, release_shared
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise import GraphReader, place_scope
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import STALE_AFTER, current_catalogue
-from origin_catalogue.service import CatalogueSettings
+from dfo_data_tools.platform.web import refusal
+from dfo_data_tools.platform.wire.caller import DeliveryIdentity, current_delivery_identity
 from search.engine.artifact_checks import index_drift_warning, pair_stale_warning, with_warning
 from search.engine.asked import noting_left_out_once
 from search.engine.assemble import (
@@ -98,8 +105,6 @@ from search.models import (
     UnsupportedPart,
     Warning,
 )
-from series_coverage.shared import CoverageSnapshot, get_coverage_service
-from skills_index import SkillsIndex
 
 logger = logging.getLogger(__name__)
 
@@ -143,7 +148,7 @@ class ResolveRecord:
     for every other request. `studio_route` records a routed request's decision
     (`studio_router.RouteRecord`), None for a request that is not routed. `graph_reads`
     tallies the graph requests the pipeline sent, by the leg phase that sent them
-    (`dc_graph.read_tally`), None until `resolve_events` binds it.
+    (`dfo_data_tools.datacommons.graph.read_tally`), None until `resolve_events` binds it.
     """
 
     cache: str = "inactive"
@@ -325,7 +330,7 @@ def _log_resolve(
     its response event.
 
     `surface`, `caller_key`, `mcp_client` and `turn_id` come from the request's delivery
-    identity (`dfo_platform.caller.delivery_identity`), read on entry to `resolve_line`.
+    identity (`dfo_data_tools.platform.wire.caller.delivery_identity`), read on entry to `resolve_line`.
     `surface` is `website`, `api` or `mcp` as a vouched upstream names it in `x-dfo-surface`,
     `studio` for a vouched `conversation:` caller, `direct` with no vouching principal and
     `unknown` for a vouched request naming none. `caller_key` is the identity's caller, an
@@ -442,7 +447,7 @@ class RequestBudget:
 
     ``soft`` is the pipeline's deadline: the fan-out stops waiting for unfinished variables
     and answers with what it has. ``hard`` caps the whole request on both transports and
-    bounds every graph and SDMX read it makes (``dfo_platform.request_deadline``), so the
+    bounds every graph and SDMX read it makes (``dfo_data_tools.platform.runtime.request_deadline``), so the
     partial answer has ``finalise_grace_s`` to land before it. Both are absolute
     ``time.monotonic()`` values.
     """

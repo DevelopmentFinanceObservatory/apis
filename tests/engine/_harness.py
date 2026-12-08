@@ -21,14 +21,18 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from graph_generation import GenerationStamp
-from materialise import GraphReader, PreviewResult
-from materialise.facets import FacetSelection, probe_facets
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import SubjectPage
-from materialise.rate_tables import RateTableCache
-from materialise.window import Coverage as MaterialisePreviewCoverage
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.facets import probe_facets
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.run.request import PreviewResult
+from dfo_data_tools.materialise.vocabulary.window import Coverage as MaterialisePreviewCoverage
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine import config
 from search.engine import deadline as deadline_mod
 from search.engine import envelope as envelope_mod
@@ -89,15 +93,13 @@ from search.models import (
     Warning,
 )
 from search.observations import observation_settings
-from series_coverage.index import CoverageIndex
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 from tests.fixtures.provenance import facet_provenance
-from tests.materialise._scope_availability import NO_SCOPE_READ
-from tests.materialise.conftest import FakeGraphReader
 
 _TEST_PREPOSITION_RE = re.compile(r"\b(from|to)\b", re.IGNORECASE)
 
@@ -139,7 +141,7 @@ def door_roles_for_test_query(query: str, names: Sequence[str]) -> dict[str, lis
 
 MATERIALISE_BASE_URL = "https://example.org/core/api"
 
-_SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
+SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 
 _CSV_PREFIX = ("STRUCTURE", "STRUCTURE_ID", "ACTION", "variableMeasured")
 _CSV_TRAILING = (
@@ -168,7 +170,7 @@ def sdmx_double(
     """
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text=csv_body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=csv_body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     return MaterialiseSdmxClient(base_url=base_url, transport=httpx.MockTransport(handler))
 
@@ -481,7 +483,7 @@ class ObsFacetFixture:
     observation_period: str | None = None
 
 
-def _facet_from_fixture(fixture: ObsFacetFixture) -> MaterialiseFacet:
+def facet_from_fixture(fixture: ObsFacetFixture) -> MaterialiseFacet:
     """The facet a dated graph read returns for `fixture`: its points' dates and values, short
     of its count (`dates_complete`) when `obs_count` names more points than it holds."""
     dates = [d for d, _ in fixture.points]
@@ -506,7 +508,7 @@ def _facet_from_fixture(fixture: ObsFacetFixture) -> MaterialiseFacet:
     )
 
 
-def _csv_header(role_names: Sequence[str]) -> str:
+def csv_header(role_names: Sequence[str]) -> str:
     return ",".join((*_CSV_PREFIX, *role_names, *_CSV_TRAILING)) + "\r\n"
 
 
@@ -521,7 +523,7 @@ _OPEN_ROLE_ENTITY = "dcid:OpenRoleAxisFixture/UnfilteredEntity"
 """
 
 
-def _csv_row(
+def csv_row(
     *,
     stat_var: str,
     role_dcids: Sequence[str],
@@ -572,7 +574,7 @@ def build_materialise_double(
     facets_map: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     csv_by_key: dict[tuple[str, frozenset[tuple[str, str]]], str] = {}
     for (stat_var, role_tuple), fixtures in pairs.items():
-        candidate_facets = [_facet_from_fixture(f) for f in fixtures]
+        candidate_facets = [facet_from_fixture(f) for f in fixtures]
         for _role, dcid in role_tuple:
             facets_map[(stat_var, dcid)] = candidate_facets
         role_names = [role for role, _ in role_tuple]
@@ -580,10 +582,10 @@ def build_materialise_double(
         open_roles = [
             role for role in (declared_roles or {}).get(stat_var, ()) if role not in role_names
         ]
-        body = _csv_header([*role_names, *open_roles])
+        body = csv_header([*role_names, *open_roles])
         for fixture in fixtures:
             for date_str, value in fixture.points:
-                body += _csv_row(
+                body += csv_row(
                     stat_var=stat_var,
                     role_dcids=[*role_dcids, *(_OPEN_ROLE_ENTITY for _ in open_roles)],
                     fixture=fixture,
@@ -610,7 +612,7 @@ def build_materialise_double(
         periods = params.get("c[TIME_PERIOD]")
         if honour_periods and periods is not None and periods != "LATEST":
             body = _at_periods(body, frozenset(periods.split(",")))
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     sdmx = MaterialiseSdmxClient(base_url=base_url, transport=httpx.MockTransport(handler))
     return FakeGraphReader(facets=facets_map), sdmx, requests
@@ -638,17 +640,17 @@ def _open_role_body(
         if sv == stat_var and set(bound) < set(role_tuple)
     }
     if not matching:
-        return _csv_header([role for role, _ in bound])
+        return csv_header([role for role, _ in bound])
     roles = list(
         declared_roles.get(stat_var)
         or dict.fromkeys(role for role_tuple in matching for role, _dcid in role_tuple)
     )
-    body = _csv_header(roles)
+    body = csv_header(roles)
     for role_tuple, fixtures in matching.items():
         by_role = dict(role_tuple)
         for fixture in fixtures:
             for date_str, value in fixture.points:
-                body += _csv_row(
+                body += csv_row(
                     stat_var=stat_var,
                     role_dcids=[by_role.get(role, _OPEN_ROLE_ENTITY) for role in roles],
                     fixture=fixture,
@@ -671,7 +673,7 @@ def build_materialise_double_union_candidates(
     _ignored_graph, materialise_sdmx, requests = build_materialise_double(pairs, base_url=base_url)
     candidates_by_dcid: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     for (stat_var, role_tuple), fixtures in pairs.items():
-        facets = [_facet_from_fixture(f) for f in fixtures]
+        facets = [facet_from_fixture(f) for f in fixtures]
         # A dcid can occur more than once in one pair's own role_tuple (a
         # self-flow pair binds the same dcid to two different roles) --
         # dedup to distinct dcids first, so that pair's facets are added to
@@ -687,7 +689,7 @@ def _candidate_facets_by_dcid(
     """Build `build_materialise_double`'s candidate map without its reader."""
     facets_map: dict[tuple[str, str], list[MaterialiseFacet]] = {}
     for (stat_var, role_tuple), fixtures in pairs.items():
-        facets = [_facet_from_fixture(f) for f in fixtures]
+        facets = [facet_from_fixture(f) for f in fixtures]
         for _role, dcid in role_tuple:
             facets_map[(stat_var, dcid)] = facets
     return facets_map
@@ -810,7 +812,7 @@ def stub_preview_result(
     )
 
 
-_FAKE_GRAPH = FakeGraph()
+FAKE_GRAPH = FakeGraph()
 _FAKE_LLM = FakeLLM()
 # This empty client prevents offline resolves from loading dev-finance fixtures or calling live SDMX.
 # Share it only when tests do not inspect call records; those tests need their own instance.
@@ -888,13 +890,13 @@ def member_walk_reader(
     """The mint's member walk over every node `graph` holds (the shared fixture graph by
     default), as production walks the graph Search reads. `stat_vars`, when given, are the
     only StatVars it holds, so the walk settles a family of exactly them."""
-    arcs = _walk_arcs(_FAKE_GRAPH if graph is None else graph)
+    arcs = walk_arcs(FAKE_GRAPH if graph is None else graph)
     if stat_vars is not None:
         arcs = {sv: arcs[sv] for sv in stat_vars}
     return FakeMintGraphReader(arcs=arcs)
 
 
-def _walk_arcs(graph: FakeGraph) -> dict[str, dict[str, tuple[str, ...]]]:
+def walk_arcs(graph: FakeGraph) -> dict[str, dict[str, tuple[str, ...]]]:
     """`graph`'s nodes as the member walk reads them, less stale recordings."""
     return {
         dcid: node_arcs
@@ -1007,7 +1009,7 @@ def with_member_arcs(reader: GraphReader | None, graph: FakeGraph) -> GraphReade
         return member_walk_reader(graph)
     arcs = {
         dcid: node_arcs
-        for dcid, node_arcs in _walk_arcs(graph).items()
+        for dcid, node_arcs in walk_arcs(graph).items()
         if "StatisticalVariable" in node_arcs.get("typeOf", ())
     }
     return cast(GraphReader, MemberArcsOverlay(reader, arcs))
@@ -1089,7 +1091,7 @@ def offline_resolve(
     member enumeration over that graph's nodes (`member_walk_reader`), as a resubmit elects
     its members from the identity.
     """
-    graph = _FAKE_GRAPH if graph is None else graph
+    graph = FAKE_GRAPH if graph is None else graph
     with _offline(pac):
         return asyncio.run(
             resolve_async(
@@ -1130,7 +1132,7 @@ def offline_events(
     `place_options_pool` are the app's shared ones.
     `close_after` names an event kind: the stream is closed after the first such event, as
     when a client disconnects. Pass `part_memo` to serve resubmitted identities from it."""
-    graph = _FAKE_GRAPH if graph is None else graph
+    graph = FAKE_GRAPH if graph is None else graph
 
     async def collect() -> list[Event]:
         events: list[Event] = []

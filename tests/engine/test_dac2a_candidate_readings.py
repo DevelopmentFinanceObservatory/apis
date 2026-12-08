@@ -17,9 +17,10 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.composites import destination_population
-from code_index.shared import get_index
-from origin_catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, scoped_reads
+from dfo_data_tools.indexes.code_index.model.composites import destination_population
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.events import ResponseEvent
 from search.engine.region import (
     RegionResult,
@@ -48,38 +49,37 @@ from search.models import (
     Warning,
 )
 from search.scope.provider import Withheld
-from series_coverage.schema import FacetMetadata
 from tests.engine._builders import raise_answer_warnings, slow_related_reads
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._harness import offline_events, offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM
 from tests.engine.test_dac2a_destination_populations import (
-    _AGENCY,
-    _BILATERAL,
-    _NAMES,
-    _YEARS,
-    _counted,
-    _fresh_request,
-    _identity,
-    _offer_the_bilateral_composite,
-    _patched_coverage,
-    _resolve_resubmit,
-    _sdmx,
-    _shared_fields,
-    _table_reads,
+    AGENCY,
+    BILATERAL,
+    NAMES,
+    YEARS,
+    base_identity,
+    counted,
+    fake_sdmx,
+    fresh_request,
+    offer_the_bilateral_composite,
+    patched_coverage,
+    resolve_resubmit,
+    shared_fields,
+    table_reads,
 )
-from tests.engine.test_dac2a_destination_populations import _HELD as _FRANCE_HELD
+from tests.engine.test_dac2a_destination_populations import HELD as _FRANCE_HELD
 from tests.engine.test_whole_total_bind_e2e import (
-    _ALL_RECIPIENTS,
-    _DAC2A,
-    _DAC2A_ATTRIBUTED,
-    _DAC2A_MEMBER,
-    _ETH,
-    _FRA,
-    _IND,
-    _OFFICIAL,
-    _VARIABLE,
-    _graph,
+    ALL_RECIPIENTS,
+    DAC2A,
+    DAC2A_ATTRIBUTED,
+    DAC2A_MEMBER,
+    ETH,
+    FRA,
+    IND,
+    OFFICIAL,
+    VARIABLE,
+    whole_total_graph,
 )
 from tests.scope._axes import carried
 
@@ -87,21 +87,21 @@ _DEVELOPING = "DACDevelopingCountries"
 # India's receipts from France and the official donors, and its own ODA to Ethiopia, to an
 # agency and to the bilateral population's total.
 _HELD = {
-    (_DAC2A_MEMBER, _FRA, _IND): 100,
-    (_DAC2A_MEMBER, _OFFICIAL, _IND): 300,
-    (_DAC2A_MEMBER, _IND, _ETH): 40,
-    (_DAC2A_MEMBER, _IND, _AGENCY): 20,
-    (_DAC2A_MEMBER, _IND, _DEVELOPING): 45,
-    (_DAC2A_ATTRIBUTED, _IND, _ETH): 3,
+    (DAC2A_MEMBER, FRA, IND): 100,
+    (DAC2A_MEMBER, OFFICIAL, IND): 300,
+    (DAC2A_MEMBER, IND, ETH): 40,
+    (DAC2A_MEMBER, IND, AGENCY): 20,
+    (DAC2A_MEMBER, IND, _DEVELOPING): 45,
+    (DAC2A_ATTRIBUTED, IND, ETH): 3,
 }
 
 
-_ROLE_NAMES = dict.fromkeys((_DAC2A_MEMBER, _DAC2A_ATTRIBUTED), _NAMES)
-_FACETS = {"dac2a": FacetMetadata(provenance_id=_DAC2A, unit="USD")}
+_ROLE_NAMES = dict.fromkeys((DAC2A_MEMBER, DAC2A_ATTRIBUTED), NAMES)
+_FACETS = {"dac2a": FacetMetadata(provenance_id=DAC2A, unit="USD")}
 
 
 def _rows(held: dict[tuple[str, str, str], int]) -> list[tuple[str, str, str, str, list[int]]]:
-    return [(sv, "dac2a", donor, recipient, list(_YEARS)) for (sv, donor, recipient) in held]
+    return [(sv, "dac2a", donor, recipient, list(YEARS)) for (sv, donor, recipient) in held]
 
 
 def patch_india_coverage(
@@ -142,7 +142,7 @@ def india_request(
     """The request for official development assistance in India, India's role left to the
     readings, with `open_role` open, the conversation's `carried_entries`, and the preview
     asked for with `observations`."""
-    request = _fresh_request(
+    request = fresh_request(
         [(None, "India")], message="official development assistance in India", open_role=open_role
     )
     return request.model_copy(
@@ -157,11 +157,11 @@ def india_request(
 
 def india_clients(held: dict[tuple[str, str, str], int] = _HELD) -> dict[str, Any]:
     """The graph, binder and SDMX doubles a request about India reads, over `held`."""
-    graph = _graph(variable=_VARIABLE, members=(_DAC2A_MEMBER, _DAC2A_ATTRIBUTED))
-    population = destination_population(get_index(), _DAC2A)
-    for dcid in (*population.members, population.total, _AGENCY, _ALL_RECIPIENTS):
+    graph = whole_total_graph(variable=VARIABLE, members=(DAC2A_MEMBER, DAC2A_ATTRIBUTED))
+    population = destination_population(get_index(), DAC2A)
+    for dcid in (*population.members, population.total, AGENCY, ALL_RECIPIENTS):
         graph._nodes.setdefault(dcid, {"label": dcid, "type": "Organization"})
-    return {"graph": graph, "llm": _ScriptedLLM(_VARIABLE), "sdmx": _sdmx(held)}
+    return {"graph": graph, "llm": ScriptedLLM(VARIABLE), "sdmx": fake_sdmx(held)}
 
 
 def _india(request: ResolveRequest, held: dict[tuple[str, str, str], int] = _HELD) -> Any:
@@ -184,7 +184,7 @@ def _source(identity: BaseIdentity) -> str | None:
 
 def _own(part: Any, spec: Any) -> dict[str, Any]:
     """`_shared_fields` of `spec` in `part`, over the warnings keyed to it alone."""
-    return _shared_fields(
+    return shared_fields(
         SimpleNamespace(
             spec=spec,
             warnings=[warning for warning in part.warnings if warning.spec_id == spec.spec_id],
@@ -196,7 +196,7 @@ def _own(part: Any, spec: Any) -> dict[str, Any]:
 @pytest.mark.parametrize(
     ("entries", "source"),
     [
-        pytest.param((), _BILATERAL, id="no-entry"),
+        pytest.param((), BILATERAL, id="no-entry"),
         # The conversation settled total ODA, contributions included, so each reading keeps it.
         pytest.param((carried("provider:contributions"),), None, id="carried-total"),
     ],
@@ -216,16 +216,16 @@ def test_each_dac2a_candidate_is_read_within_its_population_and_minted_as_its_co
         return spec
 
     monkeypatch.setattr(candidate_grounding, "build_spec", recorded)
-    reads = _table_reads(monkeypatch)
+    reads = table_reads(monkeypatch)
 
     part = _candidates(india_request(carried_entries=entries))
 
-    assert _counted(reads) == [("answer", False), ("candidate", False)]
+    assert counted(reads) == [("answer", False), ("candidate", False)]
     specs = part.candidates.specs
     assert [_source(spec.definition.identity) for spec in specs] == [source, source]
     assert all(spec.spec_id in built for spec in specs)
     for spec in specs:
-        again = _resolve_resubmit(spec.definition.identity, held=_HELD)
+        again = resolve_resubmit(spec.definition.identity, held=_HELD)
         assert _own(again, again.spec) == _own(part, spec)
 
 
@@ -254,19 +254,19 @@ def test_a_set_whose_elected_reading_s_read_holds_no_row_answers_no_data(
     The no_data answer's search for nearest-real suggestions reads relaxed queries of its
     own (`grounding._relaxed_binding_suggestion`), which read no reading of the set and are
     left out of the count."""
-    held = {key: value for key, value in _HELD.items() if key[1] != _IND or key[2] == _AGENCY}
+    held = {key: value for key, value in _HELD.items() if key[1] != IND or key[2] == AGENCY}
     patch_india_coverage(monkeypatch, held)
-    _offer_the_bilateral_composite(monkeypatch)
+    offer_the_bilateral_composite(monkeypatch)
     read_the_answer_against(
-        monkeypatch, {key: value for key, value in held.items() if key[1] != _IND}
+        monkeypatch, {key: value for key, value in held.items() if key[1] != IND}
     )
-    reads = _table_reads(monkeypatch)
+    reads = table_reads(monkeypatch)
 
     part = _india(india_request(open_role="recipient", carried_entries=entries), held)
 
     assert isinstance(part, NoDataPart), part
     assert part.no_data.reason == "no_observations"
-    readings = [read for read in _counted(reads) if read[0] != "nearest-real"]
+    readings = [read for read in counted(reads) if read[0] != "nearest-real"]
     assert readings == [("answer", within)]
 
 
@@ -276,7 +276,7 @@ def refuse_the_recipient_reading_s_mint(monkeypatch: pytest.MonkeyPatch) -> None
     mint = resubmit.composite_mint
 
     def refusing(identity: BaseIdentity, **kwargs: Any) -> Any:
-        if identity.entities.get("destination") == [_IND]:
+        if identity.entities.get("destination") == [IND]:
             raise RuntimeError("mint failed")
         return mint(identity, **kwargs)
 
@@ -293,7 +293,7 @@ def test_a_set_whose_elected_reading_cannot_be_minted_fails_closed(
     mint = resubmit.composite_mint
 
     def refusing(identity: BaseIdentity, **kwargs: Any) -> Any:
-        if identity.entities.get("destination") != [_IND]:
+        if identity.entities.get("destination") != [IND]:
             raise RuntimeError("mint failed")
         return mint(identity, **kwargs)
 
@@ -324,7 +324,7 @@ def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
     donor reading answers it definite, as a resubmit of its composite does, with its spec_id
     and its scope compiled to the composite and the component reading the population."""
     refuse_the_recipient_reading_s_mint(monkeypatch)
-    reads = _table_reads(monkeypatch)
+    reads = table_reads(monkeypatch)
     survivors: list[Any] = []
     finished = candidate_collapse.finished_scope
 
@@ -355,17 +355,17 @@ def test_a_set_left_with_one_composite_reading_answers_it_as_its_resubmit_does(
     # The result carries the decision its check returned, which the part states.
     assert results == [decision]
     assert decision is not None and decision.spec_id == part.spec.spec_id
-    assert _counted(reads) == [("answer", True), ("candidate", False)]
+    assert counted(reads) == [("answer", True), ("candidate", False)]
     assert [r.levelno for r in caplog.records if r.name == reading.__name__] == [logging.ERROR]
-    assert _source(part.spec.definition.identity) == _BILATERAL
-    again = _resolve_resubmit(part.spec.definition.identity, held=_HELD)
+    assert _source(part.spec.definition.identity) == BILATERAL
+    again = resolve_resubmit(part.spec.definition.identity, held=_HELD)
     assert again.spec.spec_id == part.spec.spec_id
-    assert _shared_fields(again) == _shared_fields(part)
+    assert shared_fields(again) == shared_fields(part)
     choices = part.spec.resolved.scope_choices
     assert choices is not None
     assert choices.compiled.spec_id == part.spec.spec_id
     (component,) = choices.compiled.components or ()
-    population = destination_population(get_index(), _DAC2A)
+    population = destination_population(get_index(), DAC2A)
     assert component.identity.entities["destination"] == list(population.members)
 
 
@@ -382,7 +382,7 @@ def test_a_reading_dropped_unminted_raises_no_warning_of_its_reads(
 
     def warning_of(cand: Any) -> Any:
         entities, _warning = observed(cand)
-        role = "recipient" if cand.place.roles.obs_destination_dcid == _IND else "donor"
+        role = "recipient" if cand.place.roles.obs_destination_dcid == IND else "donor"
         return entities, Warning(code=f"observed_{role}", severity="info", message=role)
 
     monkeypatch.setattr(candidate_grounding, "_candidate_observation_entities", warning_of)
@@ -627,7 +627,7 @@ def test_each_candidate_is_minted_under_the_request_s_catalogue(
     decide = candidate_grounding.decide_read_scope
 
     def narrowed(*args: Any, **kwargs: Any) -> Any:
-        with scoped_reads(frozenset({_DAC2A})):
+        with scoped_reads(frozenset({DAC2A})):
             return decide(*args, **kwargs)
 
     monkeypatch.setattr(candidate_grounding, "decide_read_scope", narrowed)
@@ -772,8 +772,8 @@ def test_a_refusal_s_composite_readings_leave_the_pipeline_as_minted(
     """A refusal whose flagged match and nearest real suggestion were minted as the bilateral
     composite at their own builds leaves the part's scope step unchanged. Each reading was
     elected at its read, so none is read again."""
-    _patched_coverage(monkeypatch, _FRANCE_HELD)
-    composite = _resolve_resubmit(_identity(_BILATERAL)).spec
+    patched_coverage(monkeypatch, _FRANCE_HELD)
+    composite = resolve_resubmit(base_identity(BILATERAL)).spec
     near = NearestRealSpec.model_validate(
         {
             **composite.model_dump(),
@@ -783,7 +783,7 @@ def test_a_refusal_s_composite_readings_leave_the_pipeline_as_minted(
         }
     )
     refused = RegionResult(
-        variable_text=_VARIABLE,
+        variable_text=VARIABLE,
         status="no_data",
         specs=(),
         no_data_reason="no_observations",

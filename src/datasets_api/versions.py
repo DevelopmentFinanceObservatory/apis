@@ -23,11 +23,11 @@ from pydantic import JsonValue
 
 from artifact_store.inventory import InventoryEntry
 from dataset_store.snapshot import StoredVersion, VersionFacts, VersionState
-from description.facts import Basis, DescriptionRecord
-from description.stored import FieldPath
-from dfo_platform import roles
-from materialise.enrichment import PARTY_FIELDS, is_party_role
-from materialise.trace import RecordedFamily, StatedFamily
+from dfo_data_tools.description.records.facts import Basis, DescriptionRecord
+from dfo_data_tools.description.records.stored import FieldPath
+from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, is_party_role
+from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily, StatedFamily
+from dfo_data_tools.platform.vocabulary import roles
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ also carries the party roles it was judged against (`party_role_names`)."""
 
 
 def party_role_names() -> tuple[str, ...]:
-    """The graph role names `is_party_role` places on a flow axis (`dfo_platform.roles.ROLE_AXES`),
+    """The graph role names `is_party_role` places on a flow axis (`dfo_data_tools.platform.vocabulary.roles.ROLE_AXES`),
     sorted. A file linked under `NO_PARTY_ROLE` has none of them, so its key includes them
     (`version_store.rendering_key_under`): a role the set gains leaves the link matching no
     request, and the frame renders again with its kind cells. A key salted with a code index digest does not need any such salt,
@@ -86,7 +86,7 @@ RENDER_FORMAT = "axis_dcid_party_kind_series_filer"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
 data and options. Under `axis_dcid_party_kind_series_filer` each decoded `stat_var_<code_system>`
 cell holds its code's dcid (`datasets_api.decode`), a party's kind and class cells on a declared
-composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
+composite's rows read the composite's component tables (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`),
 as a party-totals cut does, and a sum over a dataset declaring
 `members_report_overlapping_accounts` reads an absent member by the member provenance the
 release's coverage records filing its series (`groupby.ReporterCheck`). It salts the link key of
@@ -104,7 +104,7 @@ checker reads the file linked under that format's key (`recipe_replay.StoredRoot
 
 SUM_RULE = "fsum"
 """The rule a summing rendering adds its cells by: the correctly rounded sum of each cell's
-values (`dfo_analysis_engine.sums.summed_total`). It salts the link key of every rendering whose
+values (`dfo_analysis_engine.vocabulary.sums.summed_total`). It salts the link key of every rendering whose
 options sum (`sums`), in any layout (`version_store.rendering_key`), and joins the stamp a
 derived version's summing links record (`link_stamp`), so a file or recorded sum added under
 another rule matches no request and the next request renders it again. It also names an
@@ -694,8 +694,8 @@ class VersionLister(Protocol):
         """Return the `{axis, precondition}` of the `rollup_not_summable` a read of the version
         with the mint options whose RFC 8785 JSON hashes to `options_sha256` met under
         `rendered_under` (`rendering_stamp`), the fold `fold_version`
-        (`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
-        `method_status` (`materialise.method_status.method_status_classes_digest`), or `None`
+        (`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification
+        `method_status` (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), or `None`
         when none is recorded."""
         ...
 
@@ -730,11 +730,11 @@ class VersionLister(Protocol):
 class MaterialisationRecord:
     """One materialisation run, stored as a `datasets.materialisation` row.
 
-    `dependencies` is the run's fingerprint (`materialise.dependencies.Dependencies.as_json`).
+    `dependencies` is the run's fingerprint (`dfo_data_tools.materialise.run.dependencies.Dependencies.as_json`).
     `selection` has the run's `trace.facets` under `facets`, and `conversion` its
     `trace.conversion` entries under `entries`, which name
     the rate and deflator table row digests, or `None` for an unconverted run.
-    `code_index_stamp` is the code index's content hash, and `graph_generation` the graph
+    `code_index_stamp` is the code index's content hash, and `dfo_data_tools.platform.generation` the graph
     service's serving revision, `None` when unknown. The store stamps `materialised_at`.
     `materialiser_build` names the release that ran it and is never empty.
     """

@@ -4,7 +4,7 @@ Coverage counts and dates what the plan's preview serves, over the whole populat
 the part a preview delivers (`read_plan`):
 
 - A pair plan (`PairPlan`) dispatches the elected facets of each observation group.
-  Materialise collapses duplicate grain keys (`materialise.facet_collapse`). Coverage
+  Materialise collapses duplicate grain keys (`dfo_data_tools.materialise.frames.facet_collapse`). Coverage
   counts distinct dates when available and uses facet lifetime counts if the dates are
   incomplete (`read_plan.series_points`). Under `latest`, count one point per group with
   data at its served period (`PairPlan.served`). A range counts dated points within its
@@ -15,7 +15,7 @@ the part a preview delivers (`read_plan`):
   year alone (`BulkPlan.member_year`). It counts each pair's years
   with data (`n_obs`), which are its observations, since the graph release refuses a facet
   whose period is not `P1Y` and a role-bearing group with two observations in a year
-  (`graph_release.platform.build_platform_parts`).
+  (`dfo_data_tools.release.parts.platform.build_platform_parts`).
 
 The window a range or `latest` answer states spans the years of the dates the plan serves
 (`read_plan.served_dates`), the dates each `StatVar` is dated from.
@@ -34,8 +34,17 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index
-from materialise.enrichment import party_split
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import (
+    COVERAGE_ROLE_AXES,
+    SeriesSelection,
+)
+from dfo_data_tools.indexes.series_coverage.schema import (
+    DONOR_COLUMN,
+    RECIPIENT_COLUMN,
+    VARIABLE_COLUMN,
+)
+from dfo_data_tools.materialise.reads.enrichment import party_split
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.elected_dataset import provenance_axis
 from search.engine.retrieval.read_plan import (
@@ -61,13 +70,13 @@ from search.models import (
     MissingYear,
     TimeWindow,
 )
-from series_coverage.coverage_types import COVERAGE_ROLE_AXES, SeriesSelection
-from series_coverage.schema import DONOR_COLUMN, RECIPIENT_COLUMN, VARIABLE_COLUMN
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.reads.latest import LatestRead
     from search.engine.extract import DateRequest
-    from series_coverage.index import BoundRoles, CoverageIndex, LatestRead
-    from series_coverage.index import Role as CoverageRole
 
 # Shared label for served-variable coverage.
 MEMBER_VARIABLES_LABEL = "variables"
@@ -149,7 +158,7 @@ def _open_role_dim(
     label: str, members: Collection[str], *, role: CoverageRole, sv_dcids: Iterable[str]
 ) -> BreadthDim:
     """The breadth dimension of an open `role`: how many of its `members` a frame minted
-    `without_party_totals` contains on its axis (`series_coverage.coverage_types.
+    `without_party_totals` contains on its axis (`dfo_data_tools.indexes.series_coverage.coverage_types.
     COVERAGE_ROLE_AXES`), its parties and residual members together, and how many of them
     are residual (`enrichment.party_split`), read in the datasets that publish `sv_dcids`,
     as the role's axis fact and warning count them."""
@@ -318,7 +327,7 @@ def plan_election(coverage_index: CoverageIndex) -> Election:
     """The election a role-bearing plan is built with (`read_plan.plan_role_read`): the one
     year a `latest` read of every member serves (`CoverageIndex.elected_family_year`), over
     the rows available before any reduction (`held_rows`) less those a conversion leaves
-    out, as a mint of the answer's Spec elects it (`materialise.generation
+    out, as a mint of the answer's Spec elects it (`dfo_data_tools.materialise.run.generation
     .family_latest_year`). Every member maps to that year, and a member with no row in it
     serves nothing. With no year elected the mapping is empty and the read serves the newest
     period across its members. The plan runs it once (`PairPlan.elected_years`,
@@ -413,7 +422,7 @@ def latest_missing_year(
 ) -> MissingYear | None:
     """Describe groups missing from a role-bearing `latest` read in `year`. Consider
     `held_rows` minus conversion omissions and use each missing group's newest indexed
-    year before `year` (`series_coverage.index.missing_year`). `latest_read` keys groups
+    year before `year` (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`). `latest_read` keys groups
     by `(variable, recipient, donor)`. Use the index for groups the preview did not read,
     or for every group if `latest_read` is `None`. Return `None` if no group is missing."""
     assert plan.roles is not None

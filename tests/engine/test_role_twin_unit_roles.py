@@ -16,11 +16,11 @@ from typing import Any, Literal, cast
 
 import pytest
 
-from materialise import MaterialisationRequest
-from materialise.errors import MaterialisationError
-from materialise.facets import FacetSelection
-from materialise.member_conversion import decide_member_conversion
-from materialise.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.conversion.member_conversion import decide_member_conversion
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.recipes import RecipeNotDeclaredError
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError
 from search.engine.region import candidate_grounding
 from search.engine.region.candidate_grounding import _prepare_candidate_context
 from search.engine.region.candidates import _Candidate
@@ -39,19 +39,22 @@ from search.models import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    conversion_arcs,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._builders import flow_place_roles, place_sets
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_role_twin_resolution import (
-    _BY_CREDITOR,
-    _TOTAL,
-    _shape,
-    _twin_coverage,
-    _twin_nodes,
+    BY_CREDITOR,
+    TOTAL,
+    twin_coverage,
+    twin_nodes,
+    twin_shape_draft,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS, conversion_arcs
-from tests.materialise.conftest import FakeGraphReader
 
 _DESTINATION = "country/KEN"
 _TOTAL_ROLES = ("financingRecipient",)
@@ -96,7 +99,7 @@ def captured(monkeypatch: pytest.MonkeyPatch) -> list[MaterialisationRequest]:
 
 @pytest.fixture
 def twin_shape() -> ShapeDraft:
-    return _shape(_twin_nodes(), [_TOTAL, _BY_CREDITOR])
+    return twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
 
 
 @pytest.fixture
@@ -108,11 +111,11 @@ def total_result(twin_shape: ShapeDraft) -> Materialised:
         {"financingRecipient": [_DESTINATION]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         within=None,
     )
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_TOTAL]
+    assert result.sv_dcids == [TOTAL]
     # The shape's union differs from what the survivor declares.
     assert twin_shape.declared_roles == ("financingProvider", "financingRecipient")
     return result
@@ -299,8 +302,8 @@ def _role_currency_decision(
     so a currency read could succeed for either role."""
     graph = FakeGraphReader(
         arcs={
-            _TOTAL: dict(CONVERTIBLE_STAT_VAR_ARCS),
-            _BY_CREDITOR: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            TOTAL: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            BY_CREDITOR: dict(CONVERTIBLE_STAT_VAR_ARCS),
             **conversion_arcs(
                 recipe_id="ConversionRecipeIDS",
                 provenance_id=_DEBT_PROVENANCE,
@@ -339,14 +342,14 @@ def _role_currency_decision(
         return (selections,)
 
     monkeypatch.setattr("search.engine.region.convertibility.decide_group_unit", _decide)
-    twin_shape = _shape(_twin_nodes(), [_TOTAL, _BY_CREDITOR])
+    twin_shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
     total = materialise(
         twin_shape,
         [],
         {"financingRecipient": [_DESTINATION]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         within=None,
     )
     assert isinstance(total, Materialised)
@@ -392,8 +395,8 @@ def test_candidate_role_currency_decision_refuses_a_role_only_the_unelected_clas
     declared roles before any `nationalCurrencyOf` read, and keeps the refusal for the
     candidates door's answer."""
     refusals, graph = _role_currency_decision(monkeypatch, "origin")
-    assert list(refusals) == [_TOTAL]
-    refusal = refusals[_TOTAL]
+    assert list(refusals) == [TOTAL]
+    refusal = refusals[TOTAL]
     assert isinstance(refusal, RecipeNotDeclaredError)
     assert refusal.cause == "role_undeclared"
     assert graph.calls["node_subjects"] == 0

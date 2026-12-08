@@ -1,10 +1,10 @@
-# Runs tests/dc_sdmx/test_live.py against the dev Data Commons Cloud Run
+# Runs tests/data_tools/datacommons/sdmx/test_live.py against the dev Data Commons Cloud Run
 # service, the deployment that serves the mixer's SDMX routes. Everything else
-# under tests/dc_sdmx/ runs offline against recorded wire fixtures, so a change
+# under tests/data_tools/datacommons/sdmx/ runs offline against recorded wire fixtures, so a change
 # in what the deployment actually puts on the wire is invisible to ci.yml.
 #
-# It also runs tests/code_index/test_implied_values_live.py against the same
-# service's mixer: each code_index.declarations.IMPLIED_VALUES row names a
+# It also runs tests/data_tools/indexes/code_index/model/test_implied_values_live.py against the same
+# service's mixer: each dfo_data_tools.indexes.code_index.model.declared_words.IMPLIED_VALUES row names a
 # catalogue measure the code index holds no row of, so only the live graph can
 # show that some StatVar of the measure still states the value.
 #
@@ -17,7 +17,7 @@
 # The service admits only callers holding roles/run.invoker. The job signs in
 # through eval-gate.yml's workload identity pair (EVAL_WIF_PROVIDER and the
 # EVAL_WIF_SA service account). For each *.run.app host,
-# dfo_platform.cloud_run_auth mints an ID token from those credentials, which
+# dfo_data_tools.platform.cloud_run_auth mints an ID token from those credentials, which
 # needs roles/iam.serviceAccountOpenIdTokenCreator for the account on itself.
 #
 # DFO_SDMX_LIVE_REQUIRED makes a missing live base a collection error rather
@@ -25,7 +25,7 @@
 # test. The preflight step covers the one case that guard cannot see: an unset
 # SEARCH_GRAPH_BASE composes to the non-empty string "/core/api".
 #
-# Pull requests touching dc_sdmx, once out of draft, catch a wire regression
+# Pull requests touching dfo_data_tools.datacommons.sdmx, once out of draft, catch a wire regression
 # at review time. The weekday schedule catches drift in the deployment itself
 # and on dev, so a push runs nothing. workflow_dispatch covers a manual check.
 # The job runs only for same-repo branches -- a fork PR receives no secrets and
@@ -48,12 +48,13 @@ on:
     # the run then.
     types: [opened, synchronize, reopened, edited, ready_for_review]
     paths:
-      - packages/dfo-data-tools/src/dc_sdmx/**
-      - packages/dfo-data-tools/src/dfo_platform/cloud_run_auth.py
-      - tests/dc_sdmx/**
-      - packages/dfo-data-tools/src/code_index/declarations.py
-      - tests/code_index/test_implied_values_live.py
-      - tests/code_index/support.py
+      - packages/dfo-data-tools/src/dfo_data_tools/datacommons/sdmx/**
+      - packages/dfo-data-tools/src/dfo_data_tools/platform/cloud_run_auth.py
+      - tests/data_tools/datacommons/sdmx/**
+      - packages/dfo-data-tools/src/dfo_data_tools/indexes/code_index/model/declarations.py
+      - packages/dfo-data-tools/src/dfo_data_tools/indexes/code_index/model/declared_words.py
+      - tests/data_tools/indexes/code_index/model/test_implied_values_live.py
+      - tests/data_tools/indexes/code_index/support.py
       - .github/workflows/sdmx-live.yml
       - pyproject.toml
       - uv.lock
@@ -103,9 +104,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # The `sdmx` extra carries only dc_sdmx's own dependency
+      # The `sdmx` extra carries only dfo_data_tools.datacommons.sdmx's own dependency
       # (httpx, pyarrow, google-auth), with no FastAPI and no engine extras, which holds
-      # dc_sdmx to the independence contract tests/dc_sdmx/test_independence.py
+      # dfo_data_tools.datacommons.sdmx to the independence contract tests/data_tools/datacommons/sdmx/test_independence.py
       # asserts. The `coverage` extra (numpy, also free of FastAPI) serves the
       # session release tests/conftest.py binds.
       - name: Install dependencies
@@ -126,16 +127,16 @@ jobs:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
 
-      - name: Run the live-gated dc_sdmx suite against the dev deployment
+      - name: Run the live-gated dfo_data_tools.datacommons.sdmx suite against the dev deployment
         env:
           DFO_SDMX_LIVE_BASE: ${{ vars.SEARCH_GRAPH_BASE }}/core/api
           DFO_SDMX_LIVE_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}
           DFO_SDMX_LIVE_REQUIRED: "1"
-        run: uv run pytest -q tests/dc_sdmx/test_live.py
+        run: uv run pytest -q tests/data_tools/datacommons/sdmx/test_live.py
 
       - name: Check every implied value against the dev graph
         env:
           SEARCH_GRAPH_BASE: ${{ vars.SEARCH_GRAPH_BASE }}
           SEARCH_GRAPH_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}
           CODE_INDEX_LIVE_REQUIRED: "1"
-        run: uv run pytest -q -m live tests/code_index/test_implied_values_live.py
+        run: uv run pytest -q -m live tests/data_tools/indexes/code_index/model/test_implied_values_live.py

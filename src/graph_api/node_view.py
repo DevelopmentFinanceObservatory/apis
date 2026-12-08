@@ -83,16 +83,21 @@ from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
 from typing import Final, Protocol
 
-from dc_graph import (
-    UNRESOLVED_NODE,
-    ArcTarget,
+from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphReadError,
-    InArcs,
-    InArcSubject,
+)
+from dfo_data_tools.datacommons.graph.wire.arcs import (
     display_name,
 )
-from dfo_platform.executor import submit_with_context
+from dfo_data_tools.datacommons.graph.wire.records import (
+    UNRESOLVED_NODE,
+    ArcTarget,
+    InArcs,
+    InArcSubject,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from graph_api.node_view_models import CappedListing, SchemaNodeView
 from graph_api.schema_document import (
     NODE_PROPERTIES,
@@ -102,7 +107,6 @@ from graph_api.schema_document import (
     schema_node,
 )
 from graph_api.schema_models import SchemaInstances, SchemaNode, SchemaNodeReference
-from origin_catalogue import Catalogue
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +198,7 @@ type _Targets = dict[str, dict[str, tuple[ArcTarget, ...]] | None]
 
 
 class NodeViewReader(Protocol):
-    """The graph reads `build_node_view` makes. `dc_graph.GraphClient` satisfies it."""
+    """The graph reads `build_node_view` makes. `dfo_data_tools.datacommons.graph.client.GraphClient` satisfies it."""
 
     def node_all_arc_targets_many(
         self,

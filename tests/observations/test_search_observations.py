@@ -8,7 +8,8 @@ import sys
 
 import pytest
 
-from materialise.roles import _ROLE_AXES, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.observations import (
     ObservationSettings,
     as_entity_role_key,

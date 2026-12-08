@@ -6,7 +6,7 @@ import pytest
 
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.topics import is_topic_candidate
-from tests.engine._discover_fixtures import _std_sv_arcs
+from tests.engine._discover_fixtures import std_sv_arcs
 from tests.fixtures import FakeGraph
 
 # ---------------------------------------------------------------------------
@@ -46,12 +46,12 @@ class TestDeriveShapesTopicDecision:
                     }
                 }
             },
-            self._OTHER_SV: {"label": "other", "arcs": _std_sv_arcs("Household", "income")},
+            self._OTHER_SV: {"label": "other", "arcs": std_sv_arcs("Household", "income")},
         }
         for i in range(member_count):
             nodes[f"{self._MEMBER}_{i}"] = {
                 "label": "member",
-                "arcs": _std_sv_arcs("Person", "count"),
+                "arcs": std_sv_arcs("Person", "count"),
             }
         return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
@@ -142,13 +142,13 @@ class TestDeriveShapesTopicDecision:
             },
             "Aggregate_SV": {
                 "label": "aggregate",
-                "arcs": _std_sv_arcs("Country", "grossDomesticProduction"),
+                "arcs": std_sv_arcs("Country", "grossDomesticProduction"),
             },
         }
         for i in range(n_members):
             nodes[f"NAICS_Member_{i}"] = {
                 "label": f"naics_{i}",
-                "arcs": _std_sv_arcs("Country", f"naics_{i}"),
+                "arcs": std_sv_arcs("Country", f"naics_{i}"),
             }
         graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
         shapes = derive_shapes(

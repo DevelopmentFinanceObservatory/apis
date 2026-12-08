@@ -7,15 +7,24 @@ from collections.abc import Iterator
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.origin_catalogue.build.job import (
+    build_provenance_table,
+)
+from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
+    Refusal,
+)
+from dfo_data_tools.indexes.origin_catalogue.build.job_stages import (
+    un_provenance_rows,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import load_registry, parse_registry
+from dfo_data_tools.materialise.reads.provenance_doc import read_provenance_doc
 from graph_api.doors import sources as sources_door
 from graph_api.doors.sources import _to_wire, build_source_catalogue
 from graph_api.source_models import DatasetEntry, SourceCatalogue, SourceDocumentation
-from materialise.graph import SubjectPage
-from materialise.provenance_doc import read_provenance_doc
-from origin_catalogue import BASE, DFO, UN_SYSTEM, CardFacts, DatasetRef, load_registry
-from origin_catalogue.job import Refusal, _un_rows, build_provenance_table
-from origin_catalogue.registry import parse_registry
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
@@ -408,7 +417,7 @@ class TestCardFacts:
         )
         assert stage.refusals == ()
         refusals: list[Refusal] = []
-        un_rows, un_facts, _ = _un_rows(_CARD_REGISTRY, un_graph=graph, refusals=refusals)
+        un_rows, un_facts, _ = un_provenance_rows(_CARD_REGISTRY, un_graph=graph, refusals=refusals)
         assert refusals == []
         catalogue = restrictive_catalogue(
             provenances=[*stage.rows.values(), *un_rows.values()],

@@ -127,12 +127,16 @@ from datasets_api.render import (
 )
 from datasets_api.timings import door_call, phase, run_with_timings
 from datasets_api.version_store import current_rendering_keys, rendering_key
-from dfo_platform import ProblemSpec
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.examples import openapi_example
-from materialise.errors import OverCeilingError
-from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
-from materialise.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.output.formats import (
+    ExcelIllegalCharacterError,
+    ExcelLimitError,
+    ParquetSizeBoundError,
+)
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.examples import openapi_example
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from spec_registry import IdentityQuarantined
 
 logger = logging.getLogger(__name__)

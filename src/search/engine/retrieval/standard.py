@@ -6,10 +6,18 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index import absent_readings
-from code_index.members import FamilyQuery, SourceNotInFamily, option_families
-from code_index.shared import get_index
-from materialise.place_scope import DefaultPlaceScope
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    SourceNotInFamily,
+    absent_readings,
+    option_families,
+)
+from dfo_data_tools.indexes.statvar_members.role_elections import (
+    antichain_minimal_ids,
+    dominates_constraint_keys,
+)
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from search.engine.clients.materialise_bridge import _FACET_PROBE_MAX_PAIRS_PER_POST
 from search.engine.place import ConsultedPresence, is_worldwide_scope
 from search.engine.reading_coverage import observed_years
@@ -59,11 +67,9 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.shape import is_role_bearing
 from search.models import SlotOption, SlotOptions, TimeWindow
-from statvar_members import antichain_minimal_ids
-from statvar_members.enumerate import dominates_constraint_keys
 
 if TYPE_CHECKING:
-    from materialise import GraphReader
+    from dfo_data_tools.materialise.reads.graph import GraphReader
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient, Facet
     from search.engine.extract import DateRequest
@@ -448,7 +454,7 @@ def _admit_standard_members(
     # remains the recall-sourced pool when index members back the result.
     member_facts, index_sourced = shape_member_facts(shape, shape_query(shape, bindings, role_keys))
     # A member asserting a slot the breakdown decision left out is no member of a mint of
-    # the identity (`statvar_members.enumerate._confirm_member`).
+    # the identity (`dfo_data_tools.indexes.statvar_members.role_elections.confirm_member`).
     if shape.omitted_slots:
         member_facts = {
             sv: member
@@ -1839,7 +1845,7 @@ def standard_option_coverage(
 
     A member counts only the facets its elected dataset publishes. With `query`, the
     answer's family query, the dataset is the one the code index elects once the option is
-    bound (`code_index.members.option_families`), so an option reports the table that would
+    bound (`dfo_data_tools.indexes.code_index.views.members.option_families`), so an option reports the table that would
     serve it, and a member outside that table's family counts nothing for it. Without
     `query`, or for an option the index does not decide, it is the member's dataset in
     `datasets`, the answer's family.

@@ -48,8 +48,8 @@ sum. When the sum refuses
 statistical variables names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
 records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
 mint options, the code index and render format it was folded under, the version of the fold
-(`materialise.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
-reads (`materialise.method_status.method_status_classes_digest`), and the first read that
+(`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
+reads (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), and the first read that
 counts the statistical variables of a version whose trace counts no observations from its stored frame
 records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
 those statistical variables from the records, reading no frame, and reads a recorded refusal before any
@@ -122,8 +122,6 @@ from dfo_frame_grammar.grammar import (
 
 from artifact_store import ArtifactStore, Tier
 from artifact_store.errors import ArtifactNotFoundError
-from code_index.query import CodeIndex
-from code_index.types import CompositeDeclaration, summable_axes
 from dataset_store.snapshot import (
     ManifestFacts,
     ServableVersion,
@@ -239,12 +237,14 @@ from datasets_api.versions import (
     sums,
 )
 from datasets_api.warnings import REPORTERS_SUMMED
-from dfo_analysis_engine.calls import CarriedFacts
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.method_status import method_status_classes_digest
-from materialise.profile import OutputProfile
-from materialise.reshape import SUM_FOLD_VERSION, RollupNotSummableError
+from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, summable_axes
+from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
+from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
@@ -277,7 +277,7 @@ def frame_ref_for(
     format or sum rule (dfo-ai `common.materialisation.frame_name.frame_ref_for`). The two
     keys differ by design: data-mcp reads neither of this build's constants, and this build
     has no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
-    services keys on a root's identity (`dfo_analysis_engine.recipe.root_identity`) and
+    services keys on a root's identity (`dfo_analysis_engine.spec.recipe.root_identity`) and
     options, never on a frame pair.
 
     The pair names what a recipe replays: a cut that leaves nothing out serves its base
@@ -360,7 +360,7 @@ def implied_groupby(
     in its version, `stat_vars` as bare dcids (`LiveRootSource._contributing`), and the words
     the steps over it name: none when the words name `stat_var` or there are fewer than two
     statistical variables, else `{by, op: "sum"}`, `by` `time_period` and the summable axes those statistical variables
-    decode (`code_index` declarations) that the words name, as the axis or as its
+    decode (`dfo_data_tools.indexes.code_index` declarations) that the words name, as the axis or as its
     `stat_var_<axis>` column, sorted as `mint_options` sorts a stated `by`: the groupby a
     caller following the refusal's summed read states. The datasets door sums every other
     summable axis away, and `stat_var` with them (conformance C120).
@@ -471,7 +471,7 @@ def summed_count(
 
 def _trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDeclaration | None:
     """The declared composite a version's `trace` names as its one provenance selection
-    (`materialise.composite`), else `None`."""
+    (`dfo_data_tools.materialise.run.composite`), else `None`."""
     refs = {
         facet.get("ref")
         for facet in trace.get("facets") or ()

@@ -30,7 +30,7 @@ from datasets_api.operations.task_client import TaskClient
 from datasets_api.origin import catalogue_build_id
 from datasets_api.schema import OperationEnvelope, OperationResource
 from datasets_api.timings import phase
-from series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 # The shortest poll interval an operation advertises, and the refresh door's fixed retry interval.
 OPERATION_SUBMIT_RETRY_AFTER_MS = 1_500

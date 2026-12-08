@@ -27,28 +27,32 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from dfo_frame_grammar import unit_codes
 
-from code_index.composites import component_of, components_splice, components_sum
-from code_index.query import CodeIndex
-from code_index.types import (
+from datasets_api.decode import build_decode_plan
+from dfo_analysis_engine.kernel.columnar import named_reporters
+from dfo_data_tools.indexes.code_index.model.composites import (
+    component_of,
+    components_splice,
+    components_sum,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
     CompositeDeclaration,
     StatVarRow,
     summable_axes,
 )
-from datasets_api.decode import build_decode_plan
-from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_platform.columns import PROVENANCE_COLUMN
-from materialise.columnar import grouped_in_row_order
-from materialise.profile import OutputProfile
-from materialise.reshape import RollupNotSummableError, Table, TableLike
-from materialise.roles import KNOWN_ROLE_NAMES
-from series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
+from dfo_data_tools.materialise.frames.columnar import grouped_in_row_order
+from dfo_data_tools.materialise.output.profile import OutputProfile
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table, TableLike
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
 
 if TYPE_CHECKING:
     from datasets_api.mint_models import GroupbyOptions
-    from series_coverage.coverage_types import Role
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import RoleNames
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 
 _STAT_VAR_COLUMN = "stat_var"
 _STAT_VAR_REF_PREFIX = "dcid:"
@@ -56,7 +60,7 @@ _STAT_VAR_REF_PREFIX = "dcid:"
 that module's docstring for why the prefix has to be stripped before a
 table ref matches `index.statvars`."""
 
-# Mirrors the fixed frame columns in `materialise.reshape`. Keep them local
+# Mirrors the fixed frame columns in `dfo_data_tools.materialise.output.reshape`. Keep them local
 # to avoid importing the grammar package. `value` stays valid in `by` as the
 # summed column, which appears on every frame.
 _ALWAYS_PRESENT_COLUMNS: frozenset[str] = frozenset(
@@ -172,7 +176,7 @@ def selected_contributors(
 def sums_components(*, by: Sequence[str], composite: CompositeDeclaration | None) -> bool:
     """Return true when the groupby adds the components of `composite`, the composite the
     frame's rows include as their provenance or `None`, into one total: the composite's
-    components sum (`code_index.composites.components_sum`) and `by` does not keep any `stat_var`.
+    components sum (`dfo_data_tools.indexes.code_index.model.composites.components_sum`) and `by` does not keep any `stat_var`.
 
     A stacked composite's components are parts of one total by declaration, so their statistical variables
     sum whether or not they decode a summable axis. DAC2a's total ODA and its imputed
@@ -183,7 +187,7 @@ def sums_components(*, by: Sequence[str], composite: CompositeDeclaration | None
 def splices_components(*, by: Sequence[str], composite: CompositeDeclaration | None) -> bool:
     """Return true when the groupby splices the components of `composite`, the composite the
     frame's rows include as their provenance or `None`, into one observation group per cell: the
-    composite's components splice (`code_index.composites.components_splice`) and `by` omits `stat_var`. Each cell takes the members of the component that supplies it, and
+    composite's components splice (`dfo_data_tools.indexes.code_index.model.composites.components_splice`) and `by` omits `stat_var`. Each cell takes the members of the component that supplies it, and
     `SpliceCheck` refuses a frame in which it cannot."""
     return composite is not None and components_splice(composite) and _STAT_VAR_COLUMN not in by
 
@@ -226,7 +230,7 @@ class SpliceCheck:
     two components' values.
 
     A cell is a role tuple and time period (`cell_columns`). A row's component is the one of
-    `composite` that serves its `StatVar` (`code_index.composites.component_of`). Each noted
+    `composite` that serves its `StatVar` (`dfo_data_tools.indexes.code_index.model.composites.component_of`). Each noted
     chunk keeps only its distinct cells with their components, and its distinct cells with
     the kept codes and statistical variables of the members `selection` keeps, so the check has at most
     a few short columns per frame row, beside the fold's `config.ARROW_FOLD_BYTES_PER_ROW`, and no
@@ -413,7 +417,7 @@ _REPORTER_COLUMN = "__reporter"
 _TOTAL_COLUMN = "__total"
 _YEAR_COLUMN = "__year"
 _SERIES_COLUMN = "__series"
-# `series_coverage.index.CoverageIndex.series_provenances`' provenance column.
+# `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.series_provenances`' provenance column.
 _PROVENANCE_COLUMN = "provenance"
 
 
@@ -479,7 +483,7 @@ class ReporterCheck:
     `summed_reporters` counts the reporting organisations whose rows the collapse sums, and
     reads zero unless some total folds rows of two or more of them, the figure the
     `reporters_summed` warning describes. `framed_reporters` counts the members of
-    `overlapping`, the overlap policy (`code_index.members.overlapping_reporters`), the noted
+    `overlapping`, the overlap policy (`dfo_data_tools.indexes.code_index.views.members.overlapping_reporters`), the noted
     rows name, by the rule every count reads (`named_reporters`), the figure the
     `reporters_combined` warning describes when two or more sit side by side in the frame and
     no total adds two of them.
@@ -495,7 +499,7 @@ class ReporterCheck:
 
     - An observation group some of `member_provenances` file reads zero when each of them inside the
       request's `MemberCoverage.scope` has data in the cell's year,
-      `reads_zero(provenance, year)` (`code_index.members.absent_reads_zero_in`). An observation group
+      `reads_zero(provenance, year)` (`dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`). An observation group
       filed only outside the scope adds nothing to the scoped total and is not missing.
     - An observation group no member files, one no member ever published, reads zero when every reporting
       organisation of the total's rows has data in that year, as a publisher reporting only
@@ -1422,7 +1426,7 @@ def refuse_stat_var_collision(
 
     `composite` is the declared composite the frame's rows include as their provenance, or
     `None`. Its components' members are parts of one total, so a group of statistical variables passes
-    when each is a member of a different component (`code_index.composites.component_of`),
+    when each is a member of a different component (`dfo_data_tools.indexes.code_index.model.composites.component_of`),
     as the bilateral and imputed parts of one sector are, or the net and grant-equivalent
     years of one aid type, which do not share any year.
     """
@@ -1471,7 +1475,7 @@ def adds_stat_vars(
 
     `composite` is the composite the frame's rows include, or `None`. A spliced composite's
     collapse is a splice: each cell has one component's members (`SpliceCheck`), so its
-    contributors are keyed on their component (`code_index.composites.component_of`) as well
+    contributors are keyed on their component (`dfo_data_tools.indexes.code_index.model.composites.component_of`) as well
     as their kept codes, and only two members of one component sharing kept codes add. The
     headline's net and grant-equivalent members add nothing. A `StatVar` no one component
     serves reads as adding, since nothing tells it apart; the mint refuses it
@@ -1567,7 +1571,7 @@ def refuse_provenance_disagreement(*, provenance_refs: Sequence[str]) -> None:
     `provenance_disagreement`) when the frame spans multiple datasets.
 
     `provenance_refs` are dataset ids. The rows of a declared dataset's member provenances
-    include the dataset's id (`materialise.columnar.dataset_cells`), so the members of one
+    include the dataset's id (`dfo_data_tools.materialise.frames.columnar.dataset_cells`), so the members of one
     dataset agree. Each dataset declares whether absent observations count as zero or stay
     unknown. Mixed datasets can disagree, so refuse before selecting a rule. A materialised
     group includes one dataset, so this guards other callers.

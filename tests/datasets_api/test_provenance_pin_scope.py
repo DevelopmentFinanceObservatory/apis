@@ -11,17 +11,36 @@ import json
 import httpx
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.adapter import pinned_provenance_scope, provenance_pin
-from dc_sdmx import SdmxClient
-from materialise import FacetBinding, MaterialisationRequest, probe_collection_facets
-from materialise.facets import joint_dispatch_facet_ids
-from materialise.generation import _select_member_facets
-from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO
-from origin_catalogue.graph import build_graph_client
-from tests.materialise._ledger import LEDGER, NORTH, PLAIN, SOLO, SOLO_MEMBER, SOUTH, ledger_index
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.materialise.facets.candidates import (
+    FacetBinding,
+)
+from dfo_data_tools.materialise.facets.facets import (
+    probe_collection_facets,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    joint_dispatch_facet_ids,
+)
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.materialise._ledger import (
+    LEDGER,
+    NORTH,
+    PLAIN,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    ledger_index,
+)
 
 _CRS = "provenance/OECDCreditorReportingSystem"
 _WDI = "dc/base/WorldDevelopmentIndicators"
@@ -102,7 +121,7 @@ def test_the_materialisation_probe_reads_under_the_pinned_provenances(
             (request,), graph=client, availability=_sdmx_never_read(), settle=True
         )
         (member,) = probe.members
-        election = _select_member_facets(
+        election = select_member_facets(
             request, member.candidates, graph=client, breadth=member.breadth_in(request.window)
         )
 

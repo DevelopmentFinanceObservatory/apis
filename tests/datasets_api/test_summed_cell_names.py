@@ -17,12 +17,13 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from code_index import CodeIndex, CodeRow
 from datasets_api import analysis_roots, version_store, versions
 from datasets_api.move_facts import MOVE_FACTS_FAILED_MARKER
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
-from materialise import groupby_codes, reshape
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow
+from dfo_data_tools.materialise.output import groupby_codes, reshape
 from spec_registry.identity import recompute_identity
 
 from ._description_doubles import _FakeHeadStore
@@ -62,7 +63,7 @@ def _flipped(value: float) -> float:
 def _flip_a_total(monkeypatch: pytest.MonkeyPatch) -> None:
     """From now on, the first total of every fold stage has its last bit flipped, and so does
     every total of the whole-table row engine."""
-    totals = groupby_codes._totals
+    totals = groupby_codes.group_totals
 
     def flipping(*args: Any, **kwargs: Any) -> tuple[pa.Array, pa.Array | None]:
         sums, held_null = totals(*args, **kwargs)
@@ -71,7 +72,7 @@ def _flip_a_total(monkeypatch: pytest.MonkeyPatch) -> None:
         return pa.array(cells, pa.float64()), held_null
 
     summed_total = reshape.summed_total
-    monkeypatch.setattr(groupby_codes, "_totals", flipping)
+    monkeypatch.setattr(groupby_codes, "group_totals", flipping)
     monkeypatch.setattr(reshape, "summed_total", lambda values: _flipped(summed_total(values)))
 
 

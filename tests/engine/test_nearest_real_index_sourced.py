@@ -6,7 +6,7 @@ has observations.
 
 from __future__ import annotations
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.region.grounding import _suggest_nearest_real
 from search.engine.shape import ShapeDraft, SlotKeyDraft

@@ -10,9 +10,9 @@ import time
 
 import pytest
 
-from code_index.shared import get_index, get_measure_index
-from graph_generation import FakeGeneration
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine import core
 from search.engine.binders import GeminiBinder
 from search.engine.core import ResolveRecord, resolve_events
@@ -38,6 +38,7 @@ from search.models import (
     ResubmitIdentityPayload,
     Warning,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import value_slot
@@ -48,19 +49,18 @@ from tests.engine._harness import (
     member_walk_reader,
     offline_resolve,
 )
-from tests.engine.test_dataset_resubmit import _gender_entry, _gender_fold_graph
+from tests.engine.test_dataset_resubmit import gender_entry, gender_fold_graph
 from tests.engine.test_membership_authority import (
-    _PLACES,
-    _UNSETTLED_WALKS,
-    _debt_coverage,
+    PLACES,
+    UNSETTLED_WALKS,
+    debt_coverage,
 )
-from tests.engine.test_membership_authority import _run as _first_answer
-from tests.engine.test_resubmit_entity_groups import _CONFIRMED, _NODE, _TRIANGLE, _nodes
-from tests.engine.test_resubmit_entity_groups import _OBS as _TRIANGLE_OBS
-from tests.engine.test_resubmit_entity_groups import _identity as _triangle_identity
-from tests.engine.test_role_class_shapes import _DEBT_NODES, _OBS, _TOTAL, _walk_reader
+from tests.engine.test_membership_authority import run as _first_answer
+from tests.engine.test_resubmit_entity_groups import CONFIRMED, NODE, TRIANGLE, nodes
+from tests.engine.test_resubmit_entity_groups import OBS as _TRIANGLE_OBS
+from tests.engine.test_resubmit_entity_groups import group_identity as _triangle_identity
+from tests.engine.test_role_class_shapes import DEBT_NODES, OBS, TOTAL, walk_reader
 from tests.fixtures import FakeGraph, FakeLLM, _load_json
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 # ---------------------------------------------------------------------------
 # The key: every input that changes the answer changes it
@@ -225,7 +225,7 @@ def _edited_debt_resubmit(
     the members. With `group_read_fails` the identity also names a destination group the
     membership policy does not hold, whose members read fails, which drops the group and
     answers with no warning."""
-    base = _first_answer([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0]
+    base = _first_answer([TOTAL], member_graph=walk_reader(DEBT_NODES)).specs[0]
     document = base.definition.identity.model_dump(mode="json", exclude_none=True)
     edited = BaseIdentity.model_validate(
         {
@@ -245,10 +245,10 @@ def _edited_debt_resubmit(
         ),
     )
     graph = (_GroupReadFails if group_read_fails else FakeGraph)(
-        nodes={**_PLACES, **_DEBT_NODES},
+        nodes={**PLACES, **DEBT_NODES},
         detect={},
         resolve={"Kenya": "country/KEN"},
-        obs={f"{dcid}|country/KEN": _OBS for dcid in _DEBT_NODES},
+        obs={f"{dcid}|country/KEN": OBS for dcid in DEBT_NODES},
     )
     region = resolve_spec_resubmit(
         inp=payload,
@@ -256,7 +256,7 @@ def _edited_debt_resubmit(
         sdmx=FakeSdmxClient(
             observations={}, availability={}, scope_availability=graph.scope_availability
         ),
-        coverage=_debt_coverage(),
+        coverage=debt_coverage(),
         options=EngineOptions(materialise_graph=member_graph),
     )
     return payload, region
@@ -269,7 +269,7 @@ def _edited_debt_resubmit(
 )
 def test_a_region_that_swallowed_a_failed_read_is_not_stored(group_read_fails, stored):
     payload, region = _edited_debt_resubmit(
-        _walk_reader(_DEBT_NODES), group_read_fails=group_read_fails
+        walk_reader(DEBT_NODES), group_read_fails=group_read_fails
     )
     memo = PartMemo()
     scope = PartMemoScope(
@@ -294,7 +294,7 @@ def test_a_walk_that_fails_raises_and_leaves_no_region_to_store(walk, error):
     """A resubmit refuses a walk past its deadline (504) or a failed walk read (503), so no
     region reaches the memo."""
     with pytest.raises(error):
-        _edited_debt_resubmit(_UNSETTLED_WALKS[walk]())
+        _edited_debt_resubmit(UNSETTLED_WALKS[walk]())
 
 
 # ---------------------------------------------------------------------------
@@ -316,10 +316,10 @@ def test_a_hit_folded_with_a_fresh_sibling_equals_an_all_fresh_run():
     """The female part is stored by a request that resolves it alone. A request posting it
     beside a male part hits it, resolves the male part fresh, and folds the two into one
     Spec exactly as a request that resolves both fresh does. Its log record counts the hit."""
-    graph = _gender_fold_graph()
+    graph = gender_fold_graph()
     sdmx = FakeSdmxClient(observations={}, availability={})
-    female = _gender_entry("Female", "Count_Person_Female", window=None)
-    male = _gender_entry("Male", "Count_Person_Male", window=None)
+    female = gender_entry("Female", "Count_Person_Female", window=None)
+    male = gender_entry("Male", "Count_Person_Male", window=None)
     both = ResolveRequest(input=DatasetResubmitInput(entries=[female, male]))
 
     walk = member_walk_reader(graph)
@@ -348,10 +348,10 @@ def test_a_hit_folded_with_a_fresh_sibling_equals_an_all_fresh_run():
 
 
 def test_a_memo_hit_overlays_comparison_without_mutating_the_stored_region():
-    graph = _gender_fold_graph()
+    graph = gender_fold_graph()
     sdmx = FakeSdmxClient(observations={}, availability={})
     memo = PartMemo()
-    plain = _gender_entry("Female", "Count_Person_Female", window=None)
+    plain = gender_entry("Female", "Count_Person_Female", window=None)
     comparison = plain.model_copy(update={"separate": True})
 
     def resolve(entry: ResubmitIdentityEntry):
@@ -374,10 +374,10 @@ def test_one_identity_posted_with_and_without_a_group_gets_an_answer_for_each(gr
     """The same identity posted with a graph-confirmed group and with none, through one live
     memo: each post is a miss, the grouped one serves the group on `resolved.entity_groups`
     and the other serves none."""
-    spec_id, identity = _triangle_identity(_TRIANGLE)
-    graph = FakeGraph(nodes=_nodes(_TRIANGLE), obs=_TRIANGLE_OBS)
+    spec_id, identity = _triangle_identity(TRIANGLE)
+    graph = FakeGraph(nodes=nodes(TRIANGLE), obs=_TRIANGLE_OBS)
     memo = PartMemo()
-    posted = {"observationAbout": EntityGroup(ref=_NODE, label="posted")}
+    posted = {"observationAbout": EntityGroup(ref=NODE, label="posted")}
     order = [posted, None] if grouped_first else [None, posted]
 
     served = []
@@ -395,7 +395,7 @@ def test_one_identity_posted_with_and_without_a_group_gets_an_answer_for_each(gr
         assert part.spec.spec_id == spec_id
         served.append(part.spec.resolved.entity_groups)
 
-    assert served == ([_CONFIRMED, None] if grouped_first else [None, _CONFIRMED])
+    assert served == ([CONFIRMED, None] if grouped_first else [None, CONFIRMED])
     assert (memo.stats()["hits"], memo.stats()["entries"]) == (0, 2)
 
 
@@ -688,11 +688,11 @@ def test_an_identity_entry_makes_no_binder_call(monkeypatch):
     in its key (`part_memo_key`). An identity entry resolved under a binder that fails on
     any call still answers, and memoises."""
     monkeypatch.setattr(core, "configured_binder", lambda query: _NoCallBinder())
-    graph = _gender_fold_graph()
+    graph = gender_fold_graph()
     memo = PartMemo()
     request = ResolveRequest(
         input=DatasetResubmitInput(
-            entries=[_gender_entry("Female", "Count_Person_Female", window=None)]
+            entries=[gender_entry("Female", "Count_Person_Female", window=None)]
         )
     )
 

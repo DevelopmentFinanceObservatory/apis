@@ -418,14 +418,14 @@ class TestStandardPromote:
 # standard-shape refine: construct-and-confirm sibling path
 # ---------------------------------------------------------------------------
 
-_PERSON_FEMALE_SV = "Count_Person_Female"
-_PERSON_MALE_SV = "Count_Person_Male"
-_PERSON_URBAN_FEMALE_SV = "Count_Person_Urban_Female"
+PERSON_FEMALE_SV = "Count_Person_Female"
+PERSON_MALE_SV = "Count_Person_Male"
+PERSON_URBAN_FEMALE_SV = "Count_Person_Urban_Female"
 _PERSON_RURAL_FEMALE_SV = "Count_Person_Rural_Female"
-_REFINE_ENTITY_DCID = "country/IND"
+REFINE_ENTITY_DCID = "country/IND"
 
 
-def _standard_refine_graph() -> FakeGraph:
+def standard_refine_graph() -> FakeGraph:
     """Add synthetic Count_Person_Male data without changing shared fixtures.
 
     Female, Urban Female, and Rural Female are loaded from the fixture files.
@@ -440,7 +440,7 @@ def _standard_refine_graph() -> FakeGraph:
 
     # FakeGraph reads top-level labels; copy the existing name-arc values for
     # these two fixture rows, which have null labels.
-    for dcid in (_PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV):
+    for dcid in (PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV):
         if nodes[dcid].get("label") is None:
             name_nodes = nodes[dcid]["arcs"]["name"]["nodes"]
             nodes[dcid]["label"] = name_nodes[-1]["value"]
@@ -453,7 +453,7 @@ def _standard_refine_graph() -> FakeGraph:
             "provenanceId": "dc/base/HumanReadableStatVars",
         }
 
-    nodes[_PERSON_MALE_SV] = {
+    nodes[PERSON_MALE_SV] = {
         "label": "Male population",
         "type": "StatisticalVariable",
         "arcs": {
@@ -501,10 +501,10 @@ def _standard_refine_graph() -> FakeGraph:
             "provenanceId": "dc/base/IndiaCensus_Primary",
         }
     ]
-    obs[f"{_PERSON_FEMALE_SV}|{_REFINE_ENTITY_DCID}"] = _obs
-    obs[f"{_PERSON_MALE_SV}|{_REFINE_ENTITY_DCID}"] = _obs
-    obs[f"{_PERSON_URBAN_FEMALE_SV}|{_REFINE_ENTITY_DCID}"] = _obs
-    obs[f"{_PERSON_RURAL_FEMALE_SV}|{_REFINE_ENTITY_DCID}"] = _obs
+    obs[f"{PERSON_FEMALE_SV}|{REFINE_ENTITY_DCID}"] = _obs
+    obs[f"{PERSON_MALE_SV}|{REFINE_ENTITY_DCID}"] = _obs
+    obs[f"{PERSON_URBAN_FEMALE_SV}|{REFINE_ENTITY_DCID}"] = _obs
+    obs[f"{_PERSON_RURAL_FEMALE_SV}|{REFINE_ENTITY_DCID}"] = _obs
 
     return FakeGraph(nodes=nodes, obs=obs)
 
@@ -512,8 +512,8 @@ def _standard_refine_graph() -> FakeGraph:
 def _resubmit_refine(inp: ResubmitIdentityPayload):
     """Resubmit `inp` over `_standard_refine_graph`, whose person counts the mint's walk
     reads as the family an edit elects."""
-    graph = _standard_refine_graph()
-    family = (_PERSON_FEMALE_SV, _PERSON_MALE_SV, _PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV)
+    graph = standard_refine_graph()
+    family = (PERSON_FEMALE_SV, PERSON_MALE_SV, PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV)
     return resolve_spec_resubmit(
         inp=inp,
         graph=graph,
@@ -531,13 +531,13 @@ class TestStandardRefine:
     def test_replace_constraint_value_confirms_sibling(self):
         """Changing gender from Female to Male confirms `Count_Person_Male`."""
         edited_slot = _value_slot("how", "gender", "gender", "Male", "Male")
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [edited_slot], entities=entities),
         )
         region = _resubmit_refine(inp)
         assert region.status == "definite"
-        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_PERSON_MALE_SV]
+        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [PERSON_MALE_SV]
 
     def test_add_constraint_confirms_sibling(self):
         """Adding an Urban residence constraint to a female count confirms
@@ -549,7 +549,7 @@ class TestStandardRefine:
             "Urban",
             "Urban",
         )
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
@@ -559,12 +559,12 @@ class TestStandardRefine:
         )
         region = _resubmit_refine(inp)
         assert region.status == "definite"
-        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_PERSON_URBAN_FEMALE_SV]
+        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [PERSON_URBAN_FEMALE_SV]
 
     def test_sibling_absent_yields_no_data_not_error(self):
         """An absent sibling returns `no_data`, not a request error."""
         edited_slot = _value_slot("what", "gender", "gender", "Nonbinary", "Nonbinary")
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=make_identity(PERSON_COUNT_SHAPE, [edited_slot], entities=entities),
         )
@@ -587,7 +587,7 @@ class TestStandardRefine:
                 ]
             ),
         )
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
@@ -598,11 +598,11 @@ class TestStandardRefine:
         region = _resubmit_refine(inp)
         assert region.status == "definite"
         dcids = {sv.ref.ref for sv in region.specs[0].resolved.members}
-        assert dcids == {_PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV}
+        assert dcids == {PERSON_URBAN_FEMALE_SV, _PERSON_RURAL_FEMALE_SV}
 
     def test_promote_regression_unaffected_by_refine_path(self):
         """An identity its members match exactly promotes without narrowing."""
-        entities = [subject_entity(_REFINE_ENTITY_DCID)]
+        entities = [subject_entity(REFINE_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
             identity=make_identity(
                 PERSON_COUNT_SHAPE,
@@ -612,7 +612,7 @@ class TestStandardRefine:
         )
         region = _resubmit_refine(inp)
         assert region.status == "definite"
-        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [_PERSON_FEMALE_SV]
+        assert [sv.ref.ref for sv in region.specs[0].resolved.members] == [PERSON_FEMALE_SV]
 
 
 # ---------------------------------------------------------------------------

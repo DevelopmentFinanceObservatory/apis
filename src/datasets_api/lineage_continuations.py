@@ -7,7 +7,7 @@ fact that groups them back into one observation group, stored with its lineage
 `backfill-descriptions` task:
 
 - a dataset input gives what its trace records, scoped to the method and source of its
-  observation groups (`materialise.continued_series.continued_series_of_trace`).
+  observation groups (`dfo_data_tools.materialise.vocabulary.continued_series.continued_series_of_trace`).
 - a computed input gives the entries it stores, unchanged, so a continuation keeps its root's
   scope through any chain of computations.
 - a computed input recorded before versions stored them gives what its stored lineage
@@ -24,8 +24,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from dataset_store.snapshot import FrameLineage, ManifestFacts, SnapshotReader, StoredVersion
-from description.facts import InputVersion
-from materialise.continued_series import (
+from dfo_data_tools.description.records.facts import InputVersion
+from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continued_series_of_entries,
     continued_series_of_trace,

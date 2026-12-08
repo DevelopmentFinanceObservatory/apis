@@ -17,22 +17,27 @@ import datasets_api.doors.definition as definition_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_sdmx import SdmxClient
-from graph_generation import FakeGeneration
-from materialise.graph import Facet
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import ABSENT_ENTITY, CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import (
+    ABSENT_ENTITY,
+    CoverageManifest,
+    FacetMetadata,
+    RoleNames,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
@@ -424,7 +429,7 @@ def test_unregistered_spec_id_refuses_spec_not_found():
 
     assert resp.status_code == 404
     assert resp.json()["code"] == "spec_not_found"
-    # `dfo_platform.problem` sets `Cache-Control: no-store` on every
+    # `dfo_data_tools.platform.wire.problem` sets `Cache-Control: no-store` on every
     # problem-details response.
     assert resp.headers["cache-control"] == "no-store"
 

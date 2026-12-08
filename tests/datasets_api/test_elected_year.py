@@ -26,7 +26,6 @@ import pyarrow as pa
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, ManifestFacts
 from datasets_api.adapter import build_identity_document, to_materialisation_request
 from datasets_api.current import DefinitionDeps, serve_current, serve_current_head
@@ -36,18 +35,20 @@ from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import Trigger, VersionRecord
-from dc_sdmx import SdmxClient
-from dfo_platform.timings import PhaseTimings, collecting
-from materialise import EnrichmentLookup, MaterialisationRequest, MaterialisationResult
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
-from materialise.window import LatestYear, ReadSeries, RequestedWindow
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
+from dfo_data_tools.materialise.vocabulary.window import LatestYear, ReadSeries, RequestedWindow
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-from statvar_members import MemberEnumerator
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from ._graph_doubles import FakeMintGraphReader

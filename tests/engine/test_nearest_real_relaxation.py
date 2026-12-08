@@ -10,10 +10,17 @@ import functools
 
 import pytest
 
-from code_index.shared import get_index
-from materialise import place_scope
-from materialise.graph import GraphReadError, SubjectPage
-from materialise.place_scope import DefaultPlaceScope, DefaultPresence, scope_of_places
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads import default_presence
+from dfo_data_tools.materialise.reads.place_scope import (
+    DefaultPlaceScope,
+    DefaultPresence,
+    scope_of_places,
+)
 from search.engine.bind import SlotBindingDraft
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import GraphInfraError
@@ -35,8 +42,8 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from search.engine.spec_build import NamedGroup
 from search.models import CoverageBare, EntityGroup, EntityRoleKey, TimeWindow
 from search.scope.state import ScopeState
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import _answer_invariants_world as fixture_world
 from tests.engine._builders import bound_place, subject_place_roles
 from tests.engine._fake_coverage import (
@@ -47,8 +54,6 @@ from tests.engine._fake_coverage import (
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
 
 _RECIPIENT = "country/XYZ"
 
@@ -1015,8 +1020,8 @@ def _walked_shape() -> ShapeDraft:
 
 
 def _walk_graph(
-    graph_class: type[fixture_world._MaterialiseGraph] = fixture_world._MaterialiseGraph,
-) -> fixture_world._MaterialiseGraph:
+    graph_class: type[fixture_world.MaterialiseGraph] = fixture_world.MaterialiseGraph,
+) -> fixture_world.MaterialiseGraph:
     """The member graph the walk reads, through `graph_class`: the three members of the
     measured property."""
     members = {
@@ -1086,7 +1091,7 @@ def test_each_relaxation_answers_with_the_family_its_own_walk_settles(monkeypatc
     assert _suggest_over_walked_shape(None)[0] == []
 
     fixture_world.carry_logical_clock(monkeypatch)
-    with fixture_world._recorded() as recorder:
+    with fixture_world.recorded() as recorder:
         suggestions, _warnings, _reads, _presence = _suggest_over_walked_shape(
             RoleClassWalks(_walk_graph())
         )
@@ -1151,12 +1156,12 @@ class _PresenceLogGraph(FakeGraph):
 
 def _unsettling(monkeypatch, stat_var: str) -> None:
     """Make every default-scope read leave `stat_var` a countries fallback."""
-    read = place_scope.read_default_presence
+    read = default_presence.read_default_presence
 
     def unsettled_read(**kwargs):
         return dataclasses.replace(read(**kwargs), unsettled=frozenset({stat_var}))
 
-    monkeypatch.setattr(place_scope, "read_default_presence", unsettled_read)
+    monkeypatch.setattr(default_presence, "read_default_presence", unsettled_read)
 
 
 @pytest.mark.parametrize("unsettled", [False, True], ids=["settled", "countries-fallback"])
@@ -1226,8 +1231,8 @@ def _recipient_place():
 @pytest.mark.parametrize(
     ("graph_class", "unverified"),
     [
-        pytest.param(fixture_world._MaterialiseGraph, False, id="the_walk_settles"),
-        pytest.param(fixture_world._UnwalkableGraph, True, id="the_walk_settles_nothing"),
+        pytest.param(fixture_world.MaterialiseGraph, False, id="the_walk_settles"),
+        pytest.param(fixture_world.UnwalkableGraph, True, id="the_walk_settles_nothing"),
     ],
 )
 def test_a_suggestion_whose_walk_settles_nothing_warns_membership_unverified(
@@ -1277,7 +1282,7 @@ def test_every_relaxation_is_walked_in_one_round_and_the_first_suggestions_are_k
     fixture_world.carry_logical_clock(monkeypatch)
 
     def suggest(with_data: tuple[str, ...]):
-        with fixture_world._recorded() as recorder:
+        with fixture_world.recorded() as recorder:
             found = _suggest_nearest_real(
                 scope_selection=ScopeState(),
                 operations=(),

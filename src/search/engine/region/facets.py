@@ -12,13 +12,14 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, Literal, Protocol, assert_never, get_args
 
-from code_index.composites import provenance_account
-from code_index.labels import PRICE_BASIS_AXIS, PricesKind
-from code_index.shared import get_index
-from materialise.errors import FacetBindingUnsupportedError
-from materialise.facets import nominal_currency
-from materialise.national_currency import NationalCurrencyHold
-from origin_catalogue import UnitHold, UnitRefHold
+from dfo_data_tools.indexes.code_index.model.composites import provenance_account
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
+from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold, UnitRefHold
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.materialise.facets.national_currency import NationalCurrencyHold
+from dfo_data_tools.materialise.vocabulary.errors import FacetBindingUnsupportedError
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInfraError
 from search.engine.extract import DateRequest
@@ -58,11 +59,11 @@ from search.models import (
 from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.unit.refs import UnitPrices
-    from series_coverage.index import CoverageIndex
 
 
 _SUBJECT_ROLE: Final = "observationAbout"
@@ -80,7 +81,7 @@ def binding_admits_value(
     value: str | None,
 ) -> bool:
     """Whether a posted facet binding admits a facet whose axis value is `value`
-    (`materialise.facet_axis_value`, `None` when the facet declares none).
+    (`dfo_data_tools.materialise.facets.facets.facet_axis_value`, `None` when the facet declares none).
 
     A ref admits an equal value and a set any member. A null ref admits a facet that
     declares no value on the axis. Materialise's `select_facet` matches a bound ref by the
@@ -150,7 +151,7 @@ def _resolved_facets(
 
     Omit an axis absent from every group. If every group has the same ref, report it with
     the first group's label, source and Data Commons metadata. A shared provenance also
-    reports the datasets' account (`code_index.composites.provenance_account`). Different
+    reports the datasets' account (`dfo_data_tools.indexes.code_index.model.composites.provenance_account`). Different
     refs or a group missing the axis give `selection="per_series"`, with neither ref nor
     label. On the unit axis, `refs` then lists distinct units in first-seen order.
 
@@ -561,7 +562,7 @@ def unit_binding_unheld(
     """The refusal of a national-currency unit binding on a role other than
     `observationAbout`: the filter keeps each place's facets in that place's currency, and a
     Datasets mint serves the binding at its subject places alone
-    (`materialise.national_currency.narrow_to_currencies`). None for any other binding."""
+    (`dfo_data_tools.materialise.facets.national_currency.narrow_to_currencies`). None for any other binding."""
     if (
         not isinstance(binding, IdentityFacetValueNationalCurrency)
         or binding.national_currency.role == _SUBJECT_ROLE
@@ -578,7 +579,7 @@ def unit_binding_unheld(
 def national_currency_unservable(plan: ReadPlan | None) -> FacetBindingUnsupportedError | None:
     """The refusal of an answer whose unit binds each place's national currency and whose
     read plan the binding cannot serve, as a mint refuses a group binding it
-    (`materialise.pipeline`): a role-bearing read, one over a default place scope, or one
+    (`dfo_data_tools.materialise.run.pipeline`): a role-bearing read, one over a default place scope, or one
     resolving to several variables. A mint counts the definition's resolved members before
     any facet narrows them, so a plan reads every member it was built over (`members`),
     even if facet filtering left fewer members. None for a plan the binding serves, or no plan."""

@@ -1,7 +1,7 @@
 """The Datasets and Presentation surfaces composed over one set of in-memory doubles, with a
 dataset whose data a test can move.
 
-`compose()` builds `dfo_platform.app.create_app` over both surfaces, as `dfo_apis.app` composes
+`compose()` builds `dfo_data_tools.platform.web.app.create_app` over both surfaces, as `dfo_apis.app` composes
 them: the Presentation surface checks a live share slot for newer data through the Datasets
 surface's dependency cell (`presentation_api.newest_frames.DatasetsNewestFrames`), and the share
 routes and the share pins spend the caller allowances and pin budgets the pin door spends,
@@ -77,13 +77,8 @@ import rfc8785
 from fastapi import APIRouter, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, LiveArtifactStore, Tier
-from assembler.catalogue import BakedReleaseRegistry
-from assembler.fakes import FakeRevisionStore
-from assembler.ports import ReleaseRegistry
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, DatasetDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
@@ -101,32 +96,46 @@ from datasets_api.principals import Principals
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
-from dfo_platform.app import create_app
-from graph_release.context import URI_ENV_VAR, bound_served_release
-from graph_release.service import get_release_service, reset_release_service
-from materialise import EnrichmentLookup
-from materialise.graph import Facet
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
+from dfo_data_tools.assembler.core.ports import ReleaseRegistry
+from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import URI_ENV_VAR, bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    DatasetDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.web.app import create_app
+from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
 from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.newest_frames import DatasetsNewestFrames
 from presentation_store import LiveFrameStore, LiveShareStore
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import CoverageManifest, FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from statvar_members import MemberEnumerator
 from tests.artifact_store.conftest import FakeGCSClient
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
+from tests.data_tools.indexes.series_coverage.support import coverage_table
+from tests.data_tools.release.support import build_session_release
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.graph_release.support import build_session_release
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
 from tests.presentation_store.conftest import FakePresentationStore
-from tests.series_coverage.support import coverage_table
 from tests.spec_registry.conftest import FakeDatasetStore
 
 LIVE_REFRESH_PRINCIPAL = "live-refresh-test-principal"
@@ -1062,7 +1071,7 @@ def offline_services() -> Iterator[None]:
     try:
         build_session_release(os.environ[URI_ENV_VAR])
         with (
-            catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service()),
+            catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service()),
             bound_served_release(get_release_service()),
         ):
             yield

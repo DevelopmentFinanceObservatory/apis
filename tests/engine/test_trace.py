@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import re
 
-from dfo_platform.trace import get_trace_id, new_trace_id, reset_trace_id, set_trace_id
+from dfo_data_tools.platform.telemetry.trace import (
+    get_trace_id,
+    new_trace_id,
+    reset_trace_id,
+    set_trace_id,
+)
 
 _HEX32 = re.compile(r"^[0-9a-f]{32}$")
 

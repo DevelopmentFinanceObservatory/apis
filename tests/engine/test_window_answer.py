@@ -16,7 +16,8 @@ import pytest
 import search.engine.region.related_read as related_read_module
 import search.engine.region.trailing as trailing_module
 import search.scope_window
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import _build_part
@@ -39,7 +40,10 @@ from search.engine.unit.conversion import ConversionPeriod
 from search.models import CoverageBare, HeldKind, Part, TimeWindow
 from search.render.plan import render_sentence
 from search.scope_window import ScopeWindowSettings
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    dev_provenance_nodes,
+    documenting,
+)
 from tests.engine import test_place_scope_default as place_scope_default
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._binders import ReplyBinder, elected_reply
@@ -47,7 +51,6 @@ from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snap
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import dev_provenance_nodes, documenting
 
 _PERSON = "Count_Person"
 _HOUSEHOLD = "Count_Household"
@@ -234,7 +237,7 @@ def test_a_window_answer_showing_an_alternate_with_data_states_no_year_departure
     )
 
 
-_FLOW = role_bearing._SV_DCID
+_FLOW = role_bearing.SV_DCID
 _ALAND = "country/AAA"
 _CREDITOR = "country/CRA"
 _OTHER_CREDITOR = "country/CRB"
@@ -267,10 +270,10 @@ def _role_answer(
             for fid, (p, m) in _FLOW_FACETS.items()
         },
     )
-    return role_bearing._run(
+    return role_bearing.run(
         entities=[] if discovered else ["Aland"],
         sv_dcid=_FLOW,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Aland": _ALAND},
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Aland",
@@ -380,10 +383,10 @@ def _two_place_answer(
         facet_metadata={source: FacetMetadata(provenance_id=source) for source in (_ALPHA, _BETA)},
     )
     discovered = route == "discovered"
-    return role_bearing._run(
+    return role_bearing.run(
         entities=[] if discovered else ["Aland", "Bland"],
         sv_dcid=_FLOW,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Aland": _ALAND, "Bland": _BLAND},
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Aland and Bland",
@@ -492,7 +495,7 @@ def test_a_scope_defaulted_answer_names_the_span_its_places_run():
     def facet(years: range) -> dict:
         return {
             "facetId": "fW",
-            "provenanceId": place_scope_default._OBS_PROVENANCE,
+            "provenanceId": place_scope_default.OBS_PROVENANCE,
             "earliestDate": str(years[0]),
             "latestDate": str(years[-1]),
             "obsCount": len(years),
@@ -500,11 +503,11 @@ def test_a_scope_defaulted_answer_names_the_span_its_places_run():
             "values": [1.0] * len(years),
         }
 
-    result = place_scope_default._run(
-        graph=place_scope_default._make_graph(
+    result = place_scope_default.run(
+        graph=place_scope_default.make_graph(
             obs={
-                f"{place_scope_default._SV}|country/A1": [facet(range(2010, 2020))],
-                f"{place_scope_default._SV}|country/A2": [facet(range(2010, 2016))],
+                f"{place_scope_default.SV}|country/A1": [facet(range(2010, 2020))],
+                f"{place_scope_default.SV}|country/A2": [facet(range(2010, 2016))],
             }
         ),
         date_request=_between(2022, 2024),

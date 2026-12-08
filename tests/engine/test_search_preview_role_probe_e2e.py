@@ -9,20 +9,20 @@ import asyncio
 
 import httpx
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.conftest import FakeGraphReader
 
 _SV_DCID = "TESTFIXTURE/SearchPreviewRoleProbeE2E/Flow"
 _KEN = "country/KEN"

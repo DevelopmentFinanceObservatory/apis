@@ -25,8 +25,6 @@ from starlette.types import Message
 import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import DAC2A_BILATERAL
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
@@ -46,11 +44,16 @@ from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.render import frame_file_location, frame_file_rendering, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
-from materialise.enrichment import EnrichmentLookup
-from materialise.formats import canonical_frame_document, read_canonical_frame_table
-from materialise.frame_build import build_frame
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
+    canonical_frame_document,
+    read_canonical_frame_table,
+)
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import LiveSpecRegistry
-from tests.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
+from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 
 from ._analysis_doubles import (
     AID,
@@ -306,7 +309,7 @@ def test_the_manifest_of_a_stored_tree_leaving_out_a_literal_latest_fills_serves
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A stored anchored tree may leave out a window bound its verb declares, which a
-    `latest` run fills (`dfo_analysis_engine.op_spec.latest_fills`)."""
+    `latest` run fills (`dfo_analysis_engine.spec.op_spec.latest_fills`)."""
     stores = Stores()
     tree = step(
         "growth",

@@ -22,9 +22,10 @@ from typing import cast
 
 import pytest
 
-from dfo_platform.timings import record_elapsed
-from materialise.errors import UpstreamVersionChangedError
-from origin_catalogue import BASE, note_un_blocked_places
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
+from dfo_data_tools.platform.telemetry.timings import record_elapsed
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
 from search.engine.clients.graph import DetectedSV, Detection
@@ -41,18 +42,21 @@ from search.engine.shape import Pool, ShapeDraft
 from search.engine.source_scope import SourceScope
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
 from search.models import Spec, Warning
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine._binders import nominee_ratings
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_RATING
-from tests.engine.test_ids_index_sourcing import _crs_shape
+from tests.engine.test_ids_index_sourcing import crs_shape
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
-_KEN = "country/KEN"
+KEN = "country/KEN"
 _TZA = "country/TZA"
-_OURS = "Percent_Person_Literate"
+OURS = "Percent_Person_Literate"
 _UN = "undata/unicef/SERIES-ED_LR"
 _UNESCO = "undata/unesco/SERIES-LR_AG15T24"
 _UNFPA = "undata/unfpa/PCT_LITERATE"
@@ -60,7 +64,7 @@ _POPULATION = "Count_Person"
 _FEMALE_POPULATION = "Count_Person_Female"
 _GDP = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 _UN_GDP_PER_CAPITA = "undata/wb/SERIES-NY_GDP_PCAP_CD"
-_QUERY = "literacy rate"
+QUERY = "literacy rate"
 _PER_CAPITA_QUERY = "gdp per capita"
 
 
@@ -68,7 +72,7 @@ def _arc(*dcids: str) -> dict:
     return {"nodes": [{"dcid": dcid} for dcid in dcids]}
 
 
-def _sv_node(
+def sv_node(
     dcid: str,
     *,
     population_type: str = "Person",
@@ -91,60 +95,60 @@ def _sv_node(
     return {"label": dcid, "type": "StatisticalVariable", "arcs": arcs}
 
 
-_NODES = {
-    _KEN: {"label": "Kenya", "type": "Country"},
+NODES = {
+    KEN: {"label": "Kenya", "type": "Country"},
     _TZA: {"label": "Tanzania", "type": "Country"},
-    _OURS: _sv_node(_OURS, meas_prop="literacyRate"),
+    OURS: sv_node(OURS, meas_prop="literacyRate"),
     # A UN series has its own population type, as every UN System Data Commons variable does.
-    _UN: _sv_node(_UN, population_type="undata/unicef/SERIES-ED_LR", meas_prop="value"),
-    _UNESCO: _sv_node(_UNESCO, population_type=_UNESCO, meas_prop="value"),
-    _UNFPA: _sv_node(_UNFPA, population_type=_UNFPA, meas_prop="value"),
-    _POPULATION: _sv_node(_POPULATION, meas_prop="count"),
-    _FEMALE_POPULATION: _sv_node(
+    _UN: sv_node(_UN, population_type="undata/unicef/SERIES-ED_LR", meas_prop="value"),
+    _UNESCO: sv_node(_UNESCO, population_type=_UNESCO, meas_prop="value"),
+    _UNFPA: sv_node(_UNFPA, population_type=_UNFPA, meas_prop="value"),
+    _POPULATION: sv_node(_POPULATION, meas_prop="count"),
+    _FEMALE_POPULATION: sv_node(
         _FEMALE_POPULATION, meas_prop="count", constraints={"gender": "Female"}
     ),
-    _GDP: _sv_node(_GDP, population_type="EconomicActivity", meas_prop="amount"),
-    _UN_GDP_PER_CAPITA: _sv_node(
+    _GDP: sv_node(_GDP, population_type="EconomicActivity", meas_prop="amount"),
+    _UN_GDP_PER_CAPITA: sv_node(
         _UN_GDP_PER_CAPITA, population_type="undata/wb/SERIES-NY_GDP_PCAP_CD", meas_prop="value"
     ),
 }
 
-_FACET = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
+FACET = {"earliestDate": "2020", "latestDate": "2022", "obsCount": 3}
 
 
-def _leg(*scored: tuple[str, float]) -> dict:
+def leg(*scored: tuple[str, float]) -> dict:
     return {"svs": [dcid for dcid, _ in scored], "cosine_scores": [score for _, score in scored]}
 
 
 def _graph(
     *,
-    ours: tuple[tuple[str, float], ...] = ((_OURS, 0.9),),
+    ours: tuple[tuple[str, float], ...] = ((OURS, 0.9),),
     un: tuple[tuple[str, float], ...] | None = ((_UN, 0.85),),
     data: tuple[str, ...] = (_UN,),
-    query: str = _QUERY,
+    query: str = QUERY,
     cls: type[FakeGraph] = FakeGraph,
-    nodes: dict[str, dict] = _NODES,
+    nodes: dict[str, dict] = NODES,
     **kwargs,
 ) -> FakeGraph:
     """Our resolve returns `ours` and the UN's `un` (`None` fails it), over `nodes`; the
     variables in `data` have observations at Kenya."""
     return cls(
         nodes=nodes,
-        obs={f"{dcid}|{_KEN}": [_FACET] for dcid in data},
-        detect={query: _leg(*ours)},
-        un_detect={query: None if un is None else _leg(*un)},
-        resolve={"Kenya": _KEN, "Tanzania": _TZA},
+        obs={f"{dcid}|{KEN}": [FACET] for dcid in data},
+        detect={query: leg(*ours)},
+        un_detect={query: None if un is None else leg(*un)},
+        resolve={"Kenya": KEN, "Tanzania": _TZA},
         **kwargs,
     )
 
 
-def _menu_blocks(prompt: str) -> list[str]:
+def menu_blocks(prompt: str) -> list[str]:
     """Each shape's block of the bind menu, in menu order."""
     shapes = prompt.split("CANDIDATE SHAPES", 1)[1]
     return re.split(r"\nShape \d+:\n", shapes)[1:]
 
 
-class _ElectLLM:
+class ElectLLM:
     """Elects the menu shape whose sample members name `dcid`, else the first, or with
     `ask_without` asks when no shape names `dcid`. It binds nothing but `bindings`, on the
     first bind only, and nominates the shapes naming `nominate` (`also_plausible`). Its
@@ -179,7 +183,7 @@ class _ElectLLM:
             return quantity, None
         assert schema.__name__ == "_UniversalBindOutput"
         self.prompts.append(prompt)
-        blocks = _menu_blocks(prompt)
+        blocks = menu_blocks(prompt)
         chosen = next(
             (i for i, block in enumerate(blocks) if self.dcid is not None and self.dcid in block),
             None,
@@ -216,9 +220,9 @@ class _ElectLLM:
 async def _resolving(
     graph: FakeGraph,
     *,
-    query: str = _QUERY,
+    query: str = QUERY,
     entities: tuple[str, ...] = ("Kenya",),
-    llm: _ElectLLM | None = None,
+    llm: ElectLLM | None = None,
     emit: EventSink | None = None,
     source_scope: SourceScope | None = None,
     qualifiers: tuple[CodedQualifier, ...] | None = None,
@@ -235,7 +239,7 @@ async def _resolving(
         graph=graph,
         resolver=make_resolver(graph),
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        llm=llm or _ElectLLM(),
+        llm=llm or ElectLLM(),
         base_timing={},
         emit=emit,
         source_scope=source_scope,
@@ -244,11 +248,11 @@ async def _resolving(
     )
 
 
-def _resolve(graph: FakeGraph, **kwargs) -> RegionResult:
+def resolve(graph: FakeGraph, **kwargs) -> RegionResult:
     return asyncio.run(_resolving(graph, **kwargs))
 
 
-def _elected(result: RegionResult) -> list[str]:
+def elected_stat_vars(result: RegionResult) -> list[str]:
     return [sv.ref.ref for spec in result.specs for sv in spec.resolved.members]
 
 
@@ -256,12 +260,12 @@ def _codes(result: RegionResult) -> list[str]:
     return [w.code for w in result.warnings]
 
 
-def _menu(llm: _ElectLLM) -> str:
+def _menu(llm: ElectLLM) -> str:
     (prompt,) = llm.prompts
     return prompt
 
 
-def _named(llm: _ElectLLM, dcid: str) -> list[bool]:
+def _named(llm: ElectLLM, dcid: str) -> list[bool]:
     """Whether each bind menu `llm` saw, in order, names `dcid`."""
     return [dcid in prompt for prompt in llm.prompts]
 
@@ -275,10 +279,10 @@ def _origins(prompt: str) -> list[tuple[str, str]]:
     """Each menu shape's member and origin, in menu order."""
     return [
         (
-            next(dcid for dcid in _NODES if dcid in block),
+            next(dcid for dcid in NODES if dcid in block),
             re.search(r"origin: ([^\n]*)", block).group(1),
         )
-        for block in _menu_blocks(prompt)
+        for block in menu_blocks(prompt)
     ]
 
 
@@ -291,7 +295,7 @@ class _SlowOurReads(FakeGraph):
         self.held = False
 
     def node_arcs_batch(self, dcids):
-        if not self.held and _OURS in dcids:
+        if not self.held and OURS in dcids:
             self.held = True
             time.sleep(0.5)
         return super().node_arcs_batch(dcids)
@@ -318,12 +322,12 @@ def test_our_pass_answers_and_the_un_pool_reaches_no_menu(
     finishes before our slow derivation does, so the answer does not depend on which read
     came first."""
     search_settings(un_on_first_menu=on_first_menu)
-    llm = _ElectLLM(_UN, nominate=(_UN,))
+    llm = ElectLLM(_UN, nominate=(_UN,))
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph(data=(_OURS, _UN), cls=cls), llm=llm)
+        result = resolve(_graph(data=(OURS, _UN), cls=cls), llm=llm)
 
-    assert (result.status, _elected(result)) == ("definite", [_OURS])
+    assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
     assert _named(llm, _UN) == [False]
     assert "un_system_unavailable" not in _codes(result)
     assert _gap_fill_line(caplog) == (
@@ -338,17 +342,17 @@ def test_a_merged_menu_seats_our_pool_first(caplog, search_settings) -> None:
     scale. The menu holds both, each showing its pool's origin, ours first
     (`seating.seat_menu`)."""
     search_settings(un_on_first_menu=True)
-    llm = _ElectLLM(_OURS)
-    graph = _graph(ours=((_OURS, 0.68),), un=((_UN_GDP_PER_CAPITA, 0.85),), data=(_OURS,))
+    llm = ElectLLM(OURS)
+    graph = _graph(ours=((OURS, 0.68),), un=((_UN_GDP_PER_CAPITA, 0.85),), data=(OURS,))
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(graph, llm=llm)
+        result = resolve(graph, llm=llm)
 
     assert _origins(_menu(llm)) == [
-        (_OURS, "our Data Commons"),
+        (OURS, "our Data Commons"),
         (_UN_GDP_PER_CAPITA, "UN System Data Commons"),
     ]
-    assert (result.status, _elected(result)) == ("definite", [_OURS])
+    assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
     assert _gap_fill_line(caplog).endswith(" un_merged=true doubted=false")
 
 
@@ -369,17 +373,17 @@ def test_a_doubted_answer_reaches_the_un_shape_its_menu_left_unseated(
     was elected on our menu; one that took none reached no binder, so the UN pass runs over
     it and elects it."""
     search_settings(un_on_first_menu=on_first_menu, bind_top_k=8)
-    ours = [f"{_OURS}_{k}" for k in range(ours_count)]
+    ours = [f"{OURS}_{k}" for k in range(ours_count)]
     nodes = {
-        **_NODES,
-        **{dcid: _sv_node(dcid, population_type=dcid, meas_prop="literacyRate") for dcid in ours},
+        **NODES,
+        **{dcid: sv_node(dcid, population_type=dcid, meas_prop="literacyRate") for dcid in ours},
     }
     graph = FakeGraph(
         nodes=nodes,
-        obs={f"{dcid}|{_KEN}": [_FACET] for dcid in (*ours, _UN)},
-        detect={_QUERY: _leg(*((dcid, 0.68) for dcid in ours))},
-        un_detect={_QUERY: _leg((_UN, 0.9))},
-        resolve={"Kenya": _KEN},
+        obs={f"{dcid}|{KEN}": [FACET] for dcid in (*ours, _UN)},
+        detect={QUERY: leg(*((dcid, 0.68) for dcid in ours))},
+        un_detect={QUERY: leg((_UN, 0.9))},
+        resolve={"Kenya": KEN},
     )
     bind = GeminiBinder.bind
 
@@ -389,9 +393,9 @@ def test_a_doubted_answer_reaches_the_un_shape_its_menu_left_unseated(
 
     monkeypatch.setattr(GeminiBinder, "bind", doubted_on_ours)
 
-    result = _resolve(graph, llm=_ElectLLM(_UN))
+    result = resolve(graph, llm=ElectLLM(_UN))
 
-    assert (result.status, _elected(result)) == ("definite", [_UN])
+    assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
 
 
 @pytest.mark.parametrize("nominated", [True, False], ids=["nominated", "not-nominated"])
@@ -400,13 +404,13 @@ def test_one_measure_in_both_pools_stays_two_readings(search_settings, nominated
     collapsed into the other. A pool apart they are two measures to the status rule, so
     the UN's is listed beside the elected ours only when the model nominates it."""
     search_settings(un_on_first_menu=True)
-    llm = _ElectLLM(_OURS, nominate=(_UN,) if nominated else ())
-    graph = _graph(ours=((_OURS, 0.68),), un=((_UN, 0.85),), data=(_OURS, _UN))
+    llm = ElectLLM(OURS, nominate=(_UN,) if nominated else ())
+    graph = _graph(ours=((OURS, 0.68),), un=((_UN, 0.85),), data=(OURS, _UN))
 
-    result = _resolve(graph, llm=llm)
+    result = resolve(graph, llm=llm)
 
-    assert [dcid for dcid, _ in _origins(_menu(llm))] == [_OURS, _UN]
-    assert _elected(result) == ([_OURS, _UN] if nominated else [_OURS])
+    assert [dcid for dcid, _ in _origins(_menu(llm))] == [OURS, _UN]
+    assert elected_stat_vars(result) == ([OURS, _UN] if nominated else [OURS])
     assert result.status == ("candidates" if nominated else "definite")
 
 
@@ -414,21 +418,21 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
     """Our literacy rate has no data at Kenya. The UN pass elects over the UN pool alone,
     with each shape's origin shown, and its answer stands. The stream's frame, shape and
     step events describe our pass, and the answer carries both passes' model usage."""
-    llm = _ElectLLM(_UN)
+    llm = ElectLLM(_UN)
     events: list[Event] = []
 
     async def collect(event: Event) -> None:
         events.append(event)
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph(), llm=llm, emit=collect)
+        result = resolve(_graph(), llm=llm, emit=collect)
 
-    assert (result.status, _elected(result)) == ("definite", [_UN])
+    assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
     (spec,) = result.specs
     assert [origin.id for origin in spec.resolved.shape.data_commons] == ["un_system"]
-    assert _named(llm, _OURS) == [True, False]
+    assert _named(llm, OURS) == [True, False]
     assert _named(llm, _UN) == [False, True]
-    (un_block,) = _menu_blocks(llm.prompts[1])
+    (un_block,) = menu_blocks(llm.prompts[1])
     assert re.search(r"origin: ([^\n]*)", un_block).group(1) == "UN System Data Commons"
     assert [e.step for e in events if isinstance(e, StepEvent)].count("bind") == 1
     assert len([e for e in events if isinstance(e, FrameEvent)]) == 1
@@ -441,13 +445,13 @@ def test_a_part_ours_leaves_without_data_is_answered_by_the_un_pass(caplog) -> N
 
 
 def test_a_un_pass_that_also_ends_no_data_keeps_our_refusal(caplog) -> None:
-    llm = _ElectLLM()
+    llm = ElectLLM()
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph(data=()), llm=llm)
+        result = resolve(_graph(data=()), llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
-    assert [sv.ref for sv in result.elected_stat_vars or []] == [_OURS]
+    assert [sv.ref for sv in result.elected_stat_vars or []] == [OURS]
     assert _named(llm, _UN) == [False, True]
     assert "un_pass=ran:no_data/" in _gap_fill_line(caplog)
 
@@ -459,16 +463,16 @@ def test_a_un_fallback_answers_where_the_bound_member_of_ours_reads_zero() -> No
     female = SlotBindingDraft(
         axis="how", property_dcid="gender", kind="value", value_dcids=["Female"]
     )
-    llm = _ElectLLM(_POPULATION, bindings=(female,))
+    llm = ElectLLM(_POPULATION, bindings=(female,))
     graph = _graph(
         ours=((_POPULATION, 0.9), (_FEMALE_POPULATION, 0.88)),
         data=(_POPULATION, _UN),
         query="female population",
     )
 
-    result = _resolve(graph, query="female population", llm=llm)
+    result = resolve(graph, query="female population", llm=llm)
 
-    assert (result.status, _elected(result)) == ("definite", [_UN])
+    assert (result.status, elected_stat_vars(result)) == ("definite", [_UN])
     assert _named(llm, _UN) == [False, True]
 
 
@@ -476,11 +480,9 @@ def test_a_un_fallback_answers_where_the_bound_member_of_ours_reads_zero() -> No
     ("floors", "scores", "on_first_menu", "menus"),
     [
         pytest.param((0.75, 0.65), (0.7, 0.7), False, [[_UN]], id="ours-under-its-floor"),
-        pytest.param((0.65, 0.75), (0.7, 0.7), False, [[_OURS]], id="un-under-its-floor"),
-        pytest.param((0.65, 0.65), (0.66, 0.6), True, [[_OURS]], id="merged-un-under-its-floor"),
-        pytest.param(
-            (0.65, 0.65), (0.66, 0.7), True, [[_OURS, _UN]], id="merged-un-over-its-floor"
-        ),
+        pytest.param((0.65, 0.75), (0.7, 0.7), False, [[OURS]], id="un-under-its-floor"),
+        pytest.param((0.65, 0.65), (0.66, 0.6), True, [[OURS]], id="merged-un-under-its-floor"),
+        pytest.param((0.65, 0.65), (0.66, 0.7), True, [[OURS, _UN]], id="merged-un-over-its-floor"),
     ],
 )
 def test_each_pool_meets_its_own_score_floor(
@@ -503,11 +505,11 @@ def test_each_pool_meets_its_own_score_floor(
         un_unknown_score_threshold=un_floor,
         un_on_first_menu=on_first_menu,
     )
-    llm = _ElectLLM(_UN)
+    llm = ElectLLM(_UN)
 
-    _resolve(_graph(ours=((_OURS, ours_score),), un=((_UN, un_score),), data=()), llm=llm)
+    resolve(_graph(ours=((OURS, ours_score),), un=((_UN, un_score),), data=()), llm=llm)
 
-    assert [[dcid for dcid in (_OURS, _UN) if dcid in prompt] for prompt in llm.prompts] == menus
+    assert [[dcid for dcid in (OURS, _UN) if dcid in prompt] for prompt in llm.prompts] == menus
 
 
 def test_a_per_capita_query_lists_each_pools_shape_without_a_denominator_as_not_electable() -> None:
@@ -515,7 +517,7 @@ def test_a_per_capita_query_lists_each_pools_shape_without_a_denominator_as_not_
     per-person form, so each pass's menu is empty and its pool's shape is not electable. A
     model that names neither as nearest leaves the part refusing on the form, flagging
     nothing."""
-    llm = _ElectLLM()
+    llm = ElectLLM()
     graph = _graph(
         ours=((_GDP, 0.9),),
         un=((_UN_GDP_PER_CAPITA, 0.85),),
@@ -523,7 +525,7 @@ def test_a_per_capita_query_lists_each_pools_shape_without_a_denominator_as_not_
         query=_PER_CAPITA_QUERY,
     )
 
-    result = _resolve(graph, query=_PER_CAPITA_QUERY, llm=llm)
+    result = resolve(graph, query=_PER_CAPITA_QUERY, llm=llm)
 
     assert result.status == "no_data"
     assert result.no_data_reason == "denominator_not_available"
@@ -546,10 +548,10 @@ def test_an_entity_terminal_runs_no_un_pass(caplog, search_settings, entities, r
     """A part that ends on the request's entities is not filled from the UN's candidates,
     which hold data at Kenya. Two named places are over a bound of one."""
     search_settings(max_child_places=1)
-    llm = _ElectLLM()
+    llm = ElectLLM()
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph(), entities=entities, llm=llm)
+        result = resolve(_graph(), entities=entities, llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", reason)
     assert not any(_named(llm, _UN))
@@ -560,9 +562,9 @@ def test_a_part_excluding_a_source_keeps_the_tables_the_index_does_not_declare()
     """A part that excludes a source keeps the CRS shape, a declared table its scope still
     allows, and the UN and base series the index does not declare: the scoped read serves
     none of an excluded source's data for them."""
-    crs = _crs_shape()
+    crs = crs_shape()
     un = _shape(_UN, population_type="undata/unicef/SERIES-ED_LR", pool="un_system")
-    base = _shape(_OURS, population_type="Person", pool="ours")
+    base = _shape(OURS, population_type="Person", pool="ours")
     excluding = SourceScope(
         allowed=frozenset({"provenance/OECDCreditorReportingSystem", "dc/base/WDI", "undata/p/X"}),
         named=False,
@@ -580,7 +582,7 @@ def test_a_scope_allowing_no_un_provenance_never_starts_the_un_leg(
     search_settings(un_on_first_menu=on_first_menu)
     leg = _Leg()
     graph = _graph(cls=_PendingUnGraph, leg=leg)
-    llm = _ElectLLM()
+    llm = ElectLLM()
     named = SourceScope(allowed=frozenset({"dc/base/WDI"}), named=True)
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
@@ -613,8 +615,8 @@ def test_a_part_naming_a_base_source_reads_population_as_the_person_count(
     is the measure of a count of persons, so a part naming a base source answers the count
     and records no term it could not apply."""
     nodes = {
-        **_NODES,
-        _URBAN_POPULATION: _sv_node(
+        **NODES,
+        _URBAN_POPULATION: sv_node(
             _URBAN_POPULATION,
             meas_prop="count",
             constraints={"placeOfResidenceClassification": "Urban"},
@@ -629,11 +631,11 @@ def test_a_part_naming_a_base_source_reads_population_as_the_person_count(
     )
     named = SourceScope(allowed=frozenset({"dc/base/WDI"}), named=True)
 
-    result = _resolve(
-        graph, query=query, llm=_ElectLLM(_POPULATION, bindings=bindings), source_scope=named
+    result = resolve(
+        graph, query=query, llm=ElectLLM(_POPULATION, bindings=bindings), source_scope=named
     )
 
-    assert (result.status, _elected(result)) == ("definite", [elected])
+    assert (result.status, elected_stat_vars(result)) == ("definite", [elected])
     assert not result.unbound_qualifiers
 
 
@@ -682,8 +684,8 @@ def test_our_answer_does_not_wait_for_a_running_un_resolve(
     waiting out the UN leg's budget, warns nothing, and leaves no task behind."""
     search_settings(un_first_pass_wait_s=3.0, un_on_first_menu=on_first_menu)
     leg = _Leg()
-    llm = _ElectLLM()
-    graph = _graph(cls=_PendingUnGraph, leg=leg, data=(_OURS,))
+    llm = ElectLLM()
+    graph = _graph(cls=_PendingUnGraph, leg=leg, data=(OURS,))
 
     async def answer() -> tuple[RegionResult, set[asyncio.Task]]:
         async with asyncio.timeout(5):
@@ -696,7 +698,7 @@ def test_our_answer_does_not_wait_for_a_running_un_resolve(
 
     assert time.monotonic() - started < 2.0
     assert result.status == "definite"
-    assert [dcid for dcid, _ in _origins(_menu(llm))] == [_OURS]
+    assert [dcid for dcid, _ in _origins(_menu(llm))] == [OURS]
     assert "un_system_unavailable" not in _codes(result)
     assert not leg.done() and not leg.cancelled()
     assert leftover == set()
@@ -713,11 +715,11 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     wait = 0.3
     search_settings(un_first_pass_wait_s=wait, un_on_first_menu=True)
     leg = _Leg()
-    llm = _ElectLLM()
+    llm = ElectLLM()
     graph = (
-        _graph(cls=_PendingUnGraph, leg=leg, ours=((_OURS, 0.68),), data=(_OURS,))
+        _graph(cls=_PendingUnGraph, leg=leg, ours=((OURS, 0.68),), data=(OURS,))
         if leg_state == "late"
-        else _graph(un=None, ours=((_OURS, 0.68),), data=(_OURS,))
+        else _graph(un=None, ours=((OURS, 0.68),), data=(OURS,))
     )
     started = time.monotonic()
 
@@ -728,8 +730,8 @@ def test_a_weak_shape_waits_for_the_un_leg_and_an_answer_warns_on_a_miss(
     assert took < 2.0
     if leg_state == "late":
         assert took >= wait
-    assert (result.status, _elected(result)) == ("definite", [_OURS])
-    assert [dcid for dcid, _ in _origins(_menu(llm))] == [_OURS]
+    assert (result.status, elected_stat_vars(result)) == ("definite", [OURS])
+    assert [dcid for dcid, _ in _origins(_menu(llm))] == [OURS]
     assert "un_system_unavailable" in _codes(result)
     assert "un_pass=skipped:un_unavailable " in _gap_fill_line(caplog)
     assert _gap_fill_line(caplog).endswith(" un_merged=false doubted=false")
@@ -740,9 +742,9 @@ def test_a_un_resolve_in_within_the_wait_fills_a_part_without_data(search_settin
     leg = _Leg()
     leg.settle_after(0.1, _un_leg(_UN))
 
-    result = _resolve(_graph(cls=_PendingUnGraph, leg=leg), llm=_ElectLLM(_UN))
+    result = resolve(_graph(cls=_PendingUnGraph, leg=leg), llm=ElectLLM(_UN))
 
-    assert _elected(result) == [_UN]
+    assert elected_stat_vars(result) == [_UN]
     assert "un_system_unavailable" not in _codes(result)
 
 
@@ -754,8 +756,8 @@ def test_a_slow_un_resolve_warns_only_a_part_without_data(
     and warns; the resolve runs on unawaited."""
     search_settings(un_first_pass_wait_s=0.2)
     leg = _Leg()
-    data = (_OURS, _UN) if ours_have_data else (_UN,)
-    llm = _ElectLLM(_UN)
+    data = (OURS, _UN) if ours_have_data else (_UN,)
+    llm = ElectLLM(_UN)
     started = time.monotonic()
 
     result = asyncio.run(
@@ -771,9 +773,9 @@ def test_a_slow_un_resolve_warns_only_a_part_without_data(
 
 @pytest.mark.parametrize("ours_have_data", [True, False], ids=["answered", "no_data"])
 def test_a_failed_un_resolve_warns_only_a_part_without_data(ours_have_data: bool) -> None:
-    data = (_OURS, _UN) if ours_have_data else (_UN,)
+    data = (OURS, _UN) if ours_have_data else (_UN,)
 
-    result = _resolve(_graph(un=None, data=data))
+    result = resolve(_graph(un=None, data=data))
 
     assert result.status == ("definite" if ours_have_data else "no_data")
     assert ("un_system_unavailable" in _codes(result)) is not ours_have_data
@@ -809,7 +811,7 @@ def test_a_failed_or_stalled_un_shape_read_keeps_our_refusal_with_a_warning(
     bounds the resolve and the derivation together, so a stalled read leaves our refusal
     standing inside it."""
     search_settings(un_first_pass_wait_s=0.2)
-    llm = _ElectLLM(_UN)
+    llm = ElectLLM(_UN)
     graph = _graph(cls=cls)
 
     async def answer() -> tuple[RegionResult, float]:
@@ -841,7 +843,7 @@ class _UnservedUnProbe(FakeGraph):
     def observation_facets_batch(self, dcids, *args, **kwargs):
         if not self.probed and any(dcid.startswith("undata/") for dcid in dcids):
             self.probed = True
-            note_un_blocked_places([_KEN])
+            note_un_blocked_places([KEN])
             raise GraphInfraError("UN deployment unavailable")
         return super().observation_facets_batch(dcids, *args, **kwargs)
 
@@ -854,12 +856,12 @@ def test_the_un_legs_unserved_reads_mark_only_an_answer_the_un_pass_ran_for(
     read the UN pool, so it carries neither `un_system_unavailable` nor `degraded`; once our
     pass ends without data the UN pass runs over the leg's shapes and carries both."""
     search_settings(un_first_pass_wait_s=2.0)
-    data = (_OURS, _UN) if ours_have_data else (_UN,)
+    data = (OURS, _UN) if ours_have_data else (_UN,)
 
-    result = _resolve(_graph(cls=_UnservedUnProbe, data=data), llm=_ElectLLM(_UN))
+    result = resolve(_graph(cls=_UnservedUnProbe, data=data), llm=ElectLLM(_UN))
 
     assert result.status == "definite"
-    assert _elected(result) == [_OURS if ours_have_data else _UN]
+    assert elected_stat_vars(result) == [OURS if ours_have_data else _UN]
     assert ("un_system_unavailable" in _codes(result)) is not ours_have_data
     assert result.degraded is not ours_have_data
 
@@ -884,9 +886,9 @@ def test_the_un_legs_derivation_stays_out_of_our_shape_timing(monkeypatch, searc
 
     monkeypatch.setattr(phase_intake, "derive_shapes", derive)
 
-    result = _resolve(_graph(data=(_OURS, _UN)), llm=_ElectLLM(_UN))
+    result = resolve(_graph(data=(OURS, _UN)), llm=ElectLLM(_UN))
 
-    assert _elected(result) == [_OURS]
+    assert elected_stat_vars(result) == [OURS]
     assert set(_SHAPE_STAGES) <= set(result.timing_by_step)
     assert result.timing_by_step["shape_arcs"] < 3_600_000
 
@@ -919,10 +921,10 @@ def test_a_failed_un_pass_keeps_our_refusal(monkeypatch, caplog, error, warned) 
     _failing_un_pass(monkeypatch, error)
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph())
+        result = resolve(_graph())
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
-    assert [sv.ref for sv in result.elected_stat_vars or []] == [_OURS]
+    assert [sv.ref for sv in result.elected_stat_vars or []] == [OURS]
     assert ("un_system_unavailable" in _codes(result)) is warned
     assert f"un_pass=error:{type(error).__name__} " in _gap_fill_line(caplog)
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
@@ -939,15 +941,15 @@ def test_a_un_pass_refusing_the_request_propagates(monkeypatch, error) -> None:
     _failing_un_pass(monkeypatch, error)
 
     with pytest.raises(type(error)):
-        _resolve(_graph())
+        resolve(_graph())
 
 
 def test_a_deadline_spent_before_the_un_pass_keeps_our_refusal_with_a_warning(caplog) -> None:
-    llm = _ElectLLM()
+    llm = ElectLLM()
     deadline = time.monotonic() + pipeline._UN_PASS_RESERVE_S - 0.5
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_graph(), llm=llm, deadline=deadline)
+        result = resolve(_graph(), llm=llm, deadline=deadline)
 
     assert (result.status, result.no_data_reason) == ("no_data", "no_observations")
     assert "un_system_unavailable" in _codes(result)
@@ -969,7 +971,7 @@ def _gap_result(
         else ()
     )
     return RegionResult(
-        variable_text=_QUERY,
+        variable_text=QUERY,
         status=status,
         specs=(),
         no_data_reason=reason if status == "no_data" else None,
@@ -1277,11 +1279,11 @@ def test_a_un_refusal_before_election_leaves_ours_matching_none(caplog) -> None:
     """Our pass recalls nothing for "literacy rate", and the UN pass's one series counts
     people, so it refuses ``denominator_not_available`` with no shape elected. That says no
     more about the data than ours matching nothing, so ours stands."""
-    nodes = {**_NODES, _UN: _sv_node(_UN, population_type=_UN, meas_prop="count")}
+    nodes = {**NODES, _UN: sv_node(_UN, population_type=_UN, meas_prop="count")}
     graph = _graph(ours=(), un=((_UN, 0.7),), data=(_UN,), nodes=nodes)
 
     with caplog.at_level(logging.INFO, logger=pipeline.__name__):
-        result = _resolve(graph, llm=_ElectLLM(ask_without=True))
+        result = resolve(graph, llm=ElectLLM(ask_without=True))
 
     assert "un_pass=ran:no_data/denominator_not_available " in _gap_fill_line(caplog)
     assert (result.status, result.no_data_reason) == ("no_data", "variable_not_resolved")
@@ -1378,22 +1380,22 @@ def _health_graph() -> FakeGraph:
     GDP holds no slot; WHO's current health expenditure share states no denominator. All
     three have data at Kenya."""
     nodes = {
-        _KEN: {"label": "Kenya", "type": "Country"},
-        _GDP: _sv_node(_GDP, population_type="EconomicActivity", meas_prop="amount"),
-        _EDUCATION_SHARE: _sv_node(
+        KEN: {"label": "Kenya", "type": "Country"},
+        _GDP: sv_node(_GDP, population_type="EconomicActivity", meas_prop="amount"),
+        _EDUCATION_SHARE: sv_node(
             _EDUCATION_SHARE,
             population_type="EconomicActivity",
             meas_prop="amount",
             constraints={"expenditureType": "EducationExpenditure"},
             denominator=_GDP,
         ),
-        _MILITARY_SHARE: _sv_node(
+        _MILITARY_SHARE: sv_node(
             _MILITARY_SHARE,
             population_type="MilitaryExpenditure",
             meas_prop="amount",
             denominator=_GDP,
         ),
-        _WHO_HEALTH_SHARE: _sv_node(
+        _WHO_HEALTH_SHARE: sv_node(
             _WHO_HEALTH_SHARE,
             population_type="undata/who/GHED_SH",
             meas_prop="value",
@@ -1403,12 +1405,12 @@ def _health_graph() -> FakeGraph:
     return FakeGraph(
         nodes=nodes,
         obs={
-            f"{dcid}|{_KEN}": [_FACET]
+            f"{dcid}|{KEN}": [FACET]
             for dcid in (_EDUCATION_SHARE, _MILITARY_SHARE, _WHO_HEALTH_SHARE)
         },
-        detect={_HEALTH_QUERY: _leg((_EDUCATION_SHARE, 0.82), (_MILITARY_SHARE, 0.74))},
-        un_detect={_HEALTH_QUERY: _leg((_WHO_HEALTH_SHARE, 0.81))},
-        resolve={"Kenya": _KEN},
+        detect={_HEALTH_QUERY: leg((_EDUCATION_SHARE, 0.82), (_MILITARY_SHARE, 0.74))},
+        un_detect={_HEALTH_QUERY: leg((_WHO_HEALTH_SHARE, 0.81))},
+        resolve={"Kenya": KEN},
     )
 
 
@@ -1418,7 +1420,7 @@ def test_current_health_expenditure_share_of_gdp_elects_who_on_the_un_pass(caplo
     no_data. The model elects WHO's series on the UN pass with GDP as the denominator;
     WHO's series states no denominator, so the answer warns that GDP, in the question's own
     words, is unverified."""
-    llm = _ElectLLM(_WHO_HEALTH_SHARE, ask_without=True, denominator=_GDP, base_words="GDP")
+    llm = ElectLLM(_WHO_HEALTH_SHARE, ask_without=True, denominator=_GDP, base_words="GDP")
     sidecar = CodedQualifier(
         phrase="health expenditure",
         spans=(),
@@ -1426,20 +1428,20 @@ def test_current_health_expenditure_share_of_gdp_elects_who_on_the_un_pass(caplo
     )
 
     with caplog.at_level(logging.INFO, logger="search.engine.region.pipeline"):
-        result = _resolve(_health_graph(), query=_HEALTH_QUERY, llm=llm, qualifiers=(sidecar,))
+        result = resolve(_health_graph(), query=_HEALTH_QUERY, llm=llm, qualifiers=(sidecar,))
 
     ours, un = llm.prompts
     assert _EDUCATION_SHARE not in ours.split("NOT ELECTABLE")[0]
     assert _WHO_HEALTH_SHARE in un
     assert result.status == "definite"
-    assert _elected(result) == [_WHO_HEALTH_SHARE]
+    assert elected_stat_vars(result) == [_WHO_HEALTH_SHARE]
     (warning,) = [w for w in result.warnings if w.code == "denominator_unverified"]
     assert 'whether it divides by "GDP"' in warning.message
     # The UN pass's answer stands, and the line still records that our bind asked.
     assert _gap_fill_line(caplog).endswith(" bind_asked=true un_merged=false doubted=false")
 
 
-class _RejectWordsLLM(_ElectLLM):
+class _RejectWordsLLM(ElectLLM):
     """`_ElectLLM` whose stated-words read rates every word not stated, counting its
     calls."""
 
@@ -1477,12 +1479,12 @@ def test_a_member_the_answer_excludes_reads_no_word_of_the_variable(
     total, refugees = "Count_Person", "Count_Person_UNHCR"
     query = "refugee population"
     nodes = {
-        _KEN: {"label": "Kenya", "type": "Country"},
+        KEN: {"label": "Kenya", "type": "Country"},
         "refugeeStatus": {"label": "Mandate status"},
         "UNHCRMandate": {"label": "Under UNHCR mandate"},
-        total: _with_name(_sv_node(total, meas_prop="count"), "Total population"),
+        total: _with_name(sv_node(total, meas_prop="count"), "Total population"),
         refugees: _with_name(
-            _sv_node(refugees, meas_prop="count", constraints={"refugeeStatus": "UNHCRMandate"}),
+            sv_node(refugees, meas_prop="count", constraints={"refugeeStatus": "UNHCRMandate"}),
             "Refugee population",
         ),
     }
@@ -1501,7 +1503,7 @@ def test_a_member_the_answer_excludes_reads_no_word_of_the_variable(
     recalled = ((refugees, 0.95),) if held else ((refugees, 0.95), (total, 0.9))
     graph = _graph(ours=recalled, un=(), data=(total,), query=query, nodes=nodes)
 
-    result = _resolve(graph, query=query, llm=llm)
+    result = resolve(graph, query=query, llm=llm)
 
     assert (result.status, result.no_data_reason) == ("no_data", "qualifier_not_bound")
     assert llm.word_calls == 1
@@ -1513,18 +1515,18 @@ def test_a_count_of_households_reads_no_noun_for_people(search_settings, query):
     households the binder rates it, and the part refuses on the rating."""
     search_settings(qualifier_coverage="refuse")
     dcid = "Count_Household_Urban"
-    node = _sv_node(
+    node = sv_node(
         dcid, population_type="Household", meas_prop="count", constraints={"location": "Urban"}
     )
     nodes = {
-        _KEN: {"label": "Kenya", "type": "Country"},
+        KEN: {"label": "Kenya", "type": "Country"},
         dcid: _with_name(node, "Urban households"),
         "location": {"label": "Location"},
         "Urban": {"label": "Urban"},
     }
     llm = _RejectWordsLLM()
 
-    result = _resolve(
+    result = resolve(
         _graph(ours=((dcid, 0.9),), un=(), data=(dcid,), query=query, nodes=nodes),
         query=query,
         llm=llm,

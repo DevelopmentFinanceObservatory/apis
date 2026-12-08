@@ -13,8 +13,6 @@ from unittest import mock
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
 from datasets_api.adapter import (
     MemberReadBounds,
     ResolvedMembers,
@@ -28,13 +26,15 @@ from datasets_api.codes_materialise import (
 from datasets_api.kinds.spec_id import _resolve_members
 from datasets_api.mint_models import Scope
 from datasets_api.shape import StatVarShape
-from graph_release.dfo import ReleaseGraphReader
-from materialise.errors import FacetNotAvailableError
-from materialise.facets import ElectedDataset
-from materialise.graph import Facet
-from materialise.group_facets import select_group_facets
-from statvar_members import MemberEnumerator
-from tests.code_index.aid_identity import (
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.facets.group_facets import select_group_facets
+from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
+from dfo_data_tools.release.parts.dfo import ReleaseGraphReader
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_MEMBERS_WITHOUT_MODALITY,
@@ -46,7 +46,7 @@ from tests.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds
@@ -58,7 +58,7 @@ _SPEC_ID = "spec_test"
 
 _RELEASE_READS = ("node_subjects", "node_arcs_many", "node_arcs_batch")
 """The `ReleaseGraphReader` reads a member walk of a family the bound release holds makes in
-place of the caller's graph (`statvar_members.cache._served_walk`)."""
+place of the caller's graph (`dfo_data_tools.indexes.statvar_members.cache._served_walk`)."""
 
 
 @contextmanager

@@ -32,7 +32,6 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
 from artifact_store import Tier
-from code_index.shared import get_index
 from dataset_store import snapshot as snapshot_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
@@ -71,12 +70,13 @@ from datasets_api.schema import OperationResource
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
-from dc_graph import GraphCapExceededError
-from graph_release.context import bound_release, current_release
-from graph_release.service import Release
-from materialise import formats
-from materialise.trace import UNKNOWN_FAMILY
-from series_coverage.index import Estimate
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.materialise.output import formats
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from dfo_data_tools.release.serving.service import Release
 from tests.engine._fake_coverage import build_coverage_index
 
 from . import test_analysis_summed_roots as summed_roots
@@ -796,7 +796,7 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
     """The refill reads the file's row groups with the columns the facts keep, and checks its
     deadline before each: once it passes after the first group, no later group is decoded and
     the read ends unread."""
-    monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
+    monkeypatch.setattr(formats, "PARQUET_ROW_GROUP_ROWS", 1)
     _store, deps, _operations, refill = _deferred_mint(monkeypatch)
     identity = refill.request_identity
     target = refill_target(identity)

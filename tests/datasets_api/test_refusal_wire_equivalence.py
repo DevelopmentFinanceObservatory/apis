@@ -89,7 +89,8 @@ from datasets_api.principals import PublishNotPermitted, RefreshNotPermitted
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeDiverges, RecipeFrameNotStored, ReplayKeyHeld
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,
@@ -101,9 +102,29 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_platform.problem import Alternative, ProblemIssue, Refusal
-from dfo_platform.refusal import classify_default
-from materialise.errors import (
+from dfo_data_tools.indexes.statvar_members.member_groups import MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.output.formats import (
+    ExcelIllegalCharacterError,
+    ExcelLimitError,
+    ParquetSizeBoundError,
+)
+from dfo_data_tools.materialise.output.reshape import (
+    ColumnNotDroppableError,
+    ColumnUnknownError,
+    PivotNotHomogeneousError,
+    PivotNotUniqueError,
+    PivotOverCellCapError,
+    PivotOverColumnCapError,
+    RollupNotSummableError,
+)
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.rates.recipes import (
+    NonCurrencyUnitError,
+    RateCoverageGapError,
+    RecipeNotDeclaredError,
+)
+from dfo_data_tools.materialise.vocabulary.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,
     DefaultFacetUndefinedError,
@@ -114,19 +135,8 @@ from materialise.errors import (
     UpstreamResponseError,
     UpstreamVersionChangedError,
 )
-from materialise.formats import ExcelIllegalCharacterError, ExcelLimitError, ParquetSizeBoundError
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from materialise.rate_tables import RateTableInvalidError
-from materialise.recipes import NonCurrencyUnitError, RateCoverageGapError, RecipeNotDeclaredError
-from materialise.reshape import (
-    ColumnNotDroppableError,
-    ColumnUnknownError,
-    PivotNotHomogeneousError,
-    PivotNotUniqueError,
-    PivotOverCellCapError,
-    PivotOverColumnCapError,
-    RollupNotSummableError,
-)
+from dfo_data_tools.platform.web.refusal import classify_default
+from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
 from spec_registry import (
     IdentityCollision,
     IdentityQuarantined,
@@ -134,7 +144,6 @@ from spec_registry import (
     SpecIdMismatch,
     SpecRegistryUnavailable,
 )
-from statvar_members import FiveTuple, MemberReadDeadline
 
 from .conftest import FakeDatasetStore
 

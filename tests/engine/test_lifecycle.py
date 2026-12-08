@@ -13,12 +13,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from google.genai import errors as genai_errors
 
+import dfo_data_tools.indexes.skills_index.shared as skills_shared_module
 import search.engine.clients.graph_client as graph_module
 import search.engine.clients.llm as llm_module
-import skills_index.shared as skills_shared_module
-from entity_resolution import release_shared
-from graph_generation import FakeGeneration
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.indexes.entity_resolution.shared import release_shared
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from search.engine.app import create_app, search_surface
 from search.engine.assemble import build_unsupported_part
 from search.engine.clients.graph_client import LiveGraphClient
@@ -32,7 +32,7 @@ from search.models import RawTextInput, Resolution, ResolveRequest
 from tests.conftest import OfflineContractViolation
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX
-from tests.engine._options_fixtures import _options_request
+from tests.engine._options_fixtures import options_request
 from tests.engine.test_llm_transport import install_scripted_models
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
@@ -50,14 +50,14 @@ class TestLiveGraphClientToken:
     def test_no_token_sends_no_header(self):
         client = LiveGraphClient(base="http://localhost:9999", token="")
         try:
-            assert "x-graph-token" not in client._client._ours._client.headers
+            assert "x-graph-token" not in client._client._ours._transport._client.headers
         finally:
             client.close()
 
     def test_token_sent_as_header(self):
         client = LiveGraphClient(base="http://localhost:9999", token="sekrit")
         try:
-            assert client._client._ours._client.headers["x-graph-token"] == "sekrit"
+            assert client._client._ours._transport._client.headers["x-graph-token"] == "sekrit"
         finally:
             client.close()
 
@@ -65,7 +65,7 @@ class TestLiveGraphClientToken:
 class TestLiveGraphClientClose:
     def test_close_closes_httpx_client(self):
         client = LiveGraphClient(base="http://localhost:9999")
-        httpx_client = client._client._ours._client
+        httpx_client = client._client._ours._transport._client
         assert not httpx_client.is_closed
         client.close()
         assert httpx_client.is_closed
@@ -480,11 +480,13 @@ class TestSkillsIndexLifespanOwnership:
 
     @pytest.fixture(autouse=True)
     def _isolated_singleton(self):
-        skills_shared_module._singleton.force_reset()
+        skills_shared_module.singleton.force_reset()
 
     def test_self_acquired_skills_index_releases_its_refresh_task_on_shutdown(self):
         import search.engine.app as app_module
-        from skills_index.shared import acquire_shared_index as real_acquire_shared_index
+        from dfo_data_tools.indexes.skills_index.shared import (
+            acquire_shared_index as real_acquire_shared_index,
+        )
 
         captured: dict = {}
 
@@ -513,7 +515,9 @@ class TestSkillsIndexLifespanOwnership:
         would still leave a pending task undetected.
         """
         import search.engine.app as app_module
-        from skills_index.shared import acquire_shared_index as real_acquire_shared_index
+        from dfo_data_tools.indexes.skills_index.shared import (
+            acquire_shared_index as real_acquire_shared_index,
+        )
 
         captured: dict = {}
 
@@ -537,8 +541,8 @@ class TestSkillsIndexLifespanOwnership:
 
         assert "shared" in captured
         assert captured["shared"]._task.done()
-        assert skills_shared_module._singleton._instance is None
-        assert skills_shared_module._singleton._refcount == 0
+        assert skills_shared_module.singleton._instance is None
+        assert skills_shared_module.singleton._refcount == 0
 
     def test_injected_skills_index_is_never_acquired_or_released(self):
         import search.engine.app as app_module
@@ -854,7 +858,7 @@ class TestGenerationRefreshBeforeCacheLookup:
             # resolve_options_target rather than refusing earlier at that guard.
             materialise_graph=FakeGraph(),
         )
-        body = _options_request(entities={"observationAbout": ["country/KEN"]}).model_dump(
+        body = options_request(entities={"observationAbout": ["country/KEN"]}).model_dump(
             by_alias=True, mode="json"
         )
         with TestClient(app, raise_server_exceptions=False) as client:

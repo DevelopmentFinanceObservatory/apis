@@ -11,7 +11,7 @@ lists a party. An axis the index does not list any party on has no kinds to judg
 its entities unread and unjudged: the rule refuses only what the catalogue's parties rule out.
 
 A posted entity takes the kind resolve and the Graph API's node route serve
-(`entity_resolution.kinds.classify`), over its graph types. Search's role routes and the
+(`dfo_data_tools.indexes.entity_resolution.kinds.classify`), over its graph types. Search's role routes and the
 Datasets mint both run `check_role_kinds` on the entities a role-bearing request binds, before
 anything is built, and both refuse a `RoleKindRefused` as `invalid_role_ref`. An entity unlisted
 by both the graph and membership policy is refused too. A first answer binds a place's node
@@ -19,7 +19,7 @@ on a flow role only where `role_takes` says the role takes it, the same rule, so
 a node its resubmit refuses (`place_roles.set_choices`).
 
 The membership policy is built from resolvekit's stores, so the `datasets` extra installs
-dfo-data-tools's `resolve` extra (`tests/datasets_api/test_independence.py`). `entity_resolution`
+dfo-data-tools's `resolve` extra (`tests/datasets_api/test_independence.py`). `dfo_data_tools.indexes.entity_resolution`
 is imported where it is used, so importing `datasets_api` loads no resolvekit.
 """
 
@@ -28,13 +28,18 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Protocol
 
-from code_index.shared import per_index
-from code_index.types import ANY_DATASET
-from dfo_platform.roles import FlowFamily, RoleAxis, role_key_axis, role_wording
+from dfo_data_tools.indexes.code_index.model.shared import per_index
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET
+from dfo_data_tools.platform.vocabulary.roles import (
+    FlowFamily,
+    RoleAxis,
+    role_key_axis,
+    role_wording,
+)
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
-    from entity_resolution.types import Kind
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.indexes.entity_resolution.types import Kind
 
 TYPE_OF = "typeOf"
 
@@ -91,7 +96,7 @@ class RoleKindRefused(Exception):
     """An entity posted under the flow role `role` whose kind the role does not take
     (`role_kinds`). `kind` is `None` for an entity unlisted by both the graph and membership policy. `allowed` are the kinds the role takes, in the order the message lists them. The
     message identifies the role by the wording of the indicator's flow `family`
-    (`dfo_platform.roles.role_wording`): a creditor in a debt family, a provider in aid."""
+    (`dfo_data_tools.platform.vocabulary.roles.role_wording`): a creditor in a debt family, a provider in aid."""
 
     def __init__(
         self,
@@ -126,9 +131,9 @@ def _either(phrases: Sequence[str]) -> str:
 
 @per_index
 def role_kinds(code_index: CodeIndex) -> Mapping[RoleAxis, frozenset[Kind]]:
-    """The kinds each flow axis takes, by the module's rule over `code_index`'s parties."""
-    from entity_resolution.shared import shared_membership_policy
-    from entity_resolution.types import entity_kind
+    """The kinds each flow axis takes, by the module's rule over `dfo_data_tools.indexes.code_index`'s parties."""
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+    from dfo_data_tools.indexes.entity_resolution.types import entity_kind
 
     policy = shared_membership_policy()
     party_kinds = frozenset(
@@ -167,7 +172,7 @@ def check_role_kinds(
     derived from it, and a group or region recognised by the membership policy takes the policy's kind
     whatever its types (`classify`), so neither is read. One call of `read_types` types the
     rest, and none runs when nothing is left."""
-    from entity_resolution.shared import shared_membership_policy
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     policy = shared_membership_policy()
     allowed_by_axis = role_kinds(code_index)
@@ -213,8 +218,8 @@ def role_takes(dcid: str, kind: Kind | None, axis: RoleAxis, *, code_index: Code
 def entity_kind_of(dcid: str, types: Sequence[str], *, code_index: CodeIndex) -> Kind:
     """The kind of the entity `dcid` over all its graph types `types` (`classify`), under the
     shared membership policy, as the resolver classes a confirmed node (`Entity.kind`)."""
-    from entity_resolution.kinds import classify
-    from entity_resolution.shared import shared_membership_policy
+    from dfo_data_tools.indexes.entity_resolution.kinds import classify
+    from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 
     return classify(
         dcid=dcid, types=types, code_index=code_index, membership=shared_membership_policy()

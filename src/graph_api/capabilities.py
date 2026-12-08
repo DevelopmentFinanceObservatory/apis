@@ -8,7 +8,7 @@ measure's definition of every variable with a measure
 filled where the graph includes it and is not listed as a permanent gap.
 
 `source_catalogue_curated` is true because `GET /api/graph/sources` serves the
-origin registry (`origin_catalogue.registry`), the reviewed list of sources
+origin registry (`dfo_data_tools.indexes.origin_catalogue.tables.registry`), the reviewed list of sources
 this deployment admits. `capability_version` and `build` come from callers
 because `graph_api.version` hashes this module's schema.
 
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from dfo_data_tools.materialise.reads.provenance_doc import UNCONDITIONAL_GAPS
 from graph_api.card_definition import MEASURE_DEFINITION_GAP
 from graph_api.config import (
     GRAPH_NODE_POOL_SIZE,
@@ -41,7 +42,6 @@ from graph_api.schema_models import (
     CHECK_MAX_ROWS,
     SEARCH_QUERY_MAX_LENGTH,
 )
-from materialise.provenance_doc import UNCONDITIONAL_GAPS
 
 # The non-health doors this surface serves, and their liveness.
 _DOORS: tuple[str, ...] = (

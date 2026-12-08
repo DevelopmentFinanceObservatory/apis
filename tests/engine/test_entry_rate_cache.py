@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
-from entity_resolution import Admission
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.config import settings
@@ -40,7 +40,7 @@ _INDIA = "country/IND"
 _GDP_SV = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
 
 
-def _stub_region(variable_text: str | None) -> RegionResult:
+def stub_region(variable_text: str | None) -> RegionResult:
     """Builds an empty region for handler tests."""
     return RegionResult(
         variable_text=variable_text,
@@ -93,7 +93,7 @@ def test_parsed_handle_forwards_rate_cache_to_resolve_variable():
 
     async def _fake_resolve_variable(variable, **kwargs):
         captured.append(kwargs["options"].rate_cache)
-        return _stub_region(variable)
+        return stub_region(variable)
 
     graph = FakeGraph()
     inp = ParsedInput(parts=[ParsedPart(variable_text="gdp")])
@@ -121,7 +121,7 @@ def test_parsed_handle_with_no_rate_cache_still_serves():
 
     async def _fake_resolve_variable(variable, **kwargs):
         captured.append(kwargs["options"].rate_cache)
-        return _stub_region(variable)
+        return stub_region(variable)
 
     graph = FakeGraph()
     inp = ParsedInput(parts=[ParsedPart(variable_text="gdp")])
@@ -154,7 +154,7 @@ def test_raw_text_handle_forwards_rate_cache_to_resolve_variable():
 
     async def _fake_resolve_variable(variable, **kwargs):
         captured.append(kwargs["options"].rate_cache)
-        return _stub_region(variable)
+        return stub_region(variable)
 
     graph = FakeGraph()
     inp_query = "gdp"
@@ -180,7 +180,7 @@ def test_raw_text_handle_forwards_rate_cache_to_resolve_variable():
     assert captured == [sentinel]
 
 
-def _gdp_identity():
+def gdp_identity():
     return make_identity(GDP_SHAPE, entities=[subject_entity(_INDIA)])
 
 
@@ -191,7 +191,7 @@ def test_identity_entry_forwards_rate_cache_and_full_read_deadline_to_resolve_sp
     sentinel = RateTableCache()
     captured: list[object] = []
     full_read: list[float | None] = []
-    identity = _gdp_identity()
+    identity = gdp_identity()
     entry = ResubmitIdentityEntry(
         variable_text="GDP",
         identity=identity,
@@ -200,7 +200,7 @@ def test_identity_entry_forwards_rate_cache_and_full_read_deadline_to_resolve_sp
     def _fake_resolve_spec_resubmit(**kwargs):
         captured.append(kwargs["options"].rate_cache)
         full_read.append(kwargs["full_read_deadline"])
-        return _stub_region(None)
+        return stub_region(None)
 
     graph = FakeGraph()
     deadline = time.monotonic() + 30
@@ -247,13 +247,13 @@ def test_dataset_resubmit_handle_forwards_rate_cache_to_every_entry_kind():
 
     def _fake_resolve_spec_resubmit(**kwargs):
         promote_calls.append(kwargs["options"].rate_cache)
-        return _stub_region(None)
+        return stub_region(None)
 
     async def _fake_resolve_variable(variable, **kwargs):
         variable_calls.append(kwargs["options"].rate_cache)
-        return _stub_region(variable)
+        return stub_region(variable)
 
-    identity = _gdp_identity()
+    identity = gdp_identity()
     identity_entry = ResubmitIdentityEntry(
         variable_text="GDP",
         identity=identity,

@@ -15,45 +15,45 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.extract import DateRequest
 from search.engine.region import resolve_spec_resubmit, resolve_variable
 from search.engine.region.state import EngineOptions
 from search.models import IdentityBindingValue, ResubmitIdentityPayload, TimeWindow
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import ReplyBinder
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     walk_options,
 )
 from tests.engine.test_admissibility_table import (
-    _GDP_SOLE_OPTION,
-    _IMF_BINDINGS,
-    _IMF_GDP_NODE,
-    _IMF_GDP_SV,
-    _KEN,
-    _KENYA,
-    _NOMINAL_GDP_SV,
-    _SOMALIA,
-    _TIED,
-    _WB_NOMINAL_GDP_NODES,
-    _SoleOptionLLM,
+    GDP_SOLE_OPTION,
+    IMF_BINDINGS,
+    IMF_GDP_NODE,
+    IMF_GDP_SV,
+    KEN,
+    KENYA,
+    NOMINAL_GDP_SV,
+    SOMALIA,
+    TIED,
+    WB_NOMINAL_GDP_NODES,
+    SoleOptionLLM,
 )
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _WB_PROVENANCE = "dc/base/WorldDevelopmentIndicators"
 _IMF_PROVENANCE = "provenance/IMFWorldEconomicOutlook"
@@ -120,13 +120,13 @@ def _converting_options() -> EngineOptions:
         for currency, value in (("KES", 13000.0), ("USD", 100.0))
     ]
     rows = {
-        sv: _csv_header(["observationAbout"])
+        sv: csv_header(["observationAbout"])
         + "".join(
-            _csv_row(stat_var=sv, role_dcids=[_KEN], fixture=f, date_str="2024", value=v)
+            csv_row(stat_var=sv, role_dcids=[KEN], fixture=f, date_str="2024", value=v)
             for f in fixtures
             for _, v in f.points
         )
-        for sv, fixtures in ((_NOMINAL_GDP_SV, [wb]), (_IMF_GDP_SV, imf))
+        for sv, fixtures in ((NOMINAL_GDP_SV, [wb]), (IMF_GDP_SV, imf))
     }
 
     def observations(request: httpx.Request) -> httpx.Response:
@@ -145,22 +145,22 @@ def _converting_options() -> EngineOptions:
     )
     graph = FakeGraphReader(
         arcs={
-            _NOMINAL_GDP_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
-            _IMF_GDP_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            NOMINAL_GDP_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            IMF_GDP_SV: dict(CONVERTIBLE_STAT_VAR_ARCS),
             **conversion_arcs(
                 recipe_id=_RECIPE,
                 provenance_id=_WB_PROVENANCE,
-                currencies={"CurrencyUSD": (), "CurrencyKES": (_KEN,)},
+                currencies={"CurrencyUSD": (), "CurrencyKES": (KEN,)},
             ),
             **conversion_arcs(
                 recipe_id=_RECIPE,
                 provenance_id=_IMF_PROVENANCE,
-                currencies={"CurrencyUSD": (), "CurrencyKES": (_KEN,)},
+                currencies={"CurrencyUSD": (), "CurrencyKES": (KEN,)},
             ),
         },
         facets={
-            (_NOMINAL_GDP_SV, _KEN): [_facet_from_fixture(wb)],
-            (_IMF_GDP_SV, _KEN): [_facet_from_fixture(f) for f in imf],
+            (NOMINAL_GDP_SV, KEN): [facet_from_fixture(wb)],
+            (IMF_GDP_SV, KEN): [facet_from_fixture(f) for f in imf],
         },
     )
     return EngineOptions(
@@ -191,12 +191,12 @@ def _resolve(
     imf_facets = imf_facets or _imf
     query = "GDP of " + " and ".join(places)
     obs = {
-        f"{_IMF_GDP_SV}|{dcid}": imf_facets(dcid, usd=imf_usd)
+        f"{IMF_GDP_SV}|{dcid}": imf_facets(dcid, usd=imf_usd)
         for dcid in places.values()
         if dcid not in imf_absent
     }
     obs |= {
-        f"{_NOMINAL_GDP_SV}|{dcid}": [*wb_facets, *([_wb_national(dcid)] if wb_national else [])]
+        f"{NOMINAL_GDP_SV}|{dcid}": [*wb_facets, *([_wb_national(dcid)] if wb_national else [])]
         for dcid in places.values()
         if dcid not in wb_absent
     }
@@ -205,7 +205,7 @@ def _resolve(
             **{dcid: {"label": name, "type": "Country"} for name, dcid in places.items()},
             **svs,
         },
-        detect={query: {"svs": list(svs), "cosine_scores": _TIED}},
+        detect={query: {"svs": list(svs), "cosine_scores": TIED}},
         resolve=dict(places),
         obs=obs,
     )
@@ -220,7 +220,7 @@ def _resolve(
             graph=graph,
             resolver=make_resolver(graph),
             binder=binder,
-            llm=_SoleOptionLLM([1], bindings),
+            llm=SoleOptionLLM([1], bindings),
             base_timing={},
             sdmx=FakeSdmxClient(
                 observations={}, availability={}, scope_availability=graph.scope_availability
@@ -243,17 +243,17 @@ def _reading(spec) -> tuple[str, str | None, object]:
     )
 
 
-_IMF_IN_USD = (_IMF_GDP_SV, "CurrencyUSD", IdentityBindingValue(ref="CurrencyUSD"))
-_WB_IN_USD = (_NOMINAL_GDP_SV, "USDollar", None)
+_IMF_IN_USD = (IMF_GDP_SV, "CurrencyUSD", IdentityBindingValue(ref="CurrencyUSD"))
+_WB_IN_USD = (NOMINAL_GDP_SV, "USDollar", None)
 
 
 @pytest.mark.parametrize(
     ("svs", "bindings", "places", "wb_absent", "served", "listed", "binder"),
     [
         pytest.param(
-            {**_WB_NOMINAL_GDP_NODES, _IMF_GDP_SV: _IMF_GDP_NODE},
-            _GDP_SOLE_OPTION,
-            _KENYA,
+            {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
+            GDP_SOLE_OPTION,
+            KENYA,
             frozenset(),
             _WB_IN_USD,
             _IMF_IN_USD,
@@ -261,9 +261,9 @@ _WB_IN_USD = (_NOMINAL_GDP_SV, "USDollar", None)
             id="imf-listed",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
-            _SOMALIA,
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
+            SOMALIA,
             frozenset({"country/SOM"}),
             _IMF_IN_USD,
             _WB_IN_USD,
@@ -285,15 +285,15 @@ def test_the_imf_twin_reads_us_dollars(svs, bindings, places, wb_absent, served,
     ("svs", "places", "imf_absent", "served"),
     [
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
             _INDIA,
             frozenset({"country/IND"}),
-            (_NOMINAL_GDP_SV, "USDollar", IdentityBindingValue(ref="USDollar")),
+            (NOMINAL_GDP_SV, "USDollar", IdentityBindingValue(ref="USDollar")),
             id="no-data-election-answered-in-usd",
         ),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE},
-            _KENYA,
+            {IMF_GDP_SV: IMF_GDP_NODE},
+            KENYA,
             frozenset(),
             _IMF_IN_USD,
             id="lone-imf-in-usd",
@@ -307,7 +307,7 @@ def test_a_cluster_member_serves_the_cluster_currency_with_no_twin_beside_it(
     Bank GDP answering for an IMF election with no data at India serves its US dollar facet
     beside the rupee one, and a lone IMF candidate serves its US dollar facet beside the
     shilling one."""
-    result = _resolve(svs, _IMF_BINDINGS, places, imf_absent=imf_absent, wb_national=True)
+    result = _resolve(svs, IMF_BINDINGS, places, imf_absent=imf_absent, wb_national=True)
 
     assert result.status == "definite", result
     (spec,) = result.specs
@@ -328,16 +328,16 @@ def test_a_twin_read_outside_the_cluster_currency_is_dropped(imf_usd, unit_text,
     same concept, so it is dropped rather than offered, and World Bank GDP answers in the
     served unit."""
     result = _resolve(
-        {**_WB_NOMINAL_GDP_NODES, _IMF_GDP_SV: _IMF_GDP_NODE},
-        _GDP_SOLE_OPTION,
-        _KENYA,
+        {**WB_NOMINAL_GDP_NODES, IMF_GDP_SV: IMF_GDP_NODE},
+        GDP_SOLE_OPTION,
+        KENYA,
         imf_usd=imf_usd,
         unit_text=unit_text,
     )
 
     assert result.status == "definite", result
     (spec,) = result.specs
-    assert _reading(spec)[:2] == (_NOMINAL_GDP_SV, unit)
+    assert _reading(spec)[:2] == (NOMINAL_GDP_SV, unit)
     assert not spec.resolved.equivalent_readings
 
 
@@ -369,9 +369,9 @@ def test_the_preferred_twin_answers_only_where_it_holds_every_requested_year(
     them all; holding 2010 to 2023 it is listed beside the IMF answer, which keeps its 16
     observations."""
     result = _resolve(
-        {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-        _IMF_BINDINGS,
-        _KENYA,
+        {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+        IMF_BINDINGS,
+        KENYA,
         date_request=DateRequest(window=TimeWindow(start_year=2010, end_year=2025), latest=False),
         imf_facets=lambda place, *, usd: [_dated(f, 2010, 2025) for f in _imf(place, usd=usd)],
         wb_facets=[_dated(_WB, 2010, wb_last)],
@@ -405,11 +405,11 @@ def _imf_with_unitless(place: str, *, usd: bool) -> list[dict]:
 @pytest.mark.parametrize(
     ("svs", "bindings", "wb_absent"),
     [
-        pytest.param({_IMF_GDP_SV: _IMF_GDP_NODE}, _IMF_BINDINGS, frozenset(), id="definite"),
+        pytest.param({IMF_GDP_SV: IMF_GDP_NODE}, IMF_BINDINGS, frozenset(), id="definite"),
         pytest.param(
-            {_IMF_GDP_SV: _IMF_GDP_NODE, **_WB_NOMINAL_GDP_NODES},
-            _IMF_BINDINGS,
-            frozenset({_KEN}),
+            {IMF_GDP_SV: IMF_GDP_NODE, **WB_NOMINAL_GDP_NODES},
+            IMF_BINDINGS,
+            frozenset({KEN}),
             id="candidates",
         ),
     ],
@@ -418,14 +418,14 @@ def test_a_cluster_currency_answer_serves_what_its_resubmit_serves(svs, bindings
     """IMF GDP at Kenya reports shillings, US dollars and a facet stating no unit. The
     answer binds US dollars in its identity, so it serves the US dollar facet alone, and an
     unchanged resubmit of that identity serves the same facets and observations."""
-    result = _resolve(svs, bindings, _KENYA, wb_absent=wb_absent, imf_facets=_imf_with_unitless)
+    result = _resolve(svs, bindings, KENYA, wb_absent=wb_absent, imf_facets=_imf_with_unitless)
 
     assert result.status == "definite", result
     spec = result.specs[0]
     assert _reading(spec) == _IMF_IN_USD
     graph = FakeGraph(
-        nodes={_KEN: {"label": "Kenya", "type": "Country"}, _IMF_GDP_SV: _IMF_GDP_NODE},
-        obs={f"{_IMF_GDP_SV}|{_KEN}": _imf_with_unitless(_KEN, usd=True)},
+        nodes={KEN: {"label": "Kenya", "type": "Country"}, IMF_GDP_SV: IMF_GDP_NODE},
+        obs={f"{IMF_GDP_SV}|{KEN}": _imf_with_unitless(KEN, usd=True)},
     )
     posted = resolve_spec_resubmit(
         inp=ResubmitIdentityPayload(
@@ -462,9 +462,9 @@ def test_a_cluster_answer_states_its_own_currency_s_years_for_a_window_outside_t
     (`phase_place_materialise._cluster_hold`), so 2021 answers the window gap, naming the
     years the US dollar series runs, though the shilling series holds 2021."""
     result = _resolve(
-        {_IMF_GDP_SV: _IMF_GDP_NODE},
-        _IMF_BINDINGS,
-        _KENYA,
+        {IMF_GDP_SV: IMF_GDP_NODE},
+        IMF_BINDINGS,
+        KENYA,
         date_request=DateRequest(window=TimeWindow(start_year=2021, end_year=2021), latest=False),
         imf_facets=_imf_split,
     )
@@ -494,13 +494,13 @@ def test_a_cluster_hold_reads_its_probe_within_the_request_deadline():
             deadlines.append(kwargs.get("deadline"))
             return super().observation_facets_batch(stat_vars, entities, needs_dates, **kwargs)
 
-    graph = _Recording(obs={f"{_IMF_GDP_SV}|{_KEN}": _imf(_KEN, usd=True)})
+    graph = _Recording(obs={f"{IMF_GDP_SV}|{KEN}": _imf(KEN, usd=True)})
     state = SimpleNamespace(
         unit_request=None, unit_facet_filter=None, code_unit=None, graph=graph, deadline=123.0
     )
-    shape = SimpleNamespace(declared_roles=None, sv_arc_facts={_IMF_GDP_SV: {}})
+    shape = SimpleNamespace(declared_roles=None, sv_arc_facts={IMF_GDP_SV: {}})
     target = PlaceContext(
-        roles=subject_place_roles(_KEN), probe_dcids=None, mode="bound", scope_warning=None
+        roles=subject_place_roles(KEN), probe_dcids=None, mode="bound", scope_warning=None
     )
 
     hold = _cluster_hold(cast(Any, state), cast(Any, shape), target)

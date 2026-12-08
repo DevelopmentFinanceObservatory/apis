@@ -135,7 +135,7 @@ record names only a `spec_` or `ops_` version. Versions recorded last come first
 described before older ones that may fail for want of them. It reads each
 version's stored facts, its observation-group statistics artefact while a tier has it, else its body's
 inline statistics, an `ops_` version's stored frame, and the image's code index
-(`code_index.shared.get_index`). Status counts come from the statistics through the fold a mint
+(`dfo_data_tools.indexes.code_index.model.shared.get_index`). Status counts come from the statistics through the fold a mint
 uses, and a version's period count is unknown without a known grain. An `ops_` version whose
 frame no tier has gets a record whose observation-group facts are unknown. Each record is inserted with
 `ON CONFLICT DO NOTHING`, so a valid record a mint or publish wrote first stands and a second
@@ -203,7 +203,7 @@ every deploy.
 
 `backfill-party-kind-coverage [--dry-run]` runs by hand once per environment after the services
 move to an image whose output profile counts a party in `party_kind` coverage where every
-layout fills its cells (`materialise.profile`), with `--dry-run` first. A profile minted before
+layout fills its cells (`dfo_data_tools.materialise.output.profile`), with `--dry-run` first. A profile minted before
 counted a party read for no dataset and on any axis, so the options document can misstate a
 party column's kind coverage. For each version row with an output profile it reads the
 version's stored frame from any tier with its bytes and counts each role column's
@@ -294,13 +294,13 @@ names (`frame_store.input_versions`), has a set the backfill filled
 (`DimensionFacts.within_set`, basis `backfill`), as `run_remint_card_descriptions` reads it. It reads no
 time, so a card written from a cached record after the fill is selected too. It revises each
 through the write path an owner's revise takes, with an empty patch and no write token
-(`assembler.pipeline.remint_component`), so the description is composed again from today's
+(`dfo_data_tools.assembler.pipeline.write.remint_component`), so the description is composed again from today's
 records by the one description builder. A card already worded from today's records comes out
 unchanged in everything a reader sees and writes nothing (`presentation_card_remint_unchanged`).
 Without `--apply` each revision is minted in the write transaction and not appended, and each
 card that would change gets one `presentation_card_remint_planned` line with its component id,
 head revision, old and new `title`, `cite.text` and `about.measure.label`, and `changed`, the
-payload members the revision changes (`assembler.pipeline.write.changed_members`). An empty
+payload members the revision changes (`dfo_data_tools.assembler.pipeline.write.changed_members`). An empty
 `changed` means the payload is equal and the revision changes the stored intent or the observation-group
 coordinates. With `--apply`
 each line is `presentation_card_reminted` and names the new revision. A card in a composition
@@ -332,7 +332,7 @@ Run dev first and compare its lines before prod.
 
 `remint-card-descriptions --all [--apply]` selects every component whose head revision includes
 a description, reading no record. Run it after a release that raises
-`description.vocabulary.COMPOSER_VERSION`, since a stored revision keeps the words it was issued
+`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`, since a stored revision keeps the words it was issued
 with until it is revised: once the new image serves the Presentation service, run steps 2 to 4
 with `--args=remint-card-descriptions,--all` and then `--args=remint-card-descriptions,--all,--apply`.
 A card the change leaves as it was writes nothing, so the second dry run reports `revised=0`
@@ -433,7 +433,7 @@ is not registered, leaves its row as `scope_unverified`. The normal form reads a
 the legacy `kind` token, which the mint door refuses as `column_unknown`, gets the party kind,
 class and whole columns in its place when the roles in its version's stored coverage include
 a flow party role, a role on a flow axis as the mint door reads it
-(`materialise.enrichment.is_party_role`), `origin` and `destination` among them, and none
+(`dfo_data_tools.materialise.reads.enrichment.is_party_role`), `origin` and `destination` among them, and none
 otherwise. A flow root copied from a data-mcp mint record, one whose version has such a role,
 gets the request data-mcp's former replay sent for it
 (`data_mcp.frame_materialisation.replayed_mint_options`), since data-mcp replays recorded root
@@ -469,7 +469,7 @@ Every tree is rewritten to the canonical form the analysis route stores
 "root"}`, and its roots numbered as the route numbers them. A top node naming `anchor_roots`
 keeps them. Otherwise the top node takes, along each rolling path, the anchor roots of the
 nearest node below it that names them, else that path's rolling roots
-(`dfo_analysis_engine.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
+(`dfo_analysis_engine.spec.rolling.anchor_roots_of`), and every inner `anchor_roots` is removed. A
 tree over a derived root the route stored with that root's anchor roots on its node is hoisted
 (`anchors_hoisted`), and where the roots its period is taken over change from the union the
 engine read before (`periods_moved`), the stored frame was computed under another period: an
@@ -487,7 +487,7 @@ basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the 
 unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis. A
 root's basis is the one its mint deflated each observation group on, from the recipe and declared roles its
 version stores per observation group (`datasets_api.manifest.stored_series_conversions`,
-`materialise.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
+`dfo_data_tools.materialise.rates.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
 basis the recipe refuses `unit_not_present` and its frame stops refreshing. The run reads every
 root feeding a pin. Where the readable roots give several bases, or none, or a root's version
 cannot tell, the pin is undetermined and its candidates are the bases its readable roots
@@ -541,7 +541,7 @@ the holder check, taking the same key, trips that index, and the run rolls back 
 alone and lists it as `replay_key_held` naming the row that took the key. A row is left at
 version 1 for each reason that applies (`RecipeSkip`), counted under the first in this order:
 `rolling_entry_invalid`, a stored tree whose rolling entries do not parse
-(`dfo_analysis_engine.recipe.check_rolling_entries`), the one reason such a row takes, naming
+(`dfo_analysis_engine.spec.recipe.check_rolling_entries`), the one reason such a row takes, naming
 where in `at`; `unreproducible`, its stored hashes not reproduced by its recipe; `count_unrecorded`, a row
 recorded before `INSTANT` whose roots have no `stat_var_count`, a data-mcp row from before the
 count whose copies cannot be judged; `root_unresolved`, a root whose rewrite needs its version's
@@ -759,7 +759,7 @@ import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
 import rfc8785
-from dfo_frame_grammar import frame_sha256
+from dfo_frame_grammar import Frame, frame_sha256
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     DeflationBasis,
@@ -774,7 +774,6 @@ from google.auth.exceptions import TransportError
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from artifact_publication.jobs import emit
 from artifact_store import (
     ArtifactInventoryError,
     ArtifactNotFoundError,
@@ -786,9 +785,6 @@ from artifact_store import (
     Tier,
 )
 from artifact_store.errors import ArtifactIntegrityError
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import PartyRow
 from dataset_store import DatasetStore, Transaction
 from dataset_store.connection import default_is_broken
 from dataset_store.errors import DatasetStoreError, PoolTimeoutError
@@ -954,55 +950,70 @@ from datasets_api.warning_backfill import (
     select_rows,
 )
 from datasets_api.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
-from dc_sdmx import SdmxClient
-from description.facts import SCHEMA_VERSION, DescriptionRecord, VariableFacts
-from description.stored import (
+from dfo_analysis_engine.kernel.columnar import named_reporters
+from dfo_analysis_engine.refusal import AnalysisRefused
+from dfo_analysis_engine.spec.op_spec import ParameterInvalid
+from dfo_analysis_engine.spec.recipe import check_rolling_entries, derived_nodes
+from dfo_analysis_engine.spec.rolling import rolling_roots
+from dfo_analysis_engine.vocabulary.place_type import type_column
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.description.records.facts import (
+    SCHEMA_VERSION,
+    DescriptionRecord,
+    VariableFacts,
+)
+from dfo_data_tools.description.records.stored import (
     CONTENT_VERSION_PATTERN,
     VERSION_ID_PATTERN,
     same_version_family,
 )
-from dfo_analysis_engine.engine.columnar import named_reporters
-from dfo_analysis_engine.op_spec import ParameterInvalid
-from dfo_analysis_engine.place_type import type_column
-from dfo_analysis_engine.recipe import check_rolling_entries, derived_nodes
-from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_analysis_engine.rolling import rolling_roots
-from dfo_platform.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
-from dfo_platform.columns import REPORTING_ORGANISATION_COLUMN
-from dfo_platform.roles import AXIS_LABELS, ROLE_AXES
-from dfo_platform.store_errors import extract_sqlstate, store_failure_is_permanent
-from graph_release.context import bound_served_release
-from graph_release.service import get_release_service
-from materialise.codes import MaterialisationWarning
-from materialise.content_version import mint_version_from_digest
-from materialise.continued_series import ContinuedSeries, continued_series_of_trace
-from materialise.enrichment import is_party_role
-from materialise.errors import OverCeilingError
-from materialise.formats import (
-    CANONICAL_FRAME_MEDIA_TYPE,
-    FRAME1_MEDIA_TYPE,
-    Frame,
-    frame_entity_columns,
-)
-from materialise.profile import OutputProfile, with_party_kind_coverage
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.recipes import deflation_basis
-from materialise.reshape import RollupNotSummableError
-from materialise.statistics import (
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.frames.content_version import mint_version_from_digest
+from dfo_data_tools.materialise.frames.statistics import (
     SERIES_STATISTICS_SCHEMA,
     SeriesFigures,
     SeriesStatisticsSink,
 )
-from origin_catalogue import bound_catalogue
-from origin_catalogue.graph import build_graph_client
-from origin_catalogue.service import get_catalogue_service
-from series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.output.formats import (
+    CANONICAL_FRAME_MEDIA_TYPE,
+    FRAME1_MEDIA_TYPE,
+    frame_entity_columns,
+)
+from dfo_data_tools.materialise.output.profile import OutputProfile, with_party_kind_coverage
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.rates.recipes import deflation_basis
+from dfo_data_tools.materialise.reads.enrichment import is_party_role
+from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
+from dfo_data_tools.materialise.vocabulary.continued_series import (
+    ContinuedSeries,
+    continued_series_of_trace,
+)
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.publication.jobs import emit
+from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
+from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
+from dfo_data_tools.release.serving.service import get_release_service
 from spec_registry import LiveSpecReader, recompute_identity
 from spec_registry.errors import IdentityQuarantined
 from spec_registry.reader import SpecReader
 
 if TYPE_CHECKING:
-    from assembler.ports import FrameStore, ReleaseRegistry, RevisionStore, VocabularySource
+    from dfo_data_tools.assembler.core.ports import (
+        FrameStore,
+        ReleaseRegistry,
+        RevisionStore,
+        VocabularySource,
+    )
     from presentation_store import ShareStore
     from presentation_store.frame_store import DescriptionReader, RowsPastBound
     from presentation_store.store import DrawnCards
@@ -1171,7 +1182,7 @@ _LABELLED = "'^({})$'".format(
     )
 )
 """Every principal the pin door writes, as a POSIX pattern: a `Principal.label` or a caller key
-of any kind in `dfo_platform.caller.CALLER_KEY_PREFIXES` (an address's `ip:` key, a vouched
+of any kind in `dfo_data_tools.platform.wire.caller.CALLER_KEY_PREFIXES` (an address's `ip:` key, a vouched
 account's `user:` value or a vouched `conversation:` value), so a new caller kind is left alone
 without an edit here. A pin principal it does not match is the raw secret the image before
 migration 0026 stored."""
@@ -2975,7 +2986,7 @@ def _with_sets(record: DescriptionRecord, fills: Mapping[int, list[str]]) -> Des
 
 
 def _mint_title(record: DescriptionRecord, code_index: CodeIndex) -> str | None:
-    """The title a mint composes for `record`, using labels from the record and `code_index`."""
+    """The title a mint composes for `record`, using labels from the record and `dfo_data_tools.indexes.code_index`."""
     untitled = record.model_copy(
         update={"evidence": record.evidence.model_copy(update={"title": None})}
     )
@@ -3028,18 +3039,17 @@ def run_remint_card_descriptions(
     basis `backfill`. These are the records the frame store composes its description from. Selection
     reads no time, since a Presentation instance that cached a record before the fill keeps
     composing from it until it restarts, so a card written after the fill can still include the
-    old words. Each is revised through `assembler.pipeline.remint_component`, an owner's revise
+    old words. Each is revised through `dfo_data_tools.assembler.pipeline.write.remint_component`, an owner's revise
     with an empty patch. Without `apply` the revision is minted and not appended. A card whose
     revision is unchanged in everything a reader sees is a no-op, logged as
     `presentation_card_remint_unchanged`, so a card already worded from today's records,
     including one this task revised, stays selected and writes nothing. `every` selects each
     described head without reading a record, for a run after the composer's words change
-    (`description.vocabulary.COMPOSER_VERSION`), and relies on that no-op for the cards the
+    (`dfo_data_tools.description.words.vocabulary.COMPOSER_VERSION`), and relies on that no-op for the cards the
     change leaves as they were. Heads are read a page at a time (`described_heads`).
     """
     # Presentation is another surface's store, so its modules load for this task alone.
-    from assembler.pipeline import remint_component
-    from assembler.pipeline.write import changed_members
+    from dfo_data_tools.assembler.pipeline.write import changed_members, remint_component
     from presentation_store.frame_store import input_versions
     from presentation_store.store import described_heads
 
@@ -3131,8 +3141,8 @@ def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
 
 def _remint_card_descriptions(apply: bool, every: bool) -> int:
     # Presentation is another surface's store, so its modules load for this task alone.
-    from assembler.catalogue import BakedReleaseRegistry
     from datasets_api.description_store import LiveDescriptionStore
+    from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from presentation_api.config import PresentationSettings
     from presentation_api.live import build_live_frame_store
     from presentation_api.vocabulary import LiveVocabularySource
@@ -3232,7 +3242,7 @@ def _matched_frame_summed(
     """Match `version`'s frame (`_is_own_frame`) against `base_frame` less the party cut its
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
-    otherwise since the mint cuts as it did then. The collapse reads `code_index`.
+    otherwise since the mint cuts as it did then. The collapse reads `dfo_data_tools.indexes.code_index`.
 
     A cut matches without a fold, regardless of the base frame contents. The collapse folds
     beside the whole base frame, and the job's ledger prices one frame of up to `fold_max_rows`
@@ -3284,7 +3294,7 @@ def _matched_frame_summed(
                 ),
             )
         except RollupNotSummableError:
-            # Under `code_index` the groupby does not sum this frame.
+            # Under `dfo_data_tools.indexes.code_index` the groupby does not sum this frame.
             continue
         if collapsed is not None and _is_own_frame(version, frame_sha256=collapsed):
             return FrameSummedOutcome.SUMMED
@@ -3972,7 +3982,7 @@ def run_backfill_reporters_combined(
 ) -> int:
     """Give every raw dataset version row, and every party-totals cut, the reporter warning a
     fresh mint of its frame stores under `overlapping`, the served overlap policy
-    (`code_index.members.overlapping_reporters`), and that policy's stamp
+    (`dfo_data_tools.indexes.code_index.views.members.overlapping_reporters`), and that policy's stamp
     (`datasets.version_record.reporter_policy_key`), unless `dry_run`; emit the count of each
     `ReportersCombinedOutcome`, with the bytes of the stored frames the run fetches and the
     rows it reads of them, and return the number of versions that failed.
@@ -4277,7 +4287,7 @@ class RecipeSkip(StrEnum):
     """Why `normalise-recipes` leaves a row at schema version 1, in the order a row with several
     takes its outcome."""
 
-    # A corrupt recipe (`dfo_analysis_engine.recipe.check_rolling_entries`): a rolling entry
+    # A corrupt recipe (`dfo_analysis_engine.spec.recipe.check_rolling_entries`): a rolling entry
     # or predicate list that does not parse, or a tree node without the object the walk reads.
     ROLLING_ENTRY_INVALID = "rolling_entry_invalid"
     # The stored hashes differ from those the analysis route computes from the stored recipe,
@@ -4357,7 +4367,7 @@ class AnchorCause(StrEnum):
     (`RecipeSkip.ANCHOR_UNDETERMINED`)."""
 
     # The engine refuses to give the roots its rolling periods are taken over
-    # (`dfo_analysis_engine.rolling.rolling_roots`), as for a predicate that is no object.
+    # (`dfo_analysis_engine.spec.rolling.rolling_roots`), as for a predicate that is no object.
     ROLLING_ROOTS_REFUSED = "rolling_roots_refused"
 
 
@@ -4423,7 +4433,7 @@ _KIND_TOKENS = frozenset({LEGACY_KIND_COLUMN, *KIND_COLUMNS})
 
 def _party_roles(roles: Collection[str]) -> list[str]:
     """The roles of `roles` that are parties of a flow, sorted, by the mint door's test
-    (`materialise.enrichment.is_party_role`): a role on a flow axis, `origin` and
+    (`dfo_data_tools.materialise.reads.enrichment.is_party_role`): a role on a flow axis, `origin` and
     `destination` among them."""
     return sorted(role for role in roles if is_party_role(role))
 
@@ -4455,8 +4465,8 @@ def _upgraded_columns(options: Mapping[str, Any], *, roles: Collection[str]) -> 
 
 # The role sets a version whose roles the run cannot read may have, for the outcome of its
 # rewrite: none on a flow axis, or any one of the flow party roles the mint door admits
-# (`materialise.enrichment.is_party_role`): the axis labels and every graph role the spec kit
-# places on an axis (`dfo_platform.roles.ROLE_AXES`), a closed set. The rewrite adds each present
+# (`dfo_data_tools.materialise.reads.enrichment.is_party_role`): the axis labels and every graph role the spec kit
+# places on an axis (`dfo_data_tools.platform.vocabulary.roles.ROLE_AXES`), a closed set. The rewrite adds each present
 # party role's type column and the kind columns, so a set of several adds what its members add
 # alone, and the single roles cover every set.
 _UNREAD_ROLE_SETS: tuple[tuple[str, ...], ...] = (
@@ -4771,7 +4781,7 @@ def _pins_one_stat_var(definition: Mapping[str, object]) -> bool:
     (`adapter.resolve_definition_members`). A `spec_id` is the hash of its identity, so every
     version of the spec has that `StatVar` and no other, and a summed and an unsummed read of
     it are one rendering for good. A composite cannot pin a `StatVar`
-    (`code_index.composites.component_identities`)."""
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`)."""
     identity = definition.get("identity")
     shape = identity.get("shape") if isinstance(identity, Mapping) else None
     return isinstance(shape, Mapping) and shape.get("kind") == "stat_var"
@@ -6635,7 +6645,7 @@ def _root_bases(
     """The bases the root version `spec_id`, `content_version` deflated its observation groups on at
     constant prices, from the recipe and declared roles its version stores per observation group
     (`stored_series_conversions`), as the conversion labels each converted cell
-    (`materialise.recipes.deflation_basis`). A derived version reads its base's. Empty for a
+    (`dfo_data_tools.materialise.rates.recipes.deflation_basis`). A derived version reads its base's. Empty for a
     version without a constant-price request. Return a `BasisCause` if the version or its
     base cannot be read with its facts (`VersionFactsMissing`), has no conversion record,
     refers to an unknown recipe, or has a group without a single deflator role."""
@@ -6900,7 +6910,7 @@ def _stored_disposition(
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from assembler.ports import FrameUnavailable
+    from dfo_data_tools.assembler.core.ports import FrameUnavailable
     from presentation_store.frame_store import drawable_frame, frame_refusal, recorded_frame_rows
 
     revoked_under = _revoking_ids(datasets, spec_id)
@@ -6970,7 +6980,7 @@ _ACCEPTED_CONTENT_VERSION = re.compile(CONTENT_VERSION_PATTERN)
 def accepted_reference(value: str) -> tuple[FramePair, FrameReferenceDisposition]:
     """An `--accept SPEC_ID@CONTENT_VERSION=DISPOSITION` of `list-frame-references`: the pair
     and the one disposition the owner accepted it in. The spec id and content version follow
-    the stored description's grammar (`description.stored.VERSION_ID_PATTERN` and
+    the stored description's grammar (`dfo_data_tools.description.records.stored.VERSION_ID_PATTERN` and
     `CONTENT_VERSION_PATTERN`) and belong to one family (`same_version_family`), so a flag
     form, a comment or a second entry run into this one is refused.
 

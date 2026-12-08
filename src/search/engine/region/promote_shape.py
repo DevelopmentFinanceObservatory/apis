@@ -7,9 +7,11 @@ import json
 import logging
 from collections.abc import Mapping, Sequence
 
-from materialise.graph import UNRESOLVED_NODE
-from origin_catalogue import current_catalogue
-from origin_catalogue.families import FamilyKey
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.indexes.statvar_members.reverse import five_tuple_reverse_filters
+from dfo_data_tools.indexes.statvar_members.role_elections import five_tuple_arcs_match
 from search.engine.config import settings
 from search.engine.envelope import now_ms
 from search.engine.errors import (
@@ -36,7 +38,6 @@ from search.engine.retrieval.facts import (
     read_five_tuple,
 )
 from search.engine.shape import STANDARD_SHAPE_LABEL, ShapeDraft, shape_draft_from
-from statvar_members import five_tuple_arcs_match, five_tuple_reverse_filters
 
 logger = logging.getLogger(__name__)
 

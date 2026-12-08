@@ -19,8 +19,7 @@ from datasets_api.description_store import (
     LiveDescriptionStore,
     insert_description,
 )
-from description.compose import describe_version
-from description.facts import (
+from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
     Builds,
     ComputedFacts,
@@ -32,12 +31,13 @@ from description.facts import (
     SeriesFacts,
     StatusCounts,
 )
+from dfo_data_tools.description.text.compose import describe_version
+from tests.data_tools.description.text.test_accept_compose import todays_words
 from tests.datasets_api.test_description_record import (
     STAMPED_BINDINGS,
     _mint,
     family_raw_bound,
 )
-from tests.description.test_accept_compose import _words
 
 from ._version_record_store import FakeVersionRecordDatasetStore
 
@@ -255,7 +255,7 @@ def test_a_version_1_row_reads_as_the_latest_version_and_is_not_rewritten(
 
     assert read == _VERSION_1_RECORD
     assert batched == {(_OPS_ID, _OCV): _VERSION_1_RECORD}
-    assert describe_version(read, _words())["built_from"]["facts_schema"] == SCHEMA_VERSION
+    assert describe_version(read, todays_words())["built_from"]["facts_schema"] == SCHEMA_VERSION
     assert _stored_row(dataset_store) == (1, stored)
 
 

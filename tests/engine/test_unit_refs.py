@@ -7,7 +7,8 @@ import logging
 
 import pytest
 
-from dc_graph import GraphClient
+from dfo_data_tools.datacommons.graph.client import GraphClient
+from dfo_data_tools.datacommons.graph.transport import GraphTransport
 from search.engine.errors import GraphDeadlineFailure
 from search.engine.unit.refs import (
     PRICES_UNREAD,
@@ -145,7 +146,7 @@ def test_satisfies_native_facets_the_graph_types_without_an_iso_code_through_the
             "data": {"CurrencyUSD": {"arcs": {"iso4217AlphaCode": {"nodes": [{"value": "USD"}]}}}}
         }
 
-    monkeypatch.setattr(GraphClient, "post", fake_post)
+    monkeypatch.setattr(GraphTransport, "post", fake_post)
     roster = GraphClient(base_url="http://fake/core/api").currency_units()
     graph = _graph(roster)
 

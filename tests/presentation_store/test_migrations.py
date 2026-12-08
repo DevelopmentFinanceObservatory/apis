@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from assembler.catalogue import load_release
 from dataset_store.migrate import apply_pending
+from dfo_data_tools.assembler.catalogue import load_release
 from tests.dataset_store.conftest import RecordingConnection
 
 MIGRATIONS_DIR = Path(__file__).parents[2] / "src" / "presentation_store" / "migrations"

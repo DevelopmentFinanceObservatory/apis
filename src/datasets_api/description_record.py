@@ -55,15 +55,12 @@ from dfo_frame_grammar import (
 )
 from pydantic import MISSING
 
-from code_index.flow_family import flow_family
-from code_index.query import CodeIndex
-from code_index.types import StatVarRow
 from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
 from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
-from description.facts import (
+from dfo_data_tools.description.records.facts import (
     Basis,
     Builds,
     CaveatFact,
@@ -87,7 +84,7 @@ from description.facts import (
     VariableFacts,
     lowest_schema_version,
 )
-from description.steps import (
+from dfo_data_tools.description.records.steps import (
     CONTINUE_SERIES_OP,
     Choice,
     ComposedUnit,
@@ -100,15 +97,14 @@ from description.steps import (
     VariableSide,
     VersionRef,
 )
-from description.steps_text import bound_entities
-from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
-from description.vocabulary import Vocabulary
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.columns import PROVENANCE_COLUMN
-from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
-from graph_release.context import current_release
-from materialise.continued_series import continued_series_of_entries
-from materialise.statistics import (
+from dfo_data_tools.description.records.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
+from dfo_data_tools.description.text.steps_text import bound_entities
+from dfo_data_tools.description.words.vocabulary import Vocabulary
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.materialise.frames.statistics import (
     RoleFigure,
     SeriesCounts,
     SeriesFigures,
@@ -117,6 +113,10 @@ from materialise.statistics import (
     fold_series_figures,
     summarise_series,
 )
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_entries
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, declared_role_for
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +177,7 @@ _CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
 _RETRIEVE_OP = "retrieve"
 _COMBINED = "reporters_combined"
 
-# `materialise.facets` names this reason when a deployment's default policy picks one of
+# `dfo_data_tools.materialise.facets.facets` names this reason when a deployment's default policy picks one of
 # several candidates that disagree. An unopposed fallback is no choice.
 _CHOSEN_OVER_DISAGREEMENT = "most_observations_over_disagreement"
 # Conversion gaps a trace minted before conversions counted what they left out names only in
@@ -196,7 +196,7 @@ _SHAPE_PROPERTIES = {
     "stat_type": "statType",
     "measurement_qualifier": "measurementQualifier",
 }
-_METHOD_STATUS_PACKAGE = "materialise"
+_METHOD_STATUS_PACKAGE = "dfo_data_tools.indexes.source_facts"
 _METHOD_STATUS_FILE = "method_status.json"
 
 ROLE_VALUES_MAX = 500
@@ -571,7 +571,7 @@ class PublishedFrameFacts:
     one entry per distinct `(provenance, stat_var)` cell, as the version's `incomplete_after`
     record lists them (`lineage_incomplete.derived_incomplete_after`), and `summary` one entry
     per distinct provenance, unit and method sequence, as its record's `by_source_unit` list
-    does (`materialise.statistics.SeriesSummary`)."""
+    does (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`)."""
 
     frame_sha256: str
     rows: int
@@ -1595,7 +1595,7 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
 
 
 def frame_summary(frame: Frame) -> SeriesSummary:
-    """The summary by observation group for an `ops_` version's frame (`materialise.statistics.SeriesSummary`),
+    """The summary by observation group for an `ops_` version's frame (`dfo_data_tools.materialise.frames.statistics.SeriesSummary`),
     computed over the slices `frame_figures` folds, so `frame_summary(frame).counted(continuing)`
     gives the numbers `frame_figures` gives under the lineage storing those continuations."""
     return summarise_series(
@@ -2044,7 +2044,7 @@ def graph_named_refs(
 
 
 def title_refs(record: DescriptionRecord) -> list[str]:
-    """The dcids a record's title names (`description.compose.version_title`), sorted: its
+    """The dcids a record's title names (`dfo_data_tools.description.text.compose.version_title`), sorted: its
     one variable, fixed values and the codes its dimensions narrow to. A computed version's
     title names its inputs by their versions' titles, so it names no dcid."""
     if (variables := record.variables) is None or record.computed is not None:
@@ -2126,7 +2126,7 @@ def method_status_build() -> str:
 
 
 def _index_stamp(code_index: CodeIndex) -> CodeIndexStamp:
-    """`code_index`'s stamp, with the bound release's read time as its `exported_at`."""
+    """`dfo_data_tools.indexes.code_index`'s stamp, with the bound release's read time as its `exported_at`."""
     stamp = code_index.stamp
     return CodeIndexStamp(
         content_hash=stamp.content_hash,

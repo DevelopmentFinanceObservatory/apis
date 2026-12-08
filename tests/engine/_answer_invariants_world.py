@@ -32,13 +32,18 @@ from typing import Any
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform import executor as platform_executor
-from materialise.graph import Facet as MaterialiseFacet
-from materialise.graph import GraphReadError, SubjectPage
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
-from origin_catalogue import BASE, DFO
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.platform.runtime import executor as platform_executor
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
@@ -61,27 +66,23 @@ from search.engine.region.state import EngineOptions
 from search.engine.source_scope import SourceScope
 from search.models import BaseIdentity, ResubmitIdentityPayload, Spec, TimeWindow
 from search.models.response import CandidatesPart, DefinitePart, NoDataPart, Part
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
-from statvar_members import shared_enumerator
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
+from tests.data_tools.materialise._rate_table_support import conversion_arcs, recipe_table_bodies
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._facet_option_builds import wrap_facet_option_builds
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient, scope_availability_of
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
     door_roles_for_test_query,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import conversion_arcs, recipe_table_bodies
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 
 ALAND, BLAND, CREDITOR = "country/AAA", "country/BBB", "country/CRA"
 PLACE_NAMES = {ALAND: "Aland", BLAND: "Bland"}
@@ -198,7 +199,7 @@ _FACET_OPTIONS: contextvars.ContextVar[bool] = contextvars.ContextVar(
 RATE_TABLE_READ = " of the rate table"
 # A candidate cap above the two candidates a world holds, so a part keeps every Spec.
 _MAX_CANDIDATES = 10
-# The reads a client answers with no wire call (`dc_graph.GraphClient`): `un_availability`
+# The reads a client answers with no wire call (`dfo_data_tools.datacommons.graph.client.GraphClient`): `un_availability`
 # hands back the UN deployment's availability client, whose reads are the wire calls.
 _NO_WIRE = frozenset(
     {
@@ -336,7 +337,7 @@ class _Sdmx(_Recording, FakeSdmxClient):
     _client = "sdmx"
 
 
-class _MaterialiseGraph(_Recording, FakeGraphReader):
+class MaterialiseGraph(_Recording, FakeGraphReader):
     """A materialise graph whose facet reads return dates only when asked, and whose reverse
     query keeps the subjects its filters match, as the graph's do."""
 
@@ -360,7 +361,7 @@ class _MaterialiseGraph(_Recording, FakeGraphReader):
         )
 
 
-class _UnwalkableGraph(_MaterialiseGraph):
+class UnwalkableGraph(MaterialiseGraph):
     """A materialise graph whose member walk fails: the reverse query that starts it raises,
     as a graph read past its bound or a failed one does."""
 
@@ -499,7 +500,7 @@ def door_loop() -> Iterator[None]:
         loop.close()
 
 
-def _run_to_completion[T](main: Coroutine[Any, Any, T]) -> T:
+def run_to_completion[T](main: Coroutine[Any, Any, T]) -> T:
     """Run `main` on the door loop and return, as `asyncio.run` does, only once it has left
     no task and no thread job behind."""
     loop, executor = _DOOR_LOOP[-1]
@@ -624,7 +625,7 @@ def log_phases(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @contextmanager
-def _recorded() -> Iterator[Recorder]:
+def recorded() -> Iterator[Recorder]:
     # Each answer walks members cold, so the reads it records are its own and two answers
     # the grid compares make the same walk.
     shared_enumerator().clear()
@@ -729,7 +730,7 @@ def _fixture(facet_id: str) -> ObsFacetFixture:
 
 _YEARS = range(1990, 2031)
 # Exchange rates for every year a row set holds, keyed by currency.
-_RATE_BODY = recipe_table_bodies(
+RATE_BODY = recipe_table_bodies(
     _RECIPE.recipe_id,
     rates={USD: dict.fromkeys(_YEARS, 1.0), EUR: dict.fromkeys(_YEARS, 0.9)},
 )[_RATES]
@@ -947,7 +948,7 @@ class World:
                 text=_RATE_AVAILABILITY,
                 headers={"content-type": "application/vnd.sdmx.structure+json;version=2.0.0"},
             )
-        body = _RATE_BODY if stat_var == _RATES else _csv_header(self.declared_roles)
+        body = RATE_BODY if stat_var == _RATES else csv_header(self.declared_roles)
         place_key = "c[debtor]" if self.role else "c[observationAbout]"
         places = params[place_key].split(",") if place_key in params else None
         facet_ids = params["c[facetId]"].split(",") if "c[facetId]" in params else None
@@ -961,14 +962,14 @@ class World:
             if period not in (None, "LATEST"):
                 years = tuple(year for year in years if str(year) in period.split(","))
             for year in years:
-                body += _csv_row(
+                body += csv_row(
                     stat_var=row.stat_var,
                     role_dcids=[row.creditor, row.place] if self.role else [row.place],
                     fixture=_fixture(row.facet_id),
                     date_str=str(year),
                     value=None if year in row.blank_years else 1.0,
                 )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     @cached_property
     def materialise_graph(self) -> FakeGraphReader:
@@ -1007,7 +1008,7 @@ class World:
         subjects: dict[tuple[str, str], list[str]] = {}
         for stat_var, (measured_property, _purpose) in self.stat_vars.items():
             subjects.setdefault((measured_property, "measuredProperty"), []).append(stat_var)
-        return (_MaterialiseGraph if self.walk_settles else _UnwalkableGraph)(
+        return (MaterialiseGraph if self.walk_settles else UnwalkableGraph)(
             facets=facets,
             arcs=arcs,
             subjects={
@@ -1087,9 +1088,9 @@ class World:
                 source_scope=source_scope,
             )
 
-        with _recorded() as recorder:
+        with recorded() as recorder:
             try:
-                return Answer(_run_to_completion(run(recorder)), None, recorder)
+                return Answer(run_to_completion(run(recorder)), None, recorder)
             except EngineInputError as refusal:
                 return Answer(None, refusal.code, recorder)
             except Exception as error:
@@ -1113,7 +1114,7 @@ class World:
             if window is not None:
                 payload["requested_window"] = window
             identity = BaseIdentity.model_validate(payload)
-        with _recorded() as recorder:
+        with recorded() as recorder:
             try:
                 result = resolve_spec_resubmit(
                     inp=ResubmitIdentityPayload(

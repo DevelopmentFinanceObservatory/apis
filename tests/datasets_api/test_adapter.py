@@ -9,8 +9,6 @@ import json
 import pytest
 from dfo_spec_kit.identity import IdentityError, build_projection
 
-from code_index.loader import parse_index
-from code_index.shared import get_index
 from datasets_api.adapter import (
     build_identity_document,
     identity_requested_window,
@@ -27,11 +25,13 @@ from datasets_api.codes_materialise import (
 from datasets_api.mint_models import FacetRefBinding, Scope, WindowAll, WindowLatest, WindowRange
 from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
-from materialise.facets import ElectedDataset
-from materialise.recipes import RoleAxisConflictError
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.rates.recipes import RoleAxisConflictError
 from spec_registry.identity import recompute_identity
-from statvar_members import MemberEnumerator
-from tests.code_index.conftest import FIXTURE_PATH
+from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 
 from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds

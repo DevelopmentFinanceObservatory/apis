@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index import LevelOption
-from code_index.members import datasets_carry
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import LevelOption
+from dfo_data_tools.indexes.code_index.views.members import datasets_carry
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.events import ResponseEvent, SentenceEvent, ShapeEvent
 from search.engine.retrieval.bound_values import (
@@ -75,7 +75,7 @@ async def _build_shape_event(
     label batch call behind the LLM request. Index-sourced slots show
     classification roots without their children, for a slot whose property the index rows
     of the datasets the part may answer from include (`ShapeDraft.datasets`, else every
-    publisher of the five-tuple. `code_index.members.datasets_carry`). The final Spec
+    publisher of the five-tuple. `dfo_data_tools.indexes.code_index.views.members.datasets_carry`). The final Spec
     includes the full menu. Recall-sourced slots show at most 15 sampled values.
     """
     taxonomy = shape_draft.slot_taxonomy or {}

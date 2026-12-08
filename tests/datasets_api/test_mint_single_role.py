@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import httpx
 
-from dc_sdmx import SdmxClient
-from materialise.graph import Facet
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

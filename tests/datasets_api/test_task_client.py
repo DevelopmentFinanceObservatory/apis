@@ -11,7 +11,7 @@ from google.api_core.exceptions import AlreadyExists
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS, dispatch_if_due
 from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, LiveTaskClient
-from series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 from ._operation_store import FakeOperationDatasetStore
 

@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
 
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,
@@ -65,7 +66,6 @@ from search.models import (
 )
 from search.render.labels import join_labels
 from search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
-from skills_index import SkillsIndex
 
 if TYPE_CHECKING:
     from search.engine.region import RegionResult

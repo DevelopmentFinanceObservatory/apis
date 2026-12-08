@@ -3,7 +3,7 @@
 `POST /api/datasets/analysis` takes a recipe tree (`analysis.AnalysisRequest`) and answers:
 
 - 200 `AnalysisReady`: the format 2 ref of the stored frame, its frame `cv_` and output digest,
-  the top step's `summary` (`dfo_analysis_engine.calls.VerbCall.summary`) as served
+  the top step's `summary` (`dfo_analysis_engine.run.calls.VerbCall.summary`) as served
   (`analysis.wire_summary`), the result's shape facts, the execution identity, and each period
   the recipe states relative to the latest. Under a summary cut to its minimal envelope the body
   states `exclusions` null and `exclusion_counts` in its place (`analysis.served_exclusions`).
@@ -82,7 +82,7 @@ analysis key executor. It logs no `datasets.delivery` line, since it serves no f
 `request_invalid` (400), since neither names a version, and so does one that sets `include`.
 
 Both routes spend no limit. The caller is resolved once per request
-(`dfo_platform.caller.resolve_caller`), for the call's log line and for its share of the door, and
+(`dfo_data_tools.platform.wire.caller.resolve_caller`), for the call's log line and for its share of the door, and
 a caller this service cannot name logs as unresolved, a malformed `x-dfo-caller` of a vouched
 request included. Each caller has a share of each stage on this instance: requests waiting for
 or with a keying thread (`DATASETS_ANALYSIS_KEY_MAX_PER_CALLER`), and runs, anchors and
@@ -190,7 +190,6 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from code_index.query import CodeIndex
 from dataset_store.snapshot import SharedVersionReads, stamped_reader
 from datasets_api.admission import (
     SlotWhileKeying,
@@ -273,14 +272,18 @@ from datasets_api.timings import PhaseTimings, door_call, phase
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
-from dfo_analysis_engine.result import StatVarsSummed
-from dfo_platform import ProblemSpec
-from dfo_platform.caller import CallerHeaderInvalid, CallerUnresolved, resolve_caller
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Envelope, Refusal, log_problem
-from dfo_platform.trace import get_trace_id
-from dfo_platform.wire import is_none
+from dfo_analysis_engine.run.result import StatVarsSummed
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.caller import (
+    CallerHeaderInvalid,
+    CallerUnresolved,
+    resolve_caller,
+)
+from dfo_data_tools.platform.wire.problem import Envelope, ProblemSpec, Refusal, log_problem
+from dfo_data_tools.platform.wire.response_model import is_none
 
 logger = logging.getLogger(__name__)
 
@@ -788,7 +791,7 @@ def _ready(
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
     names it, stating the record of move facts the summary states (`Answered.record`), so one
     response states one record whatever a concurrent run wrote since it was read, under the
-    overlap policy of `code_index`, the code index the run's roots read, so the manifest's
+    overlap policy of `dfo_data_tools.indexes.code_index`, the code index the run's roots read, so the manifest's
     warnings follow the answer's. A request naming neither member gets `answer` as stored.
 
     Raises:

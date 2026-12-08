@@ -10,11 +10,12 @@ import logging
 
 import pytest
 
-from artifact_publication.jobs import Ingestion
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, StatVarRow
-from origin_catalogue.arc_tables import ArcTables
-from origin_catalogue.un_mirror import UnArc
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTables
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from search.engine import core as search_core
 from search.engine.artifact_checks import (
     index_drift,
@@ -25,12 +26,11 @@ from search.engine.events import ResponseEvent
 from search.engine.region.codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
 from search.engine.response_cache import ResponseCache
 from search.models import ResolveRequest
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.support import named_labels
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import make_request, member_walk_reader, offline_events, offline_resolve
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.origin_catalogue.support import named_labels
 
 _MAY = Ingestion(workflow_execution_id="exec-may", creation_timestamp="2026-05-01T00:00:00Z")
 _JUNE = Ingestion(workflow_execution_id="exec-june", creation_timestamp="2026-06-01T00:00:00Z")

@@ -19,10 +19,11 @@ import search.engine.region.observations.fetch as region_fetch
 import search.engine.region.phase_answer as phase_answer
 import search.engine.retrieval.read_plan as read_plan
 import search.engine.retrieval.role_resolve as role_resolve
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import MaterialisationRequest
-from materialise.generation import _select_member_facets
-from materialise.window import RequestedWindow
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import (
@@ -39,20 +40,19 @@ from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope
 from search.models import BreadthDim, CoverageBreadth, CoverageExact, Spec, TimeWindow
 from search.render.plan import render_sentence
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
-    _SDMX_CSV_CONTENT_TYPE,
     MATERIALISE_BASE_URL,
+    SDMX_CSV_CONTENT_TYPE,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
+    csv_header,
+    csv_row,
 )
-from tests.engine.test_facet_election_agreement import _role_materialise_sdmx
-from tests.engine.test_population_headline import _yearly
-from tests.materialise.conftest import FakeGraphReader
+from tests.engine.test_facet_election_agreement import role_materialise_sdmx
+from tests.engine.test_population_headline import yearly
 
 _KEN, _NOR, _UGA = "country/KEN", "country/NOR", "country/UGA"
 _BASE = "dc/base/WorldBankIDS"
@@ -86,7 +86,7 @@ _READ_WINDOW = {
 }
 
 
-def _answer(monkeypatch, search_settings, *, bulk: bool, discovered: bool, request: str) -> Spec:
+def answer(monkeypatch, search_settings, *, bulk: bool, discovered: bool, request: str) -> Spec:
     """Kenya's, Norway's and Uganda's debt flows, named as destinations or discovered on
     the open axis, read per pair or, with `bulk`, in one read."""
     result = _resolve(
@@ -106,16 +106,16 @@ def _resolve(
 ):
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     rows = [
-        (role_bearing._SV_DCID, facet_id, ABSENT_ENTITY, recipient, list(years))
+        (role_bearing.SV_DCID, facet_id, ABSENT_ENTITY, recipient, list(years))
         for recipient, facets in _FACETS.items()
         for facet_id, years, _method in facets
     ]
     index = patch_coverage(
         monkeypatch,
         rows,
-        role_names={role_bearing._SV_DCID: RoleNames(donor=None, recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor=None, recipient="debtor")},
         # Every DFO import states `P1Y`; a coverage facet stating no period is a cadence of
-        # its own (`materialise.facets.cadences_by_member`).
+        # its own (`dfo_data_tools.materialise.facets.facets.cadences_by_member`).
         facet_metadata={
             facet_id: FacetMetadata(
                 provenance_id=_BASE, measurement_method=method, observation_period="P1Y"
@@ -126,7 +126,7 @@ def _resolve(
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
+            role_bearing.SV_DCID: {
                 (("debtor", recipient),): [
                     Facet(
                         facet_id=facet_id,
@@ -143,17 +143,17 @@ def _resolve(
         },
         availability={},
     )
-    return role_bearing._run(
+    return role_bearing.run(
         entities=[] if discovered else list(_NAMES),
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["debtor"]),
         resolve=_NAMES,
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Kenya, Norway and Uganda",
         sdmx=sdmx,
         include_observations=True,
         materialise_graph=FakeGraphReader(),
-        materialise_sdmx=_role_materialise_sdmx(_FACETS),
+        materialise_sdmx=role_materialise_sdmx(_FACETS),
         date_request=_REQUESTS[request] if isinstance(request, str) else request,
         coverage=FakeCoverageService(index).snapshot(),
     )
@@ -165,7 +165,7 @@ def _resolve(
 def test_an_answer_states_the_points_its_preview_serves(
     monkeypatch, search_settings, request_kind: str, bulk: bool, discovered: bool
 ) -> None:
-    spec = _answer(
+    spec = answer(
         monkeypatch, search_settings, bulk=bulk, discovered=discovered, request=request_kind
     )
     observations = spec.resolved.observations
@@ -215,7 +215,7 @@ def test_an_open_start_states_the_first_year_served_not_the_horizon_floor(
     """ "Until 2020" reads from the coverage horizon's first year, but the answer serves
     points from 1990 (Norway) onward: coverage's window, the `when` slot and the sentence
     state 1990 to 2020, and the horizon floor appears nowhere a reader sees."""
-    spec = _answer(monkeypatch, search_settings, bulk=bulk, discovered=discovered, request="until")
+    spec = answer(monkeypatch, search_settings, bulk=bulk, discovered=discovered, request="until")
     observations = spec.resolved.observations
     assert observations is not None
     first = min(int(p.date[:4]) for s in observations.series for p in s.points)
@@ -235,7 +235,7 @@ def test_a_future_open_window_states_the_projection_years_it_serves(
 ) -> None:
     """ "Since 2028" under the 2026 clock reads Kenya's projections to the horizon's last
     year on every route, and the window, `when` slot and sentence state 2028 to 2032."""
-    spec = _answer(monkeypatch, search_settings, bulk=bulk, discovered=discovered, request="future")
+    spec = answer(monkeypatch, search_settings, bulk=bulk, discovered=discovered, request="future")
     observations = spec.resolved.observations
     assert observations is not None and observations.omitted is None
     served = TimeWindow(start_year=2028, end_year=2032)
@@ -283,7 +283,7 @@ def test_a_two_facet_group_counts_the_points_materialise_collapses_it_to(
             _UGA: [("f-rec", range(2012, 2023), None)],
         },
     )
-    spec = _answer(
+    spec = answer(
         monkeypatch, search_settings, bulk=False, discovered=discovered, request=request_kind
     )
     observations = spec.resolved.observations
@@ -345,7 +345,7 @@ def test_the_unit_election_reads_the_plans_years_not_the_stated_window(
     monkeypatch.setattr(phase_answer, "decide_spec_unit", _spy)
     since = DateRequest(window=TimeWindow(start_year=2018, end_year=None), latest=False)
     monkeypatch.setitem(_REQUESTS, "since_2018", since)
-    monkeypatch.setattr(role_bearing, "_run", functools.partial(role_bearing._run, unit_text="EUR"))
+    monkeypatch.setattr(role_bearing, "run", functools.partial(role_bearing.run, unit_text="EUR"))
 
     _resolve(monkeypatch, search_settings, bulk=False, discovered=False, request="since_2018")
 
@@ -417,7 +417,7 @@ def test_a_windowed_discovered_pair_dates_and_cites_the_facet_materialise_serves
         window=RequestedWindow(kind="range", start_year=2020, end_year=2022),
         candidate_filter=lambda f: f.facet_id in series.group_ids,
     )
-    selection = _select_member_facets(
+    selection = select_member_facets(
         request,
         [f for f in series.candidates if request.candidate_filter(f)],
         graph=FakeGraphReader(),
@@ -568,30 +568,30 @@ def test_an_open_ended_bulk_read_counts_and_dates_only_the_years_it_reads(search
 # A named destination with the origin left open.
 # ---------------------------------------------------------------------------
 
-_AAA, _CCC = "country/AAA", "country/CCC"
-_CRA, _CRB, _CRC = "country/CRA", "country/CRB", "country/CRC"
-_DEBTOR_NAMES = {"Aland": _AAA, "Cland": _CCC}
+AAA, _CCC = "country/AAA", "country/CCC"
+CRA, CRB, CRC = "country/CRA", "country/CRB", "country/CRC"
+_DEBTOR_NAMES = {"Aland": AAA, "Cland": _CCC}
 _IDS = "dc/base/Ids"
 # Each facet's provenance: `f2` comes from another source, so it never joins `f1`'s group.
 _SOURCE = {"f1": _IDS, "f2": "dc/base/Other"}
-type _OpenOriginHoldings = dict[tuple[str, str], list[tuple[str, range]]]
+type OpenOriginHoldings = dict[tuple[str, str], list[tuple[str, range]]]
 
 # Two debtors and two creditors left open, one facet per pair.
-_OPEN_ORIGIN: _OpenOriginHoldings = {
+_OPEN_ORIGIN: OpenOriginHoldings = {
     (creditor, debtor): [("f1", years)]
-    for debtor, years in ((_AAA, range(2010, 2024)), (_CCC, range(2012, 2025)))
-    for creditor in (_CRA, _CRB)
+    for debtor, years in ((AAA, range(2010, 2024)), (_CCC, range(2012, 2025)))
+    for creditor in (CRA, CRB)
 }
 
 
-def _open_origin_handler(holdings: _OpenOriginHoldings):
+def _open_origin_handler(holdings: OpenOriginHoldings):
     """Serve each dispatched facet for every creditor of the debtor bound, or for the
     creditor bound too: each one's latest row under `LATEST`, its rows at the periods the
     request names, or every row."""
 
     def handler(request: httpx.Request) -> httpx.Response:
         params = request.url.params
-        body = _csv_header(["creditor", "debtor"])
+        body = csv_header(["creditor", "debtor"])
         debtors = params.get("c[debtor]", "").split(",")
         creditor = params.get("c[creditor]")
         facet_ids = params.get("c[facetId]")
@@ -608,19 +608,19 @@ def _open_origin_handler(holdings: _OpenOriginHoldings):
                 elif period is not None:
                     years = [year for year in years if str(year) in period.split(",")]
                 for year in years:
-                    body += _csv_row(
-                        stat_var=role_bearing._SV_DCID,
+                    body += csv_row(
+                        stat_var=role_bearing.SV_DCID,
                         role_dcids=[c, d],
                         fixture=fixture,
                         date_str=str(year),
                         value=1.0,
                     )
-        return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
+        return httpx.Response(200, text=body, headers={"content-type": SDMX_CSV_CONTENT_TYPE})
 
     return handler
 
 
-def _open_origin_answer(
+def open_origin_answer(
     monkeypatch,
     search_settings,
     *,
@@ -628,8 +628,8 @@ def _open_origin_answer(
     bulk: bool = False,
     max_pairs: int | None = None,
     discovered: bool = False,
-    holdings: _OpenOriginHoldings = _OPEN_ORIGIN,
-    live_holdings: _OpenOriginHoldings | None = None,
+    holdings: OpenOriginHoldings = _OPEN_ORIGIN,
+    live_holdings: OpenOriginHoldings | None = None,
     requests: list[httpx.Request] | None = None,
 ) -> Spec:
     """Debt flows to the debtors of `holdings`, named or discovered, with the creditors
@@ -647,11 +647,11 @@ def _open_origin_answer(
     index = patch_coverage(
         monkeypatch,
         [
-            (role_bearing._SV_DCID, facet_id, c, d, list(years))
+            (role_bearing.SV_DCID, facet_id, c, d, list(years))
             for (c, d), held in holdings.items()
             for facet_id, years in held
         ],
-        role_names={role_bearing._SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
+        role_names={role_bearing.SV_DCID: RoleNames(donor="creditor", recipient="debtor")},
         facet_metadata={
             facet_id: FacetMetadata(provenance_id=_SOURCE[facet_id])
             for held in holdings.values()
@@ -660,9 +660,9 @@ def _open_origin_answer(
     )
     sdmx = FakeSdmxClient(
         observations={
-            role_bearing._SV_DCID: {
+            role_bearing.SV_DCID: {
                 (("creditor", c), ("debtor", d)): [
-                    replace(_yearly(years), facet_id=facet_id, provenance_id=_SOURCE[facet_id])
+                    replace(yearly(years), facet_id=facet_id, provenance_id=_SOURCE[facet_id])
                     for facet_id, years in held
                 ]
                 for (c, d), held in holdings.items()
@@ -672,10 +672,10 @@ def _open_origin_answer(
     )
     debtors = sorted({d for _c, d in holdings})
     names = [name for name, dcid in _DEBTOR_NAMES.items() if dcid in debtors]
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=[] if discovered else names,
-        sv_dcid=role_bearing._SV_DCID,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_dcid=role_bearing.SV_DCID,
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve=_DEBTOR_NAMES,
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to " + " and ".join(names),
@@ -738,7 +738,7 @@ def test_an_open_origin_serves_one_series_per_creditor(
     """Two named debtors and two creditors left open: both routes serve one series per
     creditor and debtor, under `latest` those reaching the variable's latest year, and
     coverage and the headline count those series and points."""
-    spec = _open_origin_answer(monkeypatch, search_settings, bulk=bulk, request=request_kind)
+    spec = open_origin_answer(monkeypatch, search_settings, bulk=bulk, request=request_kind)
     served = _served_by_pair(spec)
     expected: dict[tuple[str, str], list[str]] = {}
     for (creditor, debtor), [(_facet_id, years)] in _OPEN_ORIGIN.items():
@@ -762,11 +762,11 @@ def test_a_latest_answer_reads_heads_and_counts_the_year_its_series_elect(
     preview serves the 85 series holding 2023 at that year, the headline names 2023 with 85
     series, and the file counts the same 85 rows."""
     ends = [2024] * 44 + [2023] * 41 + [2022] * 6
-    holdings: _OpenOriginHoldings = {
-        (f"country/CR{i:02d}", _AAA): [("f1", range(2015, end + 1))] for i, end in enumerate(ends)
+    holdings: OpenOriginHoldings = {
+        (f"country/CR{i:02d}", AAA): [("f1", range(2015, end + 1))] for i, end in enumerate(ends)
     }
     search_settings(role_bulk_series_max=len(ends), obs_inline_max=len(ends))
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch, search_settings, request="latest", bulk=bulk, holdings=holdings
     )
 
@@ -809,14 +809,14 @@ def test_an_elected_year_sdmx_holds_no_row_in_reads_the_newest_period(
     2023 point with no second request. Where one creditor ends in 2025 its `LATEST` row
     is past the elected year, so one more read names 2024 and both serve it. The headline
     states the year served, the elected one or, where no row holds it, 2023."""
-    indexed: _OpenOriginHoldings = {
-        (creditor, _AAA): [("f1", range(2012, 2025))] for creditor in (_CRA, _CRB)
+    indexed: OpenOriginHoldings = {
+        (creditor, AAA): [("f1", range(2012, 2025))] for creditor in (CRA, CRB)
     }
-    live: _OpenOriginHoldings = {
+    live: OpenOriginHoldings = {
         pair: [("f1", range(2012, end + 1))] for pair, end in zip(indexed, live_ends, strict=True)
     }
     requests: list[httpx.Request] = []
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch,
         search_settings,
         request="latest",
@@ -833,7 +833,7 @@ def test_an_elected_year_sdmx_holds_no_row_in_reads_the_newest_period(
             r.url.params.get("c[TIME_PERIOD]"),
         )
         for r in requests
-    ] == [(_AAA, None, "f1", period) for period in periods]
+    ] == [(AAA, None, "f1", period) for period in periods]
     assert _served_by_pair(spec) == {pair: [str(served_year)] for pair in indexed}
     headline = spec.resolved.headline
     assert headline is not None and (headline.year, headline.series) == (served_year, 2)
@@ -855,13 +855,13 @@ def test_an_open_origin_preview_makes_one_read_per_debtor_however_many_creditors
     that creditor's own dates, and under `latest` one per creditor holding the year the
     variable elects, at that year. A `latest` read of a debtor with a creditor ending after
     that year is followed by one read of the same debtor naming the year."""
-    holdings: _OpenOriginHoldings = {
+    holdings: OpenOriginHoldings = {
         (f"country/CR{i:02d}", debtor): [("f1", range(2008 + i % 5, 2019 + i % 6))]
         for i in range(creditors)
-        for debtor in (_AAA, _CCC)
+        for debtor in (AAA, _CCC)
     }
     requests: list[httpx.Request] = []
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch,
         search_settings,
         request=request_kind,
@@ -885,7 +885,7 @@ def test_an_open_origin_preview_makes_one_read_per_debtor_however_many_creditors
             r.url.params.get("c[TIME_PERIOD]"),
         )
         for r in requests
-    ) == sorted((debtor, None, "f1", period) for debtor in (_AAA, _CCC) for period in periods)
+    ) == sorted((debtor, None, "f1", period) for debtor in (AAA, _CCC) for period in periods)
     served = _served_by_pair(spec)
     expected: dict[tuple[str, str], list[str]] = {}
     for pair, [(_facet_id, years)] in holdings.items():
@@ -916,19 +916,19 @@ def test_an_open_origin_headline_reads_the_group_the_variable_serves(
     `f1` covers both creditors, so it is the variable's one group and no series serves `f2`.
     The headline counts only the rows of the group served, so it names 2020 (or 2019 until
     2019) and one series, never CRC's unserved `f2` rows."""
-    holdings: _OpenOriginHoldings = {
-        (_CRA, _AAA): [("f1", range(2010, 2021))],
-        (_CRC, _AAA): [("f1", range(1980, 2019)), ("f2", range(2015, 2025))],
+    holdings: OpenOriginHoldings = {
+        (CRA, AAA): [("f1", range(2010, 2021))],
+        (CRC, AAA): [("f1", range(1980, 2019)), ("f2", range(2015, 2025))],
     }
     request = request_kind or DateRequest(window=None, latest=False)
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch,
         search_settings,
         request=request if request_kind is not None else "dateless",
         holdings=holdings,
     )
     served = _served_by_pair(spec)
-    assert max(served[_CRC, _AAA]) == "2018"
+    assert max(served[CRC, AAA]) == "2018"
     _assert_counts_what_it_serves(spec, served)
     headline = spec.resolved.headline
     assert headline is not None
@@ -956,7 +956,7 @@ def test_an_open_origin_switches_to_bulk_when_its_creditor_series_pass_the_cap(
 
     monkeypatch.setattr(region_fetch, "_bulk_role_series", _bulk)
     monkeypatch.setattr(region_fetch, "_preview_one", _pair)
-    spec = _open_origin_answer(
+    spec = open_origin_answer(
         monkeypatch,
         search_settings,
         request="closed",
@@ -998,7 +998,7 @@ def test_a_role_answer_cites_the_sources_its_plan_serves(
     facets the read plan serves, on every role route."""
     search_settings(obs_preview_max_pairs=1 if bulk else 120)
     years, metadata = _UNSERVED_SOURCE[unserved]
-    flow = role_bearing._SV_DCID
+    flow = role_bearing.SV_DCID
     index = patch_coverage(
         monkeypatch,
         [
@@ -1019,10 +1019,10 @@ def test_a_role_answer_cites_the_sources_its_plan_serves(
 
     monkeypatch.setattr(phase_answer, "filter_answer", _filter_answer)
 
-    result = role_bearing._run(
+    result = role_bearing.run(
         entities=[] if discovered else ["Aland", "Bland"],
         sv_dcid=flow,
-        sv_arcs=role_bearing._declaring_arcs(observation_properties=["creditor", "debtor"]),
+        sv_arcs=role_bearing.declaring_arcs(observation_properties=["creditor", "debtor"]),
         resolve={"Aland": _ALAND, "Bland": _BLAND},
         sv_score=0.9,
         role_query="debt flows" if discovered else "debt flows to Aland and Bland",
@@ -1057,6 +1057,6 @@ def test_a_named_route_over_the_pair_cap_builds_no_pair_series(
 
     monkeypatch.setattr(role_resolve, "pair_series", _pair_series)
 
-    spec = _answer(monkeypatch, search_settings, bulk=True, discovered=False, request="closed")
+    spec = answer(monkeypatch, search_settings, bulk=True, discovered=False, request="closed")
 
     assert spec.resolved.coverage.has_data

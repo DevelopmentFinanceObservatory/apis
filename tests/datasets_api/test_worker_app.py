@@ -14,7 +14,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 from artifact_store import ArtifactStore
-from code_index.shared import get_index
 from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import _resolve_operation
@@ -37,14 +36,16 @@ from datasets_api.operations.worker_app import (
 from datasets_api.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import NullVersionRecordWriter
-from dc_sdmx import SdmxClient
-from materialise.graph import GraphReader
-from materialise.trace import UNKNOWN_FAMILY
-from origin_catalogue import Catalogue, current_catalogue
-from origin_catalogue.service import CatalogueService
-from series_coverage.index import Estimate
-from series_coverage.shared import ServedCoverage
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from ._operation_store import FakeOperationDatasetStore
 from ._version_record_store import TEST_BASIS

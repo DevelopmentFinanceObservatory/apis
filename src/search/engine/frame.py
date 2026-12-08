@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.extract import DateRequest
 from search.engine.qualifier_match import QualifierMatch, QualifierReadings, QualifierTie
 from search.engine.quantity import NamedDenominator, NamedNormalisation, QuantityRequirement

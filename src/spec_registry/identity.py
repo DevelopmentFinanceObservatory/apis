@@ -11,7 +11,7 @@ from typing import cast
 
 from dfo_spec_kit import identity
 
-from dfo_platform.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 # The adapter receives parsed values, so it enforces the kit's 65,536-byte cap on compact JSON.
 _MAX_IDENTITY_DOCUMENT_BYTES = 65_536

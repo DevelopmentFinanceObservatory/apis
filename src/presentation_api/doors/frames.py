@@ -1,6 +1,6 @@
 """The frames door serves a structural frame view, one dimension's values, or values
 filtered by query. It checks `spec_id` and `content_version` formats before calling
-`assembler.pipeline.get_frame_view`. Frames are shared, so the door does not take any caller or session.
+`dfo_data_tools.assembler.pipeline.describe_frame.get_frame_view`. Frames are shared, so the door does not take any caller or session.
 
 `GET /api/presentation/frames/{spec_id}` names a dataset id alone and reads the version the
 analysis runner reads for a Spec root of that id
@@ -26,18 +26,19 @@ from typing import Annotated, cast
 from fastapi import APIRouter, FastAPI, Path, Query
 from fastapi.responses import JSONResponse
 
-from assembler.errors import BindingInvalid, FrameUnavailable
-from assembler.pipeline import BARE_SPEC_ID, get_frame_view
-from assembler.ports import FrameRef, FrameStore
 from dataset_store import close_shared_pool as close_dataset_pool
 from datasets_api.door_executor import DoorExecutor, build_door_executor
 from datasets_api.operations.task_create_pool import joining_creates
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform import ProblemSpec, refused
-from dfo_platform.doors import DoorContribution
-from dfo_platform.store_errors import store_failure_is_permanent
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.assembler.core.errors import BindingInvalid
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameStore, FrameUnavailable
+from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
+from dfo_data_tools.assembler.pipeline.write import BARE_SPEC_ID
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
+from dfo_data_tools.platform.wire.store_errors import store_failure_is_permanent
 from presentation_api.codes import retryable_for
 from presentation_api.config import (
     PRESENTATION_FRAMES_MAX_CONCURRENCY,

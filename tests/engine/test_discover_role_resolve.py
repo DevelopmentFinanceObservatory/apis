@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
 from search.engine.retrieval.retrieve import (
@@ -16,7 +17,6 @@ from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft
 from search.models import TimeWindow
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,
@@ -24,7 +24,7 @@ from tests.engine._discover_fixtures import (
     PROP_RECIPIENT,
     PROP_SCHEME,
     STAT_TYPE_DCID,
-    _three_constraint_arcs,
+    three_constraint_arcs,
 )
 from tests.engine._fake_coverage import (
     FakeCoverageService,
@@ -36,7 +36,7 @@ from tests.engine._harness import dimensions_of
 from tests.fixtures import FakeGraph
 
 if TYPE_CHECKING:
-    from series_coverage.shared import CoverageSnapshot
+    from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 
 
 def _dated(years: range) -> dict:
@@ -143,7 +143,7 @@ class TestGraphConfirmResolveLabels:
             slot_keys=(),
             sv_arc_facts={
                 sv_dcid: _debtor_arcs(
-                    _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+                    three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
                 )
             },
             declared_roles=_DEBTOR,
@@ -201,7 +201,7 @@ _UNRESOLVED_PURPOSE_NODE = {
 
 class TestGraphConfirmResolveUnresolvedConstraint:
     """A member whose constraints do not all resolve is one the mint's walk does not admit
-    (`statvar_members.constraints_resolve`), and Search lists none. A bound purpose that
+    (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), and Search lists none. A bound purpose that
     does not resolve refuses as ``binding_mismatch``, an unbound one as
     ``variable_not_resolved``.
 
@@ -319,7 +319,7 @@ class TestGraphConfirmResolveUnresolvedConstraint:
 
     def test_unbound_property_unresolved_excludes_sv_as_the_mint_does(self):
         """The mint's walk admits no member asserting an unresolved constraint, bound or not
-        (`statvar_members.constraints_resolve`), so Search lists none. With nothing bound,
+        (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), so Search lists none. With nothing bound,
         no member is left to mismatch."""
         sv = "Test_Confirm_UnresolvedUnbound"
         arcs = self._arcs(purpose=_UNRESOLVED_PURPOSE_NODE)
@@ -344,7 +344,7 @@ class TestGraphConfirmResolveUnresolvedConstraint:
 
     def test_a_declared_property_with_no_value_arc_excludes_sv_as_the_mint_does(self):
         """The member lists purpose in constraintProperties but carries no purpose arc. The
-        mint's walk rejects it for the absent value (`statvar_members.constraints_resolve`),
+        mint's walk rejects it for the absent value (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`),
         so Search lists it under no binding."""
         sv = "Test_Confirm_DeclaredWithoutValue"
         arcs = self._arcs(purpose=None)

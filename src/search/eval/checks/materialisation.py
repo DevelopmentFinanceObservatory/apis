@@ -24,7 +24,7 @@ states. Under `latest` for an answer with roles, the coverage index elects one y
 year. Under `latest`, a place-keyed answer or an answer without an elected year uses the newest
 period any group reaches and serves the groups that reach it. An observation group whose
 stated facets end before the coverage window does also counts the points after its last
-one from the same source's estimates continuing it (``materialise.facets.continuation``),
+one from the same source's estimates continuing it (``dfo_data_tools.materialise.facets.facets.continuation``),
 which the answer serves without stating their method. The statistical variables are those
 the responding app states for the spec (``base.served_stat_vars``). statistical variables and places
 listed twice count once. A non-role answer is counted from ``ctx.graph`` at each `StatVar` and
@@ -32,7 +32,7 @@ served place (``_served_places``). A role-bearing answer is counted from
 ``ctx.coverage.snapshot()``, one observation group per `StatVar` and bound role tuple, as Search reads it.
 For a declared composite provenance, sum
 its components' counts. The bound release's code index derives each component from the definition
-(``code_index.composites.component_identities``). Count each under its table's provenance
+(``dfo_data_tools.indexes.code_index.model.composites.component_identities``). Count each under its table's provenance
 inside its years, with an open role read within the population the component binds it
 to (``_counted_reads``).
 
@@ -59,23 +59,32 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast, get_args
 
-from code_index.composites import (
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.binding.release import ReleaseNotBound
+from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
     CompositeNotServable,
     component_identities,
 )
-from code_index.members import SourceNotInFamily, identity_family_query, index_family
-from code_index.shared import get_index
-from dc_graph import Facet
-from graph_release.context import ReleaseNotBound
-from materialise.facets import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
+    SourceNotInFamily,
+    identity_family_query,
+    index_family,
+)
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, SeriesSelection
+from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.candidates import (
+    read_as_datasets,
+)
+from dfo_data_tools.materialise.facets.facets import (
     Cadence,
     at_cadence,
     cadences_by_member,
     continuation,
-    read_as_datasets,
 )
-from materialise.window import RequestedWindow, latest_period
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, latest_period
 from search.engine.identity_edit import population_members
 from search.engine.region.codes import (
     CURRENCY_UNMAPPED_OMITTED,
@@ -107,9 +116,6 @@ from search.eval.checks.base import (
 )
 from search.eval.checks.specs import SpecView
 from search.models import HeldKind, TimeWindow, in_window
-from series_coverage.coverage_types import BoundRoles, SeriesSelection
-from series_coverage.coverage_types import Role as CoverageRole
-from series_coverage.shared import CoverageSnapshot
 
 _FACET_AXIS_FIELDS = {
     "provenance": "provenance_id",
@@ -166,7 +172,7 @@ def _stated_groups(
 ) -> dict[_FacetGroup, list[Facet]]:
     """The facets of one observation group that `stated` admits on every axis (`_axis_admits`), by
     group. A group is one cadence of one provenance, measurement method and unit, since a
-    dispatch serves one observation period per group (`materialise.group_facets.group_served`).
+    dispatch serves one observation period per group (`dfo_data_tools.materialise.facets.group_facets.group_served`).
     An observation group whose admitted facets form several groups is one the answer does not pin to a
     single group."""
     (cadence_of,) = cadences_by_member([facets])
@@ -198,10 +204,10 @@ def _series_points(
 ) -> int:
     """The points one observation group serves from `group` (`_group_points`) and from the facets of
     the observation group's `facets` continuing it past its last period inside `window`, chosen as the
-    engine and a mint choose them (`materialise.facets.continuation`, at the cadence of the
+    engine and a mint choose them (`dfo_data_tools.materialise.facets.facets.continuation`, at the cadence of the
     group's lead facet). A continuing facet serves only its dates after the group's last
-    period (`materialise.columnar.continuation_mask`). Both are read as their datasets'
-    (`materialise.facets.read_as_datasets`), so a facet of another member of the group's
+    period (`dfo_data_tools.materialise.frames.columnar.continuation_mask`). Both are read as their datasets'
+    (`dfo_data_tools.materialise.facets.candidates.read_as_datasets`), so a facet of another member of the group's
     declared dataset continues it, as in a mint."""
     points = _group_points(group, window=window)
     if window is None or window.end_year is None:
@@ -231,7 +237,7 @@ def _series_points(
 
 
 def _group_latest(group: Sequence[Facet]) -> str | None:
-    """The newest period `group`'s facets state (`materialise.window.latest_period`), which a read of that group alone serves
+    """The newest period `group`'s facets state (`dfo_data_tools.materialise.vocabulary.window.latest_period`), which a read of that group alone serves
     under `latest`."""
     return latest_period(f.latest_date or max(f.dates, default=None) for f in group)
 
@@ -251,7 +257,7 @@ def _latest_totals(series_latest: Sequence[Sequence[str | None]], window: TimeWi
     observation group under its facet selections (`_group_latest`).
 
     The read serves the newest period any group's facets reach, and one point from
-    each observation group whose selected facets reach it (`materialise.window.latest_period`, the rule
+    each observation group whose selected facets reach it (`dfo_data_tools.materialise.vocabulary.window.latest_period`, the rule
     `search.engine.retrieval.read_plan.PairPlan.served` applies). An observation group whose selected facets end
     earlier serves nothing, and a period outside `window` gives nothing. Each period `p` a
     group reaches is a branch: every observation group takes a group ending no later than `p`, and at
@@ -509,7 +515,7 @@ class _CountedRead:
     """One read an exact count sums: the served statistical variables it counts, the facets it admits on
     each axis, the window it counts inside, and the parties each coverage role it leaves open
     is read within: a composite component's population
-    (`code_index.composites.ComponentIdentity.populations`), as Search reads it."""
+    (`dfo_data_tools.indexes.code_index.model.composites.ComponentIdentity.populations`), as Search reads it."""
 
     stat_vars: list[str]
     stated: Mapping[str, _Stated]
@@ -527,7 +533,7 @@ def _counted_reads(
     """The reads an exact count sums: one read of `stat_vars` under `stated` inside `window`,
     or, for an answer whose provenance facet identifies a declared composite, one read per
     component the bound release's code index derives from the definition
-    (`code_index.composites.component_identities`, as Search and the Datasets mint derive
+    (`dfo_data_tools.indexes.code_index.model.composites.component_identities`, as Search and the Datasets mint derive
     them). Graph observations use component provenances, so each component reads the
     served statistical variables of its family under its table's provenance, inside the answer's
     window clipped to the component's, and within the population each open role binds. A

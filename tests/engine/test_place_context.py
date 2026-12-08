@@ -15,11 +15,16 @@ from typing import Any, cast
 
 import pytest
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxCapExceededError
-from graph_generation import FakeGeneration, GenerationStamp
-from materialise import place_scope
-from materialise.place_scope import NO_DEFAULT_SCOPE, DefaultPlaceScope, DefaultPresence
+from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.materialise.reads.place_scope import (
+    NO_DEFAULT_SCOPE,
+    DefaultPlaceScope,
+    DefaultPresence,
+)
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.departures import warning_key
 from search.engine.errors import DefaultScopeIndexSourcedError, GraphReadFailure
 from search.engine.place import (
@@ -82,11 +87,11 @@ _PRESENCE = DefaultPresence(
 @pytest.fixture(autouse=True)
 def _fresh_scope_memo() -> Iterator[None]:
     """Each test reads availability afresh: the settled-scope memo is process-wide."""
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
     yield
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
 
@@ -581,10 +586,10 @@ class TestDefaultScopeStatVars:
         monkeypatch.setattr(
             place_context_module, "shape_member_facts", lambda shape, bound_values: ({}, True)
         )
-        scenario = scenarios._SCENARIOS["placeless-definite-countries"]
+        scenario = scenarios.SCENARIOS["placeless-definite-countries"]
 
         with pytest.raises(DefaultScopeIndexSourcedError):
-            scenarios._resolve(scenario)
+            scenarios.resolve(scenario)
 
     def test_a_placeless_resubmit_posting_an_index_sourced_subject_shape_refuses(
         self, monkeypatch
@@ -596,7 +601,7 @@ class TestDefaultScopeStatVars:
             place_context_module, "shape_member_facts", lambda shape, bound_values: ({}, True)
         )
         graph = FakeGraph(
-            nodes=placeless_resubmit._NODES, obs={}, children=placeless_resubmit._EARTH_CHILDREN
+            nodes=placeless_resubmit.NODES, obs={}, children=placeless_resubmit.EARTH_CHILDREN
         )
         presence_reads: list[Any] = []
         monkeypatch.setattr(
@@ -605,7 +610,7 @@ class TestDefaultScopeStatVars:
 
         with pytest.raises(DefaultScopeIndexSourcedError):
             resolve_spec_resubmit(
-                inp=placeless_resubmit._entity_less_input(),
+                inp=placeless_resubmit.entity_less_input(),
                 graph=graph,
                 sdmx=FakeSdmxClient(observations={}, availability={}),
                 coverage=empty_coverage_snapshot(),

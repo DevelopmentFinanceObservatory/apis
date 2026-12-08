@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import httpx
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise.facets import FacetSelection
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.observations.dispatch import _attach_observations
 from search.models import (
@@ -21,23 +21,23 @@ from search.models import (
     Warning,
 )
 from tests.conftest import minimal_spec
-from tests.engine._fake_coverage import empty_coverage_snapshot
-from tests.engine._harness import (
-    MATERIALISE_BASE_URL,
-    ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
-    build_observations_planned,
-)
-from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
+from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
     conversion_arcs,
     recipe_table_bodies,
 )
-from tests.materialise.conftest import FakeGraphReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.engine._fake_coverage import empty_coverage_snapshot
+from tests.engine._harness import (
+    MATERIALISE_BASE_URL,
+    ObsFacetFixture,
+    build_observations_planned,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
+)
+from tests.fixtures import FakeGraph
 
 # Fabricated conversions isolate warning handling from conversion arithmetic.
 
@@ -220,7 +220,7 @@ def _elected_combo() -> dict[str, FacetSelection]:
 
 
 def _main_body(*, fixture: ObsFacetFixture, value: float) -> str:
-    return _csv_header(["observationAbout"]) + _csv_row(
+    return csv_header(["observationAbout"]) + csv_row(
         stat_var=_BARE_STAT_VAR, role_dcids=[_ENTITY], fixture=fixture, date_str=_YEAR, value=value
     )
 
@@ -245,7 +245,7 @@ def _fetch_and_attach(*, eur_projected: bool) -> list[Warning]:
     usd_fixture = _usd_fixture()
     graph = FakeGraphReader(
         arcs=_recipe_arcs(),
-        facets={(_BARE_STAT_VAR, _ENTITY): [_facet_from_fixture(usd_fixture)]},
+        facets={(_BARE_STAT_VAR, _ENTITY): [facet_from_fixture(usd_fixture)]},
     )
     sdmx = _sdmx_router(
         eur_projected=eur_projected, main_body=_main_body(fixture=usd_fixture, value=100.0)

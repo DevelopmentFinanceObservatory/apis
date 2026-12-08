@@ -14,9 +14,9 @@ from typing import Any
 
 import pytest
 
-from code_index.composites import table_identity
-from code_index.declarations import DAC2A_INCLUSIVE
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.composites import table_identity
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_INCLUSIVE
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry import dataset_resubmit
@@ -34,34 +34,34 @@ from search.models import (
     ResubmitIdentityEntry,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import _walk_arcs, offline_events, offline_resolve
-from tests.engine.test_aid_dataset_bind_e2e import _ScriptedLLM
-from tests.engine.test_composite_mint import _headline_coverage, _recorded_builds
+from tests.engine._harness import offline_events, offline_resolve, walk_arcs
+from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM
+from tests.engine.test_composite_mint import headline_coverage, recorded_builds
 from tests.engine.test_dac2a_destination_populations import (
-    _AT_TOTAL,
-    _AT_TOTAL_NET,
-    _HELD,
-    _IMPUTED_ONLY,
-    _SCENARIOS,
-    _VARIABLE,
-    _answer,
-    _graph_with_parties,
-    _identity,
-    _materialise,
-    _patched_coverage,
-    _resolve_fresh,
-    _resolve_resubmit,
-    _resubmit,
-    _sdmx,
+    AT_TOTAL,
+    AT_TOTAL_NET,
+    HELD,
+    IMPUTED_ONLY,
+    SCENARIOS,
+    VARIABLE,
+    answer,
+    base_identity,
+    fake_sdmx,
+    graph_with_parties,
+    materialise,
+    patched_coverage,
+    resolve_fresh,
+    resolve_resubmit,
+    resubmit_request,
 )
 from tests.engine.test_promote_shape_sample import (
-    _HEADLINE,
-    _USA,
-    _composites,
-    _member_node,
-    _SampleReader,
+    HEADLINE,
+    USA,
+    SampleReader,
+    composites,
+    member_node,
 )
-from tests.engine.test_whole_total_bind_e2e import _FRA
+from tests.engine.test_whole_total_bind_e2e import FRA
 from tests.fixtures import FakeGraph
 
 _DAC1 = "provenance/OECDDAC1"
@@ -83,23 +83,23 @@ def _stated(part: DefinitePart) -> dict[str, Any]:
     }
 
 
-def _dac2a(
+def dac2a(
     monkeypatch: pytest.MonkeyPatch,
     identity: BaseIdentity,
     *,
-    held: dict[tuple[str, str, str], int] = _HELD,
+    held: dict[tuple[str, str, str], int] = HELD,
 ) -> Callable[[], DefinitePart]:
     """Resubmits of `identity` over the DAC2a fixture's series `held`
     (`test_dac2a_destination_populations`)."""
-    _patched_coverage(monkeypatch, held)
+    patched_coverage(monkeypatch, held)
 
     def resubmitted() -> DefinitePart:
         return _part(
             offline_resolve(
-                _resubmit(identity),
-                graph=_graph_with_parties(),
-                llm=_ScriptedLLM(_VARIABLE),
-                sdmx=_sdmx(held),
+                resubmit_request(identity),
+                graph=graph_with_parties(),
+                llm=ScriptedLLM(VARIABLE),
+                sdmx=fake_sdmx(held),
             )
         )
 
@@ -108,30 +108,30 @@ def _dac2a(
 
 def _fresh_definition(monkeypatch: pytest.MonkeyPatch, scenario: str) -> BaseIdentity:
     """The definition a fresh answer to `scenario` states over the DAC2a fixture."""
-    _patched_coverage(monkeypatch, _HELD)
+    patched_coverage(monkeypatch, HELD)
     return _part(
         offline_resolve(
-            _SCENARIOS[scenario](),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            SCENARIOS[scenario](),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
         )
     ).spec.definition.identity
 
 
 def _headline(
-    monkeypatch: pytest.MonkeyPatch, *, origin: str = _USA, label: str = "United States"
+    monkeypatch: pytest.MonkeyPatch, *, origin: str = USA, label: str = "United States"
 ) -> Callable[[], DefinitePart]:
     """The OECD headline from `origin` over 2015 to 2020, net flows to 2017 and grant
     equivalents from 2018."""
-    document = {**_composites()[_HEADLINE], "entities": {"origin": [origin]}}
-    service = _headline_coverage(document, origin=origin)
+    document = {**composites()[HEADLINE], "entities": {"origin": [origin]}}
+    service = headline_coverage(document, origin=origin)
     monkeypatch.setattr(search_app, "get_coverage_service", lambda: service)
     monkeypatch.setattr(search_core, "get_coverage_service", lambda: service)
     graph = FakeGraph(
         nodes={
             origin: {"label": label, "type": "Country"},
-            **{row.dcid: _member_node(row) for row in get_index().statvars},
+            **{row.dcid: member_node(row) for row in get_index().statvars},
         }
     )
     request = ResolveRequest(
@@ -149,7 +149,7 @@ def _headline(
             request,
             graph=graph,
             sdmx=FakeSdmxClient(observations={}, availability={}),
-            materialise_graph=_SampleReader(serve=False, arcs=_walk_arcs(graph)),
+            materialise_graph=SampleReader(serve=False, arcs=walk_arcs(graph)),
         )
     )
 
@@ -158,16 +158,16 @@ def _headline(
     "case",
     [
         *(
-            pytest.param(lambda mp, name=name: _dac2a(mp, _fresh_definition(mp, name)), id=name)
+            pytest.param(lambda mp, name=name: dac2a(mp, _fresh_definition(mp, name)), id=name)
             for name in ("H1", "H2", "H6")
         ),
         pytest.param(
-            lambda mp: _dac2a(mp, _identity(DAC2A_INCLUSIVE)), id="inclusive-open-destination"
+            lambda mp: dac2a(mp, base_identity(DAC2A_INCLUSIVE)), id="inclusive-open-destination"
         ),
         # The imputed line holds a recipient the bilateral table lacks, so the composite
         # counts two recipients where its table answer counts one.
         pytest.param(
-            lambda mp: _dac2a(mp, _identity(DAC2A_INCLUSIVE), held=_IMPUTED_ONLY),
+            lambda mp: dac2a(mp, base_identity(DAC2A_INCLUSIVE), held=IMPUTED_ONLY),
             id="inclusive-imputed-only-recipient",
         ),
         pytest.param(_headline, id="oecd-headline"),
@@ -188,8 +188,8 @@ def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
 ) -> None:
     """The table identity a composite reads offers slot options to stream. The composite
     launches none and reads its preview per component under its own spec_id."""
-    _patched_coverage(monkeypatch, _HELD)
-    composite = _identity(DAC2A_INCLUSIVE)
+    patched_coverage(monkeypatch, HELD)
+    composite = base_identity(DAC2A_INCLUSIVE)
     document = composite.model_dump(mode="json", exclude_none=True)
     table = BaseIdentity.model_validate(dict(table_identity(get_index(), document).identity))
     launched: list[RegionResult] = []
@@ -201,14 +201,14 @@ def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
 
     monkeypatch.setattr(dataset_resubmit, "_launch_trailing_tasks", recording)
     for identity in (table, composite):
-        materialise_graph, materialise_sdmx = _materialise()
-        request = _resubmit(identity, observations=True)
+        materialise_graph, materialise_sdmx = materialise()
+        request = resubmit_request(identity, observations=True)
         options = request.response_options.model_copy(update={"include_option_coverage": True})
         events = offline_events(
             request.model_copy(update={"response_options": options}),
-            graph=_graph_with_parties(),
-            llm=_ScriptedLLM(_VARIABLE),
-            sdmx=_sdmx(),
+            graph=graph_with_parties(),
+            llm=ScriptedLLM(VARIABLE),
+            sdmx=fake_sdmx(),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
             stream_slot_options=True,
@@ -229,9 +229,9 @@ def test_a_streamed_composite_resubmit_launches_none_of_its_table_s_probes(
 @pytest.mark.parametrize(
     ("scenario", "held"),
     [
-        *(pytest.param(scenario, _HELD, id=scenario) for scenario in ("H1", "H2", "H5", "H6")),
-        pytest.param("D2", _AT_TOTAL, id="D2"),
-        pytest.param("D2-ranking", _AT_TOTAL_NET, id="D2-ranking"),
+        *(pytest.param(scenario, HELD, id=scenario) for scenario in ("H1", "H2", "H5", "H6")),
+        pytest.param("D2", AT_TOTAL, id="D2"),
+        pytest.param("D2-ranking", AT_TOTAL_NET, id="D2-ranking"),
     ],
 )
 def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
@@ -240,13 +240,13 @@ def test_a_fresh_answer_equals_a_resubmit_of_its_definition(
     """A fresh part reads its composite within its population and mints its Spec as the
     composite, so it states the scope, headline, coverage, entities and warnings a resubmit
     of its definition states."""
-    _patched_coverage(monkeypatch, held)
-    fresh = _resolve_fresh(scenario, held=held)
+    patched_coverage(monkeypatch, held)
+    fresh = resolve_fresh(scenario, held=held)
 
-    again = _resolve_resubmit(fresh.spec.definition.identity, held=held)
+    again = resolve_resubmit(fresh.spec.definition.identity, held=held)
 
     assert again.spec.spec_id == fresh.spec.spec_id
-    assert _answer(again.spec, again) == _answer(fresh.spec, fresh)
+    assert answer(again.spec, again) == answer(fresh.spec, fresh)
 
 
 def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
@@ -255,9 +255,9 @@ def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
     """A fresh part whose read elected the bilateral composite streams no slot or place
     option of the table it read, and reads its preview per component under the composite's
     spec_id."""
-    _patched_coverage(monkeypatch, _HELD)
-    materialise_graph, materialise_sdmx = _materialise()
-    request = _SCENARIOS["H1"]().model_copy(
+    patched_coverage(monkeypatch, HELD)
+    materialise_graph, materialise_sdmx = materialise()
+    request = SCENARIOS["H1"]().model_copy(
         update={
             "response_options": ResolveOptions(
                 include_observations=True, include_option_coverage=True
@@ -267,9 +267,9 @@ def test_a_streamed_fresh_composite_launches_none_of_its_table_s_probes(
 
     events = offline_events(
         request,
-        graph=_graph_with_parties(),
-        llm=_ScriptedLLM(_VARIABLE),
-        sdmx=_sdmx(),
+        graph=graph_with_parties(),
+        llm=ScriptedLLM(VARIABLE),
+        sdmx=fake_sdmx(),
         materialise_graph=materialise_graph,
         materialise_sdmx=materialise_sdmx,
         stream_slot_options=True,
@@ -293,9 +293,9 @@ def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
     minted as the composite. Its net flows component serves 2015 to 2017 and its grant
     equivalent component 2018 to 2020, both from DAC1, and the Spec states both tables'
     series in the years each serves."""
-    minted = _recorded_builds(monkeypatch)
+    minted = recorded_builds(monkeypatch)
 
-    part = _headline(monkeypatch, origin=_FRA, label="France")()
+    part = _headline(monkeypatch, origin=FRA, label="France")()
 
     (built,) = [each for each in minted if each.kwargs.get("composite") is not None]
     mint = built.kwargs["composite"]
@@ -312,7 +312,7 @@ def test_the_oecd_headline_resubmitted_serves_net_flows_then_grant_equivalents(
     ]
     resolved = part.spec.resolved
     assert part.spec.spec_id == mint.spec_id == identity_spec_id(mint.identity)
-    assert part.spec.definition.identity.entities == {"origin": [_FRA]}
+    assert part.spec.definition.identity.entities == {"origin": [FRA]}
     assert (resolved.stat_vars.member_count, resolved.stat_vars.served_count) == (2, 2)
     assert resolved.download is not None and resolved.download.series == 2
     assert resolved.coverage is not None and resolved.coverage.observation_count == 6

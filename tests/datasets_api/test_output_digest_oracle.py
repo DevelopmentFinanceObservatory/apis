@@ -23,7 +23,7 @@ from dfo_frame_grammar.grammar import (
 )
 
 from datasets_api.output_digest import output_digest
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 
 
 def _oracle_without_recipe(unit: object) -> object:

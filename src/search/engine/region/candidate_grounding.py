@@ -12,15 +12,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import NamedTuple, cast
 
-from code_index.shared import get_index, get_measure_index
-from dfo_platform.executor import submit_with_context
-from materialise.errors import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.materialise.facets.selection import FacetSelection
+from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,
     FacetBindingUnsupportedError,
     FacetNotAvailableError,
     MaterialisationError,
 )
-from materialise.facets import FacetSelection
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.envelope import now_ms

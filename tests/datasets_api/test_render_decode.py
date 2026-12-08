@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.types import StatVarRow
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import _RenderReads, _reshape
-from materialise.enrichment import EnrichmentLookup
-from materialise.reshape import ColumnUnknownError, Table
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.materialise.output.reshape import ColumnUnknownError, Table
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._graph_doubles import FakeMintGraphReader
 

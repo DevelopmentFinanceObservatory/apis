@@ -7,7 +7,7 @@ OECD CRS and ONE imputed partitions take their partition label
 includes the unit inside it: "Debt service on external debt (current US$)", "Gross
 domestic product (GDP), Per capita, purchasing power parity (PPP) international dollar,
 ICP benchmarks 2017-2021". `measure_noun` gives "external debt service" and "GDP"
-instead. The unit (`unit_words.unit_class`) includes "per capita", "PPP
+instead. The unit (`dfo_data_tools.indexes.unit_words.unit_class`) includes "per capita", "PPP
 international dollars" and the share base.
 """
 
@@ -17,8 +17,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from code_index.shared import get_measure_index
-from code_index.types import label_for_pairs
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import label_for_pairs
 
 _POPULATION: Final = "populationType"
 _PROPERTY: Final = "measuredProperty"

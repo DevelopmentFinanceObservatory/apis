@@ -23,14 +23,14 @@ from artifact_store import (
 from datasets_api.render import CANONICAL_FRAME_RENDERING, render_and_store_canonical_frame
 from datasets_api.serve import CANONICAL_FRAME_STORE_FAILED_MARKER
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dc_sdmx import SdmxClient
-from materialise.formats import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,
     read_canonical_frame,
     write_canonical_frame,
 )
-from materialise.frame_build import build_frame
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 

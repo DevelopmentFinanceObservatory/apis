@@ -2,7 +2,7 @@
 
 `role_resolve.role_members_served` keeps only members the mint's walk can admit
 (`_mint_admits`): a member asserting a constraint whose value node does not resolve fails
-the walk's own test (`statvar_members.constraints_resolve`), so it is dropped before the
+the walk's own test (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), so it is dropped before the
 role-class election. A member whose constraints are unknown takes no part in the election
 and is kept. The last test runs the mint's walk over the same members.
 """
@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
+from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_members
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.role_resolve import role_members_served
-from statvar_members import UNRESOLVED_NODE, enumerate_members
-from statvar_members.types import FiveTuple
-from tests.statvar_members.conftest import FakeMemberArcReader
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 
 _RECIPIENT = ("financingRecipient",)
 _PAIR = ("financingProvider", "financingRecipient")

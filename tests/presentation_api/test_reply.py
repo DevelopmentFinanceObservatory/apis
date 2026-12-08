@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from assembler.reply import ChangedField, WriteReply
+from dfo_data_tools.assembler.intents.reply import ChangedField, WriteReply
 from presentation_api.reply import serialize_write_reply
 
 _ENVELOPE = {

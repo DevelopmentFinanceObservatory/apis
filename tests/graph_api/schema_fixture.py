@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
-from dc_graph import ArcSubject, ArcTarget
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from dfo_data_tools.datacommons.graph.wire.records import ArcSubject, ArcTarget
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from .conftest import FakeGraphNodeReader
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from materialise.roles import KNOWN_ROLE_NAMES, axis_for_role
+from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.entry.parsed import _role_query_for_part
 from search.engine.role_text import (
     Party,
@@ -114,7 +115,7 @@ class TestUnrecognised:
 
 class TestDeclaredRoleNamesDoNotDrift:
     def test_every_axis_placed_role_name_resolves_to_its_own_axis(self) -> None:
-        """Every directional role in `materialise.roles` maps to the same axis here."""
+        """Every directional role in `dfo_data_tools.platform.vocabulary.declared_roles` maps to the same axis here."""
         checked = 0
         for role_name in KNOWN_ROLE_NAMES:
             axis = axis_for_role(role_name)

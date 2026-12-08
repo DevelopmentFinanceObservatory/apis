@@ -58,7 +58,7 @@ def _validation_error() -> ValidationError:
 _INVALID_ANSWER = _validation_error()
 
 
-class _RouterAsk:
+class RouterAsk:
     """The router's `jev_client.ask`, answering every studio signal with `probability` (a
     binary fraction, so their mean is exactly it), or raising `fail`, after `gate` is set
     when one is given. It records each call's state, model and lane."""
@@ -133,7 +133,7 @@ def _fresh_router(monkeypatch: pytest.MonkeyPatch):
     studio_router.clear_memo()
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, ask: _RouterAsk) -> _RouterAsk:
+def _install(monkeypatch: pytest.MonkeyPatch, ask: RouterAsk) -> RouterAsk:
     monkeypatch.setattr(studio_router, "_ask", ask)
     return ask
 
@@ -192,7 +192,7 @@ def test_a_request_that_does_not_route_asks_jev_nothing_and_carries_no_route(
     """A request routes only when it asks while the router is on; one that asks under the
     kill switch still logs that it asked."""
     search_settings(studio_router=router)
-    ask = _install(monkeypatch, _RouterAsk(0.75))
+    ask = _install(monkeypatch, RouterAsk(0.75))
     record = ResolveRecord()
 
     events = _run(_collect(_request(routed=routed), record=record))
@@ -221,7 +221,7 @@ def test_a_request_that_does_not_route_asks_jev_nothing_and_carries_no_route(
 def test_a_resolution_routes_on_the_studio_probability(
     monkeypatch, probability: float, expected: StudioRoute | None
 ):
-    ask = _install(monkeypatch, _RouterAsk(probability))
+    ask = _install(monkeypatch, RouterAsk(probability))
     record = ResolveRecord()
 
     events = _run(_collect(_request(), record=record))
@@ -276,7 +276,7 @@ def test_a_parse_kind_other_than_resolution_routes_on_the_parse_alone(
     """Jev's high probability changes nothing, since the parse decides scope, and a parse reading
     the question as requiring analysis moves it with no router probability, stated as null
     on the wire."""
-    _install(monkeypatch, _RouterAsk(0.75))
+    _install(monkeypatch, RouterAsk(0.75))
 
     events = _run(
         _collect(_request("What should the next IDA replenishment prioritise?"), llm=_KindLLM(kind))
@@ -302,7 +302,7 @@ def test_a_parse_kind_other_than_resolution_routes_on_the_parse_alone(
 def test_a_jev_call_without_an_answer_when_the_parse_returns_routes_nothing(
     monkeypatch, fail: Exception | None, gated: bool, jev: str, jev_error: str | None
 ):
-    _install(monkeypatch, _RouterAsk(0.75, fail=fail, gate=asyncio.Event() if gated else None))
+    _install(monkeypatch, RouterAsk(0.75, fail=fail, gate=asyncio.Event() if gated else None))
     record = ResolveRecord()
 
     events = _run(_collect(_request(), record=record))
@@ -348,7 +348,7 @@ def test_layer1_stores_no_route_decided_without_jevs_answer_unless_the_key_is_mi
     answer, from the memo or a second call. A missing key fails every call, so its unrouted
     answer is stored."""
     gate = asyncio.Event() if gated else None
-    ask = _install(monkeypatch, _RouterAsk(0.75, fail=fail, gate=gate))
+    ask = _install(monkeypatch, RouterAsk(0.75, fail=fail, gate=gate))
     cache = ResponseCache()
     first, second = ResolveRecord(), ResolveRecord()
 
@@ -372,7 +372,7 @@ def test_layer1_stores_no_route_decided_without_jevs_answer_unless_the_key_is_mi
 
 @pytest.mark.parametrize("probability", [0.75, 0.5], ids=["auto", "offer"])
 def test_a_resolution_naming_no_variable_gets_no_route(monkeypatch, probability: float):
-    _install(monkeypatch, _RouterAsk(probability))
+    _install(monkeypatch, RouterAsk(probability))
     record = ResolveRecord()
 
     # An operation keeps the reading a resolution, and names no variable admission keeps.
@@ -391,7 +391,7 @@ def test_a_resolution_naming_no_variable_gets_no_route(monkeypatch, probability:
 def test_a_follower_given_an_unstored_leader_answer_logs_it_as_shared(monkeypatch):
     """The leader decides without Jev's answer and stores nothing in layer 1. The request
     that waited on it is served that answer and says so."""
-    _install(monkeypatch, _RouterAsk(0.75, gate=asyncio.Event()))
+    _install(monkeypatch, RouterAsk(0.75, gate=asyncio.Event()))
     cache = ResponseCache()
     leader, follower = ResolveRecord(), ResolveRecord()
 
@@ -411,7 +411,7 @@ def test_a_follower_given_an_unstored_leader_answer_logs_it_as_shared(monkeypatc
 def test_layer1_keeps_routed_and_unrouted_answers_apart_and_replays_the_offer(
     monkeypatch, search_settings
 ):
-    ask = _install(monkeypatch, _RouterAsk(0.5))
+    ask = _install(monkeypatch, RouterAsk(0.5))
     cache = ResponseCache()
 
     def run(*, routed: bool) -> tuple[list[Event], ResolveRecord]:
@@ -442,7 +442,7 @@ def test_the_sse_wire_sends_the_offer_with_its_trace_id_live_and_on_a_hit(monkey
     """The `route` frame precedes `interpretation` on a live run and `response` on a layer-1
     hit, each carrying its own request's trace id, the one its response states. The live
     run's `resolve` line logs the decision."""
-    _install(monkeypatch, _RouterAsk(0.5))
+    _install(monkeypatch, RouterAsk(0.5))
     graph = FakeGraph()
     client = TestClient(
         search_app(
@@ -494,7 +494,7 @@ def test_a_layer2_hit_carries_its_own_requests_route(monkeypatch):
     offer from the memo and is served that entry, carrying its own route and sending its
     `route` event once."""
     gate = asyncio.Event()
-    _install(monkeypatch, _RouterAsk(0.5, gate=gate))
+    _install(monkeypatch, RouterAsk(0.5, gate=gate))
     cache = ResponseCache()
     record = ResolveRecord()
 

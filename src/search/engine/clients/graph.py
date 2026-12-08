@@ -20,21 +20,23 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 import pydantic
 
-from code_index.members import is_opt_in
-from code_index.query import CodeIndex, IndexFamily
-from code_index.scope_conventions import BasisMeasure
-from code_index.shared import get_index, get_measure_index, per_index
-from code_index.types import CodeRow, StatVarRow
-from dc_graph import ArcTarget, Facet, FacetDefaultPolicy
-from origin_catalogue import Catalogue
-from origin_catalogue.origins import UN_ID_PREFIX
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BasisMeasure
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import is_opt_in
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.retrieval.code_reads import carried_values, reads_code
 from search.scope.basis import CONVENTION_DATASETS, names_a_basis, sibling_measures
-from statvar_members import FiveTuple
 
 if TYPE_CHECKING:
-    from graph_generation import GenerationStamp
-    from origin_catalogue.graph import UnAvailabilityClient
+    from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvailabilityClient
+    from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 # Let coverage probes and later observation reads share a cache key within one request.
 # ContextVar keeps concurrent requests' settings isolated.
@@ -800,7 +802,7 @@ class EngineGraphClient(Protocol):
     """Graph methods used by Search stages.
 
     ``node_arcs_many``, ``node_names_many``, and ``resolve_by_arc`` also satisfy
-    ``entity_resolution.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
+    ``dfo_data_tools.indexes.entity_resolution.types.GraphLookup``. ``LiveGraphClient`` adds ``exists_batch`` for
     ``search.eval``.
     """
 
@@ -832,7 +834,7 @@ class EngineGraphClient(Protocol):
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
         """Return the defaults each of `stat_vars`, bare dcids, declares on each facet axis,
         by `StatVar` and then by axis, read in one batch
-        (`dc_graph.GraphClient.default_facet_policies`). A `StatVar` or axis declaring nothing
+        (`dfo_data_tools.datacommons.graph.client.GraphClient.default_facet_policies`). A `StatVar` or axis declaring nothing
         is absent. Transport and HTTP failures raise ``GraphInfraError``.
         """
         ...
@@ -861,7 +863,7 @@ class EngineGraphClient(Protocol):
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Fetch named out-arcs for each dcid with each target's name and types
-        (``dc_graph.GraphClient.node_arc_targets_many``). Missing nodes map to ``None``.
+        (``dfo_data_tools.datacommons.graph.client.GraphClient.node_arc_targets_many``). Missing nodes map to ``None``.
         Transport or HTTP failures raise ``GraphInfraError``.
         """
         ...
@@ -931,12 +933,12 @@ class EngineGraphClient(Protocol):
 
     def generation_stamp(self) -> GenerationStamp:
         """Return the stamp the client's caches key on, without I/O. The default place scope's
-        memo keys on it (`materialise.place_scope`)."""
+        memo keys on it (`dfo_data_tools.materialise.reads.place_scope`)."""
         ...
 
     def source_key(self) -> str:
         """Return the backends the client reads, which the default place scope's memo keys on
-        beside the stamp (`materialise.place_scope`)."""
+        beside the stamp (`dfo_data_tools.materialise.reads.place_scope`)."""
         ...
 
     def detect_svs(self, query: str) -> Detection:
@@ -962,7 +964,7 @@ class EngineGraphClient(Protocol):
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
         """Fetch confirmed display labels in one ``POST /v2/node``, and one more for the dcids it
-        leaves without a name (``dc_graph.GraphClient.node_labels_batch``).
+        leaves without a name (``dfo_data_tools.datacommons.graph.client.GraphClient.node_labels_batch``).
 
         Omit nodes the graph has no name for. Use the release's code index label when
         available, which strips the graph name's parenthetical code-system suffix. Otherwise
@@ -1087,7 +1089,7 @@ class EngineGraphClient(Protocol):
         full observation histories. Explicit ``entity.dcids`` with entity/variable fields gives one result per
         entity that has data.
 
-        Read variables in fixed-size chunks using ``dc_graph.GraphClient``'s
+        Read variables in fixed-size chunks using ``dfo_data_tools.datacommons.graph.client.GraphClient``'s
         ``entities_with_data_variable_chunk_size``.
         Derived populations can contain thousands of statistical variables, and ``/v2/observation`` has no
         row cap. An unchunked read can exceed the 32 MiB response cap. Stop when every entity

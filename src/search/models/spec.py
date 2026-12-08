@@ -11,7 +11,7 @@ from pydantic import (
     model_validator,
 )
 
-from dfo_platform.roles import FlowAccount
+from dfo_data_tools.platform.vocabulary.roles import FlowAccount
 
 from .base import StrictModel
 from .coverage import Coverage, Headline, HeldBack, YearsWithData
@@ -478,7 +478,7 @@ class RoleAxisFact(StrictModel):
 
     def counting(self, split: CountedMembers) -> RoleAxisFact:
         """This fact counting `split`, the members of its axis
-        (`materialise.enrichment.party_split`): its parties and residual members together
+        (`dfo_data_tools.materialise.reads.enrichment.party_split`): its parties and residual members together
         as `member_count`, and its residual members as `residual_count`, absent where there
         are none."""
         return self.model_copy(
@@ -491,7 +491,7 @@ class RoleAxisFact(StrictModel):
 
 class CountedMembers(Protocol):
     """The counts of an open role's members a `RoleAxisFact` states
-    (`materialise.enrichment.PartySplit`)."""
+    (`dfo_data_tools.materialise.reads.enrichment.PartySplit`)."""
 
     @property
     def member_count(self) -> int: ...

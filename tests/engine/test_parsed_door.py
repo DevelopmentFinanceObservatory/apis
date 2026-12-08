@@ -10,15 +10,17 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-import origin_catalogue.service as catalogue_service_module
+import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
 import search.engine.schema as schema_module
-from code_index.declarations import DATASETS
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration
-from entity_resolution import EntityResolver, NotFound
-from materialise.errors import UpstreamVersionChangedError
-from materialise.rate_tables import RateTableInvalidError
-from origin_catalogue import DFO, ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.types import NotFound
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
+from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
+from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_PART_ENTITIES,
@@ -30,16 +32,16 @@ from search.engine.entry import parsed as parsed_entry
 from search.engine.errors import EngineInputError
 from search.engine.unit.base_year import TABLE_PROVENANCES
 from search.models import ParsedEntity, ParsedPart
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+    restrictive_catalogue,
+)
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import PINNED_DATE, materialise_double_from_obs
 from tests.engine._refusal_detail import assert_names_plainly
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, _load_json, make_resolver
-from tests.origin_catalogue.fake_catalogue import (
-    FakeCatalogue,
-    fake_catalogue_service,
-    restrictive_catalogue,
-)
 
 _FERTILITY_SV = "FertilityRate_Person_Female"
 _FERTILITY_KEN_KEY = f"{_FERTILITY_SV}|country/KEN"
@@ -360,7 +362,7 @@ class TestPartProvenance:
             url="https://example.org",
         )
         service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row}))
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = make_client()
             resp = client.post(
                 "/api/search/resolve",
@@ -421,7 +423,7 @@ class TestPartProvenance:
     ):
         """The catalogue admits no provenance, so the posted one names no admitted source."""
         service = fake_catalogue_service(restrictive_catalogue())
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = make_client()
             resp = client.post("/api/search/resolve", json={"input": request_input})
         assert resp.status_code == 400

@@ -15,7 +15,6 @@ from fastapi.responses import JSONResponse
 from pydantic import SecretStr
 
 from artifact_store import Tier
-from code_index.shared import get_index
 from dataset_store.snapshot import Revocation, StoredArtifactLocation
 from datasets_api.adapter import family_basis
 from datasets_api.capabilities import build_capabilities
@@ -53,18 +52,25 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import enriched_rendering_key, rendering_key
 from datasets_api.versions import NullVersionRecordWriter, RenderingName
-from dfo_platform import Alternative, ProblemIssue, ProblemSpec
-from dfo_platform.build import build_commit
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.config import CallerSettings, PublicSiteSettings
-from dfo_platform.problem import Cause
-from graph_release.context import bound_release, current_release
-from materialise.trace import UNKNOWN_FAMILY, StatedFamily, parse_recorded_family
-from origin_catalogue import current_catalogue
-from series_coverage.index import Estimate
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.materialise.vocabulary.trace import (
+    UNKNOWN_FAMILY,
+    StatedFamily,
+    parse_recorded_family,
+)
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemIssue, ProblemSpec
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
-from statvar_members import MemberFamily
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, fake_catalogue_service
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    fake_catalogue_service,
+)
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore

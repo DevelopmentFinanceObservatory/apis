@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft
 from search.engine.envelope import now_ms
 from search.engine.region.arcs import standard_bindings_from_arcs

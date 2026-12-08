@@ -11,7 +11,7 @@ from search.engine.conjoin import combine_regions
 from search.engine.envelope import now_ms
 from search.engine.region import RegionResult
 from tests.engine._builders import conjoin_spec, shape_five_tuple
-from tests.engine.test_equivalent_readings_divert import _ELEC_SDG, _ELEC_WB, _facet, _run, _sv_refs
+from tests.engine.test_equivalent_readings_divert import ELEC_SDG, ELEC_WB, facet, run, sv_refs
 
 
 def _population_region() -> RegionResult:
@@ -30,14 +30,14 @@ def _population_region() -> RegionResult:
 
 
 def test_twin_stays_nested_under_its_part_in_a_two_variable_combine():
-    electricity_region = _run(
-        svs=[_ELEC_WB, _ELEC_SDG],
+    electricity_region = run(
+        svs=[ELEC_WB, ELEC_SDG],
         scores=[0.90, 0.85],
         chosen_shape_index=0,
         also_plausible=[1],
         obs={
-            f"{_ELEC_WB}|country/KEN": [_facet(provenance_id="source/WorldBank")],
-            f"{_ELEC_SDG}|country/KEN": [_facet(provenance_id="source/SDG")],
+            f"{ELEC_WB}|country/KEN": [facet(provenance_id="source/WorldBank")],
+            f"{ELEC_SDG}|country/KEN": [facet(provenance_id="source/SDG")],
         },
     )
     assert electricity_region.status == "definite"
@@ -59,16 +59,16 @@ def test_twin_stays_nested_under_its_part_in_a_two_variable_combine():
 
     electricity_part, population_part = response.parts
     assert electricity_part.status == "definite"
-    assert _sv_refs(electricity_part.spec) == {_ELEC_WB}
+    assert sv_refs(electricity_part.spec) == {ELEC_WB}
     twins = electricity_part.spec.resolved.equivalent_readings
     assert twins is not None and len(twins) == 1
-    assert _sv_refs(twins[0]) == {_ELEC_SDG}
+    assert sv_refs(twins[0]) == {ELEC_SDG}
 
     assert population_part.status == "definite"
     assert population_part.variable_text == "population"
-    assert _sv_refs(population_part.spec) == {"Count_Person"}
+    assert sv_refs(population_part.spec) == {"Count_Person"}
 
     # The twin never surfaces as its own part: no part in the envelope elects
     # undata/sdg/EG_ACS_ELEC as its leading spec.
     for part in response.parts:
-        assert _sv_refs(part.spec) != {_ELEC_SDG}
+        assert sv_refs(part.spec) != {ELEC_SDG}

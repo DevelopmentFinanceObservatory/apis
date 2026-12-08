@@ -4,8 +4,8 @@ yield the same five-tuple, constraints, and declared roles.
 
 from __future__ import annotations
 
-from code_index.shared import get_index
-from code_index.types import StatVarRow
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 
 

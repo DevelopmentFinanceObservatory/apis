@@ -20,7 +20,12 @@ from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.recipe_store import LiveRecipeStore, RecipeReader
 from datasets_api.reference_store import LiveArtifactReferenceWriter
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    build_graph_client,
+)
 from presentation_api.config import (
     PRESENTATION_COMPONENTS_TIMEOUT_SECONDS,
     PRESENTATION_FRAMES_TIMEOUT_SECONDS,

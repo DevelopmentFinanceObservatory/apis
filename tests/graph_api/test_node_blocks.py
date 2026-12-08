@@ -11,10 +11,11 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
-from entity_resolution.admission import Admission
-from entity_resolution.groups import build_group_registry
-from entity_resolution.membership import (
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.pack.groups import build_group_registry
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
     Membership,
@@ -24,11 +25,10 @@ from entity_resolution.membership import (
     Sovereignty,
     build_policy,
 )
-from entity_resolution.shared import SharedResolver
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from graph_api.deps import DcpReadExecutor
 from graph_api.doors import node as node_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
-from materialise.graph import GraphReadError
 
 from .conftest import FakeGraphNodeReader, make_client
 
@@ -523,12 +523,12 @@ def test_a_node_with_no_name_names_the_label_gap():
 
 
 def test_the_unit_class_description_names_every_kind_its_enum_admits():
-    """`unit_class` takes `unit_words.unit_class.UnitKind` whole, so its published description
+    """`unit_class` takes `dfo_data_tools.indexes.unit_words.unit_class.UnitKind` whole, so its published description
     names each kind the published enum admits."""
     from typing import get_args
 
+    from dfo_data_tools.indexes.unit_words.unit_class import UnitKind
     from graph_api.node_models import UnitBlock
-    from unit_words.unit_class import UnitKind
 
     description = UnitBlock.model_fields["unit_class"].description or ""
 

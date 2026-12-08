@@ -18,8 +18,9 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.concurrency import scoped_concurrency
 from search.engine.region import promote_ground, resolve_spec_resubmit
 from search.engine.region.codes import (
@@ -52,7 +53,13 @@ from search.models import (
     YearsWithData,
 )
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import binding_set_slot as _binding_set_slot
 from tests.engine._builders import value_slot
@@ -62,24 +69,17 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
     offline_resolve,
     walk_options,
     with_member_arcs,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
-_ENTITY = "country/KEN"
-_UGANDA = "country/UGA"
+ENTITY = "country/KEN"
+UGANDA = "country/UGA"
 _SHAPE: dict = {
     "kind": "statvar_schema",
     # A population type the DAC recipe converts, which the materialise graph's arcs state.
@@ -88,15 +88,15 @@ _SHAPE: dict = {
     "stat_type": "measuredValue",
     "measurement_qualifier": "Nominal",
 }
-_SV_A = "Test_ConvertMulti_SourceA"
-_SV_B = "Test_ConvertMulti_SourceB"
+SV_A = "Test_ConvertMulti_SourceA"
+SV_B = "Test_ConvertMulti_SourceB"
 _PROP = "financingSource"
 _VAL_A = "SourceA"
 _VAL_B = "SourceB"
 _PROVENANCE_A = "dc/base/ConvertMultiSrcA"
 _PROVENANCE_B = "dc/base/ConvertMultiSrcB"
 _RECIPE = "ConversionRecipeDAC"
-_YEAR = "2020"
+YEAR = "2020"
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 
 _FIVE_TUPLE_ARCS = {
@@ -116,26 +116,26 @@ def _sv_arcs(value: str) -> dict:
     }
 
 
-_NODES: dict = {
-    _SV_A: {
+NODES: dict = {
+    SV_A: {
         "label": "Convert multi SourceA",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs(_VAL_A),
     },
-    _SV_B: {
+    SV_B: {
         "label": "Convert multi SourceB",
         "type": "StatisticalVariable",
         "arcs": _sv_arcs(_VAL_B),
     },
-    _ENTITY: {"label": "Kenya", "type": "Country"},
-    _UGANDA: {"label": "Uganda", "type": "Country"},
+    ENTITY: {"label": "Kenya", "type": "Country"},
+    UGANDA: {"label": "Uganda", "type": "Country"},
 }
 
 _HOW_SET_SLOT = _binding_set_slot("how", _PROP, "financing source", [_VAL_A, _VAL_B])
 
 
 # Search coverage reads are separate from materialisation's conversion reads.
-def _obs(years: tuple[str, ...], places: tuple[str, ...] = (_ENTITY,)) -> dict:
+def _obs(years: tuple[str, ...], places: tuple[str, ...] = (ENTITY,)) -> dict:
     def facet(facet_id: str, provenance: str, unit: str) -> dict:
         return {
             "facetId": facet_id,
@@ -150,8 +150,8 @@ def _obs(years: tuple[str, ...], places: tuple[str, ...] = (_ENTITY,)) -> dict:
         key: value
         for place in places
         for key, value in (
-            (f"{_SV_A}|{place}", [facet("f_a", _PROVENANCE_A, "CurrencyUSD")]),
-            (f"{_SV_B}|{place}", [facet("f_b", _PROVENANCE_B, "CurrencyEUR")]),
+            (f"{SV_A}|{place}", [facet("f_a", _PROVENANCE_A, "CurrencyUSD")]),
+            (f"{SV_B}|{place}", [facet("f_b", _PROVENANCE_B, "CurrencyEUR")]),
         )
     }
 
@@ -164,7 +164,7 @@ _EUR_FIXTURE = ObsFacetFixture(
 )
 
 
-_RATES = {"CurrencyUSD": {int(_YEAR): 1.0}, "CurrencyEUR": {int(_YEAR): 0.9}}
+_RATES = {"CurrencyUSD": {int(YEAR): 1.0}, "CurrencyEUR": {int(YEAR): 0.9}}
 
 
 def _sdmx_router(
@@ -179,7 +179,7 @@ def _sdmx_router(
     def observations(request: httpx.Request) -> httpx.Response:
         params = dict(httpx.QueryParams(request.url.query.decode()))
         var = params.get("c[variableMeasured]", "")
-        body = observations_by_sv.get(var, _csv_header(["observationAbout"]))
+        body = observations_by_sv.get(var, csv_header(["observationAbout"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     server = RateTableServer(
@@ -228,11 +228,11 @@ def _run(
     stream_observations: bool = False,
     include_observations: bool | None = None,
     rates: dict[str, dict[int, float]] = _RATES,
-    years: tuple[str, ...] = (_YEAR,),
+    years: tuple[str, ...] = (YEAR,),
     currency: str = "USD",
-    places: tuple[str, ...] = (_ENTITY,),
+    places: tuple[str, ...] = (ENTITY,),
 ) -> RegionResult:
-    return _request(
+    return conversion_resubmit(
         stream_observations=stream_observations,
         include_observations=include_observations,
         rates=rates,
@@ -242,37 +242,37 @@ def _run(
     ).resolve()
 
 
-def _request(
+def conversion_resubmit(
     *,
     stream_observations: bool = False,
     include_observations: bool | None = None,
     rates: dict[str, dict[int, float]] = _RATES,
-    years: tuple[str, ...] = (_YEAR,),
+    years: tuple[str, ...] = (YEAR,),
     currency: str = "USD",
-    places: tuple[str, ...] = (_ENTITY,),
+    places: tuple[str, ...] = (ENTITY,),
     deflators: dict[str, dict[int, float]] | None = None,
 ) -> _Request:
     """A resubmit converting to `currency`, at constant prices of `_YEAR` when `deflators`
     are served, and at current prices otherwise."""
-    graph = FakeGraph(nodes=_NODES, obs=_obs(years, places))
+    graph = FakeGraph(nodes=NODES, obs=_obs(years, places))
     materialise_graph = FakeGraphReader(
         arcs={
-            _SV_A: dict(CONVERTIBLE_STAT_VAR_ARCS),
-            _SV_B: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            SV_A: dict(CONVERTIBLE_STAT_VAR_ARCS),
+            SV_B: dict(CONVERTIBLE_STAT_VAR_ARCS),
             _PROVENANCE_A: {},
             **_recipe_arcs(),
         },
         facets={
-            **{(_SV_A, place): [_facet_from_fixture(_USD_FIXTURE)] for place in places},
-            **{(_SV_B, place): [_facet_from_fixture(_EUR_FIXTURE)] for place in places},
+            **{(SV_A, place): [facet_from_fixture(_USD_FIXTURE)] for place in places},
+            **{(SV_B, place): [facet_from_fixture(_EUR_FIXTURE)] for place in places},
         },
     )
     materialise_sdmx = _sdmx_router(
         {
-            _SV_A: _csv_header(["observationAbout"])
+            SV_A: csv_header(["observationAbout"])
             + "".join(
-                _csv_row(
-                    stat_var=_SV_A,
+                csv_row(
+                    stat_var=SV_A,
                     role_dcids=[place],
                     fixture=_USD_FIXTURE,
                     date_str=year,
@@ -281,10 +281,10 @@ def _request(
                 for place in places
                 for year in years
             ),
-            _SV_B: _csv_header(["observationAbout"])
+            SV_B: csv_header(["observationAbout"])
             + "".join(
-                _csv_row(
-                    stat_var=_SV_B,
+                csv_row(
+                    stat_var=SV_B,
                     role_dcids=[place],
                     fixture=_EUR_FIXTURE,
                     date_str=year,
@@ -301,7 +301,7 @@ def _request(
     request = (
         IdentityUnitRequest(currency=currency, prices="current")
         if deflators is None
-        else IdentityUnitRequest(currency=currency, prices="constant", base_year=int(_YEAR))
+        else IdentityUnitRequest(currency=currency, prices="constant", base_year=int(YEAR))
     )
     base_identity = make_identity(_SHAPE, slots=[_HOW_SET_SLOT], entities=entities)
     inp = ResubmitIdentityPayload(
@@ -422,18 +422,18 @@ def test_a_dollar_request_serves_the_dollar_member_and_leaves_the_euro_one():
     assert captured, "expected the include_observations fetch to call _build_observations"
     elected = captured[0]
     assert elected is not None
-    assert elected_unit_refs(elected) == {_SV_A: frozenset({"CurrencyUSD"})}
+    assert elected_unit_refs(elected) == {SV_A: frozenset({"CurrencyUSD"})}
 
     spec = region.specs[0]
     assert spec.resolved.observations is not None
     (series,) = spec.resolved.observations.series
-    assert series.stat_var.ref == _SV_A
+    assert series.stat_var.ref == SV_A
     assert series.conversion is None
     assert [p.value for p in series.points] == [100.0]
     assert member_departures(region) == [(f"how:{_PROP}", "Convert multi SourceB", _PROVENANCE_A)]
 
 
-_GBP_RATES = {**_RATES, "CurrencyGBP": {int(_YEAR): 0.8}}
+_GBP_RATES = {**_RATES, "CurrencyGBP": {int(YEAR): 0.8}}
 
 
 def test_streamed_relaunch_with_a_bound_request_unit_carries_converted_points():
@@ -450,7 +450,7 @@ def test_streamed_relaunch_with_a_bound_request_unit_carries_converted_points():
     assert {w.code for w in warns} == {OBSERVATIONS_NO_MATCHING_SOURCE}
     assert events, "expected at least one streamed observations event"
     (series,) = events[0].observations.series
-    assert series.stat_var.ref == _SV_A
+    assert series.stat_var.ref == SV_A
     assert series.conversion is not None
     assert [p.value for p in series.points] == [pytest.approx(100.0 * 0.8)]
 
@@ -476,7 +476,7 @@ def test_a_part_memo_hit_previews_as_the_miss_does():
     """A region the part memo stores holds its `PreviewRead` and no closure, and a hit
     rebinds it over the request it serves (`bind_relaunches`), so its streamed preview
     equals the miss's."""
-    request = _request(stream_observations=True, currency="GBP", rates=_GBP_RATES)
+    request = conversion_resubmit(stream_observations=True, currency="GBP", rates=_GBP_RATES)
     miss = request.resolve()
     stored = without_relaunches(miss)
     assert stored.observations_relaunch is None
@@ -511,7 +511,7 @@ def test_facet_refusal_receives_the_served_members_elected_units():
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
     assert captured, "expected the availability check to call facet_refusal"
-    assert captured[0] == {_SV_A: frozenset({"CurrencyUSD"})}
+    assert captured[0] == {SV_A: frozenset({"CurrencyUSD"})}
 
 
 _RECORDED_USD = ObsFacetFixture(
@@ -532,21 +532,21 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
     the facets that declare none and requesting euros elects the recorded series and converts
     it. Deciding with the method open would elect the native euro facet instead."""
     graph = FakeGraph(
-        nodes=_NODES,
+        nodes=NODES,
         obs={
-            f"{_SV_A}|{_ENTITY}": [
+            f"{SV_A}|{ENTITY}": [
                 {
                     "facetId": "f_recorded",
-                    "earliestDate": _YEAR,
-                    "latestDate": _YEAR,
+                    "earliestDate": YEAR,
+                    "latestDate": YEAR,
                     "obsCount": 1,
                     "provenanceId": _PROVENANCE_B,
                     "unit": "CurrencyUSD",
                 },
                 {
                     "facetId": "f_estimated",
-                    "earliestDate": _YEAR,
-                    "latestDate": _YEAR,
+                    "earliestDate": YEAR,
+                    "latestDate": YEAR,
                     "obsCount": 1,
                     "provenanceId": _PROVENANCE_B,
                     "measurementMethod": "Estimated",
@@ -556,35 +556,35 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
         },
     )
     materialise_graph = FakeGraphReader(
-        arcs={_SV_A: dict(CONVERTIBLE_STAT_VAR_ARCS), **_recipe_arcs()},
+        arcs={SV_A: dict(CONVERTIBLE_STAT_VAR_ARCS), **_recipe_arcs()},
         facets={
-            (_SV_A, _ENTITY): [
-                _facet_from_fixture(_RECORDED_USD),
-                _facet_from_fixture(_ESTIMATED_EUR),
+            (SV_A, ENTITY): [
+                facet_from_fixture(_RECORDED_USD),
+                facet_from_fixture(_ESTIMATED_EUR),
             ]
         },
     )
     materialise_sdmx = _sdmx_router(
         {
-            _SV_A: _csv_header(["observationAbout"])
-            + _csv_row(
-                stat_var=_SV_A,
-                role_dcids=[_ENTITY],
+            SV_A: csv_header(["observationAbout"])
+            + csv_row(
+                stat_var=SV_A,
+                role_dcids=[ENTITY],
                 fixture=_RECORDED_USD,
-                date_str=_YEAR,
+                date_str=YEAR,
                 value=100.0,
             )
-            + _csv_row(
-                stat_var=_SV_A,
-                role_dcids=[_ENTITY],
+            + csv_row(
+                stat_var=SV_A,
+                role_dcids=[ENTITY],
                 fixture=_ESTIMATED_EUR,
-                date_str=_YEAR,
+                date_str=YEAR,
                 value=200.0,
             ),
         }
     )
     slot = value_slot("how", _PROP, "financing source", _VAL_A)
-    base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(_ENTITY)])
+    base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(ENTITY)])
     inp = ResubmitIdentityPayload(
         identity=base_identity.model_copy(
             update={
@@ -623,7 +623,7 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
 
     assert region.status == "definite", f"expected definite, got {region.status!r}"
     assert captured and captured[0] is not None
-    assert elected_unit_refs(captured[0]) == {_SV_A: frozenset({"CurrencyUSD"})}
+    assert elected_unit_refs(captured[0]) == {SV_A: frozenset({"CurrencyUSD"})}
     series = region.specs[0].resolved.observations.series
     assert [p.value for s in series for p in s.points] == [pytest.approx(100.0 * 0.9)]
 
@@ -631,27 +631,25 @@ def test_a_null_method_pin_decides_the_unit_among_the_facets_with_no_method():
 def _resubmit_source_b(extra_facets: dict):
     """Resubmit SourceB alone, whose only facet is euros under the recipe provenance, asking
     for current US dollars, with any other facet pins."""
-    graph = FakeGraph(
-        nodes=_NODES, obs={f"{_SV_B}|{_ENTITY}": _obs((_YEAR,))[f"{_SV_B}|{_ENTITY}"]}
-    )
+    graph = FakeGraph(nodes=NODES, obs={f"{SV_B}|{ENTITY}": _obs((YEAR,))[f"{SV_B}|{ENTITY}"]})
     materialise_graph = FakeGraphReader(
-        arcs={_SV_B: dict(CONVERTIBLE_STAT_VAR_ARCS), **_recipe_arcs()},
-        facets={(_SV_B, _ENTITY): [_facet_from_fixture(_EUR_FIXTURE)]},
+        arcs={SV_B: dict(CONVERTIBLE_STAT_VAR_ARCS), **_recipe_arcs()},
+        facets={(SV_B, ENTITY): [facet_from_fixture(_EUR_FIXTURE)]},
     )
     materialise_sdmx = _sdmx_router(
         {
-            _SV_B: _csv_header(["observationAbout"])
-            + _csv_row(
-                stat_var=_SV_B,
-                role_dcids=[_ENTITY],
+            SV_B: csv_header(["observationAbout"])
+            + csv_row(
+                stat_var=SV_B,
+                role_dcids=[ENTITY],
                 fixture=_EUR_FIXTURE,
-                date_str=_YEAR,
+                date_str=YEAR,
                 value=50.0,
             ),
         }
     )
     slot = value_slot("how", _PROP, "financing source", _VAL_B)
-    base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(_ENTITY)])
+    base_identity = make_identity(_SHAPE, slots=[slot], entities=[subject_entity(ENTITY)])
     request = IdentityUnitRequest(currency="USD", prices="current")
     inp = ResubmitIdentityPayload(
         identity=base_identity.model_copy(
@@ -705,7 +703,7 @@ def test_statvar_whose_conversion_fails_refuses_rate_coverage_gap(include_observ
     )
     assert region.no_data_reason == "rate_coverage_gap"
     assert region.cause is not None
-    assert (region.cause.code, region.cause.entities) == ("rate_missing", [f"CurrencyGBP@{_YEAR}"])
+    assert (region.cause.code, region.cause.entities) == ("rate_missing", [f"CurrencyGBP@{YEAR}"])
     # The refusal holds no Spec, so the fetch's spec-stamped warning stays off it, as on a
     # fresh request.
     assert _beside_membership(region) == ()
@@ -734,7 +732,7 @@ def test_an_oversized_preview_answers_definite_with_the_preview_omitted(search_s
     narrowed plan confirms the unit, so the resubmit answers definite and its preview is
     omitted as too large, as it is without a unit."""
     search_settings(obs_preview_max_pairs=1)
-    region = _run(include_observations=True, places=(_ENTITY, _UGANDA))
+    region = _run(include_observations=True, places=(ENTITY, UGANDA))
     assert region.status == "definite", f"expected definite, got {region.status!r}"
     observations = region.specs[0].resolved.observations
     assert observations is not None
@@ -801,7 +799,7 @@ def test_definite_result_carries_obs_entities_warning_once_in_definite_warnings_
     ) == (_OBS_ENTITIES_WARNING, stamped)
 
 
-def _catalogue(
+def conversion_catalogue(
     rate_years: dict[str, frozenset[int]],
     deflator_years: dict[str, frozenset[int]] | None = None,
 ) -> ConversionCatalogue:
@@ -831,7 +829,7 @@ def test_a_rate_gap_shortens_the_period_to_the_years_the_rates_cover():
     rates = {"CurrencyUSD": {2019: 1.0, 2020: 1.0}, "CurrencyGBP": {2020: 0.8}}
     years = ("2019", "2020")
     with bound_conversion_catalogue(
-        _catalogue({"USD": frozenset({2019, 2020}), "GBP": frozenset({2020})})
+        conversion_catalogue({"USD": frozenset({2019, 2020}), "GBP": frozenset({2020})})
     ):
         region = _run(include_observations=True, rates=rates, years=years, currency="GBP")
 
@@ -841,7 +839,7 @@ def test_a_rate_gap_shortens_the_period_to_the_years_the_rates_cover():
     assert (window.kind, window.start_year, window.end_year) == ("range", 2020, 2020)
     assert {
         s.stat_var.ref: [p.date for p in s.points] for s in spec.resolved.observations.series
-    } == {_SV_A: ["2020"]}
+    } == {SV_A: ["2020"]}
     assert DATE_COVERAGE_PARTIAL in [w.code for w in region.warnings]
     (fact,) = [f for f in region.departure_facts.values() if f.code == "year_unavailable"]
     assert (fact.data_years, fact.converted_years, fact.limited_by, fact.shown) == (
@@ -861,12 +859,12 @@ def test_a_constant_price_answer_names_whose_prices_deflated_it_in_its_byline():
     """A constant 2020 euro answer under the DAC recipe deflates by the DAC table, so its
     rows are in donor prices even though its members declare the subject role alone, and the
     response's byline names that basis."""
-    year = int(_YEAR)
-    resubmit = _request(currency="EUR", deflators={_ENTITY: {year: 100.0}})
+    year = int(YEAR)
+    resubmit = conversion_resubmit(currency="EUR", deflators={ENTITY: {year: 100.0}})
     entry = ResubmitIdentityEntry(variable_text="convert multi", identity=resubmit.inp.identity)
-    catalogue = _catalogue(
+    catalogue = conversion_catalogue(
         {"USD": frozenset({year}), "EUR": frozenset({year})},
-        deflator_years={_ENTITY: frozenset({year})},
+        deflator_years={ENTITY: frozenset({year})},
     )
     with bound_conversion_catalogue(catalogue):
         response = offline_resolve(

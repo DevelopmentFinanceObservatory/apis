@@ -11,8 +11,6 @@ from typing import ClassVar
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from datasets_api import deps as deps_module
 from datasets_api import generation as generation_module
 from datasets_api.config import DatasetsBuildSettings
@@ -20,21 +18,23 @@ from datasets_api.deps import Deps, DepsOverrides, open_deps
 from datasets_api.door_executor import DoorExecutor
 from datasets_api.operations.task_client import FakeTaskClient, LiveTaskClient
 from datasets_api.shutdown import ShutdownBudget
-from dc_sdmx import DATA_HEDGE_AFTER_SECONDS
-from graph_generation.fake import FakeGeneration
-from graph_release.service import get_release_service
-from materialise.rate_tables import RateTableCache
-from origin_catalogue.graph import (
+from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
     ARCS_CACHE_SIZE,
     LABEL_TYPE_CACHE_SIZE,
     OBS_CACHE_SIZE,
     OBS_PROPERTIES_CACHE_SIZE,
     UN_BASE_URL,
 )
-from series_coverage.shared import get_coverage_service
-from tests.code_index.conftest import FIXTURE_PATH
-from tests.code_index.support import load_index
-from tests.graph_release.support import serving_index
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.release.serving.service import get_release_service
+from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
+from tests.data_tools.indexes.code_index.support import load_index
+from tests.data_tools.release.support import serving_index
 
 from ._artifact_doubles import FakeArtifactStore, RecordingArtifactStore
 
