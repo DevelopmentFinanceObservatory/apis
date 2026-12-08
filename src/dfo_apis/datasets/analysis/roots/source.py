@@ -196,12 +196,16 @@ from dfo_apis.datasets.render.recorded_rendering import (
     mintings_rendered_under,
     refuse_summed_version,
 )
-from dfo_apis.datasets.render.reshape import (
-    check_options_supported,
+from dfo_apis.datasets.render.render_and_store import (
+    states_move_facts,
+)
+from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
     resolved_rendering_keys,
     servable_frame_location,
-    states_move_facts,
+)
+from dfo_apis.datasets.render.reshape import (
+    check_options_supported,
 )
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.heads import (

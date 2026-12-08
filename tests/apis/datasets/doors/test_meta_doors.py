@@ -21,7 +21,7 @@ from dfo_apis.datasets.doors.meta import (
     build_meta_door,
 )
 from dfo_apis.datasets.identities.adapter import family_basis
-from dfo_apis.datasets.render.reshape import artifact_rendering
+from dfo_apis.datasets.render.renditions import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS

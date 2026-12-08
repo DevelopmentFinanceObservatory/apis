@@ -29,12 +29,16 @@ from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import render_and_store as render_render_and_store
+from dfo_apis.datasets.render import renditions, streaming
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
     FileMoveFacts,
     RenderedDefinition,
-    artifact_rendering,
     render_and_store,
+)
+from dfo_apis.datasets.render.renditions import (
+    artifact_rendering,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
@@ -99,7 +103,9 @@ def _deferred_rig(
     )
     tree = _aggregate(root, group_by=["recipient"])
     with monkeypatch.context() as short:
-        short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        short.setattr(
+            render_render_and_store, "move_facts_deadline", lambda _deadline, *, subject_id: None
+        )
         captured = _captured_deps(short)
         first = _post(client, tree)
     assert first.status_code == 200, first.text
@@ -425,7 +431,7 @@ def test_a_refill_whose_own_frame_left_every_tier_reads_the_base_frame(
     own_frames = [
         location
         for location in deps.snapshot_reader.read_artifact_locations(subject_id, content_version)
-        if render.is_canonical_frame_rendering(location.rendering)
+        if renditions.is_canonical_frame_rendering(location.rendering)
     ]
     assert own_frames
     for location in own_frames:
@@ -453,7 +459,7 @@ def _derived_frames(deps: Any, identity: dict[str, Any]) -> tuple[list[Any], lis
         return [
             location
             for location in deps.snapshot_reader.read_artifact_locations(subject_id, content)
-            if render.is_canonical_frame_rendering(location.rendering)
+            if renditions.is_canonical_frame_rendering(location.rendering)
         ]
 
     own, base = frames(content_version), frames(version.base_content_version)
@@ -536,7 +542,7 @@ def test_a_refill_whose_own_frame_is_left_as_a_frame1_past_the_decode_bound_read
             return linked(links, **kwargs)
         try:
             return linked([*links, frame1], **kwargs)
-        except render.Frame1PastDecodeBound:
+        except renditions.Frame1PastDecodeBound:
             refused.append("own")
             raise
 
@@ -570,7 +576,11 @@ def _deferred_mint_rig(monkeypatch: pytest.MonkeyPatch, *, by: str = "time") -> 
     tasks = FakeTaskClient()
     with monkeypatch.context() as short:
         if by == "time":
-            short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+            short.setattr(
+                render_render_and_store,
+                "move_facts_deadline",
+                lambda _deadline, *, subject_id: None,
+            )
         else:
             short.setattr(pricing, "facts_fold_bytes", lambda _rows, **_kwargs: sys.maxsize)
         captured = _captured_deps(short)
@@ -795,7 +805,9 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
     def timed_out_after(self: pq.ParquetFile, *args: Any, **kwargs: Any) -> Any:
         group = read_row_group(self, *args, **kwargs)
         read.append((self.num_row_groups, group.column_names))
+        monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: math.inf)
         monkeypatch.setattr(render, "_monotonic", lambda: math.inf)
+        monkeypatch.setattr(streaming, "_monotonic", lambda: math.inf)
         return group
 
     monkeypatch.setattr(pq.ParquetFile, "read_row_group", timed_out_after)

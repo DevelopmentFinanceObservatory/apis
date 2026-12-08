@@ -30,7 +30,7 @@ from dfo_apis.datasets.render.recorded_rendering import (
     StoredRendering,
     recorded_mintings,
 )
-from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING, servable_frame_location
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient

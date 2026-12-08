@@ -15,7 +15,7 @@ import frictionless
 import pytest
 
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
     render_and_store,
 )
 from dfo_apis.datasets.wire.models.manifest import (

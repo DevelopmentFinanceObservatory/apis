@@ -23,7 +23,6 @@ from fastapi.testclient import TestClient
 from starlette.types import Message
 
 import dfo_apis.datasets.doors.computed.analysis as analysis_door
-import dfo_apis.datasets.render.reshape as render_module
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import HandedBytes, hand_over_held, holding
@@ -43,7 +42,8 @@ from dfo_apis.datasets.doors.computed.derived import (
     link_cache_control,
 )
 from dfo_apis.datasets.doors.deps import build_ledger
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render import render_and_store as render_render_and_store
+from dfo_apis.datasets.render.renditions import (
     frame_file_location,
     frame_file_rendering,
     stored_frame_location,
@@ -531,7 +531,7 @@ def _held_lookups(monkeypatch: pytest.MonkeyPatch) -> tuple[list[bool], list[boo
     context holds a ledger reservation, and return the two lists."""
     renders: list[bool] = []
     lookups: list[bool] = []
-    render_and_store = render_module.render_and_store
+    render_and_store = render_render_and_store.render_and_store
     lookup = EnrichmentLookup.lookup
 
     def recorded_render(*args: Any, **kwargs: Any) -> Any:
@@ -542,7 +542,7 @@ def _held_lookups(monkeypatch: pytest.MonkeyPatch) -> tuple[list[bool], list[boo
         lookups.append(holding())
         return lookup(self, *args, **kwargs)
 
-    monkeypatch.setattr(render_module, "render_and_store", recorded_render)
+    monkeypatch.setattr(render_render_and_store, "render_and_store", recorded_render)
     monkeypatch.setattr(EnrichmentLookup, "lookup", recorded_lookup)
     return renders, lookups
 

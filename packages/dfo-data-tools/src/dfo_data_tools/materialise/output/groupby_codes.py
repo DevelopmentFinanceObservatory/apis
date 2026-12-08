@@ -85,7 +85,7 @@ class FoldDeadlinePassed(TimeoutError):
 
 
 class FrameSlice(Protocol):
-    """A slice of a canonical frame had as Arrow, such as `dfo_apis.datasets.render.reshape._FrameSlice`."""
+    """A slice of a canonical frame had as Arrow, such as `dfo_apis.datasets.render.collapse._FrameSlice`."""
 
     @property
     def table(self) -> pa.Table: ...

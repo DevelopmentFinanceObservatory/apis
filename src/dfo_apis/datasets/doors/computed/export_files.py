@@ -130,7 +130,7 @@ from dfo_apis.datasets.doors.stored.files import (
 )
 from dfo_apis.datasets.doors.stored.pin import record_pin_reference
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
-from dfo_apis.datasets.render.reshape import is_incomplete_rendering
+from dfo_apis.datasets.render.renditions import is_incomplete_rendering
 from dfo_apis.datasets.runtime.delivery import record_export
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps

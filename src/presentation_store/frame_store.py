@@ -121,7 +121,7 @@ sides and the word between them within `LABEL_MAX` characters
 (`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
 characters.
 
-`load()` reads a version's stored frame (`dfo_apis.datasets.render.reshape.servable_frame_location`): its
+`load()` reads a version's stored frame (`dfo_apis.datasets.render.renditions.servable_frame_location`): its
 canonical frame, Parquet, built into the parsed frame1 document the assembler reads
 (`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
 document, that document. Distinct cells of the built document are shared objects, so a
@@ -203,8 +203,8 @@ from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.render.recorded_rendering import RenderingNotRecorded, rendering_of
+from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
-from dfo_apis.datasets.render.reshape import servable_frame_location
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.versions.manifests.description_record import (
     composed_variables,
@@ -530,7 +530,7 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
 
 def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
     """The servable stored frame of the version `stored` at `now`
-    (`dfo_apis.datasets.render.reshape.servable_frame_location`), the one `LiveFrameStore.load` reads, for
+    (`dfo_apis.datasets.render.renditions.servable_frame_location`), the one `LiveFrameStore.load` reads, for
     a dataset and an `ops_` version alike. The version is read already, so its revocation is
     settled.
 

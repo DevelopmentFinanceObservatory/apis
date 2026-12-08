@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import dfo_apis.datasets.render.reshape as render_module
+from dfo_apis.datasets.render import renditions, streaming
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -213,7 +214,7 @@ def test_a_pivot_mint_serves_a_wide_csv_from_a_signed_url():
         "format": "csv",
         "bundle": False,
         "pivot": {"index": "recipient", "columns": "time_period"},
-        render_module.LAYOUT_KEY: render_module.DATA_LAYOUT_VERSION,
+        renditions.LAYOUT_KEY: renditions.DATA_LAYOUT_VERSION,
     }
 
 
@@ -378,6 +379,7 @@ def test_column_unknown_refuses_when_pivot_names_a_column_the_frame_lacks():
 
 def test_pivot_over_column_cap_refuses_when_the_output_width_exceeds_the_cap(monkeypatch):
     monkeypatch.setattr(render_module, "_column_cap", lambda format: 2)
+    monkeypatch.setattr(streaming, "_column_cap", lambda format: 2)
     client = _client()
     body = _body(pivot={"index": "recipient", "columns": "time_period"})
 
@@ -492,7 +494,7 @@ def test_a_columns_selection_mint_writes_the_canonical_order():
         "format": "csv",
         "bundle": False,
         "columns": keep,
-        render_module.LAYOUT_KEY: render_module.DATA_LAYOUT_VERSION,
+        renditions.LAYOUT_KEY: renditions.DATA_LAYOUT_VERSION,
     }
 
 
@@ -752,6 +754,7 @@ def test_a_second_bare_enrichment_field_name_also_refuses_column_unknown():
 def test_a_recognised_but_disabled_enrichment_field_refuses_capability_unavailable(monkeypatch):
     # Disabled fields return `capability_unavailable`. Invalid tokens return `column_unknown`.
     monkeypatch.setattr(render_module, "ENABLED_ENRICHMENTS", frozenset())
+    monkeypatch.setattr(streaming, "ENABLED_ENRICHMENTS", frozenset())
     client = _client()
     body = _body(columns=["recipient", "value", "recipient_iso3"])
 
@@ -1381,13 +1384,13 @@ class _RowReadSpy:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.rows_read = False
         self.calls = 0
-        fold = render_module.fold_pivot_chunks
+        fold = streaming.fold_pivot_chunks
 
         def spied(chunks, **kwargs):
             self.calls += 1
             return fold((_RowReadProxy(chunk, self) for chunk in chunks), **kwargs)
 
-        monkeypatch.setattr(render_module, "fold_pivot_chunks", spied)
+        monkeypatch.setattr(streaming, "fold_pivot_chunks", spied)
 
 
 class _RowReadProxy:

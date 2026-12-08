@@ -408,7 +408,7 @@ def _collapsed_variables(
     """A derived version's population: the base's, with the dimensions its frame keeps.
 
     A collapse keeps each role as a column, and each code axis its groupby keeps as the column
-    `stat_var_<property>` (`dfo_apis.datasets.render.reshape.GroupbyCollapseRendering`); every other axis
+    `stat_var_<property>` (`dfo_apis.datasets.render.collapse.GroupbyCollapseRendering`); every other axis
     is summed away. A kept dimension takes its values from the derived version's figure for its
     column, unknown when the value is missing. In a `summed` version, a summed-away
     dimension narrowed `within` a code is that code's total, so the code becomes a fixed value,

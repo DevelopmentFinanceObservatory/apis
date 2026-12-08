@@ -3,7 +3,7 @@
 A card draws its version's stored frame, so the retention stated is that frame's, read as
 `presentation_store.LiveFrameStore.load` reads it: one `read_servable_version` transaction,
 which refuses a revoked version or a revoked base version, then the version's servable stored
-frame (`dfo_apis.datasets.render.reshape.servable_frame_location`). A pinned frame states `pinned`. A
+frame (`dfo_apis.datasets.render.renditions.servable_frame_location`). A pinned frame states `pinned`. A
 working frame states `held_until`, `WORKING_TIER_RETENTION` after DFO stored it. A frame that
 aged out of the working tier states the `held_until` that has passed, so the reply says when it
 stopped loading. A collapse or cut version states its frame's retention and never its base
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import logging
 
-from dfo_apis.datasets.render.reshape import servable_frame_location, stored_frame_location
+from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts.store import Tier

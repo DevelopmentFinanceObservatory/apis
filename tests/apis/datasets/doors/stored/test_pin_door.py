@@ -26,7 +26,7 @@ from dfo_apis.datasets.doors.stored.pin import (
     build_pin_door,
     pin_artifact,
 )
-from dfo_apis.datasets.render.reshape import servable_frame_location
+from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.reference_store import (
     ARTIFACT_REFERENCE_WRITE_FAILED_MARKER,
