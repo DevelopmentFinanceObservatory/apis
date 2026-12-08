@@ -26,7 +26,6 @@ import pytest
 
 from dfo_apis.datasets.admission import ledger, pricing
 from dfo_apis.datasets.analysis.runner import computing
-from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
@@ -224,7 +223,7 @@ def _store_link_facts(
 def _counting_evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     """Each tree the analysis runner computes from now on."""
     evaluations: list[object] = []
-    evaluate = analysis.evaluate
+    evaluate = computing.evaluate
 
     def counted(*args: Any, **kwargs: Any) -> Any:
         evaluations.append(args[0])

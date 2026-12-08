@@ -1015,7 +1015,7 @@ def test_an_analysis_run_s_frame_is_freed_when_its_slot_exits(monkeypatch: pytes
     stored_alive: list[bool] = []
     freed: list[bool] = []
     store_frame, slot = (
-        analysis.store_published_frame,
+        answers.store_published_frame,
         analysis_door_module.bounded_materialise_slot,
     )
 
@@ -1059,7 +1059,7 @@ def _counted_frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     """Each stored frame read to compare it from here on, `"frame"` for one that finds a copy
     and `None` for one that finds none."""
     reads: list[str | None] = []
-    linked = analysis.linked_stored_frame
+    linked = recording.linked_stored_frame
 
     def counted(*args, **kwargs):
         frame = linked(*args, **kwargs)

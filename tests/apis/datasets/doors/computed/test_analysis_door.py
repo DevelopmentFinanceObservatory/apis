@@ -1645,7 +1645,7 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     # Per stored frame read: the bytes held when it starts, the copy it decodes, its rows, and
     # the bytes held once that copy is decoded.
     reads: list[list[Any]] = []
-    linked = analysis.linked_stored_frame
+    linked = runner_recording.linked_stored_frame
     decode = render.read_stored_frame
 
     def held() -> int:
@@ -2616,7 +2616,7 @@ def test_a_computed_run_times_its_evaluation_under_a_named_phase(
     `total` unaccounted for."""
     stores = Stores()
     roots = source(stores)
-    real_evaluate = analysis.evaluate
+    real_evaluate = computing.evaluate
 
     def slow_evaluate(*args: Any, **kwargs: Any) -> Any:
         time.sleep(_STAGE_DELAY_SECONDS)

@@ -2049,7 +2049,7 @@ def test_a_recipe_past_its_bytes_with_no_series_listed_refuses_over_ceiling(
 def test_a_step_the_engine_could_not_build_publishes_the_frame_without_steps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    built = analysis.evaluate
+    built = computing.evaluate
 
     def without_steps(*args, **kwargs):
         evaluation = built(*args, **kwargs)

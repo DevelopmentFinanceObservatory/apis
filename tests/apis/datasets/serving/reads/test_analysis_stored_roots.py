@@ -382,7 +382,7 @@ def test_an_answer_whose_record_its_keyed_roots_contradict_is_computed_again(
     monkeypatch.setattr(source, "_rendered", other_facts)
     first = rig.stored(_UNSUMMED)
     evaluations: list[object] = []
-    evaluate = analysis.evaluate
+    evaluate = computing.evaluate
     monkeypatch.setattr(
         computing, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
     )
@@ -1003,7 +1003,7 @@ def test_no_refill_path_touches_the_derived_frames_link(monkeypatch: pytest.Monk
 def _evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     """Each engine evaluation from here on, by its arguments."""
     evaluations: list[object] = []
-    evaluate = analysis.evaluate
+    evaluate = computing.evaluate
     monkeypatch.setattr(
         computing, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
     )
