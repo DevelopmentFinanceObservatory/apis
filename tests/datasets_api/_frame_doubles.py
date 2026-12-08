@@ -12,11 +12,11 @@ import httpx
 import pytest
 from dfo_frame_grammar import STATUS_COLUMN
 
-from artifact_store import ArtifactStore, Tier
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key
 from datasets_api.versions import ArtifactRecord
+from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,

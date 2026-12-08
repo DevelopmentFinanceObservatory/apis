@@ -75,14 +75,6 @@ from pydantic import (
     model_serializer,
 )
 
-from dataset_store.snapshot import (
-    SnapshotNotFound,
-    SnapshotReader,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    select_servable_locations,
-)
-
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.backpressure import Backpressure
@@ -102,10 +94,17 @@ from datasets_api.versions import (
     VersionLister,
     VersionsPageKey,
 )
+from dfo_apis.stores.database.snapshot import (
+    SnapshotNotFound,
+    SnapshotReader,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    select_servable_locations,
+)
+from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import Refusal
-from spec_registry import IdentityQuarantined
-from spec_registry.reader import SpecReader
 
 logger = logging.getLogger(__name__)
 

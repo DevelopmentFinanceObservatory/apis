@@ -1,5 +1,5 @@
 """Configuration and store exceptions for `presentation_store`. Connection failures use
-`dataset_store.errors.DatasetStoreConnectionError`.
+`dfo_apis.stores.database.errors.DatasetStoreConnectionError`.
 """
 
 from __future__ import annotations

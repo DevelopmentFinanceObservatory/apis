@@ -12,10 +12,11 @@ from typing import Any
 import httpx
 import pytest
 
-from artifact_store.errors import ArtifactNotFoundError
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
@@ -25,7 +26,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     StatVarRow,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.datasets_api.test_definition_door import _client

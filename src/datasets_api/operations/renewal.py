@@ -49,10 +49,6 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
-from artifact_store import RenewingArtifactStore, Tier
-from artifact_store.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
-from dataset_store.clock import Clock
-from dataset_store.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import (
     NullOperationStore,
@@ -67,6 +63,10 @@ from datasets_api.operations.head_check import (
 )
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.origin import catalogue_build_id
+from dfo_apis.stores.artifacts import RenewingArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 
 if TYPE_CHECKING:

@@ -20,8 +20,6 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
-from artifact_store import Tier
-from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api import analysis, ledger, maintenance, recipe_replay
 from datasets_api.analysis import (
     AnalysisBounds,
@@ -60,6 +58,8 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, rendering_key_under
 from datasets_api.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,

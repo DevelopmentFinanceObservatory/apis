@@ -66,7 +66,6 @@ from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
-from dataset_store.snapshot import SnapshotNotFound, SnapshotReader
 from datasets_api.artifact_delivery import artifact_content_disposition
 from datasets_api.doors.refresh import (
     RenderingNotRecorded,
@@ -80,6 +79,7 @@ from datasets_api.live_refresh import (
     classify_live_refresh_exception,
 )
 from datasets_api.recipe_store import RecipeReader
+from dfo_apis.stores.database.snapshot import SnapshotNotFound, SnapshotReader
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import ComponentHoldsNoFrame, render_component

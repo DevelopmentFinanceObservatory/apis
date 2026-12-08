@@ -20,7 +20,6 @@ from typing import cast
 
 import pytest
 
-from dataset_store.snapshot import ManifestFacts
 from datasets_api import current
 from datasets_api.manifest import (
     incomplete_after,
@@ -30,6 +29,7 @@ from datasets_api.manifest import (
 )
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
+from dfo_apis.stores.database.snapshot import ManifestFacts
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import _partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame

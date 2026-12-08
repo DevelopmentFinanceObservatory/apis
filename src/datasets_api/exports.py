@@ -100,14 +100,6 @@ import pyarrow.parquet as pq
 import rfc8785
 from pydantic import BaseModel, ConfigDict, Field
 
-from artifact_store import ArtifactNotFoundError, ArtifactStore, StoredArtifact, Tier
-from artifact_store.inventory import InventoryBatch
-from dataset_store.snapshot import (
-    ServableVersion,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    read_servable_version,
-)
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.allowance import AllowanceExhausted
@@ -153,6 +145,14 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import phase
+from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.database.snapshot import (
+    ServableVersion,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
+)
 from dfo_data_tools.materialise.output.formats import DATA_SHEET_TITLE
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import Caller

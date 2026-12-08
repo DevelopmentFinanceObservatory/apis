@@ -15,14 +15,14 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import VERSION_FACT_COLUMNS
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version_store import LiveHeadStore
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import VERSION_FACT_COLUMNS
+from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from spec_registry import LiveSpecRegistry, recompute_identity
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,

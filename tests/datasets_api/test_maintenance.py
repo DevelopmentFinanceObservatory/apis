@@ -19,16 +19,6 @@ from typing import Any, get_args
 import pytest
 from dfo_frame_grammar import frame_sha256
 
-from artifact_store import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier
-from artifact_store.errors import ArtifactWriteError
-from dataset_store.migrate import MIGRATIONS_DIR
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    WORKING_TIER_RETENTION,
-    FrameLineage,
-    LiveSnapshotReader,
-    StoredArtifactLocation,
-)
 from datasets_api import config as config_module
 from datasets_api import maintenance, pricing
 from datasets_api.allowance import (
@@ -56,6 +46,16 @@ from datasets_api.retention_admission import sweep_budget, sweep_copy_claims
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
+from dfo_apis.stores.artifacts import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactWriteError
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    FrameLineage,
+    LiveSnapshotReader,
+    StoredArtifactLocation,
+)
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -70,7 +70,7 @@ from dfo_data_tools.platform.wire.caller import (
     CallerKind,
 )
 from presentation_store import LiveShareStore, ShareNotFound, provider
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

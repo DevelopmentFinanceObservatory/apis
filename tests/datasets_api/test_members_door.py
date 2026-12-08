@@ -11,10 +11,10 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.materialise.reads.graph import Facet
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._identity_builders import described_identity, pinned_identity
 from tests.datasets_api.conftest import FakeDatasetStore, wire_definition_for

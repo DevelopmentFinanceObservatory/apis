@@ -15,6 +15,8 @@ import pytest
 import datasets_api.doors.definition as definition_module
 import datasets_api.doors.mint as mint_module
 from datasets_api.config import DatasetsBuildSettings
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -25,8 +27,6 @@ from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore

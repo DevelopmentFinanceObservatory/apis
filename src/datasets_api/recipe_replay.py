@@ -72,15 +72,6 @@ from typing import Any, cast
 
 from dfo_frame_grammar import Frame
 
-from artifact_store import ArtifactStore, Tier
-from artifact_store.errors import ArtifactNotFoundError
-from dataset_store.clock import Clock
-from dataset_store.snapshot import (
-    ManifestFacts,
-    SnapshotReader,
-    StoredArtifactLocation,
-    select_servable_locations,
-)
 from datasets_api import pricing
 from datasets_api.analysis import (
     AnalysisRequest,
@@ -129,9 +120,18 @@ from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import derived_nodes
+from dfo_apis.stores.artifacts import ArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import (
+    ManifestFacts,
+    SnapshotReader,
+    StoredArtifactLocation,
+    select_servable_locations,
+)
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from spec_registry.errors import SpecRegistryStoreError
 
 # A frame-layout file's rendering has no site setting, which only a bundle's names.
 _NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")

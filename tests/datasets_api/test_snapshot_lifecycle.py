@@ -15,18 +15,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from artifact_store import (
-    ArtifactLocation,
-    ArtifactSink,
-    ArtifactStore,
-    LiveArtifactInventory,
-    StoredArtifact,
-    Tier,
-)
-from artifact_store.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
-from artifact_store.inventory import InventoryBatch, InventoryEntry
-from dataset_store.clock import utc_now
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, working_tier_expired
 from datasets_api import door_executor
 from datasets_api import serve as serve_module
 from datasets_api.config import DatasetsBuildSettings
@@ -34,9 +22,25 @@ from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.reconciliation import sweep_tier
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
+from dfo_apis.stores.artifacts import (
+    ArtifactLocation,
+    ArtifactSink,
+    ArtifactStore,
+    LiveArtifactInventory,
+    StoredArtifact,
+    Tier,
+)
+from dfo_apis.stores.artifacts.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
+from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    working_tier_expired,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with

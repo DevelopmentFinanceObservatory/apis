@@ -7,12 +7,6 @@ from __future__ import annotations
 
 from dfo_frame_grammar import FrameError
 
-from artifact_store import (
-    ArtifactInventoryError,
-    ArtifactRecordConflictError,
-    ArtifactWriteError,
-    Tier,
-)
 from datasets_api.codes_materialise import (
     CapabilityUnavailable,
     CompositeUnservable,
@@ -34,6 +28,13 @@ from datasets_api.kinds.spec_id import EntityKindRefused, WindowOverCap
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts import (
+    ArtifactInventoryError,
+    ArtifactRecordConflictError,
+    ArtifactWriteError,
+    Tier,
+)
+from dfo_apis.stores.specs import SpecIdMismatch
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
@@ -87,7 +88,6 @@ from dfo_data_tools.platform.wire.problem import Refusal
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused
 from search.scope_window import WindowTooLong
-from spec_registry import SpecIdMismatch
 
 MINT_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # Every door renders any refusal (`datasets_api.refusals`).

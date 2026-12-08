@@ -11,6 +11,8 @@ import pytest
 
 from datasets_api.kinds.spec_id import WindowOverCap, check_window_span
 from datasets_api.shape import StatVarShape
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -20,8 +22,6 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 )
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary import window as window_module
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._graph_doubles import FakeMintGraphReader

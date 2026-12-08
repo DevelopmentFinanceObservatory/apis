@@ -2,7 +2,7 @@
 the row locks, the per-row savepoint, the partial unique index on live replay keys, the dry
 run's rollback and the pre-image written in the sweep's transaction, which the SQLite double
 in `test_normalise_recipes.py` and `test_restore_recipes.py` only imitates. Skipped unless
-DFO_DATASET_STORE_LIVE_DSN is set, as `tests/dataset_store/test_live.py` is."""
+DFO_DATASET_STORE_LIVE_DSN is set, as `tests/apis/stores/database/test_live.py` is."""
 
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ from typing import Any, cast
 
 import pytest
 
-from dataset_store import LiveDatasetStore
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import maintenance, recipe_store
 from datasets_api.maintenance import run_restore_recipes, run_survey_recipes
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
+from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
-from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
-from tests.dataset_store.test_live import _DSN, _pool
+from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
+from tests.apis.stores.database.test_live import _DSN, _pool
 from tests.datasets_api._analysis_doubles import Stores
 from tests.datasets_api.test_normalise_recipes import (
     _AXES,

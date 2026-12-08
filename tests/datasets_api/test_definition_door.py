@@ -14,9 +14,12 @@ import pyarrow.parquet as pq
 import pytest
 
 import datasets_api.doors.definition as definition_module
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import (
@@ -28,9 +31,6 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.generation.fake import FakeGeneration
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,
@@ -233,8 +233,8 @@ def _client(
     `release`, `description_store` and `now` are `make_client`'s."""
     store = store if store is not None else FakeDatasetStore()
     if version_store is not None:
-        from artifact_store import LiveArtifactInventory
         from datasets_api.version_store import LiveVersionRecordWriter
+        from dfo_apis.stores.artifacts import LiveArtifactInventory
         from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
         if version_writer is None:

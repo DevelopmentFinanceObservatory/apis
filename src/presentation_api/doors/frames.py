@@ -26,10 +26,11 @@ from typing import Annotated, cast
 from fastapi import APIRouter, FastAPI, Path, Query
 from fastapi.responses import JSONResponse
 
-from dataset_store import close_shared_pool as close_dataset_pool
 from datasets_api.door_executor import DoorExecutor, build_door_executor
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.core.errors import BindingInvalid, FrameUnavailable
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameStore
 from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
@@ -69,7 +70,6 @@ from presentation_api.routes import (
     door_registry_endpoints,
 )
 from presentation_store import frame_reads_bounded_by
-from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 
 
 class FramesBackpressure(Exception):

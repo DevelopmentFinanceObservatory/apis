@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from spec_registry import LiveSpecRegistry
+from dfo_apis.stores.specs import LiveSpecRegistry
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, FakeSpecReader

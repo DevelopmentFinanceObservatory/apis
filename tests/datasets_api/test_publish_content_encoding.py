@@ -33,8 +33,6 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.types import ASGIApp, Message
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api import admission, publish_body, render
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
@@ -63,6 +61,8 @@ from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -71,7 +71,7 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with
 from tests.datasets_api._snapshot_doubles import make_client_for_door
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

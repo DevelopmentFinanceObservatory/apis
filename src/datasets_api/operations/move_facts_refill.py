@@ -78,9 +78,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, cast
 
-from artifact_store import Tier
-from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from dataset_store.snapshot import ManifestFacts, select_servable_locations
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.config import DatasetsBuildSettings, PublicSiteSettings
@@ -124,14 +121,21 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.database.snapshot import ManifestFacts, select_servable_locations
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
-    from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
+    from dfo_apis.stores.database.snapshot import (
+        SnapshotReader,
+        StoredArtifactLocation,
+        StoredVersion,
+    )
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 

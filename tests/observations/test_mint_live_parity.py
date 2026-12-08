@@ -35,10 +35,12 @@ import httpx
 import pytest
 
 import search.observations
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.doors.observations import observations_body
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -53,8 +55,6 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.models import Spec
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSettings
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     provenance_row,

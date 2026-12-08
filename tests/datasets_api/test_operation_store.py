@@ -12,7 +12,6 @@ from typing import Any
 
 import pytest
 
-from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import (
     LiveOperationStore,
@@ -27,6 +26,7 @@ from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.head_check import head_check_state
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
+from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily

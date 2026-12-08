@@ -33,7 +33,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# --extra datasets pulls in dataset_store's driver so `dataset_store.smoke`/
+# --extra datasets pulls in dataset_store's driver so `dfo_apis.stores.database.smoke`/
 # `.migrate` can run from this image via a one-off Cloud Run Job.
 #
 # Manifests first for layer caching; install deps without the workspace members.

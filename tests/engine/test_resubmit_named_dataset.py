@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 
 from datasets_api.adapter import resolve_definition_members
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import (
     FamilyQuery,
@@ -36,7 +37,6 @@ from search.models import (
 )
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
-from spec_registry.identity import recompute_identity
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,

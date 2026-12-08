@@ -72,9 +72,6 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.admission import RebuildFlights
 from datasets_api.config import (
     DatasetsBuildSettings,
@@ -113,6 +110,11 @@ from datasets_api.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
 )
+from dfo_apis.stores.artifacts import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
@@ -137,8 +139,6 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 
 logger = logging.getLogger(__name__)
 

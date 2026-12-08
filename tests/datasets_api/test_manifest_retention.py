@@ -10,13 +10,6 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    WORKING_TIER_RETENTION,
-    LiveSnapshotReader,
-    StoredVersion,
-)
 from datasets_api import manifest as manifest_module
 from datasets_api.allowance import AllowanceKind, LiveAllowanceLedger
 from datasets_api.doors.pin import pin_artifact
@@ -25,9 +18,16 @@ from datasets_api.manifest_models import RetentionModel
 from datasets_api.reference_store import PIN_REFERENCE_KIND
 from datasets_api.retention import RetentionUnreadable, version_retention
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory, StoredArtifact, Tier
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    LiveSnapshotReader,
+    StoredVersion,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client, offline_allowances
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._frame_doubles import (

@@ -198,7 +198,7 @@ exclude-newer = "7 days"
 required-version = ">=0.10.0"
 
 [tool.uv.build-backend]
-module-name = ["search", "dfo_apis", "dataset_store", "spec_registry", "datasets_api", "artifact_store", "graph_api", "presentation_store", "presentation_api", "skills_api"]
+module-name = ["search", "dfo_apis", "datasets_api", "graph_api", "presentation_store", "presentation_api", "skills_api"]
 
 [tool.uv.workspace]
 members = ["packages/*"]

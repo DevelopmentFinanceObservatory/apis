@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from artifact_store import Tier
 from datasets_api import timings
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.pin import build_pin_door
@@ -22,11 +21,12 @@ from datasets_api.kinds import spec_id as spec_id_kind
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.versions import NullHeadWriter
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.run import finish as finish_module
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client, offline_allowances
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell
@@ -336,7 +336,7 @@ _STAGE_DELAY_SECONDS = 0.1
 _UNTIMED_TOLERANCE_MS = 25.0
 # Phases recorded inside another phase: `profile` inside `materialise`
 # (`dfo_data_tools.materialise.run.finish`), and the connection pool's phases inside whichever
-# store call borrowed the connection (`dataset_store.pool`).
+# store call borrowed the connection (`dfo_apis.stores.database.pool`).
 _NESTED_PHASES = ("profile", "db_pool_wait", "db_connect", "db_ping")
 
 

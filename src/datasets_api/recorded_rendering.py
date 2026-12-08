@@ -34,7 +34,6 @@ from typing import cast
 
 from pydantic import ValidationError
 
-from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.groupby import latest_window_spans_years, refuse_mixed_latest_sum
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.party_totals import TRACE_KEY, PartyTotalsCut
@@ -45,6 +44,7 @@ from datasets_api.render import (
     is_statistics_rendering,
 )
 from datasets_api.versions import HeadVersion, link_stamp
+from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.platform.wire.problem import Refusal
 
 _GROUPBY_KEY = "groupby"

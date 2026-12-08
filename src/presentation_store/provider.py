@@ -1,5 +1,5 @@
 """Manage the process-wide, reference-counted presentation database pool, separate from
-`dataset_store.provider`'s pool.
+`dfo_apis.stores.database.provider`'s pool.
 """
 
 from __future__ import annotations
@@ -8,8 +8,8 @@ import logging
 import threading
 from typing import TYPE_CHECKING
 
-from dataset_store.connection import build_connector
-from dataset_store.pool import ConnectionPool
+from dfo_apis.stores.database.connection import build_connector
+from dfo_apis.stores.database.pool import ConnectionPool
 from presentation_store.connection import PresentationStoreSettings
 from presentation_store.store_errors import is_broken
 

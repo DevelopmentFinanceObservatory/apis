@@ -18,8 +18,6 @@ from typing import cast
 import pytest
 from httpx import Response
 
-from artifact_store import Tier
-from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked, StoredVersion
 from datasets_api.codes_snapshot import ObservationsUnavailable
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import DepsCell
@@ -29,16 +27,23 @@ from datasets_api.doors.pin import build_pin_door, pin_artifact
 from datasets_api.doors.refresh import build_refresh_door
 from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.kinds.spec_id import resolve_served_definition
-from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.wire.problem import Refusal
-from spec_registry import (
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.snapshot import (
+    ArtifactNotFound,
+    Revocation,
+    SnapshotRevoked,
+    StoredVersion,
+)
+from dfo_apis.stores.specs import (
     IdentityQuarantined,
     LiveSpecReader,
     LiveSpecRegistry,
     SpecReader,
     recompute_identity,
 )
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.wire.problem import Refusal
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,

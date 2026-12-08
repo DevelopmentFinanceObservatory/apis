@@ -31,8 +31,6 @@ from typing import cast, override
 import httpx
 import pytest
 
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.current import (
     DefinitionDeps,
     StoredHeadAnswer,
@@ -46,6 +44,11 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
@@ -66,9 +69,6 @@ from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from dfo_data_tools.release.format import PartRef
 from dfo_data_tools.release.serving.service import Release
 from dfo_data_tools.release.serving.views import CODE_INDEX_PART, DECLARATIONS_PART
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.release.support import release_with
 from tests.datasets_api import test_serve_party_totals as party_totals

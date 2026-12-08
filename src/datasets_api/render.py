@@ -83,15 +83,6 @@ from dfo_frame_grammar import TIME_PERIOD_COLUMN, derive_columns, frame_sha256
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 from pydantic import ValidationError
 
-from artifact_store import (
-    ArtifactNotFoundError,
-    ArtifactRecordConflictError,
-    ArtifactStore,
-    StoredArtifact,
-    Tier,
-)
-from artifact_store.errors import ArtifactIntegrityError
-from dataset_store.snapshot import StoredArtifactLocation, select_servable_locations
 from datasets_api.adapter import (
     identity_composite,
     pinned_member_ref,
@@ -205,6 +196,15 @@ from datasets_api.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
+from dfo_apis.stores.artifacts import (
+    ArtifactNotFoundError,
+    ArtifactRecordConflictError,
+    ArtifactStore,
+    StoredArtifact,
+    Tier,
+)
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
+from dfo_apis.stores.database.snapshot import StoredArtifactLocation, select_servable_locations
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,

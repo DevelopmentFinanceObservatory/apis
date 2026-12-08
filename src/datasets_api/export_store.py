@@ -18,9 +18,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Protocol, cast
 
-from dataset_store import DatasetStore
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import Clock, utc_now
+from dfo_apis.stores.database import DatasetStore
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 

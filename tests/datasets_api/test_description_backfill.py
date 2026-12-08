@@ -32,15 +32,6 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
 
-from artifact_store import (
-    ArtifactStore,
-    LiveArtifactInventory,
-    LiveArtifactStore,
-    Tier,
-)
-from artifact_store.errors import ArtifactIntegrityError, ArtifactInventoryError
-from dataset_store.errors import DatasetStoreConnectionError
-from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api import maintenance
 from datasets_api.description_record import backfill_record, served_record
 from datasets_api.maintenance import run_backfill_descriptions
@@ -48,6 +39,15 @@ from datasets_api.origin import un_unavailable_warnings, withheld_by_registry_wa
 from datasets_api.render import STATISTICS_MEDIA_TYPE
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
+from dfo_apis.stores.artifacts import (
+    ArtifactStore,
+    LiveArtifactInventory,
+    LiveArtifactStore,
+    Tier,
+)
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactInventoryError
+from dfo_apis.stores.database.errors import DatasetStoreConnectionError
+from dfo_apis.stores.database.snapshot import LiveSnapshotReader
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -56,13 +56,13 @@ from dfo_data_tools.materialise.frames.statistics import (
     compute_series_statistics_table,
 )
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.apis.stores.database._warning_refs import UN_DETAIL, old_withheld
 from tests.data_tools.materialise._canonical_frame import (
     CANONICAL_FRAME_RENDERING,
     canonical_frame_parquet,
     stored_canonical_frame_959f8bc,
 )
-from tests.dataset_store._warning_refs import UN_DETAIL, old_withheld
 from tests.datasets_api import test_serve_groupby_collapse as family_fixture
 from tests.datasets_api import test_serve_party_totals as party_fixture
 from tests.datasets_api._artifact_doubles import FakeArtifactStore

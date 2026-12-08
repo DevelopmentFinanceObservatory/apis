@@ -15,11 +15,11 @@ import pytest
 
 from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.trace import MULTI_VALUED_SHOWN
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._graph_doubles import FirstPageWithholdingGraphReader
 from tests.datasets_api._identity_builders import described_identity, register_body
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

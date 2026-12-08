@@ -16,10 +16,10 @@ from datasets_api.doors import register as register_door
 from datasets_api.doors.register import RegistryBackpressure, build_register_door
 from datasets_api.models import RegisterRequest
 from datasets_api.operation_store import NullOperationStore
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
-from spec_registry.reader import LiveSpecReader
-from spec_registry.registry import IDENTITY_COLLISION_QUARANTINED_MARKER
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import IDENTITY_COLLISION_QUARANTINED_MARKER
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with

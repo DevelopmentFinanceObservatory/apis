@@ -62,11 +62,6 @@ from dfo_spec_kit.identity import IdentityError
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 
-from artifact_store import ArtifactInventoryError, ArtifactRecordConflictError, ArtifactWriteError
-from dataset_store.snapshot import (
-    SnapshotRevoked,
-)
-
 # registers the `dfo_spec_id` convertor
 from datasets_api import routing  # noqa: F401
 from datasets_api.adapter import (
@@ -156,6 +151,17 @@ from datasets_api.shape import StatVarShape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import PhaseTimings, door_call, phase, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.stores.artifacts import (
+    ArtifactInventoryError,
+    ArtifactRecordConflictError,
+    ArtifactWriteError,
+)
+from dfo_apis.stores.database.snapshot import (
+    SnapshotRevoked,
+)
+from dfo_apis.stores.specs import SpecIdMismatch, SpecRegistryUnavailable
+from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
@@ -215,9 +221,6 @@ from dfo_data_tools.platform.wire.problem import ProblemIssue, ProblemSpec, Refu
 from search.models import TimeWindow
 from search.role_kinds import RoleKindRefused
 from search.scope_window import WindowTooLong
-from spec_registry import SpecIdMismatch, SpecRegistryUnavailable
-from spec_registry.errors import IdentityCollision, IdentityQuarantined
-from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
 

@@ -8,9 +8,9 @@
 # test of the merged tree. main only moves to a commit dev has already
 # tested, so a push there runs nothing.
 # artifact_store is included in the dataset_store job's own paths because
-# artifact_store.inventory writes directly to the datasets.artifact_inventory/
+# dfo_apis.stores.artifacts.inventory writes directly to the datasets.artifact_inventory/
 # artifact_location tables dataset_store's own migrations own -- its SQL runs
-# alongside dataset_store's own tests, in tests/dataset_store/test_live.py.
+# alongside dataset_store's own tests, in tests/apis/stores/database/test_live.py.
 # presentation_store gets its own job below: a separate database, migrator
 # role and migration set from dataset_store's own. Do NOT add this workflow
 # to branch protection's required checks -- a path-filtered workflow reports
@@ -22,10 +22,10 @@ on:
   push:
     branches: [dev]
     paths:
-      - src/dataset_store/**
-      - tests/dataset_store/**
-      - src/artifact_store/**
-      - tests/artifact_store/**
+      - src/dfo_apis/stores/database/**
+      - tests/apis/stores/database/**
+      - src/dfo_apis/stores/artifacts/**
+      - tests/apis/stores/artifacts/**
       - src/datasets_api/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
@@ -55,10 +55,10 @@ on:
     # != true` in each `if`), and `ready_for_review` starts the run then.
     types: [opened, synchronize, reopened, edited, ready_for_review]
     paths:
-      - src/dataset_store/**
-      - tests/dataset_store/**
-      - src/artifact_store/**
-      - tests/artifact_store/**
+      - src/dfo_apis/stores/database/**
+      - tests/apis/stores/database/**
+      - src/dfo_apis/stores/artifacts/**
+      - tests/apis/stores/artifacts/**
       - src/datasets_api/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
@@ -154,10 +154,10 @@ jobs:
             "CREATE ROLE reference_gate_reader NOLOGIN;"
 
       - name: Apply migrations forward
-        run: uv run python -m dataset_store.migrate up
+        run: uv run python -m dfo_apis.stores.database.migrate up
 
       - name: Re-apply is a no-op (idempotency proof)
-        run: uv run python -m dataset_store.migrate up
+        run: uv run python -m dfo_apis.stores.database.migrate up
 
       - name: Assert the migrator role owns what it created
         run: |
@@ -271,7 +271,7 @@ jobs:
           psql -h localhost -U dataset_store_migrator -d datasets -v ON_ERROR_STOP=1 -c \
             "ALTER TABLE datasets.dataset_store_schema_migrations DROP COLUMN content_sha256;"
 
-          uv run python -m dataset_store.migrate up
+          uv run python -m dfo_apis.stores.database.migrate up
 
           COLUMN_EXISTS=$(psql -h localhost -U dataset_store_migrator -d datasets -t -A -v ON_ERROR_STOP=1 \
             -c "SELECT count(*) FROM information_schema.columns
@@ -291,11 +291,11 @@ jobs:
       # after it.
       - name: Checksum-enforcement proof -- an edited already-applied migration blocks the next apply
         run: |
-          trap 'git checkout -- src/dataset_store/migrations/0001_bootstrap.sql' EXIT
+          trap 'git checkout -- src/dfo_apis/stores/database/migrations/0001_bootstrap.sql' EXIT
 
-          echo "-- edited after apply" >> src/dataset_store/migrations/0001_bootstrap.sql
+          echo "-- edited after apply" >> src/dfo_apis/stores/database/migrations/0001_bootstrap.sql
 
-          if uv run python -m dataset_store.migrate up 2> migrate_stderr.txt; then
+          if uv run python -m dfo_apis.stores.database.migrate up 2> migrate_stderr.txt; then
             echo "migrate up exited 0 against a modified already-applied file"
             exit 1
           fi
@@ -306,7 +306,7 @@ jobs:
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/dataset_store/test_live.py tests/dataset_store/test_warning_formats_live.py tests/datasets_api/test_warning_backfill_live.py tests/datasets_api/test_normalise_recipes_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/datasets_api/test_warning_backfill_live.py tests/datasets_api/test_normalise_recipes_live.py
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

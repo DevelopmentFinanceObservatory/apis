@@ -16,13 +16,6 @@ import datasets_api.doors.observations as observations_door
 import search.engine.region.observations.bulk_role_series
 import search.observations
 import tests.fixtures
-from artifact_store import Tier
-from dataset_store.snapshot import (
-    WORKING_TIER_RETENTION,
-    ManifestFacts,
-    Revocation,
-    StoredVersion,
-)
 from datasets_api import pricing
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
@@ -31,6 +24,13 @@ from datasets_api.doors.observations import build_observations_door, observation
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.snapshot import (
+    WORKING_TIER_RETENTION,
+    ManifestFacts,
+    Revocation,
+    StoredVersion,
+)
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp, PartyRow, StatVarRow

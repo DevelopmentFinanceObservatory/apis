@@ -39,6 +39,7 @@ from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.doors.versions import build_versions_door
 from datasets_api.operation_store import classify_operation_store_exception
 from datasets_api.store_errors import classify_store_exception
+from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     combine_classifiers,
@@ -48,7 +49,6 @@ from dfo_data_tools.platform.web.doors import (
 from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
 from dfo_data_tools.platform.wire.problem import Refusal
-from spec_registry import IdentityQuarantined
 from tests.code_registry import problem_statuses
 
 # The registry endpoints each door's routes serve.

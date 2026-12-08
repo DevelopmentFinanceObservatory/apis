@@ -54,14 +54,6 @@ from typing import cast
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from artifact_store import Tier
-from artifact_store.errors import ArtifactNotFoundError
-from dataset_store.snapshot import (
-    SnapshotNotFound,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-)
-
 # Register the route converters before building routes.
 from datasets_api import (
     pricing,
@@ -98,6 +90,14 @@ from datasets_api.render import (
 )
 from datasets_api.store_errors import stored_frame_rows
 from datasets_api.timings import door_call, phase, run_with_timings
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.database.snapshot import (
+    SnapshotNotFound,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+)
+from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.labels import normalize_label
 from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
@@ -130,7 +130,6 @@ from search.observations import (
     role_bulk_shown,
     shared_reporter,
 )
-from spec_registry import IdentityQuarantined
 
 logger = logging.getLogger(__name__)
 

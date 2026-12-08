@@ -10,8 +10,6 @@ from uuid import uuid4
 
 import pytest
 
-from artifact_store import ArtifactNotFoundError, Tier
-from artifact_store.errors import ArtifactWriteError
 from datasets_api.allowance import (
     BUDGET_KEY,
     RUNNING_CLAIM_RETRY_SECONDS,
@@ -31,6 +29,8 @@ from datasets_api.retention_admission import (
     copy_to_pinned,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts import ArtifactNotFoundError, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_data_tools.platform.wire.caller import Caller
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

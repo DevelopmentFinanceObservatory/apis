@@ -16,13 +16,15 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame
 
-from artifact_store import (
-    ArtifactWriteError,
-    Tier,
-)
 from datasets_api.render import CANONICAL_FRAME_RENDERING, render_and_store_canonical_frame
 from datasets_api.serve import CANONICAL_FRAME_STORE_FAILED_MARKER
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import (
+    ArtifactWriteError,
+    Tier,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
@@ -31,8 +33,6 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
     write_canonical_frame,
 )
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore, _BufferedSink
 from tests.datasets_api._frame_doubles import (

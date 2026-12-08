@@ -190,22 +190,6 @@ from dfo_frame_grammar.grammar import (
 )
 from pydantic import MISSING, ValidationError
 
-from artifact_store import ArtifactStore, Tier
-from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import (
-    ArtifactNotFound,
-    ArtifactReferenceWriter,
-    FrameLineage,
-    ManifestFacts,
-    ServableVersion,
-    SnapshotNotFound,
-    SnapshotReader,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    StoredVersion,
-    read_servable_version,
-)
 from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
@@ -237,6 +221,28 @@ from datasets_api.retention_admission import (
     copy_to_pinned,
 )
 from datasets_api.subject_ids import served_subject_ids
+from dfo_apis.stores.artifacts import ArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.snapshot import (
+    ArtifactNotFound,
+    ArtifactReferenceWriter,
+    FrameLineage,
+    ManifestFacts,
+    ServableVersion,
+    SnapshotNotFound,
+    SnapshotReader,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    StoredVersion,
+    read_servable_version,
+)
+from dfo_apis.stores.specs.errors import (
+    IdentityQuarantined,
+    SpecRegistryStoreError,
+    SpecRegistryUnavailable,
+)
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX, joined_label
 from dfo_data_tools.assembler.core.errors import BindingInvalid
 from dfo_data_tools.assembler.core.frame_view import (
@@ -304,12 +310,6 @@ from dfo_data_tools.platform.vocabulary.columns import (
     REPORTING_ORGANISATION_COLUMN,
 )
 from dfo_data_tools.platform.wire.caller import Caller
-from spec_registry.errors import (
-    IdentityQuarantined,
-    SpecRegistryStoreError,
-    SpecRegistryUnavailable,
-)
-from spec_registry.reader import SpecReader
 
 __all__ = [
     "FRAME1_MEDIA_TYPE",

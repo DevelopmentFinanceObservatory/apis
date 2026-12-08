@@ -35,8 +35,6 @@ from typing import Annotated, Any, cast
 from fastapi import APIRouter, Body, Path, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from artifact_store import ArtifactSigningError
-from dataset_store.snapshot import SnapshotNotFound, SnapshotRevoked
 from datasets_api.allowance import AllowanceExhausted, AllowanceKind
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_exports import (
@@ -84,6 +82,10 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, run_with_timings
+from dfo_apis.stores.artifacts import ArtifactSigningError
+from dfo_apis.stores.database.snapshot import SnapshotNotFound, SnapshotRevoked
+from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityCollision
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.wire.caller import (
@@ -92,8 +94,6 @@ from dfo_data_tools.platform.wire.caller import (
     CallerUnresolved,
     resolve_caller,
 )
-from spec_registry import IdentityQuarantined
-from spec_registry.errors import IdentityCollision
 
 logger = logging.getLogger(__name__)
 

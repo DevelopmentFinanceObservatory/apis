@@ -11,6 +11,8 @@ from io import BytesIO
 import pytest
 
 from datasets_api import manifest, serve
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.materialise.reads.provenance_doc import (
@@ -19,8 +21,6 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     _NODE_PROPERTIES,
     CoverageFacts,
 )
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._graph_doubles import FakeMintGraphReader

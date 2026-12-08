@@ -17,7 +17,7 @@ The `datasets.publish` registry maps `publish_conflict` (409),
 but have distinct `constraint_id` values.
 
 The version stores `input_content_versions` as the derivation trace
-(`dataset_store.snapshot.FrameLineage`). Derived frames use their
+(`dfo_apis.stores.database.snapshot.FrameLineage`). Derived frames use their
 reference as the sole provenance input. Beside it the version stores the
 continuations of its observation groups, derived before the write from the stored facts
 of the versions its `retrieve` steps name, or without steps the versions its
@@ -205,21 +205,6 @@ from fastapi.routing import APIRoute
 from pydantic import MISSING
 from starlette.requests import ClientDisconnect
 
-from artifact_store import (
-    ArtifactInventoryError,
-    ArtifactRecordConflictError,
-    ArtifactStore,
-    ArtifactWriteError,
-    Tier,
-)
-from artifact_store.inventory import InventoryBatch, InventoryEntry
-from dataset_store.snapshot import (
-    FrameLineage,
-    SnapshotReader,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    StoredVersion,
-)
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.backpressure import Backpressure
@@ -285,6 +270,21 @@ from datasets_api.versions import (
     DescriptionDiverges,
     VersionRecord,
     VersionRecordWriter,
+)
+from dfo_apis.stores.artifacts import (
+    ArtifactInventoryError,
+    ArtifactRecordConflictError,
+    ArtifactStore,
+    ArtifactWriteError,
+    Tier,
+)
+from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
+from dfo_apis.stores.database.snapshot import (
+    FrameLineage,
+    SnapshotReader,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    StoredVersion,
 )
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.materialise.frames.frame_build import build_frame

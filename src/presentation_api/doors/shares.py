@@ -199,10 +199,6 @@ from pydantic import (
     model_validator,
 )
 
-from dataset_store import LiveDatasetStore
-from dataset_store import close_shared_pool as close_dataset_pool
-from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import SnapshotReader
 from datasets_api.allowance import (
     AllowanceExhausted,
     AllowanceKind,
@@ -230,6 +226,11 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.snapshot import SnapshotReader
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import (
     AssemblerRefusal,
@@ -385,7 +386,6 @@ from presentation_store import close_shared_pool as close_presentation_pool
 from presentation_store import shared_pool as presentation_shared_pool
 from presentation_store.share_import import ShareImport, SlotDrawsNoFrame, import_website_share
 from presentation_store.shares import ShareKind
-from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 
 __all__ = [
     "MAX_LIVE_SHARE_DATA_CARDS",

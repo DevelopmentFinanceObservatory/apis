@@ -24,9 +24,6 @@ from typing import Any, cast
 import pyarrow.parquet as pq
 import pytest
 
-from artifact_store import Tier
-from dataset_store import snapshot as snapshot_module
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api import analysis, current, ledger, move_facts, pricing, recipe_replay, render
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import FactsKey, facts_row
@@ -55,6 +52,13 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database import snapshot as snapshot_module
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    StoredArtifactLocation,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index

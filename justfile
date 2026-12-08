@@ -427,7 +427,7 @@ check:
 # Forward-only -- fix a bad migration with a new one, never a rollback.
 # Needs a .env file (`just env` first); `uv run --env-file` errors without it.
 migrate:
-    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dataset_store.migrate up
+    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dfo_apis.stores.database.migrate up
 
 # Apply presentation_store's own pending forward migrations (see
 # deploy/postgres.md's presentation section) -- a distinct entrypoint from
@@ -441,7 +441,7 @@ migrate-presentation:
 # DATASET_STORE_RUNTIME_DB_PASSWORD pointed at a local Postgres for a dry
 # run.
 dataset-store-smoke:
-    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dataset_store.smoke
+    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dfo_apis.stores.database.smoke
 
 # Postgres 18, fake-gcs-server and dfo-apis serving Datasets and Presentation on
 # 127.0.0.1:58083, with no GCP (scripts/local-stack/README.md).

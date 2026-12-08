@@ -9,9 +9,6 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import cast
 
-from artifact_store import ArtifactStore
-from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import SnapshotReader
 from datasets_api.admission import RebuildFlights
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps
@@ -25,6 +22,11 @@ from datasets_api.versions import (
     VersionLister,
     VersionRecordWriter,
 )
+from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.snapshot import SnapshotReader
+from dfo_apis.stores.specs import SpecRegistry
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
@@ -33,8 +35,6 @@ from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from spec_registry import SpecRegistry
-from spec_registry.reader import SpecReader
 
 
 @dataclass
