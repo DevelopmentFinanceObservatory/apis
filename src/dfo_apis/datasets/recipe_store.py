@@ -50,7 +50,7 @@ at most `MAX_RUN_WARNING_BYTES` of JSON as stored (`run_warnings_breach`). The a
 checks both before it stores anything, and the table's CHECKs refuse a row past either as the
 store's backstop: the write raises `RunWarningsRefused`, and nothing the call wrote is kept. The
 manifest validates each stored warning as a `WarningModel`, so a change of that model's shape
-needs a migration of this table's rows, as `dfo_apis.datasets.warning_backfill` migrates the
+needs a migration of this table's rows, as `dfo_apis.maintenance.warning_backfill` migrates the
 warnings of version rows. `read_recipe_with_warnings` reads a pair's recipe and every warning
 row of it in one transaction.
 
@@ -1368,7 +1368,7 @@ class LiveRecipeStore:
 
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
         # `maintenance` imports this module, so its rewrite is imported where it runs.
-        from dfo_apis.datasets.maintenance import normalised_record
+        from dfo_apis.maintenance.cli import normalised_record
 
         normalised = normalised_record(
             record,

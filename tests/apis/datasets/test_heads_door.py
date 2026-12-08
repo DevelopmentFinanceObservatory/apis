@@ -47,7 +47,7 @@ from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from tests.apis.datasets.conftest import minimal_identity
+from tests.apis.datasets.support.fixtures import minimal_identity
 from tests.apis.datasets.test_mint_canonical_identity import _identity as _aid_identity
 from tests.apis.stores.specs.conftest import shape_for
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE

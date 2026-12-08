@@ -27,7 +27,7 @@ from dfo_analysis_engine.spec.recipe import (
     replay_key,
     root_identity,
 )
-from dfo_apis.datasets import maintenance, recipe_store
+from dfo_apis.datasets import recipe_store
 from dfo_apis.datasets.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -39,11 +39,12 @@ from dfo_apis.datasets.analysis import (
 )
 from dfo_apis.datasets.analysis_roots import frame_ref_under
 from dfo_apis.datasets.kinds.spec_id import _served_identity
-from dfo_apis.datasets.maintenance import main, run_normalise_recipes
 from dfo_apis.datasets.mint_models import Scope
 from dfo_apis.datasets.publish_models import recipe_body_bytes
 from dfo_apis.datasets.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.surgery import apply_scope_surgery
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import main, run_normalise_recipes
 from dfo_apis.stores.database.errors import PoolTimeoutError
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW
 from dfo_apis.stores.specs import recompute_identity
@@ -461,9 +462,9 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
         ran.append(kwargs)
         return 1
 
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.run_normalise_recipes", run)
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.run_normalise_recipes", run)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.close_shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
 
@@ -4269,9 +4270,9 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     def refuse(**_: Any) -> int:
         raise maintenance.AcceptRefused
 
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.run_normalise_recipes", refuse)
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.run_normalise_recipes", refuse)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.close_shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}"]
@@ -4405,7 +4406,7 @@ def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
     def unreached() -> None:
         pytest.fail("a refused survey opens no pool")
 
-    monkeypatch.setattr("dfo_apis.datasets.maintenance.shared_pool", unreached)
+    monkeypatch.setattr("dfo_apis.maintenance.cli.shared_pool", unreached)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}", "--survey"]
 
     assert main([*argv, f"--accept={_ACCEPTED}"]) == 2

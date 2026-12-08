@@ -65,11 +65,11 @@ from dfo_apis.datasets.doors.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.export_store import LiveExportStore
 from dfo_apis.datasets.exports import BareExportFrame
 from dfo_apis.datasets.ledger import CallerClass
-from dfo_apis.datasets.reconciliation import sweep_tier
 from dfo_apis.datasets.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.datasets.retention_admission import PinUnitHeld, PreparingCopy
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
@@ -94,7 +94,7 @@ from tests.apis.datasets._analysis_doubles import AID, AID_V1, POPULATION, POPUL
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_door import _BASE_URL
 from tests.apis.datasets.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.test_derived import _roots

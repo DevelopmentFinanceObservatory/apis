@@ -40,7 +40,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_door import _client
 from tests.apis.datasets.test_mint_composite import (
     _CSV_HEADER,

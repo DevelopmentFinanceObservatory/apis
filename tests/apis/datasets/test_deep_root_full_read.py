@@ -23,7 +23,7 @@ from dfo_data_tools.materialise.vocabulary.trace import MULTI_VALUED_SHOWN
 from tests.apis.datasets._graph_doubles import FirstPageWithholdingGraphReader
 from tests.apis.datasets._identity_builders import described_identity, register_body
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import wire_definition_for
+from tests.apis.datasets.support.fixtures import wire_definition_for
 from tests.apis.datasets.test_definition_door import _client as _base_client
 from tests.apis.datasets.test_definition_door import _coverage_service
 from tests.apis.datasets.test_definition_door_currency import _FakeHeadStore
