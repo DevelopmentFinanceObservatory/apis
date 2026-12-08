@@ -34,7 +34,7 @@ from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.versions.storage import version_store
-from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.models import manifest as manifest_models
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord

@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from tests.apis.datasets._store_fault_doubles import PoolTimeoutFakeDatasetStore

@@ -21,7 +21,8 @@ from dfo_apis.datasets.render.renditions import RENDITION_KEY
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads import serve
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite, WrittenVersion
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE

@@ -45,7 +45,8 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
 )
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
-from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
