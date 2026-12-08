@@ -234,7 +234,7 @@ _NO_MEMORY_LIMIT = Path("/nonexistent/dfo-apis-tests/memory-limit")
 
 @pytest.fixture(autouse=True)
 def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the memory limit's sources (`datasets_api.config.CGROUP_MEMORY_LIMITS` and
+    """Point the memory limit's sources (`dfo_apis.datasets.config.CGROUP_MEMORY_LIMITS` and
     `MEMINFO`) at files no machine holds, so no test that starts the live worker or a
     maintenance task reads the machine it runs on, and each reads the limit as unknown, as on
     a host without `/proc`. A test that wants a limit patches its own. An install without
@@ -242,9 +242,9 @@ def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     if importlib.util.find_spec("fastapi") is None:
         return
     monkeypatch.setattr(
-        "datasets_api.config.CGROUP_MEMORY_LIMITS", (_NO_MEMORY_LIMIT / "memory.max",)
+        "dfo_apis.datasets.config.CGROUP_MEMORY_LIMITS", (_NO_MEMORY_LIMIT / "memory.max",)
     )
-    monkeypatch.setattr("datasets_api.config.MEMINFO", _NO_MEMORY_LIMIT / "meminfo")
+    monkeypatch.setattr("dfo_apis.datasets.config.MEMINFO", _NO_MEMORY_LIMIT / "meminfo")
 
 
 @pytest.fixture(autouse=True)
@@ -288,7 +288,7 @@ def _close_datasets_clients() -> Iterator[None]:
     """Exit the Datasets test clients `make_client` entered, which stops each surface's
     lifespan. A run that never imported the factory module opened none."""
     yield
-    factories = sys.modules.get("tests.datasets_api._app_factories")
+    factories = sys.modules.get("tests.apis.datasets._app_factories")
     if factories is not None:
         factories.close_open_clients()
 

@@ -17,7 +17,7 @@ import pytest
 
 import dfo_data_tools.datacommons.graph.errors
 import search.engine.region.candidate_collapse as candidate_collapse
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import place_scope
@@ -39,10 +39,10 @@ from search.engine.stated_words_read import StatedWordsOutput
 from search.models import CoverageExact, TimeWindow
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

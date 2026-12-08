@@ -73,7 +73,7 @@ uv run python -m tests.engine._answer_invariants_record write --branch <file>.js
 
 ### Changing what the clients read
 
-`tests/contract/test_client_contract.py` checks the app against the client contract spec-kit
+`tests/apis/contract/test_client_contract.py` checks the app against the client contract spec-kit
 ships as `dfo-spec-kit-client-contract`. Each recorded scenario's requests and responses must
 validate against the app's OpenAPI document, every required member `strict-fields.json` lists
 must stay required and non-nullable, every enum value it lists must stay admitted, and every

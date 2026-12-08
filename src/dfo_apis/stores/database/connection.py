@@ -294,11 +294,11 @@ class ConnectionSettings(BaseConnectionSettings):
     rebuild holds no connection, and at most the holders the byte ledger
     admits (`ByteLedger.most_holders`, 4 at the defaults)
     write at once, each holding up to two. `deps.build_ledger` calls
-    `datasets_api.config.check_pool_covers_holders` when it builds the ledger,
+    `dfo_apis.datasets.config.check_pool_covers_holders` when it builds the ledger,
     and it refuses a `pool_size` below those holders' connections and two
     more. Postgres allows
     about 15 connections per tenant (`dfo_apis.stores.database.pool`), so a larger
-    default would crowd other pools and instances. See `datasets_api.serve`'s
+    default would crowd other pools and instances. See `dfo_apis.datasets.serve`'s
     module docstring for the write path's borrow arithmetic.
     """
 

@@ -1177,7 +1177,7 @@ def _dispatch_entities_and_roles(
     when role names are available. Shared stat vars have the same role names.
     That filter covers every year, as the facet probe's coverage candidates
     do, so a fetch that has dispatch facets has entities, and
-    `datasets_api.admission.sync_estimate` prices the same list. Rows outside
+    `dfo_apis.datasets.admission.sync_estimate` prices the same list. Rows outside
     a member's window are dropped as batches arrive. Without coverage or role
     names, SDMX raises its required-entity-filter error.
     """

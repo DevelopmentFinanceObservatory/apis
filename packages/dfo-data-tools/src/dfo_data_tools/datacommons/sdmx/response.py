@@ -196,7 +196,7 @@ def _stream_batches(
             for batch in batches:
                 cumulative += batch.num_rows
                 # Every row read, kept or not, on the door's timings, beside the rows a build
-                # keeps (`datasets_api.serve`), so its line states the fetch's filter ratio.
+                # keeps (`dfo_apis.datasets.serve`), so its line states the fetch's filter ratio.
                 count("sdmx_rows", batch.num_rows)
                 if max_rows is not None and cumulative > max_rows:
                     raise SdmxCapExceededError(

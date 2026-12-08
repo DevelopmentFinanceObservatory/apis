@@ -65,7 +65,7 @@ def components_sum(composite: CompositeDeclaration) -> bool:
     """Whether a Datasets groupby whose `by` does not keep any `stat_var` adds the members of
     `composite`'s different components into one indicator per cell: true for a stacked
     composite, whose components are parts of one total by declaration, and false for a
-    spliced one. The mint sums by it (`datasets_api.groupby.sums_components`) and Search
+    spliced one. The mint sums by it (`dfo_apis.datasets.groupby.sums_components`) and Search
     serves it (`ResolvedStatVars.sums_components`), so the two cannot disagree. A cell
     with one component's line serves that line."""
     return composite.kind == "stacked"
@@ -76,8 +76,8 @@ def components_splice(composite: CompositeDeclaration) -> bool:
     `composite`'s different components into one indicator per cell: true for a spliced
     composite, whose components each serve their years, so each cell takes the members of
     the one component serving that year. Values from different components are never added. The mint refuses a
-    cell with rows from two components (`datasets_api.groupby.SpliceCheck`). The mint
-    splices by it (`datasets_api.groupby.splices_components`) and Search serves it
+    cell with rows from two components (`dfo_apis.datasets.groupby.SpliceCheck`). The mint
+    splices by it (`dfo_apis.datasets.groupby.splices_components`) and Search serves it
     (`ResolvedStatVars.splices_components`), so the two cannot disagree."""
     return composite.kind == "spliced"
 

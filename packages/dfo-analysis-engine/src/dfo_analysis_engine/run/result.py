@@ -11,7 +11,7 @@ refusal (`refusal.Refusal.as_json`) never goes through `VerbResult`.
 the shape facts a frame cannot state, the keys a verb left out of it.
 `StatVarsSummed` is a fact of the roots a call read, which the verb never
 sees, so `VerbResult` has none: the analysis answer states it beside the
-summary (`datasets_api.doors.analysis.AnalysisReady.stat_vars_summed`).
+summary (`dfo_apis.datasets.doors.analysis.AnalysisReady.stat_vars_summed`).
 
 Every verb declares version "1" until the toolkit's first release.
 """

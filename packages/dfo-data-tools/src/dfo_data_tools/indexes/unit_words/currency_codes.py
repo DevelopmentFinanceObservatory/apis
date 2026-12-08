@@ -2,7 +2,7 @@
 
 The unit binder matches a bare code against this set directly ("usd", "eur"), with no curated
 alias needed (`search.engine.unit.lexicon`). A download names a bare `Currency` node by it
-(`datasets_api.unit_labels`). The module imports nothing, so a datasets-only install reads it
+(`dfo_apis.datasets.unit_labels`). The module imports nothing, so a datasets-only install reads it
 without the engine's dependencies.
 """
 

@@ -66,12 +66,12 @@ from search.models import (
     ResubmitParsedEntry,
     Spec,
 )
-from tests.datasets_api._app_factories import make_client
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
-from tests.datasets_api.conftest import FakeDatasetStore
-from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
+from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

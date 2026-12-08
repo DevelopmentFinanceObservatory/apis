@@ -42,7 +42,7 @@ from search.models import (
     ResolveOptions,
     ResolveRequest,
 )
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import FakeAsk, elected_reply
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

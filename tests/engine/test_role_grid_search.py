@@ -10,7 +10,7 @@ and the open axes the request asks for:
   from the answer, which carries the open roles the rule admits.
 
 Each is compared with the rule and with what the members door serves for the minted
-identity (`tests.datasets_api.test_role_grid_members`). The fixture code index decides the
+identity (`tests.apis.datasets.test_role_grid_members`). The fixture code index decides the
 fixture cells, a synthetic index swapped in for the process index decides one population,
 and the recall path reads a synthetic population from the shape's recalled members, with
 the member walk Search runs for `stated_members`.
@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from dfo_data_tools.indexes.statvar_members.cache import (
@@ -83,6 +83,21 @@ from search.engine.retrieval.role_resolve import (
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from search.models import BaseIdentity, RoleAxis
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._member_bounds import mint_bounds
+from tests.apis.datasets.test_role_grid_members import (
+    FIXTURE,
+    NOT_REPRODUCIBLE,
+    SYNTHETIC_INDEX,
+    TIED,
+    WALK,
+    expected_served,
+    minted_identity,
+    population_graph,
+    served,
+    shared_identity,
+    shared_served,
+)
 from tests.data_tools.indexes.statvar_members.role_grid import (
     ASKED_AGAIN,
     DESTINATION,
@@ -114,21 +129,6 @@ from tests.data_tools.indexes.statvar_members.role_grid import (
     synthetic_index,
 )
 from tests.data_tools.release.support import serving_index
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._member_bounds import mint_bounds
-from tests.datasets_api.test_role_grid_members import (
-    FIXTURE,
-    NOT_REPRODUCIBLE,
-    SYNTHETIC_INDEX,
-    TIED,
-    WALK,
-    expected_served,
-    minted_identity,
-    population_graph,
-    served,
-    shared_identity,
-    shared_served,
-)
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient

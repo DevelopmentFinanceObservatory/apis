@@ -16,11 +16,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import presentation_api.doors.render as render_door
-from datasets_api.doors.refresh import StoredRendering
-from datasets_api.live_refresh import LiveRefreshPrincipal
-from datasets_api.recipe_store import RecipeRecord
-from datasets_api.render import CANONICAL_FRAME_RENDERING
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.doors.refresh import StoredRendering
+from dfo_apis.datasets.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.recipe_store import RecipeRecord
+from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import Revocation
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.errors import (
@@ -50,10 +50,10 @@ from dfo_data_tools.assembler.testing.frames import (
 from dfo_data_tools.platform.web.app import create_app
 from presentation_api.app import presentation_surface
 from presentation_api.refusals import EXPIRED_FRAME_FIX
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, _location, _version
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
     _record as _description_record,
 )
-from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, _location, _version
 
 _PRINCIPAL = "live-refresh-principal"
 _AUTH = {"x-dfo-principal": _PRINCIPAL}

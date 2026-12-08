@@ -153,7 +153,7 @@ def trace_family(trace: Mapping[str, object]) -> StatedFamily:
 @dataclass(frozen=True)
 class RecordedFamily:
     """A `StatedFamily` as a store records it: `stated` at the head confirmation
-    `confirmed_at`, resolved under `basis` (`datasets_api.adapter.family_basis`)."""
+    `confirmed_at`, resolved under `basis` (`dfo_apis.datasets.adapter.family_basis`)."""
 
     stated: StatedFamily
     confirmed_at: datetime
@@ -258,11 +258,11 @@ class ManifestTrace:
     materialiser_build: str
     capability_version: str
     code_index_stamp: dict[str, object] | None = None
-    # Index stamp fields, attached by `datasets_api.manifest.assemble_manifest`
+    # Index stamp fields, attached by `dfo_apis.datasets.manifest.assemble_manifest`
     # when available. Omitted from `to_dict()` when `None`.
     origin_catalogue_build_id: str | None = None
     # The origin catalogue build that admitted the manifest's data, attached
-    # by `datasets_api.manifest.assemble_manifest`. Omitted from `to_dict()`
+    # by `dfo_apis.datasets.manifest.assemble_manifest`. Omitted from `to_dict()`
     # when `None`, as on versions minted before the catalogue existed.
     family: MemberFamily | None = None
     # The population the definition's identity admits, from the request. `None` when the
@@ -294,12 +294,12 @@ class ManifestTrace:
     # `to_dict()` when empty.
     origin_gaps: tuple[dict[str, object], ...] = ()
     # The places the origin reads found the answer has no data at, attached by
-    # `datasets_api.serve` (`datasets_api.origin.OriginGap.as_trace_entry`): `code`
+    # `dfo_apis.datasets.serve` (`dfo_apis.datasets.origin.OriginGap.as_trace_entry`): `code`
     # (`withheld_by_registry` or `un_system_unavailable`), `variable` and `provenances` for a
     # registry withholding, and `entities`. Omitted from `to_dict()` when empty.
     party_totals_left_out: tuple[dict[str, object], ...] = ()
     # The group totals `options.without_party_totals` left out of a version's frame, attached by
-    # `datasets_api.serve` (`datasets_api.party_totals.PartyTotalsCut.trace_entries`): one
+    # `dfo_apis.datasets.serve` (`dfo_apis.datasets.party_totals.PartyTotalsCut.trace_entries`): one
     # `role`, `provenance` (null for rows with none), its `entities` in dcid order and, where
     # they stayed in some cells, `kept_in`, each a `series` and its `time_periods`, per open
     # party role, provenance that lost rows and set of kept cells. Omitted from `to_dict()` when

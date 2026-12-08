@@ -20,7 +20,7 @@ def _search() -> object:
 
 
 def _datasets() -> object:
-    from datasets_api.app import datasets_surface
+    from dfo_apis.datasets.app import datasets_surface
 
     return datasets_surface()
 
@@ -38,7 +38,7 @@ def _presentation() -> object:
 
 
 def _worker() -> object:
-    from datasets_api.operations.worker_app import build_worker_app
+    from dfo_apis.datasets.operations.worker_app import build_worker_app
 
     return build_worker_app()
 

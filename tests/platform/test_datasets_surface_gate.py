@@ -148,7 +148,10 @@ def test_all_surfaces_always_includes_datasets_regardless_of_the_flag(
 @pytest.mark.parametrize(
     "module_prefixes",
     (
-        pytest.param(("datasets_api", "dataset_store"), id="datasets"),
+        pytest.param(
+            ("dfo_apis.datasets", "dfo_apis.stores.database", "dfo_apis.stores.dataset_records"),
+            id="datasets",
+        ),
         pytest.param(("graph_api",), id="graph"),
         pytest.param(("presentation_api", "presentation_store"), id="presentation"),
     ),
@@ -207,7 +210,10 @@ def test_flag_set_mounts_the_register_door_route(monkeypatch: pytest.MonkeyPatch
 @pytest.mark.parametrize(
     "module_prefixes",
     (
-        pytest.param(("datasets_api", "dataset_store"), id="datasets"),
+        pytest.param(
+            ("dfo_apis.datasets", "dfo_apis.stores.database", "dfo_apis.stores.dataset_records"),
+            id="datasets",
+        ),
         pytest.param(("graph_api",), id="graph"),
         pytest.param(("presentation_api", "presentation_store"), id="presentation"),
     ),

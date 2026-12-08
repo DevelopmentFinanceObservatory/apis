@@ -130,7 +130,7 @@ class Continuation:
 @dataclass(frozen=True)
 class ResolvedFrame:
     """`manifest` is the stored Datasets version document the frame was minted under
-    (`datasets_api.manifest.version_document`). `retrieved_on` is the UTC date the platform first
+    (`dfo_apis.datasets.manifest.version_document`). `retrieved_on` is the UTC date the platform first
     stored this frame's canonical frame, which is when its values were read from their
     sources. A minted component's `provenance.sources[]` states it as `retrieved`. `anchor` is the
     rolling anchor a derived frame's recipe records, and `None` for a dataset frame or a recipe
@@ -170,7 +170,7 @@ class ResolvedFrame:
     `overlapping_reporters` has the reporting organisations a card counts in the
     `reporting_organisation` cells it draws (`dfo_data_tools.assembler.mint.selection`): the member provenances
     of the datasets the code index declares `members_report_overlapping_accounts` for
-    (`datasets_api.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
+    (`dfo_apis.datasets.reporter_counts.overlapping_reporters`), the policy of a dataset frame and a
     computed one alike. It is empty for a frame with no reporter column and for a store that
     reads no code index.
     """
@@ -284,7 +284,7 @@ class FrameStore(Protocol):
     def load(self, *, frame_ref: FrameRef) -> ResolvedFrame: ...
     # `True` means created or reactivated. `False` means already active.
     # `None` leaves the change status unknown. A new pinned copy spends the pin budgets, and an
-    # open `caller`'s `pin` limit too (`datasets_api.retention_admission`).
+    # open `caller`'s `pin` limit too (`dfo_apis.datasets.retention_admission`).
     def pin(
         self, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None
     ) -> bool | None: ...
