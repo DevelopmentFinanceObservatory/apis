@@ -707,7 +707,7 @@ def _read_names(
 
 def _refs(resolved: list[dict[str, object]]) -> tuple[str, ...]:
     # The import is deferred: `serve` imports this module's queue.
-    from dfo_apis.datasets.serving.reads.serve import refs_from_resolved_stat_vars
+    from dfo_apis.datasets.serving.reads.persisted_responses import refs_from_resolved_stat_vars
 
     return refs_from_resolved_stat_vars(resolved)
 
