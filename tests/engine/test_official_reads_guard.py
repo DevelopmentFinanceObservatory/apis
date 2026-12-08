@@ -56,7 +56,7 @@ def test_every_sdmx_observation_read_is_a_reviewed_site():
     ]
     found = set().union(*(_reads(path) for path in sources))
     # The SDMX client itself defines the reads.
-    found = {site for site in found if "/src/dc_sdmx/" not in site[0]}
+    found = {site for site in found if "/dfo_data_tools/datacommons/sdmx/" not in site[0]}
 
     assert found == _SITES
 

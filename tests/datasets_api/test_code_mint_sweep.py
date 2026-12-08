@@ -57,7 +57,7 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         ),
         (
             "packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py",
-            "_as_issue",
+            "as_issue",
             "exc.code",
         ),
         # An engine refusal's `RefusalCode`, every member of which

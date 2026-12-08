@@ -5,7 +5,8 @@ declarations. A string literal equal to a declared dataset's id, its label, or o
 member provenances (with or without its `provenance/` or `dataset/` prefix), or to a code value only
 one declared dataset's rows carry (with or without a `dcid:` prefix), would let a code path
 decide for one dataset by name.
-`code_index/declarations.py` is the one place dataset literals live, so the scan skips it.
+`code_index/model/declarations.py` and `code_index/model/declared_words.py` are the places dataset
+literals live, so the scan skips them.
 """
 
 from __future__ import annotations
@@ -25,7 +26,10 @@ _ROOTS = (
     _REPO / "src" / "datasets_api",
     _REPO / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools" / "indexes" / "code_index",
 )
-_DECLARATIONS = _ROOTS[-1] / "model" / "declarations.py"
+_DECLARATIONS = (
+    _ROOTS[-1] / "model" / "declarations.py",
+    _ROOTS[-1] / "model" / "declared_words.py",
+)
 
 
 def _dataset_names(index: CodeIndex) -> set[str]:
@@ -73,7 +77,9 @@ def test_the_scan_finds_a_dataset_named_in_a_literal():
 def test_no_election_module_names_a_declared_dataset_or_its_own_codes():
     index = get_index()
     banned = _dataset_names(index) | _single_dataset_codes(index)
-    files = sorted(path for root in _ROOTS for path in root.rglob("*.py") if path != _DECLARATIONS)
+    files = sorted(
+        path for root in _ROOTS for path in root.rglob("*.py") if path not in _DECLARATIONS
+    )
 
     hits = [
         f"{path.relative_to(_REPO)}:{line}: {value!r}"
