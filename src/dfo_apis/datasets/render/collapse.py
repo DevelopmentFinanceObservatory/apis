@@ -7,7 +7,8 @@ from typing import NamedTuple, cast
 
 import pyarrow as pa
 
-from dfo_apis.datasets.frames.groupby import MemberCoverage, ReporterCheck, SpliceCheck
+from dfo_apis.datasets.frames.groupby import SpliceCheck
+from dfo_apis.datasets.frames.reporter_checks import MemberCoverage, ReporterCheck
 from dfo_apis.datasets.identities.adapter import identity_composite, provenance_pin
 from dfo_apis.datasets.wire.warnings import (
     REPORTERS_COMBINED,

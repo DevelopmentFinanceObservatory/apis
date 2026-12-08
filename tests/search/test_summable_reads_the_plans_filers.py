@@ -3,7 +3,7 @@ Datasets collapse of the same frame sums it.
 
 Search judges the filers of the read plan's StatVars under its bound roles
 (`bound_values.apply_slot_summability`, `CoverageIndex.filers`), and the collapse judges the
-filers of the series a short total lacks (`dfo_apis.datasets.frames.groupby.ReporterCheck`). Each case
+filers of the series a short total lacks (`dfo_apis.datasets.frames.reporter_checks.ReporterCheck`). Each case
 builds the Ledger coverage and a frame of Kenya's rows, computes Search's flag for a plan
 bound to Kenya, and runs the real collapse.
 """
