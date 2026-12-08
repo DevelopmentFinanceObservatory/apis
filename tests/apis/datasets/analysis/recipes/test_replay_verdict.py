@@ -29,6 +29,12 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     RootRendering,
     record_rendering,
 )
+from dfo_apis.datasets.analysis.runner.answers import (
+    run_analysis,
+)
+from dfo_apis.datasets.analysis.runner.computing import (
+    compute_analysis,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     RECIPE_SETTLE_RETRY_AFTER_S,
     AnalysisBounds,
@@ -36,8 +42,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RecipeFrozen,
     RecipeNotMigrated,
     RootRenderingUnreadable,
-    compute_analysis,
-    run_analysis,
+)
+from dfo_apis.datasets.analysis.runner.verification import (
     verify_analysis,
 )
 from dfo_apis.maintenance.recipes.restore import (

@@ -40,7 +40,17 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReas
 from dfo_apis.datasets.analysis.recipes.store import ReplayedFrame
 from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
+from dfo_apis.datasets.analysis.runner import answers, computing, planning, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.answers import (
+    prepare_analysis,
+    run_analysis,
+    run_prepared,
+    stored_answer,
+)
+from dfo_apis.datasets.analysis.runner.planning import (
+    column_for,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisPending,
@@ -48,18 +58,15 @@ from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisStoreDiverges,
     AnalysisTooLarge,
-    AnchorRequest,
     DatasetRoot,
     RecipeFrozen,
     RootRecipeMissing,
     RootSource,
     SeveralMembers,
-    column_for,
-    prepare_analysis,
-    run_analysis,
+)
+from dfo_apis.datasets.analysis.runner.verification import (
+    AnchorRequest,
     run_anchor,
-    run_prepared,
-    stored_answer,
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
 from dfo_apis.datasets.doors.deps import build_ledger
@@ -259,7 +266,7 @@ def test_a_step_list_over_the_byte_bound_publishes_with_its_coverage_shed(
     whole = _stored_steps(whole_stores, _run(whole_stores, _PER_PERSON))
     assert whole is not None and "period_coverage" in whole[-1]
     bound = len(rfc8785.dumps(whole)) - 1
-    monkeypatch.setattr(analysis, "MAX_STEPS_BYTES", bound)
+    monkeypatch.setattr(planning, "MAX_STEPS_BYTES", bound)
     stores = Stores()
 
     steps = _stored_steps(stores, _run(stores, _PER_PERSON))
@@ -415,7 +422,7 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
     `analysis_roots.frame_ref_for` names apart from the stored run's. Its minted rows name
     `ref`, as a minting step's rows name its pair, and its shape and summary name `ref` and that
     frame's `cv_`, which the list returned collects."""
-    evaluated = analysis._evaluated
+    evaluated = computing._evaluated
     moved_cvs: list[str] = []
 
     def elsewhere(*args, **kwargs):
@@ -441,7 +448,8 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
         )
         return dataclasses.replace(computed, evaluation=moved)
 
-    monkeypatch.setattr(analysis, "_evaluated", elsewhere)
+    monkeypatch.setattr(computing, "_evaluated", elsewhere)
+    monkeypatch.setattr(answers, "_evaluated", elsewhere)
     return moved_cvs
 
 
@@ -452,7 +460,7 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
     and another output digest."""
     if ref is not None:
         _computed_under(monkeypatch, ref)
-    evaluated = analysis._evaluated
+    evaluated = computing._evaluated
     apart_cvs: list[str] = []
 
     def apart(*args, **kwargs):
@@ -469,7 +477,8 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
         )
         return dataclasses.replace(computed, evaluation=moved, output_digest="out_" + "0" * 32)
 
-    monkeypatch.setattr(analysis, "_evaluated", apart)
+    monkeypatch.setattr(computing, "_evaluated", apart)
+    monkeypatch.setattr(answers, "_evaluated", apart)
     return apart_cvs
 
 
@@ -640,14 +649,15 @@ def test_a_replayed_pair_recording_the_runs_frame_hash_answers_from_its_record(
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
-    evaluated = analysis._evaluated
+    evaluated = computing._evaluated
 
     def renamed(*args, **kwargs):
         computed = evaluated(*args, **kwargs)
         moved = dataclasses.replace(computed.evaluation, ref=_ELSEWHERE)
         return dataclasses.replace(computed, evaluation=moved)
 
-    monkeypatch.setattr(analysis, "_evaluated", renamed)
+    monkeypatch.setattr(computing, "_evaluated", renamed)
+    monkeypatch.setattr(answers, "_evaluated", renamed)
     decoded = _counted_decodes(monkeypatch)
 
     again = _run(stores, _PER_PERSON)
@@ -974,12 +984,12 @@ def test_a_recipe_the_store_refuses_from_the_runner_answers_500_logged_with_its_
 ) -> None:
     """The runner writes its recipes in the canonical form, so the store refusing one is a
     fault of the runner: a 500 logged with the faults, and no version written."""
-    built = analysis._recipe
+    built = answers._recipe
 
     def unhashed(*args, **kwargs) -> publish_models.Recipe:
         return built(*args, **kwargs).model_copy(update={"replay_key": "rpk_" + "0" * 32})
 
-    monkeypatch.setattr(analysis, "_recipe", unhashed)
+    monkeypatch.setattr(answers, "_recipe", unhashed)
     stores = Stores()
 
     with caplog.at_level(logging.ERROR), pytest.raises(AnalysisRecipeInvalid) as raised:
@@ -1554,7 +1564,8 @@ def test_a_frame_past_the_publish_rows_refuses_before_it_is_stored(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stores = Stores()
-    monkeypatch.setattr(analysis, "PUBLISH_MAX_ROWS", 1)
+    monkeypatch.setattr(computing, "PUBLISH_MAX_ROWS", 1)
+    monkeypatch.setattr(recording, "PUBLISH_MAX_ROWS", 1)
 
     with pytest.raises(AnalysisTooLarge) as raised:
         _run(stores, _PER_PERSON)
@@ -2037,14 +2048,14 @@ def test_a_recipe_past_its_bytes_with_no_series_listed_refuses_over_ceiling(
 def test_a_step_the_engine_could_not_build_publishes_the_frame_without_steps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    built = analysis.evaluate
+    built = computing.evaluate
 
     def without_steps(*args, **kwargs):
         evaluation = built(*args, **kwargs)
         steps = tuple(dataclasses.replace(one, step=None) for one in evaluation.steps)
         return dataclasses.replace(evaluation, steps=steps)
 
-    monkeypatch.setattr(analysis, "evaluate", without_steps)
+    monkeypatch.setattr(computing, "evaluate", without_steps)
     stores = Stores()
 
     result = _run(stores, _PER_PERSON)
@@ -2142,7 +2153,7 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     stores = Stores()
     roots = source(stores)
 
-    def prepared(tree: dict[str, object]) -> analysis.PreparedAnalysis:
+    def prepared(tree: dict[str, object]) -> answers.PreparedAnalysis:
         return prepare_analysis(AnalysisRequest.model_validate({"tree": tree}), source=roots)
 
     summed = prepared(
@@ -2153,7 +2164,7 @@ def test_a_request_key_reads_what_decides_the_numbers_and_no_root_facts() -> Non
     )
 
     def key(resolved: list[analysis.ResolvedRoot]) -> str:
-        return analysis.request_key(
+        return answers.request_key(
             summed.working, resolved, latest=summed.latest, overlapping=frozenset()
         )
 
@@ -2313,6 +2324,6 @@ def test_a_nested_compare_names_the_input_it_left_a_series_out_of_by_its_typed_s
     nested = evaluation.steps[1]
     assert (nested.verb, nested.sides) == ("compare", {"data": "right", "other": "left"})
     assert {series.side for series in nested.dropped} == {"right"}
-    left_out = analysis.left_out_of(evaluation)
+    left_out = planning.left_out_of(evaluation)
     assert left_out.series
     assert {(series.step.node, series.side) for series in left_out.series} == {(1, "data")}

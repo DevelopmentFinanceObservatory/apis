@@ -439,7 +439,7 @@ _MOVE_FACTS_SQL = (
     "ORDER BY artifact_digest, stamp, judged"
 )
 # Narrows `_MOVE_FACTS_SQL` to the rows of one facts stamp and of the derived stamps built on it,
-# which extend it after a `+` (`dfo_apis.datasets.analysis.runner.requests.derived_facts_stamp`).
+# which extend it after a `+` (`dfo_apis.datasets.analysis.runner.computing.derived_facts_stamp`).
 _SERVING_STAMP_SQL = " AND (stamp = %s OR substr(stamp, 1, %s) = %s)"
 
 

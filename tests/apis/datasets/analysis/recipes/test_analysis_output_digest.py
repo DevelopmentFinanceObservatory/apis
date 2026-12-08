@@ -18,7 +18,8 @@ from dfo_apis.datasets.analysis.recipes.output_digest import (
     minted_variable_names,
     output_digest,
 )
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, compute_analysis
+from dfo_apis.datasets.analysis.runner.computing import compute_analysis
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import (
     AID,
