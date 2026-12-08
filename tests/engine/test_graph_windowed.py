@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import dfo_data_tools.datacommons.graph.transport
+from dfo_data_tools.datacommons.graph import transport
 from search.engine.clients.graph_client import LiveGraphClient
 from tests.fixtures import FakeGraph
 
@@ -48,9 +48,7 @@ def test_live_observation_facets_parses_dates(monkeypatch) -> None:
             "facets": _FACETS,
         }
 
-    monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
-    )
+    monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
     facets = client.observation_facets(stat_var=sv, entity=entity)
 
@@ -89,9 +87,7 @@ def test_live_observation_facets_skips_missing_dates(monkeypatch) -> None:
             "facets": _FACETS,
         }
 
-    monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
-    )
+    monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
     facets = client.observation_facets(stat_var=sv, entity=entity)
 
@@ -129,9 +125,7 @@ def test_live_observation_facets_preserve_known_dates_from_an_incomplete_facet(
             "facets": _FACETS,
         }
 
-    monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
-    )
+    monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     client = LiveGraphClient(base="http://fake")
     facets = client.observation_facets(stat_var=sv, entity=entity, needs_dates=True)
 

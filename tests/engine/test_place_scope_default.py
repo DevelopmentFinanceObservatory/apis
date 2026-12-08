@@ -15,9 +15,9 @@ from typing import Any
 
 import pytest
 
-import dfo_data_tools.datacommons.graph.errors
 import search.engine.region.candidate_collapse as candidate_collapse
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import place_scope
@@ -1309,9 +1309,7 @@ class _PlaceCheckPastDeadlineGraph(FakeGraph):
         if _is_place_check(dcids):
             assert deadline is not None
             time.sleep(max(0.0, deadline - time.monotonic()))
-            raise dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError(
-                "the place check ran past the deadline"
-            )
+            raise errors.GraphDeadlineExceededError("the place check ran past the deadline")
         return super().node_arcs_many(dcids, properties=properties, deadline=deadline)
 
 

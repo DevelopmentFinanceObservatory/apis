@@ -45,7 +45,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -541,7 +541,7 @@ async def _resubmit(
             note_lost_read(f"resubmit preview: {about}", exc)
             timed_out = isinstance(
                 exc,
-                TimeoutError | dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError,
+                TimeoutError | errors.GraphDeadlineExceededError,
             )
             logger.warning(
                 "resubmit preview: %s identity=%r %s",
@@ -737,8 +737,7 @@ class PlanPreview:
                 note_lost_read("merged preview", exc)
                 timed_out = isinstance(
                     exc,
-                    TimeoutError
-                    | dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError,
+                    TimeoutError | errors.GraphDeadlineExceededError,
                 )
                 logger.warning(
                     "merged preview: plan read %s",

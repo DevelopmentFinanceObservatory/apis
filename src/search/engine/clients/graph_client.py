@@ -27,9 +27,7 @@ from typing import Final, Self
 import cachetools
 import pydantic
 
-import dfo_data_tools.datacommons.graph.client
-import dfo_data_tools.datacommons.graph.wire.facets
-import dfo_data_tools.datacommons.graph.wire.records
+from dfo_data_tools.datacommons.graph.wire import facets, records
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -324,9 +322,7 @@ class LiveGraphClient:
 
     def node_arc_targets_many(
         self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
-    ) -> dict[
-        str, dict[str, tuple[dfo_data_tools.datacommons.graph.wire.records.ArcTarget, ...]] | None
-    ]:
+    ) -> dict[str, dict[str, tuple[records.ArcTarget, ...]] | None]:
         return self._client.node_arc_targets_many(dcids, properties=properties, deadline=deadline)
 
     def node_names_many(
@@ -381,7 +377,7 @@ class LiveGraphClient:
         entities: Sequence[str],
         needs_dates: bool = False,
         deadline: float | None = None,
-    ) -> dict[str, list[dfo_data_tools.datacommons.graph.wire.facets.Facet]]:
+    ) -> dict[str, list[facets.Facet]]:
         return self._client.variable_facets_batch(
             stat_var=stat_var, entities=entities, needs_dates=needs_dates, deadline=deadline
         )
@@ -394,7 +390,7 @@ class LiveGraphClient:
         needs_dates: bool = False,
         deadline: float | None = None,
         max_bytes: int | None = None,
-    ) -> dict[str, dict[str, list[dfo_data_tools.datacommons.graph.wire.facets.Facet]]]:
+    ) -> dict[str, dict[str, list[facets.Facet]]]:
         return self._client.observation_facets_batch_many(
             stat_vars=stat_vars,
             entities=entities,
@@ -419,14 +415,12 @@ class LiveGraphClient:
         """The wrapped origin client's backends."""
         return self._client.source_key()
 
-    def default_facet_policy(
-        self, *, stat_var: str, axis: str
-    ) -> dfo_data_tools.datacommons.graph.wire.facets.FacetDefaultPolicy | None:
+    def default_facet_policy(self, *, stat_var: str, axis: str) -> facets.FacetDefaultPolicy | None:
         return self._client.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def default_facet_policies(
         self, stat_vars: Sequence[str], *, deadline: float | None = None
-    ) -> dict[str, dict[str, dfo_data_tools.datacommons.graph.wire.facets.FacetDefaultPolicy]]:
+    ) -> dict[str, dict[str, facets.FacetDefaultPolicy]]:
         return self._client.default_facet_policies(stat_vars, deadline=deadline)
 
     def node_arc_values(
@@ -442,7 +436,7 @@ class LiveGraphClient:
         filters: Mapping[str, str] | None = None,
         max_results: int,
         deadline: float | None = None,
-    ) -> dfo_data_tools.datacommons.graph.wire.records.SubjectPage:
+    ) -> records.SubjectPage:
         return self._client.node_subjects(
             dcid, property=property, filters=filters, max_results=max_results, deadline=deadline
         )

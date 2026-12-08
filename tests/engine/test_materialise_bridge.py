@@ -10,8 +10,8 @@ import time
 import httpx
 import pytest
 
-import dfo_data_tools.datacommons.graph.errors
 import search.engine.clients.materialise_bridge as materialise_bridge
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
@@ -100,7 +100,7 @@ class TestLiveGraphClientFromSearchSettings:
 
         exc = exc_info.value
         assert isinstance(exc, GraphInfraError)
-        assert isinstance(exc, dfo_data_tools.datacommons.graph.errors.GraphReadError)
+        assert isinstance(exc, errors.GraphReadError)
 
 
 class TestBuildMaterialiseSdmxClient:

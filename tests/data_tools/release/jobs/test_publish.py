@@ -16,7 +16,6 @@ from pathlib import Path
 
 import pytest
 
-import dfo_data_tools.release.jobs.publish
 from dfo_data_tools.platform.publication.jobs import acquire_lease, release_lease
 from dfo_data_tools.platform.publication.uri import (
     list_uri_object_times,
@@ -37,6 +36,7 @@ from dfo_data_tools.release.format import (
     read_pointer,
     write_blob_part,
 )
+from dfo_data_tools.release.jobs import publish
 from dfo_data_tools.release.jobs.hold import LEASE_TTL_SECONDS, WRITE_MARGIN_SECONDS
 from dfo_data_tools.release.jobs.hold import main as hold_main
 from dfo_data_tools.release.jobs.publish import (
@@ -188,9 +188,7 @@ def test_a_part_write_that_does_not_land_writes_no_manifest_or_pointer(
     before = read_uri_bytes(pointer_uri(bucket.root))
     staged, manifest = _release(tmp_path / "new", revision="rev", blocks="new")
     # Another writer lands bytes under a part name after the listing.
-    monkeypatch.setattr(
-        dfo_data_tools.release.jobs.publish, "list_uri_object_times", lambda _uri: {}
-    )
+    monkeypatch.setattr(publish, "list_uri_object_times", lambda _uri: {})
     write_uri_bytes(part_uri(bucket.root, staged[0].ref), b"written by another run")
 
     with pytest.raises(PartWriteError):

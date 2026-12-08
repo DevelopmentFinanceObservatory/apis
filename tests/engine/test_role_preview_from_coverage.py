@@ -3,10 +3,9 @@ Tests pin antichain reduction and avoid member enumeration."""
 
 from __future__ import annotations
 
-import dfo_data_tools.indexes.statvar_members.enumerate
-import dfo_data_tools.indexes.statvar_members.role_elections
 import search.engine.retrieval.read_plan as read_plan
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.statvar_members import enumerate, role_elections
 from search.engine.clients.graph import Facet
 from search.engine.region.codes import (
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
@@ -27,10 +26,7 @@ from tests.fixtures import FakeGraph
 
 def test_minimal_constraint_svs_uses_the_shared_package_reduction():
     # Both modules must expose the same reduction function.
-    assert (
-        read_plan.antichain_minimal_ids
-        is dfo_data_tools.indexes.statvar_members.role_elections.antichain_minimal_ids
-    )
+    assert read_plan.antichain_minimal_ids is role_elections.antichain_minimal_ids
 
 
 def test_minimal_constraint_svs_drops_the_dominated_part(monkeypatch):
@@ -164,7 +160,7 @@ def _unreachable_enumerate_members(*args: object, **kwargs: object) -> None:
 def test_broad_role_bearing_answer_ships_bulk_series_with_warning_and_counts(monkeypatch):
     """Bulk preview caps series and warns when recipients exceed the cap."""
     monkeypatch.setattr(
-        dfo_data_tools.indexes.statvar_members.enumerate,
+        enumerate,
         "enumerate_members",
         _unreachable_enumerate_members,
     )
@@ -198,7 +194,7 @@ def test_broad_role_bearing_answer_ships_bulk_series_with_warning_and_counts(mon
 def test_role_bearing_path_never_calls_enumerate_members_below_the_ceiling_too(monkeypatch):
     """Small role-bearing previews also skip member enumeration."""
     monkeypatch.setattr(
-        dfo_data_tools.indexes.statvar_members.enumerate,
+        enumerate,
         "enumerate_members",
         _unreachable_enumerate_members,
     )

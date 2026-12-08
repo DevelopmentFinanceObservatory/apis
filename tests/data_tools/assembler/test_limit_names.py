@@ -9,10 +9,10 @@ from typing import get_args
 
 from dfo_spec_kit.registry import LIMIT_NAMES
 
-import dfo_data_tools.assembler
+from dfo_data_tools import assembler
 from dfo_data_tools.platform.wire.codes import RegisteredLimitName
 
-_SOURCES = Path(dfo_data_tools.assembler.__file__).parent
+_SOURCES = Path(assembler.__file__).parent
 
 
 def _raised_limit_names() -> set[str]:

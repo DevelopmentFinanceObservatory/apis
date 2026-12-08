@@ -16,7 +16,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
@@ -2117,12 +2117,12 @@ async def _await_alternates_presence(
     failure leaves them unevaluated and the elected answer stands."""
     try:
         merge_presence(state, await asyncio.wrap_future(read))
-    except (TimeoutError, dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError):
+    except (TimeoutError, errors.GraphDeadlineExceededError):
         return "timed_out"
     except (
         GraphInfraError,
-        dfo_data_tools.datacommons.graph.errors.GraphReadError,
-        dfo_data_tools.datacommons.graph.errors.GraphCapExceededError,
+        errors.GraphReadError,
+        errors.GraphCapExceededError,
     ):
         return "upstream_error"
     return None

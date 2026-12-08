@@ -18,9 +18,8 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
-import dfo_data_tools.datacommons.graph.client
-import dfo_data_tools.datacommons.graph.transport
 import search.engine.app as app_module
+from dfo_data_tools.datacommons.graph import transport
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.types import NotFound
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -328,9 +327,7 @@ def test_shape_event_option_labels_come_from_the_code_index_not_the_raw_graph_na
             }
         }
 
-    monkeypatch.setattr(
-        dfo_data_tools.datacommons.graph.transport.GraphTransport, "post", fake_post
-    )
+    monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     graph = LiveGraphClient(base="http://fake")
 
     event = _run(_build_shape_event(shape_draft, variable_index=0, graph=graph))

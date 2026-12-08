@@ -15,7 +15,7 @@ import logging
 
 from fastapi.exceptions import RequestValidationError
 
-import dfo_data_tools.datacommons.graph.errors
+from dfo_data_tools.datacommons.graph import errors as graph_errors
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.materialise.rates.rate_tables import RateTableInvalidError
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -87,7 +87,7 @@ degrading fan-out re-raises them as it does `EngineInfraError`."""
 
 UPSTREAM_READ_ERRORS = (
     UpstreamResponseError,
-    dfo_data_tools.datacommons.graph.errors.GraphReadError,
+    graph_errors.GraphReadError,
     SdmxClientError,
 )
 """Upstream failures of a materialise read, graph or SDMX, past its own retries: a
@@ -204,7 +204,7 @@ class GraphInfraError(EngineInfraError):
         self.upstream_status = upstream_status
 
 
-class GraphReadFailure(GraphInfraError, dfo_data_tools.datacommons.graph.errors.GraphReadError):
+class GraphReadFailure(GraphInfraError, graph_errors.GraphReadError):
     """Graph failure caught as both `GraphInfraError` and `GraphReadError`.
 
     `upstream_status` is `None` for transport failures.
@@ -215,9 +215,7 @@ class GraphReadFailure(GraphInfraError, dfo_data_tools.datacommons.graph.errors.
         self.upstream_status = upstream_status
 
 
-class GraphDeadlineFailure(
-    GraphInfraError, dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError
-):
+class GraphDeadlineFailure(GraphInfraError, graph_errors.GraphDeadlineExceededError):
     """Deadline failure caught as both `GraphInfraError` and `GraphReadError`.
 
     The timeout has no upstream response status.
@@ -287,7 +285,7 @@ class RoleEntityUnplaced(Exception):
     """
 
 
-class GraphCapExceededError(dfo_data_tools.datacommons.graph.errors.GraphCapExceededError):
+class GraphCapExceededError(graph_errors.GraphCapExceededError):
     """Decoded bytes exceeded `max_bytes` while reading, before facet parsing.
 
     `cap_kind` is `bytes`. `cap` is the configured limit, and `observed` is the
