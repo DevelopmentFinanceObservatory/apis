@@ -71,7 +71,6 @@ from dfo_apis.datasets.analysis.runner.verification import (
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
 from dfo_apis.datasets.doors.deps import build_ledger
 from dfo_apis.datasets.render import renditions
-from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     Frame1PastDecodeBound,
@@ -613,7 +612,7 @@ def _hashless(stores: Stores, ref: FrameRef) -> None:
 def _counted_decodes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The digest of each stored frame copy decoded from here on (`render.read_stored_frame`)."""
     decoded: list[str] = []
-    read = render.read_stored_frame
+    read = renditions.read_stored_frame
 
     def counted(data: bytes, *, media_type: str, digest: str) -> object:
         decoded.append(digest)
@@ -740,7 +739,7 @@ def test_a_run_reads_the_hashless_stored_frame_under_a_reservation_of_its_own(
     ]
     ledger = build_ledger(DatasetsBuildSettings.from_env())
     held_at: list[tuple[str, int]] = []
-    get, read = LiveArtifactStore.get, render.read_stored_frame
+    get, read = LiveArtifactStore.get, renditions.read_stored_frame
 
     def watched_get(store: LiveArtifactStore, *, artifact_digest: str, tier: Tier) -> bytes:
         if artifact_digest == canonical.artifact_digest:

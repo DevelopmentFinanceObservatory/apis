@@ -27,7 +27,6 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.analysis.runner.requests as analysis
 import dfo_apis.datasets.doors.computed.analysis as analysis_door
-import dfo_apis.datasets.render.reshape as render
 import presentation_api.newest_frames as newest_frames
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run import calls as engine_calls
@@ -1646,7 +1645,7 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
     # the bytes held once that copy is decoded.
     reads: list[list[Any]] = []
     linked = runner_recording.linked_stored_frame
-    decode = render.read_stored_frame
+    decode = renditions.read_stored_frame
 
     def held() -> int:
         return sum(shared[0].get().materialise_ledger.held_by_class().values())

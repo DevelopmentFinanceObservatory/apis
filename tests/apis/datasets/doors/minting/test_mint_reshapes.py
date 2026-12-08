@@ -1384,7 +1384,7 @@ class _RowReadSpy:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.rows_read = False
         self.calls = 0
-        fold = render_module.fold_pivot_chunks
+        fold = streaming.fold_pivot_chunks
 
         def spied(chunks, **kwargs):
             self.calls += 1
