@@ -354,9 +354,10 @@ def test_a_sweep_row_resets_only_an_hour_after_its_last_reset_whatever_the_read_
     since_reset: float,
     reset: bool,
 ) -> None:
-    """The reset statement keeps the sweep's spacing on Postgres: a second process whose read
-    judged the row resettable, 115 seconds after the first reset it, finds the statement
-    refuses, and one an hour after resets it."""
+    """The reset statement keeps the sweep's spacing on Postgres, the row's creation counting
+    as its first reset: a second process whose read judged the row resettable, 115 seconds
+    after the first reset it an hour after its creation, finds the statement refuses, and one
+    an hour after resets it."""
     tasks = FakeTaskClient()
 
     def queue(operations: LiveOperationStore) -> SimpleNamespace:
@@ -381,13 +382,15 @@ def test_a_sweep_row_resets_only_an_hour_after_its_last_reset_whatever_the_read_
             sweep.id, attempt=claimed.attempt_count, refusal_code="internal_error", retryable=True
         )
 
+    hour = SWEEP_RESET_INTERVAL_SECONDS
     first = _operations(live_store)
     ensure_sweep(queue(first))
     fail(first)
-    ensure_sweep(queue(first))
-    fail(first)
+    reset_by = _later(live_store, hour)
+    ensure_sweep(queue(reset_by))
+    fail(reset_by)
     monkeypatch.setattr(operation_store, "_resettable", lambda *_args, **_kwargs: True)
-    second = _later(live_store, since_reset)
+    second = _later(live_store, hour + since_reset)
 
     ensured = ensure_sweep(queue(second))
     swept = second.get(sweep_operation_id(_NEW))
@@ -395,7 +398,7 @@ def test_a_sweep_row_resets_only_an_hour_after_its_last_reset_whatever_the_read_
     assert swept is not None
     assert ensured is reset
     assert (swept.state, swept.submission_count) == (("pending", 2) if reset else ("failed", 1))
-    assert swept.reset_at == (_NOW + timedelta(seconds=since_reset) if reset else _NOW)
+    assert swept.reset_at == _NOW + timedelta(seconds=hour + since_reset if reset else hour)
 
 
 def test_migration_0064_seeds_the_files_written_in_the_window_and_keeps_recorded_reads(

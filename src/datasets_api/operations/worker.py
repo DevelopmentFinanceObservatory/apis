@@ -760,8 +760,9 @@ class SweepOutcome(StrEnum):
 @dataclasses.dataclass(frozen=True)
 class SweepResult:
     """A sweep run's outcome, the progress it stopped at, what it did to the files it reached
-    (stored their facts, left them to the lazy refill, held them for another try), and, for a
-    backoff, the name of what failed (`cause`)."""
+    (stored their facts, left them to the lazy refill, held them for another try), for a
+    backoff the name of what failed (`cause`), and whether the pass stopped at
+    `SWEEP_MAX_FILES` with files still to select (`capped`)."""
 
     outcome: SweepOutcome
     progress: SweepProgress
@@ -769,6 +770,7 @@ class SweepResult:
     unread: int = 0
     deferred: int = 0
     cause: str = ""
+    capped: bool = False
 
 
 def sweep_move_facts(
@@ -799,10 +801,12 @@ def sweep_move_facts(
     else the run backs off, its tries counted. An `ENVIRONMENT` read, or a store failure of
     the selection, of `waiting` or of `record`, ends the run with `BACKOFF`, the cursor still
     before the file. A run that reaches the end having stored nothing in the whole sweep while
-    it passed held files ends `UNPROVEN`."""
+    it passed held files ends `UNPROVEN`. A pass that reaches `SWEEP_MAX_FILES` selects one more
+    file to learn whether any is left (`SweepResult.capped`)."""
     if stamp != deps.facts_stamp:
         return SweepResult(outcome=SweepOutcome.OTHER_INDEX, progress=progress)
     refilled = unread = deferred = 0
+    capped = False
 
     def result(outcome: SweepOutcome, cause: str = "") -> SweepResult:
         return SweepResult(
@@ -812,6 +816,7 @@ def sweep_move_facts(
             unread=unread,
             deferred=deferred,
             cause=cause,
+            capped=capped,
         )
 
     def stopping() -> SweepOutcome | None:
@@ -853,13 +858,22 @@ def sweep_move_facts(
         return None
 
     def sweep() -> SweepResult:
-        nonlocal progress, refilled, unread, deferred
+        nonlocal progress, refilled, unread, deferred, capped
         selected_all = swept_files is None
         while not selected_all:
+            assert swept_files is not None
             limit = min(SWEEP_PAGE_FILES, SWEEP_MAX_FILES - progress.files)
             if limit <= 0:
+                # One more file tells a pass that stopped at the cap from one that ran out.
+                capped = bool(
+                    swept_files.select(
+                        stamp=stamp,
+                        since=deps.now() - SWEEP_WINDOW,
+                        after=progress.cursor,
+                        limit=1,
+                    )
+                )
                 break
-            assert swept_files is not None
             files = swept_files.select(
                 stamp=stamp,
                 since=deps.now() - SWEEP_WINDOW,
@@ -1062,11 +1076,7 @@ def _run_move_facts_sweep(
         "on" if may_yield else "spent",
     )
     if outcome is SweepOutcome.FINISHED:
-        ending = (
-            SweepEnding.FILE_CAP
-            if result.progress.files >= SWEEP_MAX_FILES
-            else SweepEnding.COMPLETE
-        )
+        ending = SweepEnding.FILE_CAP if result.capped else SweepEnding.COMPLETE
         _finish_sweep(operation, stamp=stamp, store=store, progress=result.progress, ending=ending)
         return
     if outcome is SweepOutcome.UNPROVEN and result.progress.restarts >= SWEEP_MAX_RESTARTS:

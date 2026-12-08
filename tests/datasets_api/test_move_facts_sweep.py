@@ -7,6 +7,7 @@ Postgres."""
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from collections import Counter
@@ -632,27 +633,35 @@ def test_a_store_failure_checking_for_waiting_work_backs_off(
     assert rig.refills == []
 
 
+@pytest.mark.parametrize(("files", "ending"), [(6, "file_cap"), (5, "complete")])
 def test_a_sweep_pages_its_selection_and_finishes_at_the_file_cap(
-    rig: _Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    rig: _Rig,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    files: int,
+    ending: str,
 ) -> None:
+    """A pass that reaches the cap selects one more file: one left over ends it `file_cap`,
+    none ends it `complete`."""
+    caplog.set_level(logging.INFO, logger=worker.__name__)
     monkeypatch.setattr(worker, "SWEEP_PAGE_FILES", 2)
     monkeypatch.setattr(worker, "SWEEP_MAX_FILES", 5)
-    for index in range(6):
+    for index in range(files):
         rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
     ensure_sweep(rig.queue())
 
     rig.run()
 
-    assert rig.limits == [2, 2, 1]
+    assert rig.limits == [2, 2, 1, 1]
     assert [refill[0] for refill in rig.refills] == [f"spec_{index}" for index in range(5)]
     assert rig.sweep().state == "done"
-    assert _ending(rig.sweep()) == ("file_cap", 5, 5)
+    assert _ending(rig.sweep()) == (ending, 5, 5)
     (finished,) = [
         record.getMessage()
         for record in caplog.records
         if record.getMessage().startswith("datasets_move_facts_sweep_finished")
     ]
-    assert "ending=file_cap" in finished
+    assert f"ending={ending}" in finished
 
 
 def test_a_yield_whose_resubmit_is_lost_records_no_wait(
@@ -714,20 +723,28 @@ def test_a_sweep_stops_yielding_once_its_yield_budget_is_spent(rig: _Rig) -> Non
 def test_a_due_listing_resets_a_failed_sweep_once_an_hour_and_leaves_a_done_one_unread(
     rig: _Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The row's creation counts as its first reset, so the first restart waits the hour
+    too."""
     clock = [0.0]
     monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
 
+    def wait(seconds: float) -> None:
+        clock[0] += seconds
+        rig.now += timedelta(seconds=seconds)
+
     ensure_sweep(rig.queue())
     rig.fail()
+    wait(SWEEP_RESET_INTERVAL_SECONDS - 1)
+    recover_sweep(rig.queue())
+    created = rig.sweep()
+    wait(1)
     recover_sweep(rig.queue())
     reset = rig.sweep()
     rig.fail()
-    clock[0] += SWEEP_RESET_INTERVAL_SECONDS - 1
-    rig.now += timedelta(seconds=SWEEP_RESET_INTERVAL_SECONDS - 1)
+    wait(SWEEP_RESET_INTERVAL_SECONDS - 1)
     recover_sweep(rig.queue())
     within = rig.sweep()
-    clock[0] += 1
-    rig.now += timedelta(seconds=1)
+    wait(1)
     recover_sweep(rig.queue())
     rig.run()
     finished = rig.sweep()
@@ -737,6 +754,7 @@ def test_a_due_listing_resets_a_failed_sweep_once_an_hour_and_leaves_a_done_one_
     recover_sweep(rig.queue())
     recover_sweep(rig.queue())
 
+    assert (created.state, created.submission_count) == ("failed", 0)
     assert (reset.state, reset.submission_count) == ("pending", 1)
     assert (within.state, within.submission_count) == ("failed", 1)
     assert rig.tasks.enqueued == [(reset.id, 0), (reset.id, 1), (reset.id, 2)]
@@ -754,6 +772,7 @@ def test_a_second_process_resets_a_failed_sweep_only_an_hour_after_the_last_rese
     it leaves it failed until an hour has passed since that reset."""
     ensure_sweep(rig.queue())
     rig.fail()
+    rig.now += timedelta(seconds=SWEEP_RESET_INTERVAL_SECONDS)
     recover_sweep(rig.queue())
     reset = rig.sweep()
     rig.fail()
@@ -776,6 +795,33 @@ def test_a_second_process_resets_a_failed_sweep_only_an_hour_after_the_last_rese
     assert (reset.state, reset.submission_count) == ("pending", 1)
     assert (within.state, within.submission_count) == ("failed", 1)
     assert (after.state, after.submission_count) == ("pending", 2)
+
+
+def test_a_due_listing_leaves_a_row_the_spacing_holds_and_creates_it_no_task(rig: _Rig) -> None:
+    """A sweep row whose task create was lost, past the operation deadline but inside the hour
+    since its creation, is left as it is: no reset, and no task a worker could not claim. Once
+    the hour has passed it is reset and dispatched."""
+    deadline = 600
+    store = LiveOperationStore(store=rig.database, backlog_max=20, deadline_seconds=deadline)
+    queue = SimpleNamespace(
+        settings=DatasetsBuildSettings(operation_deadline_seconds=deadline),
+        operation_store=store,
+        task_client=rig.tasks,
+        facts_stamp=_STAMP,
+    )
+    ensure_sweep(
+        SimpleNamespace(**{**vars(queue), "task_client": FakeTaskClient(on_enqueue=_raise)})
+    )
+    rig.now += timedelta(seconds=deadline + 1)
+    recover_sweep(queue)
+    left = rig.sweep()
+    rig.now = left.created_at + timedelta(seconds=SWEEP_RESET_INTERVAL_SECONDS)
+    recover_sweep(queue)
+    after = rig.sweep()
+
+    assert (left.state, left.submission_count, left.dispatched_at) == ("pending", 0, None)
+    assert (after.state, after.submission_count) == ("pending", 1)
+    assert rig.tasks.enqueued == [(left.id, 1)]
 
 
 def test_a_due_listing_recovers_a_lost_sweep_create(rig: _Rig) -> None:

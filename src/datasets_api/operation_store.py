@@ -80,8 +80,8 @@ task gets a new name. Identity, options, admission coverage, and catalogue build
 admitted values. The attempt token continues, so a superseded attempt's late writes stay
 fenced. Deterministic failures stay unchanged. A reset stamps `reset_at`. A caller that
 passes `create_or_join` a `reset_spacing` (a move facts sweep) joins a resettable row while its
-last reset is younger than that, decided in the reset statement, so callers in every process
-keep the spacing between them.
+last reset, or its creation when it has none, is younger than that, decided in the reset
+statement, so callers in every process keep the spacing between them.
 
 A new row or a reset takes `pg_advisory_xact_lock`, re-reads the id under the lock, and counts
 live rows other than the row being inserted or reset. These are `pending` or `running` rows
@@ -261,8 +261,8 @@ def _resettable_at(
     row whose lease ended, a pending row past the deadline, or any done row. Without it, for a
     caller whose `done` row is final: a retryable failure or an abandoned row. A running row
     whose lease ended while a later delivery is due, inside the deadline, is that delivery's,
-    and is joined. With `spacing_cutoff`, now minus the caller's reset spacing, only a row
-    never reset or last reset at or before it."""
+    and is joined. With `spacing_cutoff`, now minus the caller's reset spacing, only a row last
+    reset, or created when never reset, at or before it."""
     if not reset_done:
         rule = (
             f"((state = 'failed' AND retryable) "
@@ -275,7 +275,7 @@ def _resettable_at(
         )
     if spacing_cutoff is None:
         return rule
-    return f"({rule} AND (reset_at IS NULL OR reset_at <= {spacing_cutoff}))"
+    return f"({rule} AND COALESCE(reset_at, created_at) <= {spacing_cutoff})"
 
 
 def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
@@ -450,11 +450,14 @@ class Operation:
         return self.lease_ended(now) and (self.final_delivery is not False or past_deadline)
 
     def reset_spaced(self, now: datetime, *, spacing: timedelta | None) -> bool:
-        """Whether a reset that keeps `spacing` between two resets of this row may reset it at
-        `now`, the rule `_resettable_at` applies in SQL with a spacing cutoff: always without
-        one, else when the row was never reset or last reset at least `spacing` before
-        `now`."""
-        return spacing is None or self.reset_at is None or self.reset_at <= now - spacing
+        """Whether a reset that keeps `spacing` between two resets of this row, its creation
+        counting as the first, may reset it at `now`, the rule `_resettable_at` applies in SQL
+        with a spacing cutoff: always without one, else when the row was last reset, or created
+        when never reset, at least `spacing` before `now`."""
+        if spacing is None:
+            return True
+        last = self.reset_at if self.reset_at is not None else self.created_at
+        return last <= now - spacing
 
 
 class OperationStore(Protocol):
@@ -494,8 +497,9 @@ class OperationStore(Protocol):
         found it standing, so concurrent callers never both read themselves as its writer.
         With `reset_done` false a `done` row is final and joined, decided under the same lock
         as the reset, for a caller whose finished row must not run again. With
-        `reset_spacing`, a row last reset less than that ago (`Operation.reset_at`) is joined,
-        decided in the reset statement, so the spacing holds across processes.
+        `reset_spacing`, a row last reset less than that ago (`Operation.reset_at`), or created
+        less than that ago when never reset, is joined, decided in the reset statement, so the
+        spacing holds across processes.
         """
         ...
 
@@ -832,7 +836,7 @@ def _resettable(
     reset_spacing: timedelta | None = None,
 ) -> bool:
     """`_resettable_at` on a row already read, keeping `done` rows unless `reset_done`, and a
-    row last reset within `reset_spacing` of `now`."""
+    row last reset, or created when never reset, within `reset_spacing` of `now`."""
     operation = _operation_from_row(row, read_at=now)
     if not operation.reset_spaced(now, spacing=reset_spacing):
         return False

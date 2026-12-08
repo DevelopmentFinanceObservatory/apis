@@ -31,8 +31,9 @@ process ensures it, so a row that a full backlog or a store failure kept from st
 created then, at most once every `SWEEP_REFUSED_RETRY_SECONDS` while the create fails; later
 ones read the row, recreate a lost task create, and reset a row that failed retryable or was
 abandoned. The row records its last reset (`Operation.reset_at`), and the reset statement
-refuses another within `SWEEP_RESET_INTERVAL_SECONDS` (`create_or_join`'s `reset_spacing`), so
-a sweep that fails costs its runs at most once an hour across every process. A process that
+refuses another within `SWEEP_RESET_INTERVAL_SECONDS` of it, or of the row's creation before its
+first reset (`create_or_join`'s `reset_spacing`), so a sweep that fails costs its runs at most
+once an hour across every process, its first restart included. A process that
 reads the row `done` remembers it and reads it no more.
 
 The worker runs it (`worker.sweep_move_facts`): it selects the files (`SweptFiles.select`), every
@@ -198,10 +199,11 @@ holds a stamp's sweep for an hour at most before a listing resets it."""
 
 SWEEP_RESET_INTERVAL_SECONDS = 3600.0
 """The least time between two resets of a stamp's sweep row that failed retryable or was
-abandoned, so a sweep that fails on every run for a reason of its own spends worker runs at
-most once an hour. The reset statement keeps it across processes from the row's last reset
-(`create_or_join`'s `reset_spacing`, `Operation.reset_at`); each process also keeps it from its
-own last reset (`recover_sweep`), so a listing reads the row no more often."""
+abandoned, the row's creation counting as the first, so a sweep that fails on every run for a
+reason of its own spends worker runs at most once an hour, and an outage from the start spends
+`SWEEP_MAX_RESTARTS` restarts over at least that many hours. The reset statement keeps it
+across processes from the row's last reset or creation (`create_or_join`'s `reset_spacing`,
+`Operation.reset_at`); each process also keeps it from its own last reset (`recover_sweep`)."""
 
 _RESET_SPACING = timedelta(seconds=SWEEP_RESET_INTERVAL_SECONDS)
 
@@ -281,7 +283,7 @@ _monotonic = time.monotonic
 
 def ensure_sweep(deps: SweepQueueDeps) -> bool:
     """Queue the sweep of `deps.facts_stamp` unless its row is live or finished: create a missing
-    row, reset a retryable failed or abandoned one last reset at least
+    row, reset a retryable failed or abandoned one last reset, or created, at least
     `SWEEP_RESET_INTERVAL_SECONDS` ago, or claim a `pending` row whose task create was lost. A
     new row leaves half of `DATASETS_OPERATION_BACKLOG_MAX` free, as a refill's does. Returns
     whether the row stands, which the process remembers for the stamp (`recover_sweep`), with
@@ -401,12 +403,12 @@ def recover_sweep(deps: SweepQueueDeps) -> None:
     row this process read `done` needs nothing. The first listing of a stamp in this process
     ensures the sweep (`ensure_sweep`), which creates the row a startup or swap left missing,
     and a row a full backlog refused waits `SWEEP_REFUSED_RETRY_SECONDS` before the next try, as
-    does one a store failure refused. Once it stands, each listing reads the row: one that is
-    gone is ensured again, which creates it, one that failed retryable or was abandoned is
-    ensured again, which resets it, at most once every `SWEEP_RESET_INTERVAL_SECONDS` since the
-    row's last reset and this process's, and a `pending` row whose task create was lost past
-    `dispatch.ENQUEUE_RECOVERY_SECONDS` has its task created again (`claim_and_dispatch`). Every
-    failure is logged and swallowed."""
+    does one a store failure refused. Once it stands, each listing reads the row. One that is
+    gone is ensured again, which creates it. One that failed retryable or was abandoned is left
+    as it is until `SWEEP_RESET_INTERVAL_SECONDS` have passed since the row was created or last
+    reset, and since this process last reset it, and is then ensured again, which resets it. A
+    `pending` row whose task create was lost past `dispatch.ENQUEUE_RECOVERY_SECONDS` has its
+    task created again (`claim_and_dispatch`). Every failure is logged and swallowed."""
     stamp = deps.facts_stamp
     with _ensured_lock:
         if stamp in _done:
@@ -423,6 +425,10 @@ def recover_sweep(deps: SweepQueueDeps) -> None:
             ensure_sweep(deps)
             return
         if _resettable(operation, deps=deps):
+            if not operation.reset_spaced(operation.read_at, spacing=_RESET_SPACING):
+                # The reset statement would refuse it, and a task created for it now would
+                # find a row no claim takes.
+                return
             now = _monotonic()
             with _ensured_lock:
                 reset_at = _reset_at.get(stamp)
@@ -447,11 +453,9 @@ def recover_sweep(deps: SweepQueueDeps) -> None:
 
 
 def _resettable(operation: Operation, *, deps: SweepQueueDeps) -> bool:
-    """Whether the sweep row `operation` is one `ensure_sweep`'s `create_or_join` resets:
-    failed retryable, or abandoned at the instant the store read it, and last reset at least
-    `SWEEP_RESET_INTERVAL_SECONDS` before it. A `done` row is final."""
-    if not operation.reset_spaced(operation.read_at, spacing=_RESET_SPACING):
-        return False
+    """Whether the sweep row `operation` is one `ensure_sweep`'s `create_or_join` resets once
+    the spacing allows (`Operation.reset_spaced`): failed retryable, or abandoned at the instant
+    the store read it. A `done` row is final."""
     if operation.state == "failed":
         return operation.retryable is True
     return operation.abandoned(
@@ -484,8 +488,8 @@ class DeferredFile:
 
 class SweepEnding(StrEnum):
     """How a finished sweep ended, recorded on its row (`SweepProgress.ending`). `COMPLETE`: it
-    passed every file its selection found. `FILE_CAP`: it passed `SWEEP_MAX_FILES` files, so
-    the files after them are left to the lazy refill. `RESTARTS_EXHAUSTED`: its pass after
+    passed every file its selection found. `FILE_CAP`: it passed `SWEEP_MAX_FILES` files and
+    its selection had more, which are left to the lazy refill. `RESTARTS_EXHAUSTED`: its pass after
     `SWEEP_MAX_RESTARTS` restarts stored nothing while it passed held files, which it leaves to
     the lazy refill."""
 

@@ -1963,19 +1963,26 @@ def test_a_caller_keeping_done_rows_resets_only_an_abandoned_or_retryable_row(
 
 
 @pytest.mark.parametrize(
-    ("spacing", "since_reset", "reset"),
+    ("spacing", "last", "since", "reset"),
     [
-        pytest.param(timedelta(hours=1), 3599, False, id="inside_the_spacing"),
-        pytest.param(timedelta(hours=1), 3600, True, id="at_the_spacing"),
-        pytest.param(None, 0, True, id="no_spacing"),
+        pytest.param(timedelta(hours=1), "created", 3599, False, id="inside_the_hour_of_creation"),
+        pytest.param(timedelta(hours=1), "created", 3600, True, id="an_hour_after_creation"),
+        pytest.param(timedelta(hours=1), "reset", 3599, False, id="inside_the_hour_of_a_reset"),
+        pytest.param(timedelta(hours=1), "reset", 3600, True, id="an_hour_after_a_reset"),
+        pytest.param(None, "reset", 0, True, id="no_spacing"),
     ],
 )
 def test_the_reset_statement_keeps_a_caller_s_spacing_whatever_its_read_decided(
-    monkeypatch: pytest.MonkeyPatch, spacing: timedelta | None, since_reset: int, reset: bool
+    monkeypatch: pytest.MonkeyPatch,
+    spacing: timedelta | None,
+    last: str,
+    since: int,
+    reset: bool,
 ) -> None:
-    """The reset statement refuses a row last reset inside the caller's `reset_spacing` even
-    when the read before it, made before another process's reset committed, judged it
-    resettable; a caller with no spacing, a mint, resets a row it reset a moment ago."""
+    """The reset statement refuses a row last reset, or created when never reset, inside the
+    caller's `reset_spacing` even when the read before it, made before another process's reset
+    committed, judged it resettable; a caller with no spacing, a mint, resets a row it reset a
+    moment ago."""
     clock = {"t": _CONFIRMED_AT}
     store = LiveOperationStore(
         store=FakeOperationDatasetStore(), now=lambda: clock["t"], backlog_max=20
@@ -1992,31 +1999,38 @@ def test_the_reset_statement_keeps_a_caller_s_spacing_whatever_its_read_decided(
             reset_spacing=spacing,
         )
 
-    def fail(attempt: int) -> None:
+    def fail() -> None:
         operation = store.get(op.id)
         assert operation is not None
-        assert store.claim(
+        claimed = store.claim(
             op.id,
             submission_count=operation.submission_count,
             lease_seconds=60,
             final_delivery=True,
         )
-        assert store.fail(op.id, attempt=attempt, refusal_code="timeout", retryable=True)
+        assert claimed is not None
+        assert store.fail(
+            op.id, attempt=claimed.attempt_count, refusal_code="timeout", retryable=True
+        )
 
     op, _ = create()
-    fail(attempt=1)
-    first, first_wrote = create()
-    fail(attempt=2)
-    clock["t"] += timedelta(seconds=since_reset)
+    fail()
+    resets = 0
+    if last == "reset":
+        clock["t"] += timedelta(hours=1)
+        first, first_wrote = create()
+        assert (first_wrote, first.submission_count, first.reset_at) == (True, 1, clock["t"])
+        fail()
+        resets = 1
+    clock["t"] += timedelta(seconds=since)
     monkeypatch.setattr(operation_store, "_resettable", lambda *_args, **_kwargs: True)
 
-    assert (first_wrote, first.submission_count, first.reset_at) == (True, 1, _CONFIRMED_AT)
     if not reset:
         with pytest.raises(DatasetsStoreUnavailable):
             create()
         return
     second, wrote = create()
-    assert (wrote, second.submission_count, second.reset_at) == (True, 2, clock["t"])
+    assert (wrote, second.submission_count, second.reset_at) == (True, resets + 1, clock["t"])
 
 
 @pytest.mark.parametrize("clock", ["injected", "database"])

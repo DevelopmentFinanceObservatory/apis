@@ -12,9 +12,10 @@
 --
 -- `reset_at` is when `create_or_join` last reset the row under a new submission, NULL on a row
 -- never reset. The reset statement stamps it and, for a caller that asks for a spacing (the
--- sweep's `ensure_sweep`, an hour), refuses a reset while the last one is younger than that,
--- so the processes that read a stamp's sweep failed reset it at most once an hour between
--- them. A mint's reset asks for none and runs at once.
+-- sweep's `ensure_sweep`, an hour), refuses a reset while the last one, or the row's
+-- `created_at` when it has none, is younger than that, so the processes that read a stamp's
+-- sweep failed reset it at most once an hour between them, its first restart included. A
+-- mint's reset asks for none and runs at once.
 --
 -- Adding nullable columns with no default rewrites no row. ALTER TABLE takes ACCESS EXCLUSIVE
 -- on `operation`, and `lock_timeout` fails it after five seconds so that it does not queue

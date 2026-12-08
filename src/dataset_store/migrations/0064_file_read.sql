@@ -23,14 +23,16 @@
 --
 -- The table starts with the files whose move facts were written in the sweep's seven days
 -- (`move_facts_sweep.SWEEP_WINDOW`), so the first sweep after the deploy that adds it has a
--- history to select. A `datasets.move_facts` row is written by a mint's render or by a refill
--- a read queued, so its `written_at` is a lower bound on the file's last read: each file gets
--- the latest `written_at` across its stamps and judged digests as its `read_at`. The rows of
+-- history to select. A `datasets.move_facts` row is written when a render links the file, for
+-- a reader's mint or ahead of any reader (a render ahead of a new head), or when a refill a
+-- read queued stores it. Its `written_at` therefore stands in for a read: it approximates when
+-- the file was last used, and it can name a file no reader has listed yet. Each file gets the
+-- latest `written_at` across its stamps and judged digests as its `read_at`. The rows of
 -- derived frames (`judged` empty, `datasets_api.manifest_models.DERIVED_JUDGED`), which their
--- analysis runs write from their roots' facts, are no read of their own and are left out. A file
--- read daily whose facts were all written more than seven days ago gets no row, and keeps the
--- lazy refill until a reader lists it under this image. The seed reads all of
--- `datasets.move_facts` once, under ACCESS SHARE, which blocks no write to it.
+-- analysis runs write from their roots' facts, are left out. A file read daily whose facts
+-- were all written more than seven days ago gets no row, and keeps the lazy refill until a
+-- reader lists it under this image. The seed reads all of `datasets.move_facts` once, under
+-- ACCESS SHARE, which blocks no write to it.
 --
 -- 0001_bootstrap.sql's ALTER DEFAULT PRIVILEGES covers this table for the runtime role, and
 -- 0012_worker_role.sql makes the worker role a member of it. Creating the table and its index
