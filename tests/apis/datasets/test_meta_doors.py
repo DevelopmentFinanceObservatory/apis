@@ -14,20 +14,19 @@ import pytest
 from fastapi.responses import JSONResponse
 from pydantic import SecretStr
 
-from dfo_apis.datasets.adapter import family_basis
-from dfo_apis.datasets.capabilities import build_capabilities
-from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.doors.meta import (
     OperationFailed,
     OperationNotFound,
     _resolve_operation,
     build_meta_door,
 )
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore, Operation
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.lease import LEASE_SECONDS
-from dfo_apis.datasets.operations.submit import (
+from dfo_apis.datasets.identities.adapter import family_basis
+from dfo_apis.datasets.render.reshape import artifact_rendering
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
+from dfo_apis.datasets.serving.operations.submit import (
     OPERATION_POLL_MAX_MS,
     OPERATION_SUBMIT_RETRY_AFTER_MS,
     OperationSubmitted,
@@ -35,9 +34,13 @@ from dfo_apis.datasets.operations.submit import (
     poll_interval_ms,
     retry_after_headers,
 )
-from dfo_apis.datasets.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
-from dfo_apis.datasets.render import artifact_rendering
-from dfo_apis.datasets.schema import (
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key, rendering_key
+from dfo_apis.datasets.wire.capabilities import build_capabilities
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter, RenderingName
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.schema import (
     Manifest,
     MintRequest,
     OperationEnvelope,
@@ -46,10 +49,7 @@ from dfo_apis.datasets.schema import (
     PinResponse,
     build_schema_document,
 )
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.version_store import enriched_rendering_key, rendering_key
-from dfo_apis.datasets.versions import NullVersionRecordWriter, RenderingName
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import Revocation, StoredArtifactLocation
 from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
@@ -739,7 +739,7 @@ def _delivery_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]
     return [
         fields
         for record in caplog.records
-        if record.name == "dfo_apis.datasets.delivery"
+        if record.name == "dfo_apis.datasets.runtime.delivery"
         and (fields := getattr(record, JSON_FIELDS_ATTR, None))
     ]
 
@@ -781,7 +781,7 @@ def test_each_poll_of_a_done_operation_logs_a_line_under_its_own_caller_and_admi
     conversation = "conversation:" + "cd" * 16
     vouched = {"x-dfo-caller-principal": "website-secret"}
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.delivery"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.runtime.delivery"):
         polls = [
             client.get(
                 "/api/datasets/operations/op_done",

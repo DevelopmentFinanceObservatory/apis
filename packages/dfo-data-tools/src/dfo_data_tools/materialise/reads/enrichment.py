@@ -203,7 +203,7 @@ class PartySplit:
     """The members of a role on one axis, split by kind (`party_split`): `parties`, the
     countable parties, and `residuals`, the members with numbers no other party has
     ("Africa, unallocated by country"). Both are sorted and leave out the totals the Datasets
-    cut of party totals leaves out (`dfo_apis.datasets.party_totals`). A frame minted
+    cut of party totals leaves out (`dfo_apis.datasets.frames.party_totals`). A frame minted
     `without_party_totals` has the rows of both, so `member_count`, which counts both, is
     the number of members on the frame's column for the role."""
 

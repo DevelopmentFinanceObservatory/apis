@@ -33,17 +33,11 @@ from fastapi.testclient import TestClient
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_apis.datasets import analysis, analysis_roots, current, ledger, pricing
-from dfo_apis.datasets.analysis import (
-    AnalysisPending,
-    DatasetRoot,
-    HeadsUnsettled,
-    PlannedRoot,
-    ResolvedRoot,
-    RootExpired,
-    SpecRoot,
-)
-from dfo_apis.datasets.analysis_roots import (
+from dfo_apis.datasets.admission import ledger, pricing
+from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.source import (
     LiveRootSource,
     Needs,
     frame_from_frame_layout,
@@ -52,27 +46,36 @@ from dfo_apis.datasets.analysis_roots import (
     record_options,
     summed_count,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.current import StoredHeadVersion
-from dfo_apis.datasets.default_enrichment import coverage_roles, enrichment_columns
-from dfo_apis.datasets.doors import analysis as analysis_door
-from dfo_apis.datasets.doors.definition import JudgedHead
-from dfo_apis.datasets.doors.refresh import RefreshRebuildFailed
-from dfo_apis.datasets.manifest_models import CoverageModel, WarningModel
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.operations.submit import OperationSubmitted
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.render import render_and_store
-from dfo_apis.datasets.root_options import RootRendering, mint_options
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisPending,
+    DatasetRoot,
+    HeadsUnsettled,
+    PlannedRoot,
+    ResolvedRoot,
+    RootExpired,
+    SpecRoot,
+)
+from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.minting.definition import JudgedHead
+from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
+from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads.frame_rendering import StoredHeadVersion
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     current_rendering_keys,
     rendering_key_under,
 )
-from dfo_apis.datasets.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
-from dfo_apis.datasets.warnings import reporters_summed_message
+from dfo_apis.datasets.wire.models.manifest import CoverageModel, WarningModel
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.records.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.content_version import mint_version
@@ -2197,8 +2200,8 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
 _FOLD_MODULES = (
     "dfo_data_tools.materialise.output.reshape",
     "dfo_data_tools.materialise.output.groupby_codes",
-    "dfo_apis.datasets.groupby",
-    "dfo_apis.datasets.render",
+    "dfo_apis.datasets.frames.groupby",
+    "dfo_apis.datasets.render.reshape",
 )
 
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
@@ -2211,7 +2214,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "a0a01f30af7d21bff73ec76c2fe59846d5c95408b63e96b84c2558f752447b75",
+    9: "07b83cc7dc2a760b980465ca7c91484ade80c0dbc6dccfc01089a2c9c2657429",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -2399,11 +2402,11 @@ def _fold_fingerprint() -> str:
 @pytest.mark.parametrize(
     ("module", "name"),
     [
-        ("dfo_apis.datasets.groupby", "declared_axes_present"),
-        ("dfo_apis.datasets.groupby", "contributing_dcids"),
+        ("dfo_apis.datasets.frames.groupby", "declared_axes_present"),
+        ("dfo_apis.datasets.frames.groupby", "contributing_dcids"),
         ("dfo_data_tools.indexes.code_index.model.types", "summable_axes"),
         ("dfo_data_tools.indexes.code_index.views.members", "absent_member_reads_zero"),
-        ("dfo_apis.datasets.decode", "build_decode_plan"),
+        ("dfo_apis.datasets.frames.decode", "build_decode_plan"),
     ],
 )
 def test_the_sum_fold_fingerprint_covers_helpers_in_other_modules(module: str, name: str) -> None:

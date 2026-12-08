@@ -43,8 +43,8 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.datasets.adapter import resolve_definition_members
-from dfo_apis.datasets.codes_materialise import RoleSignatureIncompatible
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

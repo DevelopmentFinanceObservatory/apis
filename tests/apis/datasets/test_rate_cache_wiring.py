@@ -5,7 +5,7 @@ door passes its code index's absent-observation rule.
 
 from __future__ import annotations
 
-import dfo_apis.datasets.serve as serve_module
+import dfo_apis.datasets.serving.reads.serve as serve_module
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.apis.datasets.test_mint_spec_id import _STATVAR_SET_BODY, _spec_id_body
 from tests.apis.datasets.test_mint_spec_id import _client as _spec_client

@@ -24,21 +24,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as release_service_module
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets import serve as serve_module
-from dfo_apis.datasets.admission import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import (
     STALE_CHECK_SECONDS,
     RebuildFlights,
     bounded_materialise_slot,
 )
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.mint_errors import MintBackpressure
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass, Reservation
-from dfo_apis.datasets.operation_store import NullOperationStore
-from dfo_apis.datasets.operations.task_client import NullTaskClient
-from dfo_apis.datasets.versions import NullHeadWriter, SubjectHead
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, Reservation
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
+from dfo_apis.datasets.serving.operations.task_client import NullTaskClient
+from dfo_apis.datasets.serving.reads import serve as serve_module
+from dfo_apis.datasets.wire.records.versions import NullHeadWriter, SubjectHead
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.artifacts import StoredArtifact, Tier
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader

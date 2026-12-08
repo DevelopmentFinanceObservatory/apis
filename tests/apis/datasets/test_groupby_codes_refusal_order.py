@@ -25,9 +25,9 @@ import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, widen_frame_table
 
-from dfo_apis.datasets import render
-from dfo_apis.datasets.groupby import SpliceCheck
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
+from dfo_apis.datasets.frames.groupby import SpliceCheck
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (

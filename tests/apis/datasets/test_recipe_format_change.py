@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import analysis_roots, version_store, versions
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.versions.storage import version_store
+from dfo_apis.datasets.wire.records import versions
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _filter, _post, _rig
 

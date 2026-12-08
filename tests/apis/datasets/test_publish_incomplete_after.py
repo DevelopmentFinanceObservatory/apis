@@ -1,5 +1,5 @@
 """A computed version's record of how complete its rows are
-(`FrameLineage.incomplete_after`, `dfo_apis.datasets.lineage_incomplete`): derived when it is
+(`FrameLineage.incomplete_after`, `dfo_apis.datasets.versions.manifests.lineage_incomplete`): derived when it is
 published from the records of the versions it was computed from, keyed by its own rows'
 `provenance` and `stat_var` cells, and read by a card with no recipe and no release."""
 
@@ -13,9 +13,9 @@ from typing import cast
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.description_record import published_frame_facts
-from dfo_apis.datasets.lineage_incomplete import derived_incomplete_after
-from dfo_apis.datasets.manifest import version_document
+from dfo_apis.datasets.versions.manifests.description_record import published_frame_facts
+from dfo_apis.datasets.versions.manifests.lineage_incomplete import derived_incomplete_after
+from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

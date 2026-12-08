@@ -29,9 +29,17 @@ from dfo_analysis_engine.run.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import derived_nodes, pair
-from dfo_apis.datasets import analysis, analysis_roots, pricing, publish_models, render
-from dfo_apis.datasets.admission import bounded_materialise_slot
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, CapacityOverCeiling
+from dfo_apis.datasets.admission.pricing import Price, PriceKind
+from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
+from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
+from dfo_apis.datasets.analysis.recipes.store import RecipeFormRefused, ReplayedFrame
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisPending,
     AnalysisRecipeInvalid,
@@ -51,21 +59,17 @@ from dfo_apis.datasets.analysis import (
     run_prepared,
     stored_answer,
 )
-from dfo_apis.datasets.analysis_roots import LiveRootSource
-from dfo_apis.datasets.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.doors.analysis import AnalysisReady, classify_analysis_exception
-from dfo_apis.datasets.doors.publish import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass, CapacityOverCeiling
-from dfo_apis.datasets.manifest_models import ArtifactEntryModel, MoveFactsModel
-from dfo_apis.datasets.output_digest import output_digest
-from dfo_apis.datasets.pricing import Price, PriceKind
-from dfo_apis.datasets.recipe_store import RecipeFormRefused, ReplayedFrame
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
+from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render.reshape import (
     CANONICAL_FRAME_RENDERING,
     Frame1PastDecodeBound,
 )
-from dfo_apis.datasets.replay_verdict import Frozen, FrozenReason, replay_verdict
+from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
+from dfo_apis.datasets.wire.models import publish as publish_models
+from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
@@ -801,7 +805,9 @@ def test_a_pair_holding_another_frame_than_the_run_computes_is_not_reused(
         ref.spec_id,
         ref.content_version,
     )
-    (record,) = [r for r in caplog.records if r.name == "dfo_apis.datasets.analysis"]
+    (record,) = [
+        r for r in caplog.records if r.name == "dfo_apis.datasets.analysis.runner.requests"
+    ]
     assert f"run_frame_content_version={apart_cvs[-1]}" in record.getMessage()
 
 
@@ -982,7 +988,9 @@ def test_a_recipe_the_store_refuses_from_the_runner_answers_500_logged_with_its_
     assert spec is not None
     assert (spec.status, spec.code) == (500, "internal_error")
     assert isinstance(raised.value.__cause__, RecipeFormRefused)
-    (record,) = [r for r in caplog.records if r.name == "dfo_apis.datasets.analysis"]
+    (record,) = [
+        r for r in caplog.records if r.name == "dfo_apis.datasets.analysis.runner.requests"
+    ]
     faults = ",".join(raised.value.__cause__.faults)
     assert faults and f"faults={faults}" in record.getMessage()
     assert stores.version_count() == 0
@@ -1088,7 +1096,9 @@ def test_a_pair_holding_another_recipe_answers_500_logged_with_both_identities(
     spec = classify_analysis_exception(raised.value)
     assert spec is not None
     assert (spec.status, spec.code) == (500, "internal_error")
-    (record,) = [r for r in caplog.records if r.name == "dfo_apis.datasets.analysis"]
+    (record,) = [
+        r for r in caplog.records if r.name == "dfo_apis.datasets.analysis.runner.requests"
+    ]
     assert (raised.value.spec_id, raised.value.content_version) == (
         ref.spec_id,
         ref.content_version,

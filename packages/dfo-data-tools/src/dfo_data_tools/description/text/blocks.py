@@ -1039,7 +1039,7 @@ def partial_periods(
     marked: Sequence[Mapping[str, object]] | None, record: DescriptionRecord, words: Words
 ) -> Wire:
     """The `partial_periods` member of `freshness`: each source the version's record marks
-    partial (`dfo_apis.datasets.manifest_models.IncompleteAfter`), with the period its import recorded
+    partial (`dfo_apis.datasets.wire.models.manifest.IncompleteAfter`), with the period its import recorded
     only in part, once per source and period, in source order. `[]` when the record marks none,
     `null` when the version stores no record (`marked` `None`), and no member at all while the
     pinned schema lacks it (`STATES_PARTIAL_PERIODS`)."""

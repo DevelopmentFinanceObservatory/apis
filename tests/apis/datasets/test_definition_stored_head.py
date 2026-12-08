@@ -19,12 +19,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-import dfo_apis.datasets.current as current
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.head_check import HEAD_CHECK_OPTIONS
-from dfo_apis.datasets.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
-from dfo_apis.datasets.operations.task_create_pool import TaskCreatePool
+import dfo_apis.datasets.serving.reads.frame_rendering as current
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.head_check import HEAD_CHECK_OPTIONS
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
@@ -423,7 +423,7 @@ def test_a_revalidation_naming_the_etag_answers_304_with_the_same_headers(
     caplog: pytest.LogCaptureFixture,
 ):
     rig = _Rig()
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.delivery"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.runtime.delivery"):
         first = rig.get(**_IDENTITY)
         etag = first.headers["etag"]
         assert etag.startswith('"'), etag

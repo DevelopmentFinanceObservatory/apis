@@ -14,17 +14,17 @@ from pathlib import Path
 import frictionless
 import pytest
 
-from dfo_apis.datasets.manifest_models import (
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render.reshape import (
+    render_and_store,
+)
+from dfo_apis.datasets.wire.models.manifest import (
     CitationSource,
     CitedDocumentation,
     CitedSourceNode,
     TransformationStepModel,
 )
-from dfo_apis.datasets.mint_models import MintOptions, PivotOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render import (
-    render_and_store,
-)
+from dfo_apis.datasets.wire.models.mint import MintOptions, PivotOptions
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import CRS_INCLUSIVE
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -14,7 +14,10 @@ from uuid import uuid4
 
 import pytest
 
-from dfo_apis.datasets.version_store import _fill_year_coverage, _refresh_reporter_verdict
+from dfo_apis.datasets.versions.storage.version_store import (
+    _fill_year_coverage,
+    _refresh_reporter_verdict,
+)
 from dfo_apis.maintenance.cli import run_rewrite_warnings
 from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
 from dfo_apis.stores.dataset_records import warning_formats

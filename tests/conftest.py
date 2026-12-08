@@ -234,7 +234,7 @@ _NO_MEMORY_LIMIT = Path("/nonexistent/dfo-apis-tests/memory-limit")
 
 @pytest.fixture(autouse=True)
 def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point the memory limit's sources (`dfo_apis.datasets.config.CGROUP_MEMORY_LIMITS` and
+    """Point the memory limit's sources (`dfo_apis.datasets.runtime.config.CGROUP_MEMORY_LIMITS` and
     `MEMINFO`) at files no machine holds, so no test that starts the live worker or a
     maintenance task reads the machine it runs on, and each reads the limit as unknown, as on
     a host without `/proc`. A test that wants a limit patches its own. An install without
@@ -242,9 +242,9 @@ def _unknown_memory_limit(monkeypatch: pytest.MonkeyPatch) -> None:
     if importlib.util.find_spec("fastapi") is None:
         return
     monkeypatch.setattr(
-        "dfo_apis.datasets.config.CGROUP_MEMORY_LIMITS", (_NO_MEMORY_LIMIT / "memory.max",)
+        "dfo_apis.datasets.runtime.config.CGROUP_MEMORY_LIMITS", (_NO_MEMORY_LIMIT / "memory.max",)
     )
-    monkeypatch.setattr("dfo_apis.datasets.config.MEMINFO", _NO_MEMORY_LIMIT / "meminfo")
+    monkeypatch.setattr("dfo_apis.datasets.runtime.config.MEMINFO", _NO_MEMORY_LIMIT / "meminfo")
 
 
 @pytest.fixture(autouse=True)

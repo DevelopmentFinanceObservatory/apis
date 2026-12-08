@@ -11,9 +11,9 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_apis.datasets.codes_materialise import UnSystemUnavailable
-from dfo_apis.datasets.doors.mint_errors import classify_mint_exception
-from dfo_apis.datasets.serve import DescribedVersion
+from dfo_apis.datasets.serving.reads.serve import DescribedVersion
+from dfo_apis.datasets.wire.codes.materialise import UnSystemUnavailable
+from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.materialise.facets.candidates import (

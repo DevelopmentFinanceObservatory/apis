@@ -45,7 +45,7 @@ eval = [
 # themselves, so the whole repo resolves to one fastapi version. 0.139.2 is the
 # first release that locks the route table an included router builds on its first
 # request (tests/data_tools/platform/web/test_route_table_race.py). The upper bound holds the private
-# `fastapi._compat` API that src/dfo_apis/datasets/doors/publish.py's publish route imports
+# `fastapi._compat` API that src/dfo_apis/datasets/doors/computed/publish.py's publish route imports
 # (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
 api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
 # dfo_data_tools.datacommons.sdmx's and materialise's own dependency (httpx, pyarrow), with none of
@@ -110,11 +110,11 @@ datasets = [
     # artifact_store's write-and-sign interface: blob upload with
     # if_generation_match, and V4 signed URLs via the IAM signBlob API.
     "google-cloud-storage>=3.17.2",
-    # dfo_apis.datasets.operations.task_client.LiveTaskClient enqueues an
+    # dfo_apis.datasets.serving.operations.task_client.LiveTaskClient enqueues an
     # over-budget mint/definition request onto the async worker's own
     # Cloud Tasks queue.
     "google-cloud-tasks>=2.26.0",
-    # dfo_apis.datasets.operations.oidc.LiveOidcVerifier verifies the worker
+    # dfo_apis.datasets.doors.worker.oidc.LiveOidcVerifier verifies the worker
     # run route's own bearer OIDC token (audience + email + issuer).
     # google-auth already ships transitively via google-cloud-storage;
     # pinned here directly since this surface now imports it by name.
@@ -124,7 +124,7 @@ datasets = [
     # google-cloud-storage; pinned here directly since this surface now
     # imports it by name.
     "google-crc32c>=1.9.0",
-    # dfo_apis.datasets.analysis runs recipe trees through the analysis engine.
+    # dfo_apis.datasets.analysis.runner.requests runs recipe trees through the analysis engine.
     "dfo-analysis-engine",
 ]
 graph = [
@@ -258,7 +258,7 @@ dfo-analysis-engine = { workspace = true }
 # `child_places_clamped` and `standard_probe_places_clamped`, which Search does
 # not raise.
 # It also registers `observations_unavailable` (404) on the `datasets.observations`
-# endpoint, which `dfo_apis.datasets.doors.observations` serves, and maps the snapshot
+# endpoint, which `dfo_apis.datasets.doors.stored.observations` serves, and maps the snapshot
 # refusals and `service_unavailable` onto it.
 # It releases the catalogue as `2026.10.0`: the intent schema takes a relative
 # period (`{"anchor": "latest", "offset": n}`) in a window bound or a change

@@ -16,11 +16,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import presentation_api.doors.render as render_door
-from dfo_apis.datasets.doors.refresh import StoredRendering
-from dfo_apis.datasets.live_refresh import LiveRefreshPrincipal
-from dfo_apis.datasets.recipe_store import RecipeRecord
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.analysis.recipes.store import RecipeRecord
+from dfo_apis.datasets.doors.minting.refresh import StoredRendering
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import Revocation
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.errors import (

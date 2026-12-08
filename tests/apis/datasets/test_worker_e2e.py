@@ -12,17 +12,17 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets import current as current_module
-from dfo_apis.datasets import kinds
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.definition import DefinitionDeps
-from dfo_apis.datasets.ledger import ByteLedger
-from dfo_apis.datasets.operation_store import LiveOperationStore, Operation
-from dfo_apis.datasets.operations.head_check import HEAD_CHECK_OPTIONS
-from dfo_apis.datasets.operations.oidc import FakeOidcVerifier
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker_app import build_worker_app
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
+from dfo_apis.datasets.doors.worker.app import build_worker_app
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import kinds
+from dfo_apis.datasets.serving.operations.head_check import HEAD_CHECK_OPTIONS
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads import frame_rendering as current_module
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader

@@ -15,17 +15,25 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from dfo_apis.datasets.doors.publish import PublishRecipeStoreMissing, publish_frame
-from dfo_apis.datasets.openapi_examples import (
+from dfo_apis.datasets.analysis.recipes.replay_verdict import (
+    Frozen,
+    FrozenReason,
+    Replayable,
+    replay_verdict,
+)
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, ReplayedFrame, recipe_hashes
+from dfo_apis.datasets.doors.computed.publish import PublishRecipeStoreMissing, publish_frame
+from dfo_apis.datasets.doors.examples import (
     PUBLISH_BODY,
     PUBLISHED_CONTENT_VERSION,
     PUBLISHED_SPEC_ID,
     RECIPE_BODY,
 )
-from dfo_apis.datasets.publish_models import MAX_RECIPE_BYTES, Recipe
-from dfo_apis.datasets.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
-from dfo_apis.datasets.replay_verdict import Frozen, FrozenReason, Replayable, replay_verdict
-from dfo_apis.datasets.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionLister,
+    LiveVersionRecordWriter,
+)
+from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, Recipe
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

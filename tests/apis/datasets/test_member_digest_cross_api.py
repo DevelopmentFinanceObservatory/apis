@@ -15,7 +15,10 @@ import httpx
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from dfo_apis.datasets.adapter import resolve_definition_members, to_materialisation_request
+from dfo_apis.datasets.identities.adapter import (
+    resolve_definition_members,
+    to_materialisation_request,
+)
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator

@@ -138,7 +138,7 @@ def window_held_back(window: IdentityWindow, runs: Iterable[HeldRun]) -> list[He
     """Every run of `runs`, a composite's (merged from its component plans by
     `region.composite_answer.read_composite_plans`), as Search states them under the
     identity's `window`, as a mint of the composite states them
-    (`dfo_apis.datasets.manifest.held_back_coverage`): each served when the window's `include`
+    (`dfo_apis.datasets.versions.manifests.manifest.held_back_coverage`): each served when the window's `include`
     names its kind and the years a read of the window covers have a year of it
     (`_window_read`), and named by the origin catalogue's provenance table."""
     years, include = _window_read(window)

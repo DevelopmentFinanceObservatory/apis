@@ -1,5 +1,5 @@
 """`Manifest.retention`: every Manifest door reports how long the version it serves can still be
-fetched, from the frames that serve it (`dfo_apis.datasets.retention`), and no stored body holds it.
+fetched, from the frames that serve it (`dfo_apis.datasets.render.retention`), and no stored body holds it.
 The pin door promotes the first of those frames whose bytes survive."""
 
 from __future__ import annotations
@@ -10,14 +10,14 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets import manifest as manifest_module
-from dfo_apis.datasets.allowance import AllowanceKind, LiveAllowanceLedger
-from dfo_apis.datasets.doors.pin import pin_artifact
-from dfo_apis.datasets.manifest import version_document
-from dfo_apis.datasets.manifest_models import RetentionModel
-from dfo_apis.datasets.reference_store import PIN_REFERENCE_KIND
-from dfo_apis.datasets.retention import RetentionUnreadable, version_retention
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.admission.allowance import AllowanceKind, LiveAllowanceLedger
+from dfo_apis.datasets.doors.stored.pin import pin_artifact
+from dfo_apis.datasets.render.retention import RetentionUnreadable, version_retention
+from dfo_apis.datasets.versions.manifests import manifest as manifest_module
+from dfo_apis.datasets.versions.manifests.manifest import version_document
+from dfo_apis.datasets.versions.storage.reference_store import PIN_REFERENCE_KIND
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.manifest import RetentionModel
 from dfo_apis.stores.artifacts import LiveArtifactInventory, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

@@ -20,19 +20,20 @@ import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_apis.datasets import (
-    analysis,
-    analysis_roots,
-    current,
+from dfo_apis.datasets.admission import (
     ledger,
     pricing,
-    store_errors,
 )
-from dfo_apis.datasets import render as render_module
-from dfo_apis.datasets import version_store as version_store_module
-from dfo_apis.datasets import versions as versions_module
-from dfo_apis.datasets.admission import bounded_materialise_slot
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.pricing import Price, PriceKind
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import (
+    source as analysis_roots,
+)
+from dfo_apis.datasets.analysis.runner import (
+    requests as analysis,
+)
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
     DatasetRoot,
@@ -45,19 +46,26 @@ from dfo_apis.datasets.analysis import (
     merged_roots,
     plan_roots,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.doors import analysis as analysis_door
-from dfo_apis.datasets.doors import definition as definition_door
-from dfo_apis.datasets.doors.analysis import RunningAnalyses
-from dfo_apis.datasets.manifest import stored_manifest
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.submit import OperationSubmitted
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.pricing import Price, PriceKind
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.doors.minting import definition as definition_door
+from dfo_apis.datasets.render import reshape as render_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads import (
+    frame_rendering as current,
+)
+from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
+from dfo_apis.datasets.versions.storage import version_store as version_store_module
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records import versions as versions_module
+from dfo_apis.datasets.wire.refusals import (
+    store_errors,
+)
 from dfo_apis.maintenance import (
     cli as maintenance,
 )
@@ -485,7 +493,7 @@ def test_an_inferred_sum_keeping_an_axis_is_the_stated_one() -> None:
 def test_a_refused_sum_logs_the_root_it_reads_unsummed(caplog: pytest.LogCaptureFixture) -> None:
     client, _, root = _rig(code_index=_code_index_no_summable_axis())
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.analysis_roots"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.analysis.roots.source"):
         _post(client, _aggregate(root, group_by=["recipient"]))
 
     (fields,) = [

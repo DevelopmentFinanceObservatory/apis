@@ -11,7 +11,7 @@ import json
 import httpx
 import pytest
 
-from dfo_apis.datasets.adapter import pinned_provenance_scope, provenance_pin
+from dfo_apis.datasets.identities.adapter import pinned_provenance_scope, provenance_pin
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client

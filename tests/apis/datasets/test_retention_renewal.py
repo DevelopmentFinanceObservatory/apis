@@ -10,12 +10,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.pin import build_pin_door
-from dfo_apis.datasets.doors.snapshot import build_snapshot_door
-from dfo_apis.datasets.reference_store import LiveArtifactReferenceWriter
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.doors.stored.pin import build_pin_door
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
 from dfo_apis.stores.artifacts.inventory import (

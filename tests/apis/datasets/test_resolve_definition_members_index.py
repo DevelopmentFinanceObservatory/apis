@@ -13,19 +13,19 @@ from unittest import mock
 
 import pytest
 
-from dfo_apis.datasets.adapter import (
+from dfo_apis.datasets.identities.adapter import (
     MemberReadBounds,
     ResolvedMembers,
     resolve_definition_members,
     to_materialisation_request,
 )
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.datasets.serving.heads.kinds.spec_id import _resolve_members
+from dfo_apis.datasets.wire.codes.materialise import (
     MemberNotResolvable,
     SpecNotExportable,
 )
-from dfo_apis.datasets.kinds.spec_id import _resolve_members
-from dfo_apis.datasets.mint_models import Scope
-from dfo_apis.datasets.shape import StatVarShape
+from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow

@@ -76,8 +76,23 @@ from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run.calls import derive_frame_content_version
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import derived_nodes
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
+from dfo_apis.datasets.analysis.derived import root_rendering
+from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest
+from dfo_apis.datasets.analysis.recipes.replay_verdict import (
+    FrozenReason,
+    recorded_roots,
+    walks_tree,
+)
+from dfo_apis.datasets.analysis.recipes.root_options import (
+    READ_OPTIONS,
+    filled_options,
+    read_options,
+)
+from dfo_apis.datasets.analysis.recipes.store import RENDERING_SHARED, RecipeReader
+from dfo_apis.datasets.analysis.roots.source import frame_from_frame_layout, frame_ref_under
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisTooLarge,
     Computed,
@@ -96,30 +111,23 @@ from dfo_apis.datasets.analysis import (
     compute_analysis,
     matched_root_variables,
 )
-from dfo_apis.datasets.analysis_roots import frame_from_frame_layout, frame_ref_under
-from dfo_apis.datasets.derived import root_rendering
-from dfo_apis.datasets.doors.mint_errors import classify_mint_exception
-from dfo_apis.datasets.ledger import CapacityOverCeiling
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.output_digest import minted_variable_names, output_digest
-from dfo_apis.datasets.recipe_store import RENDERING_SHARED, RecipeReader
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.render.reshape import (
     artifact_rendering,
     complete_rendering,
     is_statistics_rendering,
     refuse_frame1_past_decode_bound,
     stored_frame_location,
 )
-from dfo_apis.datasets.replay_verdict import FrozenReason, recorded_roots, walks_tree
-from dfo_apis.datasets.root_options import READ_OPTIONS, filled_options, read_options
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, read_stored_frame
-from dfo_apis.datasets.version_store import rendering_key_under
-from dfo_apis.datasets.versions import (
+from dfo_apis.datasets.versions.storage.version_store import rendering_key_under
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import (
     KNOWN_RENDER_FORMATS,
     KNOWN_SUM_RULES,
     NO_PARTY_ROLE,
     party_role_names,
 )
+from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, read_stored_frame
 from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.database.clock import Clock

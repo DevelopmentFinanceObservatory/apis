@@ -1,4 +1,4 @@
-"""The refill of unread move facts (`dfo_apis.datasets.operations.move_facts_refill`): a render left
+"""The refill of unread move facts (`dfo_apis.datasets.serving.reads.move_facts_refill`): a render left
 too little time stores no row for its file's facts and queues one refill; the worker reads the
 facts from the stored frame and the file, with no render, and inserts their row under the
 serving key, so a later analysis states them. A refill that ends unread goes back to Cloud
@@ -31,14 +31,32 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute, iter_route_contexts
 
-from dfo_apis.datasets import analysis, current, ledger, move_facts, pricing, render
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.manifest_models import ArtifactEntryModel, FactsKey, Manifest, facts_row
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.operation_store import LiveOperationStore, OperationBacklogFull
-from dfo_apis.datasets.operations import move_facts_refill
-from dfo_apis.datasets.operations.move_facts_refill import (
+from dfo_apis.datasets.admission import ledger, pricing
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
+from dfo_apis.datasets.frames import move_facts
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render.reshape import (
+    FileMoveFacts,
+    RenderedDefinition,
+    artifact_rendering,
+    render_and_store,
+)
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_create_pool import (
+    InlineTaskCreates,
+    TaskCreatePool,
+    TaskCreates,
+    offering_creates,
+)
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads import move_facts_refill
+from dfo_apis.datasets.serving.reads.move_facts_refill import (
     REFILL_MARKER,
     FactsUnread,
     RefillOutcome,
@@ -48,25 +66,14 @@ from dfo_apis.datasets.operations.move_facts_refill import (
     refill_move_facts,
     refill_target,
 )
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.task_create_pool import (
-    InlineTaskCreates,
-    TaskCreatePool,
-    TaskCreates,
-    offering_creates,
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionLister,
+    enriched_rendering_key,
 )
-from dfo_apis.datasets.operations.worker import OperationTransientFailure, run_operation
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.render import (
-    FileMoveFacts,
-    RenderedDefinition,
-    artifact_rendering,
-    render_and_store,
-)
-from dfo_apis.datasets.schema import OperationResource
-from dfo_apis.datasets.shutdown import ShutdownBudget
-from dfo_apis.datasets.version_store import LiveVersionLister, enriched_rendering_key
-from dfo_apis.datasets.versions import NO_PARTY_ROLE, ArtifactRecord
+from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, FactsKey, Manifest, facts_row
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import NO_PARTY_ROLE, ArtifactRecord
+from dfo_apis.datasets.wire.schema import OperationResource
 from dfo_apis.maintenance.recipes import replay as recipe_replay
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records import snapshot as snapshot_module
@@ -1912,8 +1919,8 @@ def test_a_refill_offered_after_its_door_s_join_started_is_queued_unjoined(
 
 # The modules that may call `delivery.record_manifest`: its own, and `deliver_manifest`'s.
 _RECORD_MANIFEST_CALLERS = {
-    "dfo_apis/datasets/delivery.py",
-    "dfo_apis/datasets/operations/move_facts_refill.py",
+    "dfo_apis/datasets/runtime/delivery.py",
+    "dfo_apis/datasets/serving/reads/move_facts_refill.py",
 }
 
 # The response models of a route that answers a manifest: the manifest itself, or a poll's
@@ -1923,7 +1930,7 @@ _MANIFEST_MODELS = (Manifest, OperationResource)
 
 def _sources() -> list[tuple[str, ast.Module]]:
     """Each module of the API surfaces, by its path under `src`, parsed."""
-    src = Path(move_facts_refill.__file__).parents[3]
+    src = Path(move_facts_refill.__file__).parents[4]
     return [
         (path.relative_to(src).as_posix(), ast.parse(path.read_text()))
         for package in ("presentation_api", "dfo_apis")
@@ -1991,10 +1998,10 @@ def test_every_door_delivers_its_manifest_through_deliver_manifest(
     routes = manifest_routes(app)
 
     assert {module.__name__ for module in routes.values()} == {
-        "dfo_apis.datasets.doors.definition",
         "dfo_apis.datasets.doors.meta",
-        "dfo_apis.datasets.doors.mint",
-        "dfo_apis.datasets.doors.snapshot",
+        "dfo_apis.datasets.doors.minting.definition",
+        "dfo_apis.datasets.doors.minting.mint",
+        "dfo_apis.datasets.serving.reads.snapshots",
     }
     assert undelivered_manifest_routes(app) == []
     assert [
@@ -2048,8 +2055,8 @@ def test_the_analysis_and_derived_stores_read_the_serving_stamp_of_a_raw_bundle(
     """The stores an analysis run and a derived read take stamp their snapshot reader with the
     serving stamp themselves, so a bundle read unserved (`DepsCell.bundle`) reads no row of
     another stamp through them."""
-    from dfo_apis.datasets.doors import analysis as analysis_door
-    from dfo_apis.datasets.doors import derived as derived_door
+    from dfo_apis.datasets.doors.computed import analysis as analysis_door
+    from dfo_apis.datasets.doors.computed import derived as derived_door
 
     store = FakeVersionRecordDatasetStore()
     bundle = fake_deps(snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW))

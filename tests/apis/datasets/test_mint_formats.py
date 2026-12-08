@@ -13,7 +13,7 @@ import httpx
 import openpyxl
 import pyarrow.parquet as pq
 
-import dfo_apis.datasets.render as render_module
+import dfo_apis.datasets.render.reshape as render_module
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

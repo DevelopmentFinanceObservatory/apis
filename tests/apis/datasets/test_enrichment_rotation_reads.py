@@ -14,10 +14,10 @@ from typing import override
 
 import pytest
 
-from dfo_apis.datasets import current
-from dfo_apis.datasets.render import current_enrichment_locations
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord
+from dfo_apis.datasets.render.reshape import current_enrichment_locations
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets import test_serve_party_totals as party_totals

@@ -14,10 +14,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets import kinds
-from dfo_apis.datasets.adapter import build_identity_document
-from dfo_apis.datasets.mint_models import Scope
-from dfo_apis.datasets.shape import resolve_shape
+from dfo_apis.datasets.identities.adapter import build_identity_document
+from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.serving.heads import kinds
+from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader

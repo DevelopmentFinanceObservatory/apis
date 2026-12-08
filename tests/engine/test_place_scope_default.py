@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 import search.engine.region.candidate_collapse as candidate_collapse
-from dfo_apis.datasets.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.graph import errors
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator

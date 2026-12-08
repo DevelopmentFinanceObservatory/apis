@@ -15,8 +15,9 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.manifest import (
+from dfo_apis.datasets.render.reshape import DerivedVersion
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     build_citation,
     collapsed_head_manifest,
@@ -29,7 +30,7 @@ from dfo_apis.datasets.manifest import (
     stored_output_profile,
     stored_series_conversions,
 )
-from dfo_apis.datasets.manifest_models import (
+from dfo_apis.datasets.wire.models.manifest import (
     ArtifactEntryModel,
     CitationModel,
     CitationSource,
@@ -41,8 +42,11 @@ from dfo_apis.datasets.manifest_models import (
     Manifest,
     TransformationStepModel,
 )
-from dfo_apis.datasets.render import DerivedVersion
-from dfo_apis.datasets.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
+from dfo_apis.datasets.wire.records.versions import (
+    ArtifactRecord,
+    NullVersionRecordWriter,
+    VersionRecord,
+)
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
@@ -1080,7 +1084,7 @@ def test_a_manifest_citation_routes_through_the_dfo_as_the_version_s_steps_do(
         def unbuildable(**_: object) -> list[object]:
             raise ValueError("a trace the step models refuse")
 
-        monkeypatch.setattr("dfo_apis.datasets.manifest.mint_steps", unbuildable)
+        monkeypatch.setattr("dfo_apis.datasets.versions.manifests.manifest.mint_steps", unbuildable)
     manifest = assemble_manifest(
         stored=_fixture_stored_definition(spec_id="spec_fixture", identity_digest="sha256:f"),
         materialisation=result,

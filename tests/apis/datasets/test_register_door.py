@@ -10,12 +10,12 @@ import threading
 
 import pytest
 
-from dfo_apis.datasets import door_executor
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors import register as register_door
-from dfo_apis.datasets.doors.register import RegistryBackpressure, build_register_door
-from dfo_apis.datasets.models import RegisterRequest
-from dfo_apis.datasets.operation_store import NullOperationStore
+from dfo_apis.datasets.admission import door_executor
+from dfo_apis.datasets.doors.minting import register as register_door
+from dfo_apis.datasets.doors.minting.register import RegistryBackpressure, build_register_door
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
+from dfo_apis.datasets.wire.models.register import RegisterRequest
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
