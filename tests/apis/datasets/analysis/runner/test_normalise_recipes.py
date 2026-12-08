@@ -45,9 +45,11 @@ from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.serving.heads.kinds.spec_id import _served_identity
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.datasets.wire.models.publish import recipe_body_bytes
-from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import main, run_normalise_recipes
+from dfo_apis.maintenance.cli import main
+from dfo_apis.maintenance.recipes import restore, upgrades
+from dfo_apis.maintenance.recipes.restore import run_normalise_recipes
 from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.dataset_records import snapshot
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -416,7 +418,7 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
         )
     # A rewrite the normal form ignores: the recipe's own row holds the key it computes.
     monkeypatch.setattr(
-        maintenance, "recipe_hashes", lambda _: (old["normal_form_hash"], old["replay_key"])
+        upgrades, "recipe_hashes", lambda _: (old["normal_form_hash"], old["replay_key"])
     )
     monkeypatch.setattr(
         recipes_normal_form, "recipe_hashes", lambda _: (old["normal_form_hash"], old["replay_key"])
@@ -469,9 +471,17 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
         ran.append(kwargs)
         return 1
 
-    monkeypatch.setattr("dfo_apis.maintenance.cli.run_normalise_recipes", run)
-    monkeypatch.setattr("dfo_apis.maintenance.cli.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.cli.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.run_normalise_recipes", run)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep.close_shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
 
@@ -2210,7 +2220,7 @@ def test_a_row_from_before_the_count_is_listed_and_left_at_version_1(
     assert {key: skip[key] for key in ("spec_id", "reason", "settle")} == {
         "spec_id": "ops_pinned",
         "reason": "count_unrecorded",
-        "settle": maintenance._SETTLES[recipes_normal_form.RecipeSkip.COUNT_UNRECORDED],
+        "settle": upgrades._SETTLES[recipes_normal_form.RecipeSkip.COUNT_UNRECORDED],
     }
     assert _stored(stores) == before
 
@@ -2709,7 +2719,7 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
     result = run_analysis(
         AnalysisRequest.model_validate(request), source=source(stores), stores=stores.analysis()
     )
-    snapshots = maintenance.LiveSnapshotReader(store=stores.store, facts_stamp=EVERY_FACTS_ROW)
+    snapshots = snapshot.LiveSnapshotReader(store=stores.store, facts_stamp=EVERY_FACTS_ROW)
 
     rows = _stored(stores)
 
@@ -3682,7 +3692,7 @@ def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
     second = _kind_recipe(
         stores, [_legacy_root(_PLACE, ["observationAbout_type", "kind"])], pair=("ops_b", "ocv_b")
     )
-    real = maintenance._bases_refused
+    real = upgrades._bases_refused
 
     def then_swept(*args: Any) -> Any:
         with stores.store.transaction() as tx:
@@ -3692,7 +3702,7 @@ def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
             )
         return real(*args)
 
-    monkeypatch.setattr(maintenance, "_bases_refused", then_swept)
+    monkeypatch.setattr(restore, "_bases_refused", then_swept)
 
     assert _run(stores) == 1
 
@@ -3770,7 +3780,7 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
     _store_recipe(stores, "ops_swept", "ocv_swept", {**swept, "schema_version": 2})
     before = _stored(stores)
 
-    survey = maintenance.run_survey_recipes(
+    survey = restore.run_survey_recipes(
         datasets=stores.store, runner_since=stores.now + timedelta(days=1)
     )
 
@@ -3971,7 +3981,7 @@ def test_a_key_the_route_takes_after_the_holder_check_leaves_that_row_held(
         [_legacy_root(_PLACE, ["kind", "observationAbout_type"])],
         pair=("ops_other", "ocv_other"),
     )
-    real = maintenance._write_upgrade
+    real = upgrades._write_upgrade
 
     def raced_write(tx: Any, plan: Any, **kwargs: Any) -> Any:
         if plan.spec_id == "ops_pinned":
@@ -3991,7 +4001,7 @@ def test_a_key_the_route_takes_after_the_holder_check_leaves_that_row_held(
             )
         return real(tx, plan, **kwargs)
 
-    monkeypatch.setattr(maintenance, "_write_upgrade", raced_write)
+    monkeypatch.setattr(upgrades, "_write_upgrade", raced_write)
 
     assert _run(stores, dry_run=dry_run) == 1
 
@@ -4266,7 +4276,7 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     named = ["ops_current@ocv_current" if pair == "current" else pair for pair in accepts]
     before = _stored(stores)
 
-    with pytest.raises(maintenance.AcceptRefused):
+    with pytest.raises(upgrades.AcceptRefused):
         _run(stores, accepts=named)
 
     (refused,) = _lines(capsys)
@@ -4275,11 +4285,19 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     assert _stored(stores) == before
 
     def refuse(**_: Any) -> int:
-        raise maintenance.AcceptRefused
+        raise upgrades.AcceptRefused
 
-    monkeypatch.setattr("dfo_apis.maintenance.cli.run_normalise_recipes", refuse)
-    monkeypatch.setattr("dfo_apis.maintenance.cli.shared_pool", lambda: None)
-    monkeypatch.setattr("dfo_apis.maintenance.cli.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.run_normalise_recipes", refuse)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep.close_shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
     monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}"]
@@ -4340,9 +4358,7 @@ def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
             raise PoolTimeoutError("no connection free")
 
     if down == "frozen-cards":
-        monkeypatch.setattr(
-            maintenance, "_drawing_cards", lambda *_: ({}, PoolTimeoutError.__name__)
-        )
+        monkeypatch.setattr(restore, "_drawing_cards", lambda *_: ({}, PoolTimeoutError.__name__))
     assert _run(stores, Down() if down == "accepts" else presentation, accepts=[_ACCEPTED]) == 0
 
     lines = _lines(capsys)
@@ -4413,7 +4429,11 @@ def test_a_survey_refuses_an_accept_it_would_not_apply_and_exits_2(
     def unreached() -> None:
         pytest.fail("a refused survey opens no pool")
 
-    monkeypatch.setattr("dfo_apis.maintenance.cli.shared_pool", unreached)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions.shared_pool", unreached)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.restore.shared_pool", unreached)
+    monkeypatch.setattr("dfo_apis.maintenance.references.shared_pool", unreached)
+    monkeypatch.setattr("dfo_apis.maintenance.render_ahead.shared_pool", unreached)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep.shared_pool", unreached)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}", "--survey"]
 
     assert main([*argv, f"--accept={_ACCEPTED}"]) == 2
