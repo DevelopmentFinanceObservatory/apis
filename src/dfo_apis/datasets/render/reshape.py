@@ -84,8 +84,6 @@ from dfo_apis.datasets.frames.frame_name import (
     is_statistics_rendering as is_statistics_rendering,
 )
 from dfo_apis.datasets.frames.groupby import (
-    MemberCoverage,
-    ReporterCheck,
     SpliceCheck,
     adds_stat_vars,
     collapse_axes,
@@ -110,6 +108,10 @@ from dfo_apis.datasets.frames.party_totals import (
     CutFrame,
 )
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.frames.reporter_checks import (
+    MemberCoverage,
+    ReporterCheck,
+)
 from dfo_apis.datasets.render.collapse import (
     _KEPT_AXIS_PREFIX,
     _STAT_VAR_COLUMN,

@@ -2656,7 +2656,7 @@ def apply_slot_summability(
     of `years` (``CoverageIndex.provenance_years``). The members judged are those
     the bound source scope admits among the filers of the read plan's member statistical variables
     `stat_vars` under its bound roles `bound` in `coverage` (`_plan_filers`), every filer
-    the Datasets collapse of the same frame can judge (``dfo_apis.datasets.frames.groupby.ReporterCheck``).
+    the Datasets collapse of the same frame can judge (``dfo_apis.datasets.frames.reporter_checks.ReporterCheck``).
     Such a dataset reads not summable with no `years`, `coverage` or `stat_vars`, and where
     the collapse refuses whatever the years: an observation group a facet naming no provenance files,
     and a `StatVar` with coverage but no role names. A plan with no admitted filer

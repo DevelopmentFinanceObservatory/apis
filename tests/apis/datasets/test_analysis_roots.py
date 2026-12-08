@@ -2208,6 +2208,7 @@ _FOLD_MODULES = (
     "dfo_data_tools.materialise.output.reshape",
     "dfo_data_tools.materialise.output.groupby_codes",
     "dfo_apis.datasets.frames.groupby",
+    "dfo_apis.datasets.frames.reporter_checks",
     "dfo_apis.datasets.render.reshape",
     "dfo_apis.datasets.render.render_and_store",
     "dfo_apis.datasets.render.streaming",
@@ -2227,7 +2228,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "df1adcb1a43128249121ee6dba237c654374a21402c5d06f81217f0b4af16a8f",
+    9: "7aa9a969f4e0204ba3da4ff1c150509947a8c86d402fe6eb3b8bec05303353ed",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
