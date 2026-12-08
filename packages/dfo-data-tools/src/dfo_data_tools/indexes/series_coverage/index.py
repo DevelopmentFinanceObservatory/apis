@@ -39,7 +39,6 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import (
     SeriesSelection,
     ServedExtent,
     VariableCoverage,
-    YearCount,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.bits import (
     popcount64,
@@ -1532,16 +1531,8 @@ class CoverageIndex:
 
 
 __all__ = [
-    "BoundRoles",
     "CoverageIndex",
-    "Estimate",
-    "FacetCoverage",
-    "Headline",
     "ProvenanceShape",
-    "Role",
-    "SeriesSelection",
-    "VariableCoverage",
-    "YearCount",
 ]
 
 # Not re-exported: `FacetMetadata` (imported for the `facet_metadata`

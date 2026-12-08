@@ -14,7 +14,7 @@ from collections.abc import Iterable
 
 from dfo_frame_grammar import TimeGrain, parse_time_period
 
-__all__ = ["TimeGrain", "distinct_time_grains", "is_interval", "span_label", "time_grain"]
+__all__ = ["distinct_time_grains", "is_interval", "span_label", "time_grain"]
 
 _GRAIN_ORDER: tuple[TimeGrain, ...] = ("year", "month", "day")
 

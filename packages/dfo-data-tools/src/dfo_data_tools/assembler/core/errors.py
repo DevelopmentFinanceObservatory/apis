@@ -1,13 +1,10 @@
-"""Assembler refusals, including frame and revision-store errors re-exported from `ports`."""
+"""Assembler refusals."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
 from dfo_data_tools.assembler.core.ports import (
-    DraftNotFound,
-    EditConflict,
-    FrameUnavailable,
     StructuralView,
     WriteSubjectKind,
 )
@@ -17,9 +14,6 @@ __all__ = [
     "AssemblerRefusal",
     "BindingInvalid",
     "ConstraintViolation",
-    "DraftNotFound",
-    "EditConflict",
-    "FrameUnavailable",
     "ReleaseMismatch",
     "ResourceExhausted",
     "RevisionNotFound",

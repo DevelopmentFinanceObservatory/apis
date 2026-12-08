@@ -87,7 +87,6 @@ def _none_last(value: str | None) -> tuple[bool, str]:
 
 __all__ = [
     "FacetCandidate",
-    "FacetMetadata",
     "facet_candidates",
     "rank_candidates",
 ]

@@ -983,7 +983,6 @@ def parse_measure_axes(payload: Mapping, *, source: object = "<document>") -> Me
 
 
 __all__ = [
-    "IndexFormatError",
     "parse_index",
     "parse_measure_axes",
 ]

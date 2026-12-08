@@ -292,7 +292,6 @@ def reset_catalogue_service() -> None:
 
 
 __all__ = [
-    "DEFAULT_MAX_RESIDENT_BYTES",
     "DEFAULT_RECHECK_SECONDS",
     "CatalogueService",
     "CatalogueSettings",
