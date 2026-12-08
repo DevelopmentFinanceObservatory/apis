@@ -853,14 +853,24 @@ def _package_imports(module: tuple[str, str]) -> set[tuple[str, str]]:
 
 def test_the_job_modules_cover_every_package_module_the_job_imports():
     # The serving modules the job reads only types and constants from: the
-    # catalogue's row types and invariants, and the UN GET budget.
-    serving = {(_SERVING, "catalogue.py"), (_SERVING, "graph.py")}
+    # catalogue's row types and invariants, the UN deployment options, and the UN GET budget.
+    serving = {
+        (_SERVING, "catalogue.py"),
+        (_SERVING, "graph.py"),
+        (_SERVING, "graph_options.py"),
+        (_SERVING, "graph_reads.py"),
+    }
     imported = set().union(*(_package_imports(m) for m in job_identity.JOB_MODULES))
     assert imported - serving <= set(job_identity.JOB_MODULES)
     assert set(job_identity.ENUMERATION_MODULES) <= set(job_identity.JOB_MODULES)
     assert set(job_identity.BASE_ARC_MODULES) <= set(job_identity.JOB_MODULES)
     assert set(job_identity.UN_MIRROR_MODULES) <= set(job_identity.JOB_MODULES)
-    assert not {(_SERVING, "service.py"), (_SERVING, "graph.py")} & set(job_identity.JOB_MODULES)
+    assert not {
+        (_SERVING, "service.py"),
+        (_SERVING, "graph.py"),
+        (_SERVING, "graph_options.py"),
+        (_SERVING, "graph_reads.py"),
+    } & set(job_identity.JOB_MODULES)
     # The card-fact derivation shapes every build, so a change to it rebuilds.
     assert (_SERVING, "card_facts.py") in job_identity.JOB_MODULES
 
