@@ -21,6 +21,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
@@ -41,7 +42,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     NotAStatisticalVariable,
 )
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
-from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.generation.config import (
     GRAPH_CACHE_MAX_AGE_SECONDS,
     GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS,

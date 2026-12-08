@@ -24,11 +24,6 @@ EMPTY_READINGS: Final[Mapping[str, AbsentReading]] = MappingProxyType({})
 mapping is safe as a shared function default. Callers with `not_declared`
 properties must pass an explicit registry-backed mapping."""
 
-UNRESOLVED_NODE: Final[str] = "\x00unresolved-node"
-"""Marker for an unresolvable arc target. The NUL prefix is reserved outside valid
-DCIDs and arc values. This package defines it locally.
-`dc_graph.GraphClient` returns the same marker."""
-
 
 @dataclass(frozen=True)
 class FiveTuple:
