@@ -308,7 +308,8 @@ def refuse_composite_refs(refs: Sequence[str]) -> None:
     if named:
         raise CompositeProvenanceRead(
             f"provenance {named[0]!r} is a composite; read its components "
-            "(code_index.composites.component_identities) instead of the pin"
+            "(dfo_data_tools.indexes.code_index.model.composites.component_identities) "
+            "instead of the pin"
         )
 
 

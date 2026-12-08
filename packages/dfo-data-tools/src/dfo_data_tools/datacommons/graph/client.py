@@ -169,21 +169,24 @@ class GraphClient:
             )
         if not (isinstance(read_error_cls, type) and issubclass(read_error_cls, GraphReadError)):
             raise TypeError(
-                f"read_error_cls must be a dc_graph.GraphReadError subclass, got {read_error_cls!r}"
+                "read_error_cls must be a "
+                f"dfo_data_tools.datacommons.graph.errors.GraphReadError subclass, got {read_error_cls!r}"
             )
         if not (
             isinstance(deadline_error_cls, type)
             and issubclass(deadline_error_cls, GraphDeadlineExceededError)
         ):
             raise TypeError(
-                "deadline_error_cls must be a dc_graph.GraphDeadlineExceededError subclass, "
+                "deadline_error_cls must be a "
+                "dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError subclass, "
                 f"got {deadline_error_cls!r}"
             )
         if not (
             isinstance(cap_error_cls, type) and issubclass(cap_error_cls, GraphCapExceededError)
         ):
             raise TypeError(
-                "cap_error_cls must be a dc_graph.GraphCapExceededError subclass, got "
+                "cap_error_cls must be a "
+                "dfo_data_tools.datacommons.graph.errors.GraphCapExceededError subclass, got "
                 f"{cap_error_cls!r}"
             )
         # Size the HTTP pool for both independent semaphores to saturate at once.
