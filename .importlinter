@@ -3,7 +3,7 @@ root_packages =
     dfo_data_tools
     dfo_analysis_engine
 include_external_packages = True
-exclude_type_checking_imports = True
+exclude_type_checking_imports = False
 
 [importlinter:contract:distributions]
 name = A distribution imports only the distributions below it
@@ -23,6 +23,14 @@ layers =
     indexes
     datacommons
     platform
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.entity_resolution.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.series_coverage.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.skills_index.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.statvar_members.cache -> dfo_data_tools.release.serving.service
 
 [importlinter:contract:platform-layers]
 name = Platform: telemetry and runtime at the bottom, the web surface on top
@@ -55,6 +63,19 @@ layers =
     origin_catalogue | code_index
     statvar_members | unit_words
     binding
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.catalogue -> dfo_data_tools.indexes.origin_catalogue.serving.catalogue
+    dfo_data_tools.indexes.binding.catalogue -> dfo_data_tools.indexes.origin_catalogue.serving.unit_hold
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index
+    dfo_data_tools.indexes.entity_resolution.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.series_coverage.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.skills_index.shared -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.statvar_members.cache -> dfo_data_tools.release.serving.service
+    dfo_data_tools.release.serving.origin -> dfo_data_tools.indexes.origin_catalogue.serving.catalogue
+    dfo_data_tools.release.serving.origin -> dfo_data_tools.indexes.statvar_members.types
 
 [importlinter:contract:code-index-layers]
 name = Code index: token rules at the bottom, export and load on top
@@ -66,6 +87,11 @@ layers =
     views
     model
     tokens
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index
 
 [importlinter:contract:origin-catalogue-layers]
 name = Origin catalogue: arc tables at the bottom, the build job on top
@@ -76,6 +102,10 @@ layers =
     build
     serving
     tables
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
 
 [importlinter:contract:entity-resolution-layers]
 name = Entity resolution: record types and the resolver pack at the bottom, the resolver on top
@@ -102,6 +132,15 @@ layers =
     rates
     reads
     vocabulary
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.materialise.conversion.member_conversion -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.facets.candidates -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.facets.facets -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.facets.group_facets -> dfo_data_tools.materialise.run.request
+    dfo_data_tools.materialise.vocabulary.errors -> dfo_data_tools.materialise.run.request
 
 [importlinter:contract:description-layers]
 name = Description: stored records at the bottom, composed text on top
@@ -136,6 +175,10 @@ layers =
     serving
     parts
     format
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
 
 [importlinter:contract:engine-layers]
 name = Analysis engine: unit vocabulary at the bottom, the call surface on top
@@ -150,6 +193,9 @@ layers =
     verbs
     kernel | refusal
     vocabulary
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_analysis_engine.verbs.filter -> dfo_analysis_engine.spec.op_spec
 
 [importlinter:contract:platform-core-without-web]
 name = The platform's pure core loads no web framework
@@ -163,6 +209,9 @@ forbidden_modules =
     uvicorn
 ignore_imports =
     dfo_data_tools.platform.wire.problem -> fastapi
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.platform.wire.caller -> starlette
+    dfo_data_tools.platform.wire.validation -> fastapi
 
 [importlinter:contract:bare-install]
 name = The assembler modules a bare dfo-data-tools install imports need no extra
@@ -240,3 +289,8 @@ layers =
     kernels
     facets | summary
     schema | coverage_types
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.origin
+    dfo_data_tools.indexes.binding.release -> dfo_data_tools.release.serving.service
+    dfo_data_tools.indexes.code_index.model.composites -> dfo_data_tools.indexes.series_coverage.index
