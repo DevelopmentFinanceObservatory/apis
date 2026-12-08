@@ -279,14 +279,16 @@ from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined, MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
     ArtifactRecordConflictError,
-    ArtifactStore,
     ArtifactWriteError,
-    Tier,
 )
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
+from dfo_apis.stores.artifacts.store import (
+    ArtifactStore,
+    Tier,
+)
 from dfo_apis.stores.dataset_records.snapshot import (
     FrameLineage,
     SnapshotReader,

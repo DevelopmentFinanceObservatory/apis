@@ -89,10 +89,9 @@ from dfo_apis.datasets.wire.codes.snapshot import (
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import ArtifactSigningError
+from dfo_apis.stores.artifacts.errors import ArtifactSigningError
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, SnapshotRevoked
-from dfo_apis.stores.specs import IdentityQuarantined
-from dfo_apis.stores.specs.errors import IdentityCollision
+from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
 from dfo_data_tools.platform.wire.caller import (

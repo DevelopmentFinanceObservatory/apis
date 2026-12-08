@@ -98,16 +98,20 @@ from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
 )
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
+)
+from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
+)
+from dfo_apis.stores.artifacts.store import (
     LiveArtifactStore,
     Tier,
 )
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import ReleaseRegistry
 from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore

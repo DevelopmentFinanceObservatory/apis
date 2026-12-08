@@ -10,9 +10,15 @@ from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
-from dfo_apis.stores.artifacts import (
-    ArtifactInventory,
+from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
+)
+from dfo_apis.stores.artifacts.inventory import (
+    ArtifactInventory,
+    ArtifactLocation,
+    InventoryBatch,
+)
+from dfo_apis.stores.artifacts.store import (
     ArtifactSink,
     ArtifactStore,
     CopyBounds,
@@ -20,7 +26,6 @@ from dfo_apis.stores.artifacts import (
     StoredArtifact,
     Tier,
 )
-from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch
 
 
 class _BufferedSink(io.BytesIO):

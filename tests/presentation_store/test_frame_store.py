@@ -43,14 +43,14 @@ from dfo_apis.datasets.versions.manifests.description_record import collapse_ste
 from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import ArtifactLocation, CopyBounds
 from dfo_apis.stores.artifacts.errors import (
     ArtifactIntegrityError,
     ArtifactInventoryError,
     ArtifactNotFoundError,
     ArtifactWriteError,
 )
-from dfo_apis.stores.artifacts.store import ArtifactSink, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.inventory import ArtifactLocation
+from dfo_apis.stores.artifacts.store import ArtifactSink, CopyBounds, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -62,12 +62,12 @@ from dfo_apis.stores.dataset_records.snapshot import (
     VersionFacts,
     VersionState,
 )
-from dfo_apis.stores.specs import recompute_identity
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
     SpecRegistryUnavailable,
 )
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.ports import (

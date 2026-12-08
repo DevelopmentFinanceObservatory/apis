@@ -24,7 +24,7 @@ from typing import cast
 
 from dfo_apis.datasets.versions.storage.version_store import lock_version_links
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     SnapshotRevoked,

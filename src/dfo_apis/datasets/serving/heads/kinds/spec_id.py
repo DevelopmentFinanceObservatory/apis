@@ -76,13 +76,17 @@ from dfo_apis.datasets.wire.codes.materialise import (
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions, Scope
 from dfo_apis.datasets.wire.models.register import CanonicalDefinition
-from dfo_apis.stores.specs import (
-    RecomputedIdentity,
+from dfo_apis.stores.specs.errors import (
     SpecIdMismatch,
-    SpecRegistry,
+)
+from dfo_apis.stores.specs.identity import (
+    RecomputedIdentity,
     recompute_identity,
 )
 from dfo_apis.stores.specs.reader import SpecReader, StoredDefinition
+from dfo_apis.stores.specs.registry import (
+    SpecRegistry,
+)
 from dfo_data_tools.indexes.code_index.model.composites import binds_composite
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family

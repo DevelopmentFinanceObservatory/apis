@@ -43,8 +43,8 @@ from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.versions.manifests import version_descriptions
 from dfo_apis.datasets.versions.manifests.description_record import PublishedFrameFacts
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_apis.stores.artifacts import LiveArtifactInventory, StoredArtifact, Tier
-from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.artifacts.inventory import InventoryBatch, LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup

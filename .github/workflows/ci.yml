@@ -388,7 +388,7 @@ jobs:
     # lives in the shared `api` extra (pyproject.toml), which `datasets` and
     # `graph` both pull in transitively, so this job installs without the
     # `engine` extra and still imports every door those two extras ship,
-    # including datasets_api and graph_api's own fastapi-backed modules.
+    # including dfo_apis.datasets and graph_api's own fastapi-backed modules.
     # It first syncs `datasets` alone and runs the independence tests, whose
     # role-bearing mint check needs every package `datasets` must declare.
     needs: passed-tree
@@ -418,8 +418,8 @@ jobs:
       - name: Install dependencies (datasets and graph -- no engine extra)
         run: uv sync --frozen --no-default-groups --extra datasets --extra graph
 
-      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dfo_apis.stores, dfo_apis.datasets, and graph_api import
-        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import dfo_apis.datasets; import graph_api; print('ok')"
+      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dfo_apis.stores, dfo_apis.datasets.doors.surface, and graph_api import
+        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import dfo_apis.datasets.doors.surface; import graph_api; print('ok')"
 
   graph_only_install:
     # Proves the `graph` extra installs on its own: graph_api.app imports

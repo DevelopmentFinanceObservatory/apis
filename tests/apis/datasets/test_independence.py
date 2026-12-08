@@ -1,11 +1,11 @@
-"""Checks that `datasets_api` runs without the `engine` extra's own packages.
+"""Checks that `dfo_apis.datasets` runs without the `engine` extra's own packages.
 
 A fresh subprocess blocks the packages only `engine` installs (google-genai), so the check holds
 in a test environment that carries every extra. Resolvekit is not one of them: a role-bearing
 mint classes its entities by the membership policy (`search.role_kinds`), which is built from
 resolvekit's stores, so the `datasets` extra installs dfo-data-tools's `resolve` extra. CI's
 `datasets_only_install` job runs this file on the `datasets` extra alone, where the role check
-fails if `datasets` stops declaring a package it needs. Importing `datasets_api` still loads no
+fails if `datasets` stops declaring a package it needs. Importing `dfo_apis.datasets.doors.surface` still loads no
 resolvekit.
 """
 
@@ -40,10 +40,10 @@ def _run_blocked(script: str) -> None:
 
 def test_import_does_not_need_engine_only_packages():
     _run_blocked(
-        "import dfo_apis.datasets\n"
+        "import dfo_apis.datasets.doors.surface\n"
         "leaked = sorted(m for m in sys.modules if m.startswith('search.engine'))\n"
-        "assert not leaked, f'dfo_apis.datasets import pulled in: {leaked}'\n"
-        "assert 'resolvekit' not in sys.modules, 'dfo_apis.datasets import loaded resolvekit'\n"
+        "assert not leaked, f'dfo_apis.datasets.doors.surface import pulled in: {leaked}'\n"
+        "assert 'resolvekit' not in sys.modules, 'dfo_apis.datasets.doors.surface import loaded resolvekit'\n"
     )
 
 

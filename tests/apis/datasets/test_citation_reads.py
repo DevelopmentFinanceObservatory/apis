@@ -12,8 +12,8 @@ import pytest
 
 from dfo_apis.datasets.serving.reads import serve
 from dfo_apis.datasets.versions.manifests import manifest
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.materialise.reads.provenance_doc import (

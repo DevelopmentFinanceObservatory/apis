@@ -26,8 +26,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     VersionFactsMissing,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.reads.graph import Facet
 from tests.apis.datasets._app_factories import make_client

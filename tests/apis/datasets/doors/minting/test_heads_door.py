@@ -35,8 +35,9 @@ from dfo_apis.datasets.serving.reads.frame_rendering import (
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
 from dfo_apis.datasets.wire.records.versions import StoredHeadRead
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion, VersionState
-from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.composites import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index

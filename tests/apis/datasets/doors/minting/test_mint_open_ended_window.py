@@ -11,8 +11,8 @@ import pytest
 
 from dfo_apis.datasets.identities.shape import StatVarShape
 from dfo_apis.datasets.serving.heads.kinds.spec_id import WindowOverCap, check_window_span
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,

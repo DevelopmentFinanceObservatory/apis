@@ -18,9 +18,9 @@ from dfo_apis.datasets.wire.codes.materialise import (
     SpecNotExportable,
 )
 from dfo_apis.datasets.wire.models.mint import Scope
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader

@@ -49,7 +49,8 @@ from dfo_apis.datasets.wire.models.mint import (
     WindowRange,
 )
 from dfo_apis.datasets.wire.models.register import CanonicalDefinition
-from dfo_apis.stores.specs import SpecIdMismatch, recompute_identity
+from dfo_apis.stores.specs.errors import SpecIdMismatch
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads

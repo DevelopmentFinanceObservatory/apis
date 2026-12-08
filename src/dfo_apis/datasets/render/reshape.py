@@ -196,14 +196,16 @@ from dfo_apis.datasets.wire.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
+    ArtifactIntegrityError,
     ArtifactNotFoundError,
     ArtifactRecordConflictError,
+)
+from dfo_apis.stores.artifacts.store import (
     ArtifactStore,
     StoredArtifact,
     Tier,
 )
-from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
 from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     select_servable_locations,

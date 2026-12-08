@@ -42,13 +42,15 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWr
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_backfill_descriptions
-from dfo_apis.stores.artifacts import (
-    ArtifactStore,
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactInventoryError
+from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
+)
+from dfo_apis.stores.artifacts.store import (
+    ArtifactStore,
     LiveArtifactStore,
     Tier,
 )
-from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactInventoryError
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact

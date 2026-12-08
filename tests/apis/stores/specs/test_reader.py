@@ -8,7 +8,6 @@ from contextlib import contextmanager
 import pytest
 
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,
@@ -16,6 +15,7 @@ from dfo_apis.stores.specs.errors import (
 )
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from tests.apis.stores.specs.conftest import (
     FakeDatasetStore,
     FakeRegistryState,

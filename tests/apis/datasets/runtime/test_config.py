@@ -50,8 +50,8 @@ from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionR
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
 from dfo_apis.maintenance.cli import _job_budget_bytes
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
