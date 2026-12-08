@@ -13,6 +13,10 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.datasets.analysis.published import (
+    record_published_frame,
+    store_published_frame,
+)
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -30,8 +34,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
-    record_published_frame,
-    store_published_frame,
 )
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
