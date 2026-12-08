@@ -34,13 +34,13 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
 )
 from tests.apis.datasets._store_fault_doubles import BlockingFakeDatasetStore
-from tests.apis.datasets.support.fixtures import wire_definition_for
-from tests.apis.datasets.test_deps_lifecycle import (
+from tests.apis.datasets.doors.stored.test_pin_door import BlockingFakeArtifactReferenceWriter
+from tests.apis.datasets.doors.test_deps_lifecycle import (
     _RecordingGraphReader,
     _RecordingSdmxClient,
     _RecordingTaskClient,
 )
-from tests.apis.datasets.test_pin_door import BlockingFakeArtifactReferenceWriter
+from tests.apis.datasets.support.fixtures import wire_definition_for
 
 _PRINCIPAL = "first-party-key"
 

@@ -29,14 +29,16 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._identity_builders import register_body
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
-from tests.apis.datasets.test_definition_door import _coverage_service as _currency_coverage_service
-from tests.apis.datasets.test_definition_door import (
+from tests.apis.datasets.doors.minting.test_definition_door import (
+    _coverage_service as _currency_coverage_service,
+)
+from tests.apis.datasets.doors.minting.test_definition_door import (
     _currency_graph,
     _currency_sdmx_transport,
     _unit_request_identity,
 )
-from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
