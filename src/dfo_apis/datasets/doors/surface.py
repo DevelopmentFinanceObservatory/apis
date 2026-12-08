@@ -79,6 +79,7 @@ from dfo_apis.datasets.doors.stored.observations import (
     classify_observations_exception,
 )
 from dfo_apis.datasets.doors.stored.pin import build_pin_door, classify_pin_exception
+from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.doors.stored.versions import build_versions_door
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import (
@@ -87,7 +88,6 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreates
-from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.export_store import ExportStore
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
