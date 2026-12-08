@@ -1320,8 +1320,8 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search either refuses "agricultural" as a qualifier the data does not record, or drops it and serves the UN SDG total land area series.
-  known_failure: {issue: 706, checks: [disposition, measure]}
+  # Known failure: search drops "agricultural" and serves the UN SDG total land area series.
+  known_failure: {issue: 706, checks: [measure]}
   expect:
     definite:
       measure:
