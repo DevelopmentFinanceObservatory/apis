@@ -17,14 +17,12 @@ from google.auth.exceptions import TransportError
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.render.recorded_rendering import derived_version_sums, own_frame_mode
 from dfo_apis.datasets.render.renditions import (
     stored_frame_location,
 )
-from dfo_apis.datasets.render.reshape import (
-    FrameMode,
-    is_statistics_rendering,
-)
+from dfo_apis.datasets.render.reshape import FrameMode
 from dfo_apis.datasets.runtime.config import DatasetsConfigError, DatasetsSettings
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.versions.manifests.description_facts import (
