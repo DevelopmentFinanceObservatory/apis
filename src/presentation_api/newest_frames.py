@@ -83,7 +83,7 @@ from dfo_apis.datasets.doors.minting.refresh import (
 from dfo_apis.datasets.doors.surface import classify_datasets_exception
 from dfo_apis.datasets.serving.operations.renewal import renew_on_hit
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.platform.telemetry.trace import get_trace_id

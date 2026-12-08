@@ -7,15 +7,21 @@ from collections.abc import Callable, Sequence
 from dfo_apis.datasets.identities.adapter import member_read_bounds, rehydrate_definition
 from dfo_apis.datasets.render.renditions import FRAME_FILE_OPTIONS
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
-from dfo_apis.datasets.serving.reads.frame_rendering import (
-    DefinitionDeps,
-    HeadLoader,
-    HeadRead,
-    Trigger,
+from dfo_apis.datasets.serving.heads.current import (
     judge_settled_head,
     serve_current,
     settled_version,
+)
+from dfo_apis.datasets.serving.heads.head_freshness import (
+    HeadRead,
+)
+from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
+from dfo_apis.datasets.serving.reads.definition_deps import (
+    DefinitionDeps,
+    HeadLoader,
+)
+from dfo_apis.datasets.serving.reads.frame_rendering import (
+    Trigger,
 )
 from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
 from dfo_apis.datasets.wire.models.manifest import Manifest

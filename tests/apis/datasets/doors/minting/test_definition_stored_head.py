@@ -19,7 +19,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-import dfo_apis.datasets.serving.reads.frame_rendering as current
+from dfo_apis.datasets.serving.heads import current as heads_current
+from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.head_check import HEAD_CHECK_OPTIONS
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
@@ -520,13 +521,14 @@ def test_a_read_that_claims_the_retry_states_the_row_at_the_claims_instant(monke
     rig.settle()
     task_client.failing = False
     offset[0] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS - 0.2)
-    serve_head = current._serve_head
+    serve_head = head_freshness._serve_head
 
     def slow_serve(*args, **kwargs):
         offset[0] += timedelta(seconds=0.5)
         return serve_head(*args, **kwargs)
 
-    monkeypatch.setattr(current, "_serve_head", slow_serve)
+    monkeypatch.setattr(head_freshness, "_serve_head", slow_serve)
+    monkeypatch.setattr(heads_current, "_serve_head", slow_serve)
 
     resp = rig.get(**_IDENTITY)
 

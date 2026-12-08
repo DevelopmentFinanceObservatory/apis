@@ -208,6 +208,12 @@ from dfo_apis.datasets.render.reshape import (
     check_options_supported,
 )
 from dfo_apis.datasets.runtime.timings import phase
+from dfo_apis.datasets.serving.heads.current import (
+    fresh_head_version,
+)
+from dfo_apis.datasets.serving.heads.head_freshness import (
+    stored_head_version,
+)
 from dfo_apis.datasets.serving.heads.heads import (
     JudgedHead,
     judge_head,
@@ -224,19 +230,21 @@ from dfo_apis.datasets.serving.operations.submit import (
     OPERATION_SUBMIT_RETRY_AFTER_MS,
     OperationSubmitted,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
+)
+from dfo_apis.datasets.serving.reads.frame_rendering import (
     UnstoredPlan,
     UnstoredRendering,
-    fresh_head_version,
     head_rendering,
-    load_stored,
     plan_unstored,
     render_unstored,
-    stored_head_version,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import queue_served_refills, refill_due
 from dfo_apis.datasets.serving.reads.snapshots import servable_snapshot_manifest
+from dfo_apis.datasets.serving.reads.stored_reads import (
+    load_stored,
+)
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.description_record import summed_refs
 from dfo_apis.datasets.versions.manifests.manifest import (

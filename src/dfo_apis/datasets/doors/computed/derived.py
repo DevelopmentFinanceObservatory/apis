@@ -122,7 +122,7 @@ from dfo_apis.datasets.runtime.delivery import (
     record_file,
 )
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired, SnapshotSigningFailed
 from dfo_apis.datasets.wire.models.manifest import (
     CitationModel,

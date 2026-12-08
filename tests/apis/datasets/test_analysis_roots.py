@@ -67,10 +67,10 @@ from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichme
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.render_and_store import render_and_store
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.head_freshness import StoredHeadVersion
 from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.reads import frame_rendering as current
-from dfo_apis.datasets.serving.reads.frame_rendering import StoredHeadVersion
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     current_rendering_keys,

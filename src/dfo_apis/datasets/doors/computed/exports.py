@@ -68,7 +68,7 @@ from dfo_apis.datasets.doors.stored.files import (
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.delivery import record_export
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
     StoredTraceMissingResolvedStatVars,
 )

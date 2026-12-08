@@ -60,6 +60,8 @@ from dfo_apis.datasets.doors.minting import definition
 from dfo_apis.datasets.render import render_and_store, renditions, streaming
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import current as heads_current
+from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.heads import heads as heads_heads
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
@@ -67,6 +69,7 @@ from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads import (
     frame_rendering as current,
 )
+from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest
 from dfo_apis.datasets.versions.storage import version_store as version_store_module
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
@@ -1225,8 +1228,8 @@ def test_a_revoked_stale_head_reads_the_version_its_rebuild_serves(
             (root["spec_id"], root["content_version"], "takedown", "2026-01-01T00:00:00+00:00"),
         )
     body["text"] = _CSV_BODY.replace(",2020,1000,", ",2020,600,")
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
-    monkeypatch.setattr(current, "_max_age", lambda head, *, deps: timedelta(0))
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
 
     fresh = _post(client, _aggregate(spec_root, group_by=["recipient"]))
     pinned = _post(client, _aggregate(root, group_by=["recipient"]))
@@ -1333,15 +1336,15 @@ def test_an_aged_head_whose_year_coverage_was_never_counted_rebuilds_without_ren
             "WHERE content_version = %s AND rendering = %s::jsonb)",
             ("2000-01-01T00:00:00+00:00", root["content_version"], json.dumps({"format": "frame"})),
         )
-    monkeypatch.setattr(current, "year_coverage_counted", lambda _coverage: False)
+    monkeypatch.setattr(head_freshness, "year_coverage_counted", lambda _coverage: False)
     renewed: list[str] = []
-    renew = current.renew_location
+    renew = heads_current.renew_location
 
     def renewing(**kwargs: Any) -> Any:
         renewed.append(kwargs["content_version"])
         return renew(**kwargs)
 
-    monkeypatch.setattr(current, "renew_location", renewing)
+    monkeypatch.setattr(heads_current, "renew_location", renewing)
     materialised: list[str] = []
     serve = heads_heads.serve_spec
 
@@ -1756,7 +1759,7 @@ def test_keying_reads_no_graph_and_takes_no_reservation_for_any_root(
     )
 
     if stale:
-        monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+        monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
 
     body = {"tree": tree(root) if kind != "derived" else root, "latest": latest}
     first = client.post("/api/datasets/analysis", json=body)
@@ -1825,7 +1828,7 @@ def test_an_anchor_settles_a_stale_head_on_the_work_executor_and_its_thread_read
         return settle_heads(**kwargs)
 
     monkeypatch.setattr(analysis_door, "settle_heads", settling)
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     populations = [{"spec_id": root["spec_id"], "bindings": {}}]
 
     response = client.post(
@@ -1851,7 +1854,7 @@ def test_an_anchor_over_invalid_populations_refuses_before_reading_a_head(
     a stale head is not settled."""
     client, _, root = _rig()
     spec_id = "spec_" + "f" * 32 if root_kind == "unknown" else root["spec_id"]
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     settles: list[str] = []
     monkeypatch.setattr(
         analysis_door, "settle_heads", lambda **kwargs: settles.append("settle") or {}
@@ -1930,7 +1933,7 @@ def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202
     first, second, third = (
         {"spec_id": spec_id, "rendering": root["rendering"]} for spec_id in spec_ids
     )
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     settle = analysis_roots.settle_head
     settles: list[str] = []
 
@@ -1985,8 +1988,8 @@ def test_a_request_over_three_stale_datasets_rebuilds_one_inline_and_queues_the_
         spec_id, sidecar = _spec_id_and_sidecar(window=window)
         _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
         spec_ids.append(spec_id)
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
-    monkeypatch.setattr(current, "_max_age", lambda head, *, deps: timedelta(0))
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
     materialised: list[str] = []
     serve = heads_heads.serve_spec
 
@@ -2037,10 +2040,10 @@ def test_a_request_over_a_kept_head_and_a_cold_one_rebuilds_the_cold_one_inline(
     spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
     spec_ids = [root["spec_id"], spec_id]
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
-    max_age = current._max_age
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    max_age = head_freshness._max_age
     monkeypatch.setattr(
-        current,
+        head_freshness,
         "_max_age",
         lambda head, *, deps: (
             timedelta(0) if head.subject_id == spec_ids[cold] else max_age(head, deps=deps)
@@ -2088,7 +2091,7 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     )
     spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     entered, release = threading.Event(), threading.Event()
     settle_heads = analysis_door.settle_heads
     settled: list[dict[str, str]] = []
@@ -2137,7 +2140,7 @@ def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
     )
     spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     release = threading.Event()
     settle_heads = analysis_door.settle_heads
     settled: list[list[str]] = []
@@ -2194,8 +2197,8 @@ def test_a_repeated_spec_root_request_reads_the_version_a_moved_head_serves(
     body["text"] = _CSV_BODY.replace(",2020,1000,", ",2020,600,")
 
     standing = _post(client, tree)
-    monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
-    monkeypatch.setattr(current, "_max_age", lambda head, *, deps: timedelta(0))
+    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
     moved = _post(client, tree)
 
     assert standing.json() == first.json()
@@ -2888,7 +2891,7 @@ def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
     )
 
     assert planned is not None
-    stored_plan = current.plan_stored_render(
+    stored_plan = stored_reads.plan_stored_render(
         manifest,
         options=planned.options,
         subject_id=spec_id,
@@ -3043,8 +3046,8 @@ def _moved_head_of_the_same_sum(
     assert first.status_code == 200, first.text
     body["text"] = _SWAPPED_BODY
     with monkeypatch.context() as stale:
-        stale.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
-        stale.setattr(current, "_max_age", lambda head, *, deps: timedelta(0))
+        stale.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+        stale.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
         moved = _post(client, _aggregate(spec_root, group_by=["recipient"]))
     assert moved.status_code == 200, moved.text
     recorded = _derived_version(store)
