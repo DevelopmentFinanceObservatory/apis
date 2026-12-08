@@ -20,7 +20,7 @@ from dfo_apis.datasets.serving.heads.render_ahead import (
     render_ahead,
 )
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.frame1_backfill import _check_one_holder
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory

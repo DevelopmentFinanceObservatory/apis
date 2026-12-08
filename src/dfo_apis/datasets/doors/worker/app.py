@@ -102,7 +102,7 @@ from dfo_apis.datasets.serving.operations.task_client import (
     RetryTaskClient,
     build_live_task_client,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveHeadStore,
     LiveVersionLister,

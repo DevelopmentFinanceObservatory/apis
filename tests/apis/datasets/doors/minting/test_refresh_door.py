@@ -32,6 +32,8 @@ from dfo_apis.datasets.render.recorded_rendering import (
 )
 from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING, servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import current as heads_current
+from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.versions.storage.version_store import (
@@ -1336,17 +1338,17 @@ def test_a_rebuild_checks_the_renderings_again_at_the_version_it_materialised(
     uncounted = iter([True])
     real_counted = current_module.year_coverage_counted
     monkeypatch.setattr(
-        current_module,
+        head_freshness,
         "year_coverage_counted",
         lambda coverage: False if next(uncounted, False) else real_counted(coverage),
     )
-    real_materialise = current_module._materialise_and_record
+    real_materialise = heads_current._materialise_and_record
 
     def on_swapped_flows(*args, **kwargs):
         rig.body["text"] = _cut_family_body(functools.partial(_flows_value, swapped=True))
         return real_materialise(*args, **kwargs)
 
-    monkeypatch.setattr(current_module, "_materialise_and_record", on_swapped_flows)
+    monkeypatch.setattr(heads_current, "_materialise_and_record", on_swapped_flows)
     summed_cut = MintingOptions(
         groupby=GroupbyOptions.model_validate(_KEEPS_TEST_AXIS), without_party_totals=True
     )
@@ -2352,7 +2354,7 @@ def test_a_second_head_read_finds_the_collapse_the_first_read_made(
         raise OperationBacklogFull(in_flight=20, limit=20)
 
     monkeypatch.setattr(refresh_module, "_rendering_frame", first_summed_cut_unmade)
-    monkeypatch.setattr(current_module, "_materialise_and_record", backlog_full)
+    monkeypatch.setattr(heads_current, "_materialise_and_record", backlog_full)
 
     resp = rig.refresh(spec_id=spec_id, content_version=relinked.named)
 
@@ -2565,7 +2567,7 @@ def _queue_a_rebuild(plain: _PlainRig, monkeypatch: pytest.MonkeyPatch) -> dict:
     """Move the data and put every rebuild over the inline budget, then refresh once."""
     plain.rig.head_store.age_head(plain.spec_id, age=_PAST_INTERVAL)
     plain.move_data()
-    monkeypatch.setattr(current_module, "within_sync_budget", lambda estimate, **_: False)
+    monkeypatch.setattr(heads_current, "within_sync_budget", lambda estimate, **_: False)
     resp = plain.rig.refresh(spec_id=plain.spec_id, content_version=plain.content_version)
     assert resp.status_code == 200, resp.text
     return resp.json()

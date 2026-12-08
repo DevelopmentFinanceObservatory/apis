@@ -23,15 +23,15 @@ import dfo_apis.datasets.doors.minting.heads as heads_door
 from dfo_apis.datasets.doors.minting.definition import definition_deps
 from dfo_apis.datasets.doors.minting.heads import HEADS_MAX, head_content_version
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.head_freshness import (
+    stored_head_servable,
+    stored_head_version,
+)
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
-from dfo_apis.datasets.serving.reads.frame_rendering import (
-    stored_head_servable,
-    stored_head_version,
-)
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
 from dfo_apis.datasets.wire.records.versions import StoredHeadRead
 from dfo_apis.stores.dataset_records.snapshot import StoredVersion, VersionState

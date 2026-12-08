@@ -27,6 +27,8 @@ from dfo_apis.datasets.runtime.config import (
     stored_render_bytes,
     stored_render_rows_fitting,
 )
+from dfo_apis.datasets.serving.heads import current
+from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
@@ -301,7 +303,7 @@ def _frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         decoded.append(media_type)
         return read(data, media_type=media_type, digest=digest)
 
-    monkeypatch.setattr(current_module, "read_stored_frame", spy)
+    monkeypatch.setattr(stored_reads, "read_stored_frame", spy)
     return decoded
 
 
@@ -349,13 +351,14 @@ def test_a_groupby_head_hit_past_the_fold_ceiling_refuses_without_hashing_the_ba
 
 def _recording_rows(monkeypatch: pytest.MonkeyPatch, rows: int) -> None:
     """Every stored version loads as recording `rows` rows."""
-    load = current_module.load_stored
+    load = stored_reads.load_stored
 
     def loaded(**kwargs):
         manifest = load(**kwargs)
         coverage = manifest.coverage.model_copy(update={"rows": rows})
         return manifest.model_copy(update={"coverage": coverage})
 
+    monkeypatch.setattr(current, "load_stored", loaded)
     monkeypatch.setattr(current_module, "load_stored", loaded)
 
 
@@ -393,7 +396,7 @@ def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_u
         bounded.append(bound(**kwargs))
         return bounded[-1]
 
-    monkeypatch.setattr(current_module, "recorded_fold_groups", recorded)
+    monkeypatch.setattr(stored_reads, "recorded_fold_groups", recorded)
 
     got = client.get(f"/api/datasets/{spec_id}?{_GROUPBY_QUERY}")
 
@@ -437,7 +440,7 @@ def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkey
         bounded.append(bound(**kwargs))
         return bounded[-1]
 
-    monkeypatch.setattr(current_module, "recorded_fold_groups", recorded)
+    monkeypatch.setattr(stored_reads, "recorded_fold_groups", recorded)
 
     got = client.post(
         "/api/datasets",

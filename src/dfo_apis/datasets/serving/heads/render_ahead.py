@@ -63,7 +63,8 @@ from dfo_apis.datasets.render.reshape import (
     complete_rendering,
     is_statistics_rendering,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps, head_rendering
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
+from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.records.versions import (

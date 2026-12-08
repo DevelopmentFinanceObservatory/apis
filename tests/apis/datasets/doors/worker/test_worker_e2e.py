@@ -17,11 +17,11 @@ from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
 from dfo_apis.datasets.doors.worker.app import build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import current as heads_current
 from dfo_apis.datasets.serving.heads import kinds
 from dfo_apis.datasets.serving.operations.head_check import HEAD_CHECK_OPTIONS
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.serving.reads import frame_rendering as current_module
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -361,7 +361,7 @@ def test_a_submission_that_finds_its_operation_just_completed_serves_the_head_wh
         assert minted.status_code == 200, minted.text
         # The head ages out, so the definition door rebuilds, over budget, as an operation.
         clock["t"] += timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds + 1)
-        monkeypatch.setattr(current_module, "within_sync_budget", lambda estimate, **_: False)
+        monkeypatch.setattr(heads_current, "within_sync_budget", lambda estimate, **_: False)
         spec_id = minted.json()["definition"]["spec_id"]
         submit = lambda: api_client.get(f"/api/datasets/{spec_id}")  # noqa: E731
 
@@ -403,7 +403,7 @@ def test_a_run_that_completes_during_dispatch_leaves_the_202_pending(
         assert minted.status_code == 200, minted.text
         # The head ages out, so the definition door rebuilds, over budget, as an operation.
         clock["t"] += timedelta(seconds=DatasetsBuildSettings().head_max_age_seconds + 1)
-        monkeypatch.setattr(current_module, "within_sync_budget", lambda estimate, **_: False)
+        monkeypatch.setattr(heads_current, "within_sync_budget", lambda estimate, **_: False)
         spec_id = minted.json()["definition"]["spec_id"]
         submit = lambda: api_client.get(f"/api/datasets/{spec_id}")  # noqa: E731
 

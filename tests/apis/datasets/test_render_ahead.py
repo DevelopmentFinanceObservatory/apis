@@ -18,6 +18,7 @@ from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since, render_ahead
 from dfo_apis.datasets.serving.operations.render_ahead_queue import (
     queue_render_ahead,
@@ -26,7 +27,7 @@ from dfo_apis.datasets.serving.operations.render_ahead_queue import (
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads import frame_rendering as current
-from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import (
@@ -102,8 +103,8 @@ def _read_spec_root(
     def store_new_head(monkeypatch: pytest.MonkeyPatch, text: str = _MOVED_BODY) -> str:
         body["text"] = text
         with monkeypatch.context() as stale:
-            stale.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
-            stale.setattr(current, "_max_age", lambda head, *, deps: timedelta(0))
+            stale.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+            stale.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
             _, sidecar = _two_axis_spec_id_and_sidecar() if two_axes else _spec_id_and_sidecar()
             minted = _mint(client, spec_id=root["spec_id"], sidecar=sidecar, options=_BARE)
         assert minted["content_version"] != root["content_version"]

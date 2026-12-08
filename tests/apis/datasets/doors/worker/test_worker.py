@@ -26,11 +26,12 @@ from dfo_apis.datasets.doors.worker.runner import (
 from dfo_apis.datasets.identities.adapter import MemberReadBounds, family_basis
 from dfo_apis.datasets.render.renditions import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import current as heads_current
+from dfo_apis.datasets.serving.heads import head_freshness
 from dfo_apis.datasets.serving.heads.heads import (
     SpecNotFound,
 )
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
-from dfo_apis.datasets.serving.reads import frame_rendering as current_module
 from dfo_apis.datasets.serving.reads import serve as serve_module
 from dfo_apis.datasets.serving.reads.serve import WorkDeadlinePassed
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
@@ -1253,12 +1254,14 @@ def test_a_worker_run_at_one_place_reads_the_breadth_a_sync_mint_reads():
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(worker_module, "_resolve_spec_requests", _resolve_served)
-        mp.setattr(current_module, "serve_definition", _probing_serve_definition)
+        mp.setattr(heads_current, "serve_definition", _probing_serve_definition)
         # The stub version is in no store, so its rendering answers as the stub manifest.
-        mp.setattr(current_module, "_minted_rendering", lambda _served, **_: _stub_manifest())
+        mp.setattr(heads_current, "_minted_rendering", lambda _served, **_: _stub_manifest())
         # The stub manifest carries no trace to stamp or label.
-        mp.setattr(current_module, "stamp_trace", lambda manifest, **_: manifest)
-        mp.setattr(current_module, "_labelled", lambda manifest, **_: manifest)
+        mp.setattr(heads_current, "stamp_trace", lambda manifest, **_: manifest)
+        mp.setattr(head_freshness, "stamp_trace", lambda manifest, **_: manifest)
+        mp.setattr(head_freshness, "_labelled", lambda manifest, **_: manifest)
+        mp.setattr(heads_current, "_labelled", lambda manifest, **_: manifest)
         run_operation(operation=operation, deps=deps, operation_store=operation_store)
 
     assert reads == [("Count_Person",)]

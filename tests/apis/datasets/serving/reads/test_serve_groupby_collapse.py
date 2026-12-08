@@ -22,6 +22,7 @@ from pydantic import MISSING
 
 import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 import dfo_apis.datasets.serving.reads.serve as serve_module
+from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.manifests.description_record import served_record
 from dfo_apis.datasets.versions.storage.description_store import read_description
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
@@ -308,7 +309,7 @@ def test_a_repeat_collapsed_mint_answers_from_the_recorded_version(
         persisted_versions.append(kwargs["persisted"].content_version)
         return persisted_response(**kwargs)
 
-    monkeypatch.setattr(current_module, "persisted_response", _recording_persisted_response)
+    monkeypatch.setattr(stored_reads, "persisted_response", _recording_persisted_response)
     version_store = FakeVersionRecordDatasetStore()
     client = _client(
         graph=_graph(),

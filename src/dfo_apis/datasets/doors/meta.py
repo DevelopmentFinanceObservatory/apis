@@ -105,7 +105,7 @@ from dfo_apis.datasets.serving.operations.submit import poll_interval_ms, retry_
 from dfo_apis.datasets.serving.operations.task_client import (
     TaskClient,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import served_trace
+from dfo_apis.datasets.serving.reads.definition_deps import served_trace
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
 from dfo_apis.datasets.versions.storage.rendering_names import record_rendering_names
 from dfo_apis.datasets.wire.capabilities import DatasetsCapabilities, build_capabilities
