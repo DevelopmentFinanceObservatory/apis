@@ -1,4 +1,4 @@
-"""`dfo_apis.stores.database.snapshot.working_tier_expired`: age-based, from
+"""`dfo_apis.stores.dataset_records.snapshot.working_tier_expired`: age-based, from
 `created_at`, against an injected `now` -- no real wall-clock time involved.
 """
 
@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION, working_tier_expired
+from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION, working_tier_expired
 
 _CREATED = datetime(2026, 1, 1, tzinfo=UTC)
 

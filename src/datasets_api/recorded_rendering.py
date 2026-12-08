@@ -44,7 +44,7 @@ from datasets_api.render import (
     is_statistics_rendering,
 )
 from datasets_api.versions import HeadVersion, link_stamp
-from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.platform.wire.problem import Refusal
 
 _GROUPBY_KEY = "groupby"

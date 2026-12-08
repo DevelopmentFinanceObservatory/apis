@@ -53,7 +53,7 @@ from datasets_api.versions import (
     log_description_build_failure,
 )
 from dfo_apis.stores.database.clock import utc_now
-from dfo_apis.stores.database.snapshot import FrameLineage
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.description.records.steps import Step

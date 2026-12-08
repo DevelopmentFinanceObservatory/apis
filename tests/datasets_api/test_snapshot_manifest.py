@@ -53,7 +53,7 @@ from datasets_api.versions import (
 )
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     Revocation,
     SnapshotNotFound,
@@ -346,7 +346,7 @@ def test_read_snapshot_currency_also_refuses_when_the_base_version_is_revoked():
 
 
 def test_every_working_artifact_expired_and_none_pinned_refuses_artifact_expired():
-    from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
+    from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 
     long_ago = _NOW - WORKING_TIER_RETENTION - WORKING_TIER_RETENTION
     reader = FakeSnapshotReader(
@@ -385,7 +385,7 @@ def test_an_expired_listable_rendering_refuses_artifact_expired_despite_an_unexp
     """Expiry checks listable locations. The frame1 row is filtered before
     `select_servable_locations`, leaving the expired CSV as the only candidate.
     """
-    from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
+    from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 
     long_ago = _NOW - WORKING_TIER_RETENTION - WORKING_TIER_RETENTION
     csv_location = _location(stored_at=long_ago, media_type="text/csv")
@@ -414,7 +414,7 @@ def test_an_expired_listable_rendering_refuses_artifact_expired_despite_an_unexp
 
 
 def test_a_pinned_artifact_is_always_servable_regardless_of_age():
-    from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
+    from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 
     long_ago = _NOW - WORKING_TIER_RETENTION - WORKING_TIER_RETENTION
     store = FakeArtifactStore()

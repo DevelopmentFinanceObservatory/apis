@@ -168,7 +168,7 @@ their time went, such as `snapshot_state`, `head_read`, `coverage` and `head_che
 `resolve_roots`, and the connection pool's `db_pool_wait`, `db_connect` and `db_ping` inside
 whichever phase borrowed the connection.
 
-A `latest: "stored"` request keys through `dfo_apis.stores.database.snapshot.SharedVersionReads`, so the
+A `latest: "stored"` request keys through `dfo_apis.stores.dataset_records.snapshot.SharedVersionReads`, so the
 roots' resolution, the stored answer's file check and a hit's derived manifest read each
 version once for each set of revoking ids.
 """
@@ -272,7 +272,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.refusal import AnalysisRefused, RefusalCode, RetryMode
 from dfo_analysis_engine.refusal import Refusal as EngineRefusal
 from dfo_analysis_engine.run.result import StatVarsSummed
-from dfo_apis.stores.database.snapshot import SharedVersionReads, stamped_reader
+from dfo_apis.stores.dataset_records.snapshot import SharedVersionReads, stamped_reader
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.trace import get_trace_id

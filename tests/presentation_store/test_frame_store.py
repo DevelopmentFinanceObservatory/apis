@@ -48,7 +48,7 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
 )
 from dfo_apis.stores.artifacts.store import ArtifactSink, StoredArtifact, Tier
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     FrameLineage,
     ManifestFacts,

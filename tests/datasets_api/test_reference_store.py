@@ -13,7 +13,7 @@ from datasets_api.reference_store import (
     list_live_reference_principals,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database.snapshot import ArtifactNotFound, SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import ArtifactNotFound, SnapshotRevoked
 from tests.datasets_api._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
     SqlstateExplodingFakeDatasetStore,

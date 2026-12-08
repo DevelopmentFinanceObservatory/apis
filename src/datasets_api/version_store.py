@@ -1,7 +1,7 @@
 """Postgres writers for immutable version records and mutable subject heads.
 
 `LiveVersionRecordWriter` stores a version and its artefact links in one transaction. A version's
-facts go in their columns (`dfo_apis.stores.database.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
+facts go in their columns (`dfo_apis.stores.dataset_records.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
 has the body those facts encode (`datasets_api.manifest.version_body`). Nothing in this image
 reads the column. The writer keeps filling it for any image that decodes version bodies from it.
 Version inserts use `ON CONFLICT DO NOTHING`, so records are immutable and retries are idempotent.
@@ -134,7 +134,7 @@ from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
 from dfo_apis.stores.database import DatasetStore, Transaction
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     VERSION_FACT_COLUMNS,
     WORKING_TIER_RETENTION,
@@ -320,7 +320,7 @@ def _insert_artifact(
     the graph metadata a bundle reads has changed, and a stale link would otherwise hide them
     from snapshot reads and pins for good.
 
-    The `WHERE` mirrors `select_servable_locations` in `dfo_apis.stores.database.snapshot`, which stays
+    The `WHERE` mirrors `select_servable_locations` in `dfo_apis.stores.dataset_records.snapshot`, which stays
     the one Python definition: a `pinned` location, or a `working` location no older than
     `WORKING_TIER_RETENTION` at `now` (`working_tier_expired`). Postgres evaluates it under
     the conflicting row's lock, so concurrent replacements of one stale link have one winner.

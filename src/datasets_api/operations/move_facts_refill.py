@@ -123,7 +123,7 @@ from datasets_api.version_store import current_rendering_keys, enriched_renderin
 from datasets_api.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from dfo_apis.stores.database.snapshot import ManifestFacts, select_servable_locations
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, select_servable_locations
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
@@ -131,7 +131,7 @@ from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
     from datasets_api.current import DefinitionDeps
-    from dfo_apis.stores.database.snapshot import (
+    from dfo_apis.stores.dataset_records.snapshot import (
         SnapshotReader,
         StoredArtifactLocation,
         StoredVersion,

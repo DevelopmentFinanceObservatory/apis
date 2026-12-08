@@ -1,4 +1,4 @@
-"""Stored warnings in every format `dfo_apis.stores.database.warning_formats` lists, for the tests of its
+"""Stored warnings in every format `dfo_apis.stores.dataset_records.warning_formats` lists, for the tests of its
 definitions and of its rewrite (`warning_formats.rewrite_old_formats`).
 
 Each old format is the message a writer stored before warnings counted their refs. The new

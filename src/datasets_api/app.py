@@ -91,7 +91,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.stores.artifacts import ArtifactStore
 from dfo_apis.stores.database.clock import Clock, utc_now
-from dfo_apis.stores.database.snapshot import ArtifactReferenceWriter, SnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import ArtifactReferenceWriter, SnapshotReader
 from dfo_apis.stores.specs import SpecRegistry
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_apis.stores.specs.reader import SpecReader

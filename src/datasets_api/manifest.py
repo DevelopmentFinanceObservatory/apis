@@ -3,7 +3,7 @@ version's manifest from its facts at read time.
 
 `assemble_manifest` combines registry records, materialisation results, artefacts, citations,
 warnings, and output options. Matching `record_*_version` functions write version records, whose
-facts `manifest_facts` builds (`dfo_apis.stores.database.snapshot.ManifestFacts`). Every read of a stored
+facts `manifest_facts` builds (`dfo_apis.stores.dataset_records.snapshot.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
 
@@ -97,7 +97,7 @@ from datasets_api.warnings import (
     REPORTER_CODES,
     served_reporter_verdict,
 )
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     FrameLineage,
     ManifestFacts,
     StoredVersion,

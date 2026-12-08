@@ -92,7 +92,7 @@ from datasets_api.store_errors import stored_frame_rows
 from datasets_api.timings import door_call, phase, run_with_timings
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     SnapshotRevoked,
     StoredArtifactLocation,

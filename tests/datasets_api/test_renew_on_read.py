@@ -23,7 +23,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
-from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from tests.datasets_api._deps_doubles import settings_with
 from tests.datasets_api._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

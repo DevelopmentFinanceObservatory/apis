@@ -14,7 +14,7 @@ from datasets_api.maintenance import FrameReferenceDisposition, frame_dispositio
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.materialise.frames.frame_build import build_frame

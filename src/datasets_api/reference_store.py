@@ -25,7 +25,7 @@ from typing import cast
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import lock_version_links
 from dfo_apis.stores.database import DatasetStore
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     SnapshotRevoked,
     revoking_subjects_sql,
@@ -67,7 +67,7 @@ class ReferenceWrite:
 
 
 class LiveArtifactReferenceWriter:
-    """`dfo_apis.stores.database.snapshot.ArtifactReferenceWriter` over a `DatasetStore`."""
+    """`dfo_apis.stores.dataset_records.snapshot.ArtifactReferenceWriter` over a `DatasetStore`."""
 
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store

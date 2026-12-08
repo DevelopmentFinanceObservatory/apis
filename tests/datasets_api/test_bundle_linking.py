@@ -35,7 +35,7 @@ from datasets_api.versions import (
 )
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from dfo_apis.stores.database.clock import utc_now
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads import provenance_doc

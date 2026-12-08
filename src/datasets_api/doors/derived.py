@@ -130,7 +130,7 @@ from datasets_api.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import ArtifactSigningError, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ServableVersion,
     SnapshotNotFound,

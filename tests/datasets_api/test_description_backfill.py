@@ -47,7 +47,7 @@ from dfo_apis.stores.artifacts import (
 )
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactInventoryError
 from dfo_apis.stores.database.errors import DatasetStoreConnectionError
-from dfo_apis.stores.database.snapshot import LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.binding.catalogue import UnBlockedPlaces
 from dfo_data_tools.materialise.frames.frame_build import build_frame

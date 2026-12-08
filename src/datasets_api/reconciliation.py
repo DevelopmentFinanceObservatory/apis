@@ -6,7 +6,7 @@ Object names come from `artifact_location.object_name`, which is the digest or, 
 tier renewal, `<digest>#r<renewal>`. A renewal leaves the previous object in the bucket until the
 lifecycle rule deletes it, so that object reports as orphaned until then.
 
-A working row expired under `dfo_apis.stores.database.snapshot.working_tier_expired` is not servable, and
+A working row expired under `dfo_apis.stores.dataset_records.snapshot.working_tier_expired` is not servable, and
 the working bucket's lifecycle rule deletes its object, so the sweep counts it as an expired
 working location and leaves it out of the missing objects. Every pinned row and every unexpired
 working row should have its object, so each one the bucket lacks is missing. An object stays out
@@ -25,7 +25,7 @@ from typing import cast
 
 from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.database import DatasetStore
-from dfo_apis.stores.database.snapshot import working_tier_expired
+from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
 
 
 @dataclass(frozen=True)

@@ -95,7 +95,7 @@ from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR, apply_pending
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     NO_FACTS,
     VERSION_FACT_COLUMNS,
@@ -4359,7 +4359,7 @@ def test_0024_leaves_an_in_flight_old_worker_run_to_its_heartbeat():
 def _manifest_of(body: dict[str, object]):
     """The manifest a migrated body's facts assemble once 0031 backfills them."""
     from datasets_api.manifest import stored_manifest
-    from dfo_apis.stores.database.snapshot import StoredVersion
+    from dfo_apis.stores.dataset_records.snapshot import StoredVersion
     from tests.datasets_api._version_facts import facts_from_body
 
     return stored_manifest(
@@ -5410,7 +5410,7 @@ def test_0031_backfills_each_fact_from_the_stored_body(live_store):
     nothing. A version written through `LiveVersionRecordWriter` stores the body its facts
     encode in `immutable_body` and reads back its facts."""
     from datasets_api.manifest import stored_manifest
-    from dfo_apis.stores.database.snapshot import ManifestFacts
+    from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
     from tests.datasets_api._version_facts import facts_from_body, golden_cases
 
     suffix = uuid4().hex

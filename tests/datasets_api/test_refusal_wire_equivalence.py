@@ -88,7 +88,11 @@ from dfo_apis.stores.artifacts import (
     ArtifactWriteError,
     Tier,
 )
-from dfo_apis.stores.database.snapshot import ArtifactNotFound, SnapshotNotFound, SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import (
+    ArtifactNotFound,
+    SnapshotNotFound,
+    SnapshotRevoked,
+)
 from dfo_apis.stores.specs import (
     IdentityCollision,
     IdentityQuarantined,

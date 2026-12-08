@@ -123,7 +123,7 @@ from dfo_apis.stores.artifacts.errors import (
     ArtifactIntegrityError,
     ArtifactNotFoundError,
 )
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ServableVersion,
     SnapshotNotFound,

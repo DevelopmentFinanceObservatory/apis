@@ -17,7 +17,7 @@ from datasets_api.description_record import published_frame_facts
 from datasets_api.lineage_incomplete import derived_incomplete_after
 from datasets_api.manifest import version_document
 from dfo_apis.stores.artifacts import LiveArtifactInventory
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,

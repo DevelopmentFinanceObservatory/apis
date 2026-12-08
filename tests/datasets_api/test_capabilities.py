@@ -14,7 +14,7 @@ from datasets_api.capabilities import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.identity import execution_identity
-from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
+from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (

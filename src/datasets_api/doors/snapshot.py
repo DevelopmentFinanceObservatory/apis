@@ -89,7 +89,7 @@ from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ServableVersion,
     SnapshotNotFound,

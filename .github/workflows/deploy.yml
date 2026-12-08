@@ -827,7 +827,7 @@ jobs:
       # name refs in an old shape, until the services move and from requests
       # it still holds afterwards. `datasets-maintenance rewrite-warnings`
       # rewrites them, in the `warnings` column and in `immutable_body`, each
-      # from its own value (`dfo_apis.stores.database.warning_formats`). It scans
+      # from its own value (`dfo_apis.stores.dataset_records.warning_formats`). It scans
       # `version_record` on every run, 500 rows by key to a transaction, so a
       # failed run keeps the pages it committed, and the next run, which scans
       # from the start, finds only the rows still in an old shape. A warning it

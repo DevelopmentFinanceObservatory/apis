@@ -43,7 +43,7 @@ from datasets_api.render import frame_file_location, frame_file_rendering, store
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
-from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL

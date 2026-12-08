@@ -72,7 +72,7 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
 from dfo_apis.stores.specs.errors import IdentityCollision
 from dfo_apis.stores.specs.identity import recompute_identity

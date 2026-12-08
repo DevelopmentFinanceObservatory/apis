@@ -59,7 +59,7 @@ from datasets_api.groupby import selected_contributors
 from datasets_api.mint_models import GroupbyOptions
 from datasets_api.versions import VersionRecord
 from datasets_api.warnings import REPORTERS_COMBINED, REPORTERS_SUMMED
-from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from dfo_data_tools.description.records.facts import (
     Basis,
     Builds,
