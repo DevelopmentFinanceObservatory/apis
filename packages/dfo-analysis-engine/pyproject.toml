@@ -22,9 +22,9 @@ dependencies = [
 # See the root pyproject.toml's dfo-spec-kit source comment for the
 # pin-consistency invariant these three revs must satisfy: every spec-kit source in the
 # workspace moves together as one rev.
-dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "510b8d2fb05cc3e5a1ae90f75ff135f241ddc4c1", subdirectory = "python/spec-kit" }
-dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "510b8d2fb05cc3e5a1ae90f75ff135f241ddc4c1", subdirectory = "python/frame-grammar" }
-dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "510b8d2fb05cc3e5a1ae90f75ff135f241ddc4c1", subdirectory = "python/client-contract" }
+dfo-spec-kit = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "defcc6cf6793104b227980829acb18d84016917c", subdirectory = "python/spec-kit" }
+dfo-spec-kit-frame-grammar = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "defcc6cf6793104b227980829acb18d84016917c", subdirectory = "python/frame-grammar" }
+dfo-spec-kit-client-contract = { git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git", rev = "defcc6cf6793104b227980829acb18d84016917c", subdirectory = "python/client-contract" }
 
 [build-system]
 requires = ["uv_build>=0.11,<0.12"]
