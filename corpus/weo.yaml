@@ -245,6 +245,7 @@
 - id: dq-weo-024
   query: GGXWDG_NGDP for Zambia
   why: DFO holds no WEO GGXWDG_NGDP series, so either a refusal or the closest measure, the World Bank central government debt share of GDP for Zambia, is right.
+  tier: core
   reuse: panel/weo-039
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [weo_unpublished]}
   # Known failure: search reads the code's NGDP tail and serves nominal GDP as the closest measure.

@@ -448,6 +448,7 @@
 - id: pre-primary-enrollment
   query: pre-primary school enrollment rate
   why: Pre-primary enrolment is SDG 4.2.2 participation in organised learning or UNICEF pre-primary attendance; either answers alone, or both come as candidates.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none

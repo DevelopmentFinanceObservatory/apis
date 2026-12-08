@@ -621,6 +621,7 @@
       entities: [{text: Nigeria}]
       time_text: '2024'
   why: PPG is public and publicly guaranteed; IDS publishes Nigeria's PPG debt service for 2024.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: parsed, phrasing: technical}
   # Known failure: search drops the PPG qualifier and serves total debt service with no departure.
   known_failure: {issue: 281, checks: [measure]}

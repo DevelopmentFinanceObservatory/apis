@@ -125,6 +125,7 @@
 - id: nd-01
   query: teacher count in Nauru
   why: Teachers in Nauru are the ILO employment series for teaching professionals (ISCO-08 23), which holds Nauru observations from 2013 to 2024.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -182,6 +183,7 @@
 - id: cand-r2
   query: income in California
   why: Income in California binds the state as subject; the median income of persons or of households answers, offered together as candidates or one alone.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -990,6 +992,7 @@
 - id: labor-force-participation
   query: labor force participation rate
   why: Labour force participation rate with no place resolves to the 15-to-64 participation fraction, whose age constraint slot is bound.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -2579,6 +2582,7 @@
 - id: subj-education-data
   query: What education data do you have?
   why: A question about what education data DFO holds is answered with a catalogue and no scope place.
+  tier: core
   # Known failure: "what education data do you have" gets a resolution instead of a catalogue.
   known_failure: {issue: 744, checks: [disposition]}
   expect:

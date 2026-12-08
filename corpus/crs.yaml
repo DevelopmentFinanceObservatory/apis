@@ -105,6 +105,7 @@
 - id: dq-crs-009
   query: private grants from Gates Foundation
   why: Private grants bind the private development finance flow type and the grant type of finance.
+  tier: core
   reuse: panel/crs-011
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: flow_type, door: raw_text, phrasing: casual}
   # Known failure: search refuses no_observations for the Gates Foundation with no recipient.
@@ -438,6 +439,7 @@
 - id: dq-crs-035
   query: gross and net disbursements from the UK to Kenya in 2022
   why: Gross and net disbursements are separate DAC2a measure partitions, so the query splits into one part each.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical}
   # Known failure: search answers the net part from the CRS with the DAC2a aid type unbound, in place of the DAC2a bilateral net series.
   known_failure: {issue: 652, checks: [measure, parts, provenance]}

@@ -228,6 +228,7 @@
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
   why: Search cannot subtract malaria control (12262), so it answers health, CRS 120 and 130, and discloses the exclusion as not applied, as on the raw-text door.
+  tier: core
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: exclusion, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
   # Known failure: the parsed door refuses the exclusion as qualifier_not_bound, which the raw-text door answers.
   known_failure: {issue: 748, checks: [disposition]}

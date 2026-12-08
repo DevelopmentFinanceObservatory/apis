@@ -415,6 +415,7 @@
 - id: dq-dac-025
   query: food aid received by Haiti in 1995
   why: DAC2a holds developmental food aid to Haiti for 1995, so the answer is that series from official donors.
+  tier: core
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual, overlap: [crs]}
   # Known failure: search binds the CRS general food assistance purpose, which has no 1995 value, and refuses no_observations.
   known_failure: {issue: 751, checks: [disposition]}
@@ -539,6 +540,7 @@
 - id: dq-dac-041
   query: World Bank GNI of Denmark
   why: The World Bank is a source mention; DFO serves Denmark's GNI under DAC1, so a World Bank series answers or the part refuses naming the World Bank, never DAC1 silently.
+  tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [dac1], probe: [source_election]}
   # Known failure: the World Bank mention limits the read and the part refuses no_observations, not a reason that names the source as the limit.
   known_failure: {issue: 752, checks: [refusal]}

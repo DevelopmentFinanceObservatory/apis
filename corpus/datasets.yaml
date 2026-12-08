@@ -69,6 +69,7 @@
 - id: dataset-imputed-multilateral-aids-kenya
   query: imputed multilateral aids to Kenya
   why: Imputed multilateral aid to Kenya names no sector, so DAC2a's imputed multilateral line answers it; "aids" is the plural of aid.
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
   # Known failure: search serves ONE's imputed sector breakdown in place of the DAC2a total.
   known_failure: {issue: 707, checks: [provenance]}
