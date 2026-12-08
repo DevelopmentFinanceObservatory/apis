@@ -58,8 +58,8 @@ from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSetti
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,

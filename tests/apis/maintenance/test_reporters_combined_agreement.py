@@ -36,7 +36,7 @@ from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_store.frame_store import LiveFrameStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_serve_groupby_collapse import (
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _APART,
     _APART_SOLO,
     _EAST,

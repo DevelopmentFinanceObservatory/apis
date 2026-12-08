@@ -37,13 +37,12 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from tests.apis.datasets import test_serve_groupby_collapse as groupby_fixture
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_definition_door import _client as definition_door_client
-from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
-from tests.apis.datasets.test_serve_bounds import (
+from tests.apis.datasets.doors.minting.test_definition_door import _client as definition_door_client
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as groupby_fixture
+from tests.apis.datasets.serving.reads.test_serve_bounds import (
     _FACET,
     _RECIPIENT,
     _coverage_service,
@@ -51,6 +50,7 @@ from tests.apis.datasets.test_serve_bounds import (
     _mint_body,
     _sdmx_transport,
 )
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 

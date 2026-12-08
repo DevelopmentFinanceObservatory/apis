@@ -56,7 +56,7 @@ from search.models import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.datasets.test_resolve_definition_members_index import _STAMP
+from tests.apis.datasets.identities.test_resolve_definition_members_index import _STAMP
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_base, subject_entity
 from tests.engine._fake_coverage import empty_coverage_snapshot
