@@ -3,7 +3,9 @@ and the facts a republish must repeat.
 
 The door stores any `op` string. It refuses a malformed step, a repeated id, an input naming
 neither an earlier step nor a version, a compare whose `sides` are missing or keyed by other
-roles than its inputs, a version named anywhere but a `retrieve` step's `input`, a list
+roles than its inputs, a rank counting unranked members on a role it does not rank, a
+`reporters_combined` before the last step or beside `reporters_summed`, a version named
+anywhere but a `retrieve` step's `input`, a list
 naming no version that way, a `continue_series` step whose params state no method or no pair
 of periods, a list past `MAX_STEPS` entries or `MAX_STEPS_BYTES` bytes of canonical JSON, and
 a value JSON cannot carry, each as `request_invalid` (400) with a pointer into `steps`, and
@@ -53,6 +55,26 @@ def _retrieve(step_id: str, version: tuple[str, str] = NUMERATOR) -> dict[str, o
 _RETRIEVED = [_retrieve("r1"), _retrieve("r2", DENOMINATOR)]
 
 _COMPARE = {"id": "c3", "op": "compare", "inputs": {"left": "r1", "right": "r2"}}
+
+
+def _rank(rank_by: str, *, counted: str) -> dict[str, object]:
+    """A rank of `r1` by `rank_by` that counts the members of a total left out of `counted`."""
+    return {
+        "id": "k3",
+        "op": "rank",
+        "input": "r1",
+        "params": {"rank_by": [rank_by]},
+        "left_out": [
+            {
+                "reason": "party_total",
+                "count": 1,
+                "of": "pooled_entities",
+                "role": counted,
+                "unranked_members": 0,
+                "undeclared_totals": 0,
+            }
+        ],
+    }
 
 
 def _refused(response, *, store: FakeVersionRecordDatasetStore) -> dict:
@@ -173,6 +195,29 @@ def test_well_formed_steps_publish(steps: list[dict[str, object]]) -> None:
             id="a-compare-whose-sides-name-other-roles",
         ),
         pytest.param([*_RETRIEVED, {**_COMPARE, "sides": {}}], "/steps/2/sides", id="empty-sides"),
+        pytest.param(
+            [*_RETRIEVED, _rank("financingRecipient", counted="financingProvider")],
+            "/steps/2",
+            id="a-rank-counting-members-on-a-role-it-does-not-rank",
+        ),
+        pytest.param(
+            [
+                *_RETRIEVED,
+                {"id": "s3", "op": "growth", "input": "r1", "reporters_combined": 2},
+                {"id": "s4", "op": "growth", "input": "s3"},
+            ],
+            "/steps/2/reporters_combined",
+            id="reporters-combined-before-the-last-step",
+        ),
+        pytest.param(
+            [
+                *_RETRIEVED,
+                {"id": "s3", "op": "growth", "input": "r1", "reporters_summed": True},
+                {"id": "s4", "op": "growth", "input": "s3", "reporters_combined": 2},
+            ],
+            "/steps/3/reporters_combined",
+            id="reporters-combined-beside-reporters-summed",
+        ),
         pytest.param(
             [{**_retrieve("s1"), "kept": {"entities": -1}}],
             "/steps/0/kept/entities",
@@ -301,6 +346,34 @@ def test_a_whole_list_rule_other_than_the_byte_bound_is_refused_under_its_own_re
     assert body["pointer"] == "/steps"
     assert "too_many_steps" in body["detail"]
     assert "MAX_STEPS_BYTES" not in body["detail"]
+
+
+@pytest.mark.parametrize(
+    ("reason", "pointer"),
+    [
+        (StepsErrorReason.UNRANKED_ROLE_NOT_RANKED, "/steps/2/left_out"),
+        (StepsErrorReason.UNKNOWN_GAP_STEP, "/steps"),
+    ],
+    ids=["a-mapped-reason-points-at-its-member", "an-unmapped-reason-is-refused-at-steps"],
+)
+def test_a_kit_refusal_at_a_step_is_a_pointed_refusal(
+    monkeypatch: pytest.MonkeyPatch, reason: StepsErrorReason, pointer: str
+) -> None:
+    """A step-located refusal from the kit points at the member its rule names, and one for a
+    reason the door does not map is still a refusal, at `steps`, naming the reason."""
+
+    def refuse(steps: object) -> None:
+        raise StepsError(reason=reason, step=2, detail="refused")
+
+    monkeypatch.setattr(publish_models, "check_steps", refuse)
+    store = FakeVersionRecordDatasetStore()
+    steps = [*_RETRIEVED, _rank("financingProvider", counted="financingProvider")]
+
+    body = _refused(publish(datasets_client(store), publish_body(steps=steps)), store=store)
+
+    assert body["pointer"] == pointer
+    if pointer == "/steps":
+        assert str(reason) in body["detail"]
 
 
 def _steps_of_canonical_size(size: int) -> list[dict[str, object]]:

@@ -553,10 +553,15 @@ def _kit_vectors() -> list[dict[str, Any]]:
     ]
 
 
+# The structure rules the step models check as well as the kit's `check_steps`.
+_MODEL_STRUCTURE_RULES = frozenset({"unranked_role_not_ranked"})
+
+
 def test_step_models_agree_with_every_kit_vector():
     """Every steps vector the kit's schema accepts validates and dumps back to the same
     JSON; every one it refuses is refused. A structure-rule rejection passes the schema, so
-    the models accept it, and the kit's `check_steps` (a steps vector) or `check_description`
+    the models accept it, unless they check the rule too (`_MODEL_STRUCTURE_RULES`), and the
+    kit's `check_steps` (a steps vector) or `check_description`
     (a description vector) refuses it with the vector's reason. A description vector's step
     list is checked when the description is accepted or breaks a structure rule. The run
     sees a vector of each kind, accepted, schema and structure. A value JSON cannot carry
@@ -582,7 +587,7 @@ def test_step_models_agree_with_every_kit_vector():
                 ]
         if isinstance(steps, list):
             assert schema.is_valid(steps) is (kind != "schema"), vector["id"]
-            if kind == "schema":
+            if kind == "schema" or error.get("reason") in _MODEL_STRUCTURE_RULES:
                 with pytest.raises(ValidationError):
                     _STEPS.validate_python(steps)
             else:

@@ -1,9 +1,11 @@
 """Step records: what was done to a result, one step per operation, in order.
 
 The models mirror the `spec-kit` repository's `steps.schema.json` member for member. A step
-list the schema accepts validates here, and one it refuses is refused here, with one
-exception: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
-integer and these models refuse. `op`, `policy` and `left_out[].reason` are bounded names,
+list the schema accepts validates here, and one it refuses is refused here, with two
+exceptions: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
+integer and these models refuse, and a rank's left-out count on a role its `params.rank_by`
+does not hold, which breaks a structure rule (`unranked_role_not_ranked`) these models also
+check, so a stored record breaking it is refused on read. `op`, `policy` and `left_out[].reason` are bounded names,
 so an operation or reason absent from the kit's list still validates.
 
 Optional fields appear in dumps only after they are set. The schema allows `null` for
@@ -291,13 +293,23 @@ class Step(Stored):
         return self
 
     @model_validator(mode="after")
-    def _unranked_members_on_rank(self) -> Self:
-        """The schema's rule. That the counted role is in `params.rank_by` is a structure rule
-        (`check_steps`, `unranked_role_not_ranked`), checked where steps are written."""
-        if (
-            self.op != "rank"
-            and isinstance(self.left_out, list)
-            and any(gap.unranked_members is not MISSING for gap in self.left_out)
-        ):
+    def _unranked_members_on_ranked_roles(self) -> Self:
+        """The schema's rule that only a rank counts unranked members, and the kit's structure
+        rule (`check_steps`, `unranked_role_not_ranked`) that it counts them on a role of its
+        `params.rank_by`."""
+        if not isinstance(self.left_out, list):
+            return self
+        counted = {gap.role for gap in self.left_out if gap.unranked_members is not MISSING}
+        if not counted:
+            return self
+        if self.op != "rank":
             raise ValueError("only a `rank` step counts `unranked_members` and `undeclared_totals`")
+        rank_by = self.params.get("rank_by") if isinstance(self.params, dict) else None
+        ranked = (
+            {role for role in rank_by if isinstance(role, str)}
+            if isinstance(rank_by, list)
+            else set()
+        )
+        if not counted <= ranked:
+            raise ValueError("a rank counts `unranked_members` only on a role its `rank_by` holds")
         return self
