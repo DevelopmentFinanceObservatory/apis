@@ -22,7 +22,7 @@ from dfo_apis.datasets.render.render_and_store import (
 from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
 )
-from dfo_apis.datasets.serving.reads.serve import CANONICAL_FRAME_STORE_FAILED_MARKER
+from dfo_apis.datasets.serving.reads.persisted_responses import CANONICAL_FRAME_STORE_FAILED_MARKER
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
@@ -377,7 +377,9 @@ def test_a_canonical_frame_store_failure_logs_its_marker_once(
     """
     client = _client(artifact_store=artifact_store_factory())
 
-    with caplog.at_level(logging.ERROR, logger="dfo_apis.datasets.serving.reads.serve"):
+    with caplog.at_level(
+        logging.ERROR, logger="dfo_apis.datasets.serving.reads.persisted_responses"
+    ):
         resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
 
     assert resp.status_code == 503, resp.text

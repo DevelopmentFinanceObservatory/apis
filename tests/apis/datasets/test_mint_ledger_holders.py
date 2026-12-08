@@ -41,7 +41,7 @@ from dfo_apis.datasets.doors.stored import observations as observations_door
 from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current
-from dfo_apis.datasets.serving.reads import serve
+from dfo_apis.datasets.serving.reads import persisted_responses, serve
 from dfo_apis.datasets.versions.manifests import version_descriptions
 from dfo_apis.datasets.versions.manifests.description_record import PublishedFrameFacts
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
@@ -101,7 +101,8 @@ from tests.apis.datasets.test_snapshot_lifecycle import (
 )
 from tests.apis.datasets.versions.manifests.test_description_record_writers import _summing_steps
 
-_SERVE = Path(serve.__file__)
+# `serve` and the deps and response helpers it imports from `persisted_responses`.
+_SERVE_FILES = (Path(serve.__file__), Path(persisted_responses.__file__))
 
 # Every `FakeMintGraphReader` method that reads the graph. Materialisation's probes and fetch
 # planning, the describe stage's citation and origin reads, and every label read go through one
@@ -539,9 +540,10 @@ def test_a_built_version_holds_no_frame():
 def test_serve_imports_nothing_from_the_ledger_at_run_time():
     """`serve` reaches the ledger only through `admission.bounded_materialise_slot`: it names
     `ledger.ByteLedger` for type checking alone, and never calls into the ledger."""
-    module = ast.parse(_SERVE.read_text())
+    modules = [ast.parse(path.read_text()) for path in _SERVE_FILES]
     type_checking = [
         node
+        for module in modules
         for node in ast.walk(module)
         if isinstance(node, ast.If)
         and isinstance(node.test, ast.Name)
@@ -552,6 +554,7 @@ def test_serve_imports_nothing_from_the_ledger_at_run_time():
     }
     ledger_imports = [
         node
+        for module in modules
         for node in ast.walk(module)
         if (
             isinstance(node, ast.ImportFrom)

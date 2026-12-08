@@ -13,7 +13,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore, OperationStore
 from dfo_apis.datasets.serving.operations.task_client import NullTaskClient, TaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates, TaskCreates
-from dfo_apis.datasets.serving.reads.serve import ServeDeps
+from dfo_apis.datasets.serving.reads.persisted_responses import ServeDeps
 from dfo_apis.datasets.wire.codes.materialise import ExcludedByRegistry
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.records.versions import (
