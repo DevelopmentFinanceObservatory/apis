@@ -146,7 +146,7 @@ class FakeRootSource:
     """Frames by `(spec_id, content_version)`, the newest version of each dataset, and the
     recipes of the stores' derived frames. `pending` names datasets whose newest version is
     still building. A root's version records its frame's rows unless `recorded_rows` is false.
-    Breakdown filter values resolve through `code_index` when it is given. Under `latest:
+    Breakdown filter values resolve through `dfo_data_tools.indexes.code_index` when it is given. Under `latest:
     "stored"` a root reads its dataset's newest version and names it as its head, with the
     dataset's `freshness`, `current` by default. A root names the datasets its rows come from
     as `datasets` lists them for its spec, and none known without `datasets`. Every resolve is

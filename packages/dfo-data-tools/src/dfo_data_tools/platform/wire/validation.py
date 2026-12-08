@@ -26,12 +26,12 @@ request_body_model: contextvars.ContextVar[Any] = contextvars.ContextVar(
 """The request body model a `RequestValidationError` is currently being
 classified against, or None outside a request context.
 
-A contextvars.ContextVar for the same reason `dfo_platform.trace`'s own
+A contextvars.ContextVar for the same reason `dfo_data_tools.platform.telemetry.trace`'s own
 trace_id is one: the pointer discipline in `pointer_for_error` needs the
 model a failing request was validated against, but every door and every
 `Surface.classify` already calls `validation_problem(exc)` with no model
 argument and no request in hand -- FastAPI's exception handlers run outside
-the endpoint's own call chain. `dfo_platform.app` sets this from the matched
+the endpoint's own call chain. `dfo_data_tools.platform.web.app` sets this from the matched
 route's own body parameters around the classification call, and every
 surface's `validation_problem` reads it back out without a signature change
 to any door.

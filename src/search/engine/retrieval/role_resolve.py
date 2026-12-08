@@ -166,7 +166,7 @@ def _decide_scope(
 def _constraints_resolve(member: MemberFacts, *, excluding: Collection[str] = ()) -> bool:
     """Whether every constraint property `member` declares, apart from those in
     `excluding`, includes a value that resolves to a node, by the mint's walk's test
-    (`statvar_members.constraints_resolve`)."""
+    (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`)."""
     values = {
         **dict.fromkeys(member.read_unresolved_constraints(), UNRESOLVED_NODE),
         **member.read_constraints(),
@@ -367,7 +367,7 @@ def _elect_role_class(
     """Reduce admitted members to the role class the mint elects, or return `None` on a
     tie.
 
-    The rule is `statvar_members.elect_role_class`, the one the mint, the code-index
+    The rule is `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`, the one the mint, the code-index
     election and the graph walk run: the constraint antichain under each code system's
     `absent_reading`, then the role-twin collapse, so a breakdown over an unbound
     constraint or role gives way to the total that the mint serves. A member whose
@@ -375,7 +375,7 @@ def _elect_role_class(
     (`_filter_and_rank_surviving`) already keeps only members the mint can admit
     (`_mint_admits`), and `_drop_undeclared_role_members` only members declaring every
     bound role. `open_role_keys` are the open axes no entity binds, which join `role_keys`
-    softly (`statvar_members.electing_role_keys`).
+    softly (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`).
     """
     electing = [sv for sv in surviving_svs if member_facts[sv].constraints_known()]
     election = elect_role_class(
@@ -734,7 +734,7 @@ def _admit_population(
     The population read here is one family already: the index's elected rows, a walked
     family, or the recalled members of one role set (`shape_member_facts`). Electing among
     it joins every open axis its role set places. The election that chose the family among
-    every candidate can have set one of them aside (`statvar_members.electing_role_keys`),
+    every candidate can have set one of them aside (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`),
     and the mint is sure to elect the same dataset and members only under the open keys
     that joined that election (`dfo_data_tools.indexes.code_index.views.members.elect_dataset`). The identity's open
     roles (`_AdmittedPopulation.open_axes`) are therefore those keys where the index
@@ -1002,7 +1002,7 @@ def graph_confirm_resolve(
     is a preference in the role-class election, whatever roles the recalled shape
     declares, since recall is a sample of the family. A family with a by-creditor twin
     answers with the twin, and one whose members all lack the axis elects as it would
-    without it (`statvar_members.electing_role_keys`). The result's `open_axes` records the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
+    without it (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`). The result's `open_axes` records the identity's open roles (`_AdmittedPopulation.open_axes`), as does a no-data
     outcome over the elected members (`NoDataDraft.open_axes`). `within` limits discovery on each open flow axis to its listed members (`role_scope.discover_role_scope`):
     the population a composite binds the role to, which the caller posted open.
 

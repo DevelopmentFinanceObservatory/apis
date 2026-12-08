@@ -319,7 +319,7 @@ def test_node_arcs_batch_lru_eviction_at_maxsize(monkeypatch) -> None:
     monkeypatch.setattr(GraphTransport, "post", fake_post)
     # Pin the arcs cache's own maxsize below its default at construction.
     # cachetools.TLRUCache's constructor-time maxsize is the only bound the
-    # cache enforces (see dc_graph.GraphClient's own comment beside _arcs_cache),
+    # cache enforces (see dfo_data_tools.datacommons.graph.client.GraphClient's own comment beside _arcs_cache),
     # so shrinking it after construction is not possible.
     client = GraphClient(base_url="http://fake/core/api", arcs_cache_size=2)
 

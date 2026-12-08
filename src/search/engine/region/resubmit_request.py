@@ -203,7 +203,7 @@ def pinned_provenance_scope(
     facets: dict[str, IdentityFacetBinding] | None, *, code_index: CodeIndex
 ) -> AbstractContextManager[object]:
     """Bind the request's catalogue narrowed to the provenances the posted
-    `facets.provenance` refs name under `code_index` (`source_scope.read_provenances`, every
+    `facets.provenance` refs name under `dfo_data_tools.indexes.code_index` (`source_scope.read_provenances`, every
     member provenance of a dataset's id and a member's id alone;
     `dfo_data_tools.indexes.binding.catalogue.scoped_reads`), so a pinned source is admitted before DFO precedence and a base pin serves at a place where a DFO table also contains data. Binds nothing when
     provenance is unbound, or binds a declared composite, whose reads are those of the

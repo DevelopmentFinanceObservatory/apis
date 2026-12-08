@@ -51,7 +51,7 @@ _DCID_PREFIX = "dcid:"
 
 _MAX_NAMED_MISSING_REFS = 10
 """Cap on how many refs an `EnrichmentCoverage.missing` list names, the same
-capped-list convention `materialise.facets._MAX_ALTERNATIVES_PER_ISSUE` and
+capped-list convention `dfo_data_tools.materialise.facets.candidates.MAX_ALTERNATIVES_PER_ISSUE` and
 `reshape._MAX_NAMED_DUPLICATE_KEYS` use."""
 
 

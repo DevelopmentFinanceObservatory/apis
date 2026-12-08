@@ -5,7 +5,7 @@ The shared client supplies primitive, observation-facet and `dfo_data_tools.mate
 adds Search's recall over our resolve and the UN's (`detect_svs`), the `force_full_facets` upgrade
 on observation reads, observation counts, subject-page coverage, and the release's code index's
 label override. Search uses one attempt by default and substitutes `GraphReadFailure`,
-`GraphDeadlineFailure` and `GraphCapExceededError`, catchable as both Search and `dc_graph` errors.
+`GraphDeadlineFailure` and `GraphCapExceededError`, catchable as both Search and `dfo_data_tools.datacommons.graph` errors.
 
 The adapter also satisfies `dfo_data_tools.materialise.reads.graph.GraphReader`. Separate node-arc pools keep role
 refresh capacity free during large options enumerations. `node_arc_total_concurrency`, configured
@@ -185,9 +185,9 @@ def _build_dc_graph_client(
 class LiveGraphClient:
     """Synchronous Search graph client. Async callers use `asyncio.to_thread`. Appends `/core/api`
     to `base`, while `un_base_url` is already an API root. `max_attempts` defaults to 1, while
-    `dc_graph.GraphClient` defaults to 3. The UN backend's caches key on the request's bound
+    `dfo_data_tools.datacommons.graph.client.GraphClient` defaults to 3. The UN backend's caches key on the request's bound
     catalogue build. `observation_properties_flight_timeout_s` set to `None` keeps
-    `dc_graph.GraphClient`'s default.
+    `dfo_data_tools.datacommons.graph.client.GraphClient`'s default.
     """
 
     def __init__(
@@ -646,7 +646,7 @@ class LiveGraphClient:
         return {**cached, **read}
 
     # -- stats/clear: this instance's detect cache, merged with
-    # dc_graph.GraphClient's (label, type, arcs, observations, observation
+    # dfo_data_tools.datacommons.graph.client.GraphClient's (label, type, arcs, observations, observation
     # properties, single-value memos). --
 
     def stats(self) -> Mapping[str, int]:

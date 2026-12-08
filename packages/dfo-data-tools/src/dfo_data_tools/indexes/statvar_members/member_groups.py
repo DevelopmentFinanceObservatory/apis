@@ -32,7 +32,7 @@ def slot_bindings_from_identity(
     widened and deduplicated in first-seen order, and a set that widens to one ref maps to
     `value`, the binding the `value` spelling of the same ref maps to: the spec kit hashes
     the two spellings to one `spec_id`. The caller supplies the code
-    index operation, keeping this package independent of `code_index`."""
+    index operation, keeping this package independent of `dfo_data_tools.indexes.code_index`."""
     result: dict[str, SlotBinding] = {}
     for slot in slots:
         prop = cast(str, slot["property"])

@@ -491,7 +491,7 @@ def _parse_datasets(
     `members` that is not a non-empty sorted list of distinct strings, a provenance two rows
     list as a member, a `default_after_others` (optional, absent reads as false) that is
     not a boolean or that a table that is not opt-in includes, an `absent_observation` value
-    outside `{"zero", "unknown"}`, an `account` outside `dfo_platform.roles.FlowAccount`, an
+    outside `{"zero", "unknown"}`, an `account` outside `dfo_data_tools.platform.vocabulary.roles.FlowAccount`, an
     `opt_in` that is not a boolean, a `rank` that is not an integer, an empty `label`, an
     empty `description`,
     a `stated_words` row `_parse_stated_words` refuses, a `party_words` row

@@ -69,7 +69,7 @@ By hand, when comparing a candidate flow-direction scanner against the frozen ba
 
 ## `export_graph_entities.py`
 
-Regenerates `entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`dfo_data_tools.indexes.entity_resolution.pack.entities`).
+Regenerates `dfo_data_tools.indexes.entity_resolution`'s committed graph-derived region data: the resolvekit region-to-dcid mapping (`region_ids.json`) and the place types (`place_types.json`). The organisations and DAC aggregates the resolver names come from the served graph release's `entities` part (`dfo_data_tools.indexes.entity_resolution.pack.entities`).
 
 ```bash
 uv run --env-file .env python scripts/export_graph_entities.py regions \
@@ -289,7 +289,7 @@ Run by `just sentence-panel`. Runnable by hand.
 
 ## `smoke_package_install.sh`
 
-Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `assembler`, `dfo_platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_data_tools.platform.web.app`, `materialise`, `dc_sdmx` and `dfo_data_tools.materialise.output.formats`. A second environment with the `sdmx` extra must import `materialise`, `dc_sdmx` and `dc_graph`.
+Installs the `dfo-data-tools` workspace member alone, as a git dependency pinned to the commit at HEAD with a subdirectory, the way external consumers install it. A bare install into a fresh environment must carry none of the surface, formats, sdmx, generation or storage dependencies, must import `dfo_data_tools.assembler`, `dfo_data_tools.platform` and `dfo_spec_kit.registry`, and must fail to import `dfo_data_tools.platform.web.app`, `dfo_data_tools.materialise`, `dfo_data_tools.datacommons.sdmx` and `dfo_data_tools.materialise.output.formats`. A second environment with the `sdmx` extra must import `dfo_data_tools.materialise`, `dfo_data_tools.datacommons.sdmx` and `dfo_data_tools.datacommons.graph`.
 
 ```bash
 scripts/smoke_package_install.sh

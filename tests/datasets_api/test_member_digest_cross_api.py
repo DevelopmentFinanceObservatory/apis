@@ -6,7 +6,7 @@ before antichain reduction, `trace.family_member_count` counts it, and
 three facts (`bound_values.stated_members`) as `resolved.shape.member_digest`,
 `resolved.shape.member_count` and `resolved.stat_vars.served_count`: from the same index rows
 for a family the code index decides, and from the same `MemberGroup` for a walked one
-(`MemberGroup.stated_family`). Both digests come from `statvar_members.member_digest`.
+(`MemberGroup.stated_family`). Both digests come from `dfo_data_tools.indexes.statvar_members.digest.member_digest`.
 """
 
 from __future__ import annotations

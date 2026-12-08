@@ -431,7 +431,7 @@ class DatasetDeclaration:
     constraint property on a `StatVar` row.
 
     `account` says whose account of a flow the table gives
-    (`dfo_platform.roles.FlowAccount`). It names the two parties of a
+    (`dfo_data_tools.platform.vocabulary.roles.FlowAccount`). It names the two parties of a
     role-bearing indicator and says which one leads a heading.
 
     A `StatVar` row belongs to the dataset when `StatVarRow.datasets` names
@@ -1133,7 +1133,7 @@ KIND_CLASSES: Mapping[PartyKind, PartyClass | None] = {
     "total": None,
 }
 """The class each kind gives a party that is not private and carries no whole marker: the
-export's class for a party (`code_index.export.export_parties`) and the class of a dataset kind
+export's class for a party (`dfo_data_tools.indexes.code_index.exchange.export.export_parties`) and the class of a dataset kind
 (`PartyRow.class_of`). A private provider takes no dataset kind, so a `party` there is
 `official`."""
 

@@ -136,7 +136,7 @@ class SourceScope:
 
 
 def read_provenances(refs: Iterable[str], *, code_index: CodeIndex) -> frozenset[str]:
-    """The provenances a read naming `refs` admits under `code_index`, the unit the origin
+    """The provenances a read naming `refs` admits under `dfo_data_tools.indexes.code_index`, the unit the origin
     catalogue scopes its reads by (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`): a declared Dataset's
     id admits every member provenance (`CodeIndex.provenances_of`), and any other ref, a
     member provenance or a plain table, admits itself alone."""

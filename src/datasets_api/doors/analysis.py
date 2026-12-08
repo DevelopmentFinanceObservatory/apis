@@ -791,7 +791,7 @@ def _ready(
     roots resolved to, and the derived manifest of the answer's pair read now when `include`
     names it, stating the record of move facts the summary states (`Answered.record`), so one
     response states one record whatever a concurrent run wrote since it was read, under the
-    overlap policy of `code_index`, the code index the run's roots read, so the manifest's
+    overlap policy of `dfo_data_tools.indexes.code_index`, the code index the run's roots read, so the manifest's
     warnings follow the answer's. A request naming neither member gets `answer` as stored.
 
     Raises:

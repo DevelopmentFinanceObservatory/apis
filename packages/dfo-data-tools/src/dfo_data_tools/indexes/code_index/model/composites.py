@@ -54,7 +54,7 @@ DECLARED_COMPOSITES: Mapping[str, CompositeDeclaration] = {
 
 STACKED_YEARS_RULE = 2
 """The version of the rule a stacked composite's served years follow
-(`materialise.composite.stacked_years` and the held years `compose_components` reads from its
+(`dfo_data_tools.materialise.run.composite.stacked_years` and the held years `compose_components` reads from its
 rows). `composite_digest` digests it for a stacked composite, so a head composed under another
 version fails its fingerprint check and re-mints. A change to which years or rows a stacked
 composite serves for unchanged inputs bumps it, since an import-keyed head otherwise serves the

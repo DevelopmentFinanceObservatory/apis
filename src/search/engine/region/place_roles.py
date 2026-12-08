@@ -183,7 +183,7 @@ class PlaceRoles:
     # Places on each flow axis, in `place_order`. A subject-only shape leaves both empty.
     destination_dcids: list[str]
     origin_dcids: list[str]
-    # Entity dcids by the shape's declared role names, as `materialise` reads them.
+    # Entity dcids by the shape's declared role names, as `dfo_data_tools.materialise` reads them.
     resolved_entities: dict[str, list[str]]
     # Resolved dcid-role pairs on the wire's role keys. A self-flow lists one dcid twice.
     roles: list[tuple[str, EntityRoleKey]]

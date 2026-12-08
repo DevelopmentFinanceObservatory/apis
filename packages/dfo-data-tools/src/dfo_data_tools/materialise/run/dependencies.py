@@ -106,7 +106,7 @@ periods of one year apart."""
 
 DONOR_MEMBERSHIP = "official_donors/1"
 """The donor membership a run over an official-finance table reads under: the donor side of
-an ODA variable holds its official donors alone (`code_index.donor_classes`). A run whose
+an ODA variable holds its official donors alone (`dfo_data_tools.indexes.code_index.views.donor_classes`). A run whose
 sources include DAC2a or the CRS records it (`Dependencies.donor_membership`), and a head of
 such a run that lacks it was minted when private donors' rows were read there, so it does not
 serve and rebuilds (`unstamped_donor_membership`). A change to which donors such a side holds
@@ -598,8 +598,8 @@ def refreshed_dependencies(
     elected one year did, is recorded as serving nothing and differs, and the head rebuilds.
 
     Each stored composite takes the digest of the declaration deployed now under
-    `code_index` (`declared_composite_digest`), `None` for one absent from the current declaration or one
-    reading a population of destinations `code_index` cannot place
+    `dfo_data_tools.indexes.code_index` (`declared_composite_digest`), `None` for one absent from the current declaration or one
+    reading a population of destinations `dfo_data_tools.indexes.code_index` cannot place
     (`dfo_data_tools.indexes.code_index.model.composites.PopulationUnavailable`), which is logged as
     `composite_digest_unavailable`. Either differs from the stored digest, so the head
     rebuilds and the mint answers the refusal. `stated_units` comes from `requests` as
@@ -686,7 +686,7 @@ def refreshed_dependencies(
 
 
 def _composite_digest_now(provenance: str, *, code_index: CodeIndex) -> str | None:
-    """The digest of the composite `provenance` as deployed now under `code_index`
+    """The digest of the composite `provenance` as deployed now under `dfo_data_tools.indexes.code_index`
     (`declared_composite_digest`), or `None` where it is absent from the current declaration or its population
     is unavailable."""
     try:

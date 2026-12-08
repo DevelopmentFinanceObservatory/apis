@@ -834,7 +834,7 @@ class EngineGraphClient(Protocol):
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
         """Return the defaults each of `stat_vars`, bare dcids, declares on each facet axis,
         by `StatVar` and then by axis, read in one batch
-        (`dc_graph.GraphClient.default_facet_policies`). A `StatVar` or axis declaring nothing
+        (`dfo_data_tools.datacommons.graph.client.GraphClient.default_facet_policies`). A `StatVar` or axis declaring nothing
         is absent. Transport and HTTP failures raise ``GraphInfraError``.
         """
         ...
@@ -863,7 +863,7 @@ class EngineGraphClient(Protocol):
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
         """Fetch named out-arcs for each dcid with each target's name and types
-        (``dc_graph.GraphClient.node_arc_targets_many``). Missing nodes map to ``None``.
+        (``dfo_data_tools.datacommons.graph.client.GraphClient.node_arc_targets_many``). Missing nodes map to ``None``.
         Transport or HTTP failures raise ``GraphInfraError``.
         """
         ...
@@ -964,7 +964,7 @@ class EngineGraphClient(Protocol):
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
         """Fetch confirmed display labels in one ``POST /v2/node``, and one more for the dcids it
-        leaves without a name (``dc_graph.GraphClient.node_labels_batch``).
+        leaves without a name (``dfo_data_tools.datacommons.graph.client.GraphClient.node_labels_batch``).
 
         Omit nodes the graph has no name for. Use the release's code index label when
         available, which strips the graph name's parenthetical code-system suffix. Otherwise
@@ -1089,7 +1089,7 @@ class EngineGraphClient(Protocol):
         full observation histories. Explicit ``entity.dcids`` with entity/variable fields gives one result per
         entity that has data.
 
-        Read variables in fixed-size chunks using ``dc_graph.GraphClient``'s
+        Read variables in fixed-size chunks using ``dfo_data_tools.datacommons.graph.client.GraphClient``'s
         ``entities_with_data_variable_chunk_size``.
         Derived populations can contain thousands of statistical variables, and ``/v2/observation`` has no
         row cap. An unchunked read can exceed the 32 MiB response cap. Stop when every entity

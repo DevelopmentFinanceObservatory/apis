@@ -44,7 +44,7 @@ from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.data_tools.release.recorded import platform_parts
 
 ENTITIES_FIXTURE = Path(__file__).parents[2] / "fixtures" / "entity_resolution" / "entities.json"
-"""The recorded `entities` part the suite's releases carry (`graph_release.entities`)."""
+"""The recorded `entities` part the suite's releases carry (`dfo_data_tools.indexes.entity_resolution.pack.entities`)."""
 
 TEST_EXECUTION = "test-import-execution"
 TEST_REVISION = "test-dc-revision"
@@ -447,7 +447,7 @@ def serving_release(release: Release) -> Iterator[Release]:
 def serving_index(
     code_index: CodeIndex, measure_index: MeasureIndex | None = None
 ) -> Iterator[Release]:
-    """Serves (`serving_release`) the bound release with `code_index`, and `measure_index` when
+    """Serves (`serving_release`) the bound release with `dfo_data_tools.indexes.code_index`, and `measure_index` when
     given, as its views' indexes for the body of the `with` block, so `get_index()` and
     `get_measure_index()` serve them as they serve a release's. The release keeps its parts and
     its coverage view, and is served by no service, so it stays served."""

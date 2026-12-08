@@ -499,7 +499,7 @@ UNRESOLVED_IDENTITY = DeliveryIdentity(
     turn_id=None,
     mcp_client=None,
 )
-"""The identity of a delivery made outside a request `dfo_platform.app` resolved."""
+"""The identity of a delivery made outside a request `dfo_data_tools.platform.web.app` resolved."""
 
 
 def _named_surface(request: Request) -> DeliverySurface:

@@ -37,7 +37,7 @@ _FERTILITY_SV = "FertilityRate_Person_Female"
 # graph_obs.json's own facets (built for the observations/coverage-probe
 # tests it was written for) -- no node_subjects/node_arcs_many rows, so
 # options.population.options_population's own graph branch (through
-# statvar_members.enumerate_members) would find no population at all for
+# dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members) would find no population at all for
 # this shape. Reusing that same facets mapping (grounding/coverage keep
 # working unchanged) plus a self-authored arcs/subjects pair for
 # FertilityRate_Person_Female -- mirroring test_place_options_event.py's own

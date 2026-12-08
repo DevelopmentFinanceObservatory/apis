@@ -139,10 +139,10 @@ class ResolvedFrame:
     `description_record` is the version's description record, and `None` for a version that
     has none yet or whose record could not be read. `replay_key` is the key a derived frame's
     recipe replays it under, and `None` for a dataset frame or a frame with no recipe yet.
-    `graph_generation` is the graph generation token the store's label read started under, and
+    `dfo_data_tools.platform.generation` is the graph generation token the store's label read started under, and
     `catalogue_build` the build id of the origin catalogue that load was bound to, with the
     bound release (`dfo_data_tools.indexes.binding.catalogue.current_words_build`).
-    both are `None` for a store that reads no graph, and `graph_generation` is `None` when the
+    both are `None` for a store that reads no graph, and `dfo_data_tools.platform.generation` is `None` when the
     generation was unknown. A card's vocabulary revision hashes both
     (`dfo_data_tools.assembler.mint.card_description`).
     `source_documents` has what each cited source's document says today, by provenance dcid,

@@ -250,7 +250,7 @@ def coverage_view_build(
     leaves out of official-finance variables, by provenance
     (`dfo_data_tools.indexes.code_index.views.donor_classes.provenance_exclusions`). The key reads those exclusions in
     place of the `code_index_blocks` part, so a code index that leaves out the same providers
-    keeps the view. `code_index` is the index already built from that part
+    keeps the view. `dfo_data_tools.indexes.code_index` is the index already built from that part
     (`code_indexes_view_build`), read in place of parsing it again. Raises `ViewRefused` for a
     release that lacks a part the view reads."""
     try:

@@ -34,7 +34,7 @@ source-index entry (`entry_ref`), null where the entry's graph states none.
 
 `terms` lists every node the patterns and constraint values name, with the types the
 variables' arcs to it include and the label `GET /api/graph/node/{dcid}` gives it, the
-`dc_graph.display_name` of its names (`_term_label`): a node in the catalogue uses its
+`dfo_data_tools.datacommons.graph.wire.arcs.display_name` of its names (`_term_label`): a node in the catalogue uses its
 `name` arcs, a node an arc of the arc tables names reads `Catalogue.arc_label`, and any other
 node, such as a UN observation group, uses the names the variables' arcs include. A name equal to the dcid
 is no label.

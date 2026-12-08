@@ -418,7 +418,7 @@ def to_materialisation_request(
     A shape resolved for a component of a composite (`StatVarShape.component`) reads that
     component's identity in place of `identity`, and the request identifies the component. A role
     the component binds to a population (`ComponentIdentity.populations`) is sent as
-    `dc_sdmx.Among` its members, so readers of rows read the members and readers of the names
+    `dfo_data_tools.datacommons.sdmx.query.Among` its members, so readers of rows read the members and readers of the names
     a caller asked for read the role as open.
     """
     component = shape.component
@@ -723,7 +723,7 @@ def family_basis(deps: BasisDeps) -> str:
 
 
 def _identity_is_index_sourced(identity: Mapping[str, object], *, code_index: CodeIndex) -> bool:
-    """Return whether `resolve_definition_members` resolves a described arm from `code_index`.
+    """Return whether `resolve_definition_members` resolves a described arm from `dfo_data_tools.indexes.code_index`.
 
     The test is `index_decides` on the identity's query, the one `index_family` applies.
     Pinned arms resolve against the graph. `identity` is a plain identity or one component's
@@ -844,7 +844,7 @@ def _resolve_index_members(
     The family is one role class of one dataset's rows, elected by
     `dfo_data_tools.indexes.code_index.views.members.elect_dataset`: the dataset the query names, else the one elected
     among the five-tuple's publishers, and its rows of the role class the shared election
-    reads for the query's role keys (`statvar_members.elect_role_class`). Return its
+    reads for the query's role keys (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`). Return its
     antichain-minimal rows as shapes. Each shape includes the elected dataset, every dataset
     the index records its row under, and the dcids of every family row. Raise
     `SpecNotExportable` when none match, `FacetNotAvailableError` when the query identifies a
@@ -922,7 +922,7 @@ def resolve_definition_members(
     `ResolvedMembers.family` every member before that reduction: the pinned dcid,
     every matching index row of the elected dataset, or every confirmed walked candidate.
 
-    `code_index` is the caller's resolved index, shared by enumeration and
+    `dfo_data_tools.indexes.code_index` is the caller's resolved index, shared by enumeration and
     frame rendering so both use the same declarations.
 
     `bounds` lets the graph walk settle a first page that truncates without a confirmed
@@ -983,7 +983,7 @@ def resolve_definition_members(
     values is set aside likewise (`MemberGroup.multi_valued_candidates`), and each shape names
     it (`StatVarShape.multi_valued_candidates`) only when it states the family, from a walk
     that read every candidate.
-    Both paths elect one role class (`statvar_members.elect_role_class`): the
+    Both paths elect one role class (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`): the
     members whose declared roles cover the role keys `entities` is bound under,
     least-constrained first, then those declaring the fewest roles, so a member
     lacking a role its sibling includes answers as the aggregate over that role.
@@ -1242,7 +1242,7 @@ def rehydrate_definition(
     Pinned identities return one shape and request. Described identities
     return one pair per current member. `index_sourced` is shared across the
     requests and lets multi-member facet grouping accept shared provenance
-    and unit. Reuse the caller's `code_index`. `bounds` bounds the member walk as in
+    and unit. Reuse the caller's `dfo_data_tools.indexes.code_index`. `bounds` bounds the member walk as in
     `resolve_definition_members`.
     """
     shapes = resolve_definition_members(

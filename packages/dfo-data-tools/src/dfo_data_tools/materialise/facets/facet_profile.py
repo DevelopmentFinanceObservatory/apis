@@ -216,8 +216,8 @@ def read_facet_profiles(
     its probe or election is `ProfileGap.DEFECT` (`_isolated`). An unsettled variable is
     left out of the facet read. The reads the subject-only variables share, the presence read
     and the facet reads (`_read_facets`), receive `deadline`, and their errors propagate
-    (`place_scope.PlaceScopeDeadlineError`, `dc_graph.GraphReadError`,
-    `dc_graph.GraphCapExceededError`)."""
+    (`place_scope.PlaceScopeDeadlineError`, `dfo_data_tools.datacommons.graph.errors.GraphReadError`,
+    `dfo_data_tools.datacommons.graph.errors.GraphCapExceededError`)."""
     bare = list(dict.fromkeys(sv.removeprefix(_STAT_VAR_REF_PREFIX) for sv in stat_vars))
     outcomes: dict[str, ProfileOutcome] = {
         sv: _isolated(

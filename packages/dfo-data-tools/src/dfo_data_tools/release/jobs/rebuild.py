@@ -33,8 +33,10 @@ declarations refuse the release.
 
 The eval gate copies this file outside its checkouts and runs it as a script in each tree's
 environment (`scripts/stage_eval_data.py`), so it imports only the DFO layer's functions,
-`dc_graph`, `dfo_data_tools.materialise.vocabulary.errors` and `dfo_data_tools.indexes.origin_catalogue.serving.graph`, reads every name a tree may lack
-with `getattr`, and each app serves the code index its tree builds.
+the graph client and its errors, `dfo_data_tools.materialise.vocabulary.errors` and
+`dfo_data_tools.indexes.origin_catalogue.serving.graph_options`, each from the tree's own
+layout, reads every name a tree may lack with `getattr`, and each app serves the code index
+its tree builds.
 """
 
 from __future__ import annotations
@@ -99,7 +101,7 @@ _GRAPH_ERRORS: Final = (
 
 class RebuildGraph(Protocol):
     """The graph reads a rebuild makes: the base parties (`dfo_data_tools.release.parts.dfo.ArcReader`) and each place's
-    national currency (`read_national_currency_blob`). `dc_graph.GraphClient` implements them."""
+    national currency (`read_national_currency_blob`). `dfo_data_tools.datacommons.graph.client.GraphClient` implements them."""
 
     def node_subjects(
         self,

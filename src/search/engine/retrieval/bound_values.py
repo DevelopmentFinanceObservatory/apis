@@ -451,7 +451,7 @@ def _family_key(
 
 
 def _member_five_tuple(five_tuple: FiveTuple) -> MemberFiveTuple:
-    """The `statvar_members` spelling of a Search five-tuple, which the code index reads."""
+    """The `dfo_data_tools.indexes.statvar_members` spelling of a Search five-tuple, which the code index reads."""
     return MemberFiveTuple(
         population_type=five_tuple.pop_type_dcid or None,
         measured_property=five_tuple.meas_prop_dcid or None,
@@ -2002,7 +2002,7 @@ def shape_query(
     members before an identity exists.
 
     The five-tuple is the shape's, with no denominator ref when the shape's denominator is
-    unresolved, as an identity states it (`statvar_members.five_tuple_from_identity`). The
+    unresolved, as an identity states it (`dfo_data_tools.indexes.statvar_members.member_groups.five_tuple_from_identity`). The
     slots are its what and how slot keys, and each property `bound_values_from_bindings`
     reads from `bindings` binds its widened values.
     `role_keys` has the role keys the caller binds entities under, the keys the minted
@@ -3265,7 +3265,7 @@ def _recall_election(
     """The role-class election `query` runs among `recall`, or `None` when it decides
     nothing.
 
-    The election is `statvar_members.elect_role_class`, the one the mint's graph walk
+    The election is `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`, the one the mint's graph walk
     runs, over the recalled members that match the query's slots. It decides nothing when
     the members declare one role set, when none matches the slots, and when a member's
     role arc is degenerate."""
@@ -3291,7 +3291,7 @@ def _recall_election(
 def role_classes_tie(shape: ShapeDraft, query: FamilyQuery) -> bool:
     """Whether the role-class election `query` runs among the members `shape` stands for
     (`shape_population_arcs`) ties, so no family of them answers the roles `query` binds
-    and the walk refuses (`statvar_members.MemberRoleDisagreement`).
+    and the walk refuses (`dfo_data_tools.indexes.statvar_members.member_groups.MemberRoleDisagreement`).
 
     The election is `_recall_election`'s. A shape the index decides, an exact shape and a
     shape spanning ratio twins never tie. World Bank IDS disbursements to a recipient tie:
@@ -3410,7 +3410,7 @@ class RoleClassWalks:
     """One request's walks of the mint's member enumeration, kept by query and seeds.
 
     Search runs the walk the mint runs, through the enumerator the Datasets doors share
-    (`statvar_members.shared_enumerator` unless `enumerator` is given), to learn the
+    (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator` unless `enumerator` is given), to learn the
     members an identity the code index does not decide resolves to, which recalled
     members cannot settle. A family including a row the index lists outside its code systems
     (`dfo_data_tools.indexes.code_index.views.members.listed_group`) is elected from the index, as the mint elects it,
@@ -3703,7 +3703,7 @@ def _tables_hold_five_tuple(key: FamilyKey) -> bool:
 
 def _elect_held_family(key: FamilyKey, query: FamilyQuery) -> MemberGroup | _HeldRefusal:
     """One election of `_held_family_group` through the walk's admission and election
-    (`statvar_members.group_of_arcs`). The walk reads every variable of the five-tuple, so
+    (`dfo_data_tools.indexes.statvar_members.enumerate.group_of_arcs`). The walk reads every variable of the five-tuple, so
     the family of the other role class joins when the tables have one. Returns the refusal
     the walk would make, as `RoleClassWalks._walk` maps it: past the member cap, role sets
     the election cannot order (`RoleSignatureError`), and a member at fault

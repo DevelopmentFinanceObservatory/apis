@@ -197,7 +197,7 @@ def make_response(
 
     This is the sole engine constructor, keeping the sentence and plan in sync.
     `include_skills` preserves the request option when parts have no Specs.
-    `skills_index` shares the generation used by part builders. Skill matches read from
+    `dfo_data_tools.indexes.skills_index` shares the generation used by part builders. Skill matches read from
     an index that may omit published skills add ``skills_index_incomplete`` to `diag`'s
     warnings, once for the response.
     """

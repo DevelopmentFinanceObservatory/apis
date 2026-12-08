@@ -2,7 +2,7 @@
 
 Rows are grouped with `dfo_analysis_engine.kernel.columnar.group_rows`, and each
 group's values are reduced in Python. Every additive reduction is
-`sums.summed_total`, the rule `materialise`'s groupby folds total by -- a plain
+`sums.summed_total`, the rule `dfo_data_tools.materialise`'s groupby folds total by -- a plain
 running `+=` accumulates IEEE-754 rounding error across a group's rows, and the
 rule's sum is correctly rounded to the nearest representable double whatever
 the accumulation order, which

@@ -1,6 +1,6 @@
 """Materialise stage: thin resolve dispatcher.
 
-``materialise`` forks on ``search.engine.shape.is_role_bearing`` alone, to
+``dfo_data_tools.materialise`` forks on ``search.engine.shape.is_role_bearing`` alone, to
 ``retrieval.role_resolve.graph_confirm_resolve`` for a role-bearing shape and to
 ``retrieval.standard.standard_resolve`` for every other shape.
 

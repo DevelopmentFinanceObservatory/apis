@@ -341,7 +341,7 @@ _LABEL_RESOLUTION_CAP = 300
 `GraphReader.node_arcs_many` in one `load()` call. A ref beyond this cap
 keeps its raw-ref fallback rather than growing the batch further -- label
 resolution's own contract already allows a partial map
-(`assembler.ports.ResolvedFrame.labels`: "may be partial") -- so a frame
+(`dfo_data_tools.assembler.core.ports.ResolvedFrame.labels`: "may be partial") -- so a frame
 with an unusually large distinct-ref count cannot threaten this door's own
 read budget (`presentation_api.config.PRESENTATION_FRAMES_TIMEOUT_SECONDS`,
 default 30s)."""
@@ -1147,7 +1147,7 @@ class LiveFrameStore:
     loads every frame without one. `allowances` is the ledger each new pinned copy `pin()` makes
     spends from. It has no default: `None` pins without spending, for an operator's import, and
     must be passed as such.
-    `code_index` and `measure_index` are fixed when given. Left out, each read takes the
+    `dfo_data_tools.indexes.code_index` and `measure_index` are fixed when given. Left out, each read takes the
     indexes the request reads (`get_index`, `get_measure_index`), which can change between
     requests. `now` supplies the clock for expiry checks and reference timestamps.
     `read_budget_seconds` bounds the graph reads of one `load()` from its start, as the module

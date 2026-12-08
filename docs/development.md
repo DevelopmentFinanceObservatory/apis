@@ -4,7 +4,7 @@ Internal detail for the ONE Data maintainers of this repository: how the code is
 
 ## Code layout
 
-The repo is one Python service built into one container image. Each API is its top-level package, and all of them mount through `packages/dfo-data-tools/src/dfo_data_tools/platform/`: the RFC 9457 problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. `dfo_platform` depends on no API, so any API can depend on it without pulling in another. `src/dfo_apis/` composes every live surface onto the shared platform app, and its zero-argument `create_app` factory is what the container runs. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
+The repo is one Python service built into one container image. Each API is its top-level package, and all of them mount through `packages/dfo-data-tools/src/dfo_data_tools/platform/`: the RFC 9457 problem-details envelope, the common code registry, the per-request trace id, and the `Surface` and `create_app` composition root. `dfo_data_tools.platform` depends on no API, so any API can depend on it without pulling in another. `src/dfo_apis/` composes every live surface onto the shared platform app, and its zero-argument `create_app` factory is what the container runs. The repo has no vendored code and no submodules. A sibling repository, `infra`, deploys the image to Cloud Run.
 
 ```text
 dfo-apis/
@@ -167,7 +167,7 @@ GitHub Actions validate pull requests and pushes to `dev`. The main CI runs when
 - `.github/workflows/ci.yml` runs `lint` (`ruff check`, `ruff format --check`, `ty check`), `pytest` with identity vectors in eight `test-shard` jobs with `test` as their fan-in, the install checks, `docker` (builds the image and starts it read-only), and `workflow-lint` (actionlint and zizmor, offline, at the versions pinned in `ci.yml`, over `.github`). Its `ci` job passes only when every job it needs passed, or skipped on a record that the tree already passed. It needs every job except `record-passed-tree`, so it is the one check the branch rulesets need to require.
 - `.github/workflows/full-grids.yml` runs the invariant grids over every cell each night and opens an issue when they fail. See [Invariant grids](#invariant-grids).
 - `.github/workflows/eval-gate.yml` scores the eval cases on the head and base builds of a pull request, split by case id across parallel shard jobs, and blocks on a regression, a failing new case, or a structural failure in any shard.
-- `.github/workflows/sdmx-live.yml` validates `dc_sdmx` client operations against active Data Commons Cloud Run endpoints.
+- `.github/workflows/sdmx-live.yml` validates `dfo_data_tools.datacommons.sdmx` client operations against active Data Commons Cloud Run endpoints.
 - `.github/workflows/migrations.yml` runs database migrations and live tests against PostgreSQL service containers.
 - `.github/workflows/bundle-round-trip.yml` validates Frictionless data package export and R consumption.
 - `.github/workflows/deploy-dev.yml` deploys to dev after each successful CI run on `dev`.

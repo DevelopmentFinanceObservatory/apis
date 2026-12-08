@@ -170,7 +170,7 @@ _KIND_DESCRIPTION = (
     "{plural} can report the same money, such as a fund and the organisation that runs it."
 )
 """The description of a long layout's `<role>_kind` column
-(`materialise.projection.long_kind_cell`), with `{party}` filled by what a party reads on the
+(`dfo_data_tools.materialise.output.projection.long_kind_cell`), with `{party}` filled by what a party reads on the
 role's axis (`_KIND_PARTY`)."""
 
 _KIND_PARTY: Mapping[str, str] = {

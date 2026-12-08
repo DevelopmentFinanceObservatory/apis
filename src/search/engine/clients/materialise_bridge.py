@@ -1,4 +1,4 @@
-"""Adapters between Search clients and the shared ``materialise`` core.
+"""Adapters between Search clients and the shared ``dfo_data_tools.materialise`` core.
 
 Search's ``LiveGraphClient`` also implements ``dfo_data_tools.materialise.reads.graph.GraphReader`` and
 serves both paths. Materialise uses a separate SDMX client, which caches its

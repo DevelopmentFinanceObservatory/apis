@@ -332,7 +332,7 @@ test-all:
     fi
     uv run {{SYNC_ARGS}} pytest -q -n auto
 
-# Run the dc_sdmx live suite against a real deployment. Points at the same
+# Run the dfo_data_tools.datacommons.sdmx live suite against a real deployment. Points at the same
 # graph as `just dev` (SEARCH_GRAPH_BASE) plus the Data Commons service's
 # /core/api prefix, since SdmxClient appends its own /sdmx/v3/... paths to the
 # API root. Reads the x-graph-token shared secret from SEARCH_GRAPH_TOKEN in

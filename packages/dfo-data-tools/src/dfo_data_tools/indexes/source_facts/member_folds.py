@@ -184,7 +184,7 @@ def row_licence(ref: str, *, catalogue: Catalogue) -> Licence | None:
 def partial_marks(catalogue: Catalogue, source: str) -> tuple[str, ...]:
     """The distinct partial marks, sorted, of `source`'s members the read admits
     (`admitted_members`), each as the catalogue documents it
-    (`origin_catalogue.partial_period_of`), a member the catalogue does not document adding
+    (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.partial_period_of`), a member the catalogue does not document adding
     none and, in a dataset of several members, logged once (`warn_undocumented_member`).
     Empty where none is marked.
 

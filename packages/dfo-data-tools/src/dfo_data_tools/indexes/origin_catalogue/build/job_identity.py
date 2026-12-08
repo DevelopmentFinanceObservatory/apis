@@ -107,7 +107,7 @@ each read the UN front door rate-limits."""
 
 WALK_STAGE_RESERVE_SECONDS: Final[float] = 900.0
 """Time kept back from the arc stage's deadline for the walk stage
-(`origin_catalogue.walk_table`), which runs until the UN stage's reserve
+(`dfo_data_tools.indexes.origin_catalogue.build.walk_table`), which runs until the UN stage's reserve
 begins. On dev, a sweep of every base family sent 3,966 reverse reads in
 150 seconds on a quiet mixer and 1,002 seconds on a loaded one, and the
 `->*` and label reads of the 49,716 subjects of the 37 selected families
@@ -193,7 +193,7 @@ class CataloguePointerReadError(Exception):
 
 
 class CatalogueGraph(Protocol):
-    """The node reads the provenance stage makes, which `dc_graph.GraphClient`
+    """The node reads the provenance stage makes, which `dfo_data_tools.datacommons.graph.client.GraphClient`
     provides."""
 
     def node_subjects(
@@ -219,7 +219,7 @@ class CatalogueGraph(Protocol):
 class UnGraph(CatalogueGraph, Protocol):
     """The UN deployment's reads: the provenance stage's node reads, the
     `/v2/node` POST the UN tables are enumerated with, and the observation
-    GET the blocked-place probe sends, which `dc_graph.GraphClient` built
+    GET the blocked-place probe sends, which `dfo_data_tools.datacommons.graph.client.GraphClient` built
     with an observation GET budget provides. `clear` forgets the blocked
     places, so the probe can name them again."""
 
@@ -300,12 +300,12 @@ JOB_MODULES: Final[SourceFiles] = (
     (_TABLES, "un_mirror.py"),
     (_BUILD, "walk_table.py"),
 )
-"""The `origin_catalogue` modules whose code shapes a build: the job, what it
-enumerates and encodes with, the card-fact derivation, the family summaries,
-and the ids and registry it writes. A change to
-any of them changes the build identity. The serving modules (`catalogue`,
-`context`, `graph`, `service`) are left out, so a serving change triggers
-no build."""
+"""The `dfo_data_tools.indexes.origin_catalogue` modules whose code shapes a build: the job,
+what it enumerates and encodes with, the card-fact derivation, the family summaries, and the
+ids and registry it writes. A change to any of them changes the build identity. The other
+serving modules (`catalogue`, `graph`, `graph_options`, `graph_reads`, `service`,
+`unit_hold`) and the catalogue binding (`dfo_data_tools.indexes.binding.catalogue`) are left
+out, so a serving change triggers no build."""
 
 
 ENUMERATION_MODULES: Final[SourceFiles] = ((_BUILD, "enumerate.py"), (_TABLES, "topic_walk.py"))
@@ -335,7 +335,7 @@ again and reads every walk subject's arcs again."""
 WALK_REQUEST_MODULES: Final[SourceFiles] = (
     ("dfo_data_tools.indexes.statvar_members", "reverse.py"),
 )
-"""The `statvar_members` module whose `reverse_request` forms the request
+"""The `dfo_data_tools.indexes.statvar_members` module whose `reverse_request` forms the request
 the walk sends, which keys the walk pages. Its code is part of the build
 identity, so a change to the request publishes pages under the request the
 serving walk sends."""

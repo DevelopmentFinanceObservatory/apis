@@ -41,7 +41,7 @@ class EngineInputError(Exception):
     HTTP status. Optional `pointer`, `alternatives`, and `cause` map to problem-detail
     extensions. `retryable` marks a refusal a later read can withdraw, such as a member walk
     that left a candidate a later walk can settle
-    (`statvar_members.MemberGroup.undismissed_rereadable`).
+    (`dfo_data_tools.indexes.statvar_members.member_groups.MemberGroup.undismissed_rereadable`).
     """
 
     def __init__(

@@ -1,6 +1,6 @@
 """Narrow DCP read interface for the Graph doors, independent of the Datasets `GraphReader`.
 
-`dc_graph.GraphClient` satisfies it directly. `node_arcs_many` confirms
+`dfo_data_tools.datacommons.graph.client.GraphClient` satisfies it directly. `node_arcs_many` confirms
 nodes. `child_places_batch` expands regions. `resolve_by_arc` and
 `node_names_many` also make the same object satisfy
 `dfo_data_tools.indexes.entity_resolution.types.GraphLookup`. `node_subjects` reads a Dataset's
@@ -61,7 +61,7 @@ class GraphNodeReader(Protocol):
     def resolve_by_arc(
         self, names: Sequence[str], *, arc: str, deadline: float | None = None
     ) -> dict[str, list[str]]:
-        """Support `entity_resolution`'s fallback ladder."""
+        """Support `dfo_data_tools.indexes.entity_resolution`'s fallback ladder."""
         ...
 
     def node_names_many(

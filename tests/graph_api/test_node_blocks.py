@@ -523,7 +523,7 @@ def test_a_node_with_no_name_names_the_label_gap():
 
 
 def test_the_unit_class_description_names_every_kind_its_enum_admits():
-    """`unit_class` takes `unit_words.unit_class.UnitKind` whole, so its published description
+    """`unit_class` takes `dfo_data_tools.indexes.unit_words.unit_class.UnitKind` whole, so its published description
     names each kind the published enum admits."""
     from typing import get_args
 

@@ -1,4 +1,4 @@
-"""Checks that `dfo_platform` imports without Search, Dataset Store, or FastAPI."""
+"""Checks that `dfo_data_tools.platform` imports without Search, Dataset Store, or FastAPI."""
 
 from __future__ import annotations
 

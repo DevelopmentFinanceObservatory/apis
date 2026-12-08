@@ -199,7 +199,7 @@ _FACET_OPTIONS: contextvars.ContextVar[bool] = contextvars.ContextVar(
 RATE_TABLE_READ = " of the rate table"
 # A candidate cap above the two candidates a world holds, so a part keeps every Spec.
 _MAX_CANDIDATES = 10
-# The reads a client answers with no wire call (`dc_graph.GraphClient`): `un_availability`
+# The reads a client answers with no wire call (`dfo_data_tools.datacommons.graph.client.GraphClient`): `un_availability`
 # hands back the UN deployment's availability client, whose reads are the wire calls.
 _NO_WIRE = frozenset(
     {

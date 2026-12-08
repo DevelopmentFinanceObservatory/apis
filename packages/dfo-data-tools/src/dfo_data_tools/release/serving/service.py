@@ -55,7 +55,7 @@ after each swap, that thread hands the memory the load freed back to the OS
 release's views keys on the release's content key (`Release.content_key`), which a swap whose
 every view the new release takes over leaves equal. The process's member enumerator drops the
 member groups of every other content key once the service swaps
-(`statvar_members.MemberEnumerator.follow_swaps`).
+(`dfo_data_tools.indexes.statvar_members.cache.MemberEnumerator.follow_swaps`).
 
 Callbacks registered with `before_serve` run with each new release after its views build and
 before the flip, so what they build for it (the resolver pack of its entity records,

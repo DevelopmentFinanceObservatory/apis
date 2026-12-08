@@ -25,7 +25,7 @@
 # test. The preflight step covers the one case that guard cannot see: an unset
 # SEARCH_GRAPH_BASE composes to the non-empty string "/core/api".
 #
-# Pull requests touching dc_sdmx, once out of draft, catch a wire regression
+# Pull requests touching dfo_data_tools.datacommons.sdmx, once out of draft, catch a wire regression
 # at review time. The weekday schedule catches drift in the deployment itself
 # and on dev, so a push runs nothing. workflow_dispatch covers a manual check.
 # The job runs only for same-repo branches -- a fork PR receives no secrets and
@@ -104,9 +104,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
-      # The `sdmx` extra carries only dc_sdmx's own dependency
+      # The `sdmx` extra carries only dfo_data_tools.datacommons.sdmx's own dependency
       # (httpx, pyarrow, google-auth), with no FastAPI and no engine extras, which holds
-      # dc_sdmx to the independence contract tests/data_tools/datacommons/sdmx/test_independence.py
+      # dfo_data_tools.datacommons.sdmx to the independence contract tests/data_tools/datacommons/sdmx/test_independence.py
       # asserts. The `coverage` extra (numpy, also free of FastAPI) serves the
       # session release tests/conftest.py binds.
       - name: Install dependencies
@@ -127,7 +127,7 @@ jobs:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
           service_account: ${{ secrets.EVAL_WIF_SA }}
 
-      - name: Run the live-gated dc_sdmx suite against the dev deployment
+      - name: Run the live-gated dfo_data_tools.datacommons.sdmx suite against the dev deployment
         env:
           DFO_SDMX_LIVE_BASE: ${{ vars.SEARCH_GRAPH_BASE }}/core/api
           DFO_SDMX_LIVE_TOKEN: ${{ secrets.SEARCH_GRAPH_TOKEN }}

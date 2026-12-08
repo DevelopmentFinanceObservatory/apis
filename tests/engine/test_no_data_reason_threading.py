@@ -85,7 +85,7 @@ def _run(
     alternate_reason: str | None = None,
 ):
     # Stub the elected shape by its unique measuredProperty. Patch both call
-    # sites because pipeline and candidates import `materialise` separately.
+    # sites because pipeline and candidates import `dfo_data_tools.materialise` separately.
     if (
         elected_reason is not None
         or alternate_unsupported is not None

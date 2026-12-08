@@ -149,7 +149,7 @@ def _bulk_fetch_timed_out(
 
 
 def _points_from_facets(facets: list[Facet]) -> list[tuple[str, float | None]]:
-    """The date-value points of `facets` that have an observation (`dc_sdmx.is_observed`),
+    """The date-value points of `facets` that have an observation (`dfo_data_tools.datacommons.sdmx.results.is_observed`),
     the rule a mint drops a row by (`dfo_data_tools.materialise.frames.columnar.survivor_mask`). `role_series`
     parses each row's value by it, so an empty or unparseable value contains none."""
     return [

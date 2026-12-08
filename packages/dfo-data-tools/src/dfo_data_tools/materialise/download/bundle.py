@@ -94,7 +94,7 @@ class Licence:
     """A source's licence as the graph declares it. Every field is `None` where undeclared."""
 
     type_id: str | None = None
-    """The `licenseType` dcid, such as `CreativeCommons0`, which `materialise.license_type`
+    """The `licenseType` dcid, such as `CreativeCommons0`, which `dfo_data_tools.materialise.download.license_type`
     maps to Open Definition and SPDX ids."""
     label: str | None = None
     """The licence node's graph `name`, else its dcid."""

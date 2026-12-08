@@ -2199,7 +2199,7 @@ def method_status_build() -> str:
 
 
 def _index_stamp(code_index: CodeIndex) -> CodeIndexStamp:
-    """`code_index`'s stamp, with the bound release's read time as its `exported_at`."""
+    """`dfo_data_tools.indexes.code_index`'s stamp, with the bound release's read time as its `exported_at`."""
     stamp = code_index.stamp
     return CodeIndexStamp(
         content_hash=stamp.content_hash,

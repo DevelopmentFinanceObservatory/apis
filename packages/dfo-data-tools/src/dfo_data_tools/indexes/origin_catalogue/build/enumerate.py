@@ -95,7 +95,7 @@ class EnumerationError(Exception):
 
 
 class EnumerationGraph(ArcsReader, Protocol):
-    """The `dc_graph.GraphClient` reads the enumeration uses."""
+    """The `dfo_data_tools.datacommons.graph.client.GraphClient` reads the enumeration uses."""
 
     def child_places_batch(
         self, parent_dcids: Sequence[str], child_type: str, *, deadline: float | None = None

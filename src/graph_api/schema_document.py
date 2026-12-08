@@ -136,7 +136,7 @@ requests in flight beside the confirmation probes, which the process-wide pool o
 threads bounds (`dfo_data_tools.datacommons.graph.reads.node_arcs._PROBES`)."""
 
 _NODE_READ_CHUNK: Final[int] = 12
-"""The most dcids one node read names: `dc_graph.GraphClient`'s default `->*` chunk, so each
+"""The most dcids one node read names: `dfo_data_tools.datacommons.graph.client.GraphClient`'s default `->*` chunk, so each
 read is one request. A chunk of 12 schema nodes carries 65 to 124 arc values, well inside the
 mixer's page of about 500."""
 
@@ -262,7 +262,7 @@ def fold_listings(
 
 
 def schema_term(dcid: str, term: ListedTerm, *, declared_by: DeclaredBy | None) -> SchemaTerm:
-    """`dcid` as a `SchemaTerm` of the terms list, labelled by `dc_graph.display_name`."""
+    """`dcid` as a `SchemaTerm` of the terms list, labelled by `dfo_data_tools.datacommons.graph.wire.arcs.display_name`."""
     return SchemaTerm(
         ref=dcid,
         label=display_name(term.names, dcid),

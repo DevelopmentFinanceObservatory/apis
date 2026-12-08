@@ -15,7 +15,7 @@ from dfo_data_tools.release.serving.service import Release, get_release_service
 
 
 def release_with(code_index: CodeIndex) -> Release:
-    """The bound release with `code_index` as its code index, opened by no service, so it
+    """The bound release with `dfo_data_tools.indexes.code_index` as its code index, opened by no service, so it
     reads as served."""
     release = current_release()
     return replace(release, views=replace(release.views, code_index=code_index), service=None)

@@ -21,7 +21,7 @@ description.
 Labels skip names equal to the target dcid. A Provenance's label prefers its parent Dataset's
 name. A group, and a region the membership policy has, take the membership authority's
 canonical name, as resolve labels them. The code index fills the code system and code blocks, the membership policy the group
-block and a region's membership, `unit_words` the unit block, and the origin catalogue a
+block and a region's membership, `dfo_data_tools.indexes.unit_words` the unit block, and the origin catalogue a
 source family's `data_commons`. An organisation's or aggregate's roles come from the role
 ranges the graph declares (`dfo_data_tools.indexes.entity_resolution.admission.Admission`), over the role properties
 the code index's variables declare, under the deadline the availability read takes; that read
@@ -164,7 +164,7 @@ _ALLOWLIST: tuple[str, ...] = (
 _LABEL_PROPERTY = "name"
 _SOURCE_FAMILY: frozenset[Kind] = frozenset({"source", "dataset", "provenance"})
 # The base Data Commons names a `Currency` member by its ISO 4217 code (`INR`) and gives it no
-# `iso4217AlphaCode` arc, as `dc_graph.GraphClient.currency_units` reads it.
+# `iso4217AlphaCode` arc, as `dfo_data_tools.datacommons.graph.client.GraphClient.currency_units` reads it.
 _CURRENCY_TYPE = "Currency"
 
 _ADMISSION_STATE = "graph_node_admission"

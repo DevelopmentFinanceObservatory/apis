@@ -28,7 +28,7 @@ _DATE = re.compile(r"^[0-9]{4}-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01])$")
 """The CFF 1.2.0 `date` pattern."""
 
 _CFF_UNLISTED_SPDX = frozenset({"CC-BY-3.0-IGO"})
-"""SPDX ids `materialise.license_type` maps that the CFF 1.2.0 licence enum (the SPDX list of
+"""SPDX ids `dfo_data_tools.materialise.download.license_type` maps that the CFF 1.2.0 licence enum (the SPDX list of
 2021-05-14) lacks. Such a licence is cited by its URL."""
 
 _YAML_UNPRINTABLE = re.compile("[\x7f-\x9f\ud800-\udfff﻿￾￿]")

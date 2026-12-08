@@ -56,7 +56,7 @@ if [ -n "$offenders" ]; then
 fi
 echo "ok: the bare install carries none of $checked disallowed packages"
 
-# `assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
+# `dfo_data_tools.assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
 # module presentation_api and presentation_store need from this package that a bare
 # install carries. The platform's contract modules (problem bodies, codes, validation,
 # roles, trace ids) load without FastAPI. materialise and datacommons.sdmx need the sdmx

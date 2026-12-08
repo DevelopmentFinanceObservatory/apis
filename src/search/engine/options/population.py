@@ -5,7 +5,7 @@ decides (`index_decides_membership`, the Datasets mint's test). Its synthetic
 `ShapeDraft` sets `sv_arc_facts_complete=False` so `shape_member_facts` reads
 the family the index resolves. An empty indexed result remains empty. Other
 identities use the mint's graph walk, through the enumerator every surface shares
-(`statvar_members.shared_enumerator`), with registry-defined absent readings: a first
+(`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), with registry-defined absent readings: a first
 page that truncates without proof reads the whole filtered set up to
 `settings().resubmit_subject_ceiling` subjects, as the mint and a resubmit do. A family
 with a row the index lists outside its code systems, as IDS families do, is elected
@@ -110,8 +110,8 @@ def _absent_readings() -> Mapping[str, AbsentReading]:
 
 
 def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
-    """`shape`'s five schema members, translated into `statvar_members.FiveTuple`, a field-for-field mirror
-    (`statvar_members`'s package docstring), so this is a retag, never
+    """`shape`'s five schema members, translated into `dfo_data_tools.indexes.statvar_members.types.FiveTuple`, a field-for-field mirror
+    (`dfo_data_tools.indexes.statvar_members`'s package docstring), so this is a retag, never
     a re-derivation. The `measurement_denominator` sub-union unpacks the
     same way `retrieval.bound_values.synthetic_shape_for_identity` unpacks
     it for `ShapeDraft`: a resolved ref's dcid, or `None` with
@@ -131,7 +131,7 @@ def _member_five_tuple(shape: IdentityShapeSchema) -> MemberFiveTuple:
 
 
 def _member_slot_bindings(slots: Sequence[IdentitySlot]) -> dict[str, SlotBinding]:
-    """`identity.slots`, retagged into `statvar_members`'s `SlotBinding`
+    """`identity.slots`, retagged into `dfo_data_tools.indexes.statvar_members`'s `SlotBinding`
     triad -- the identical value/set/unbound states `IdentitySlot.binding`
     includes, converted from wire objects to tuples for `enumerate_members`.
 

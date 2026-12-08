@@ -1,7 +1,7 @@
 """Acceptance cases for the unit binding that serves each place its national currency (#1273).
 
 `scope.facets.unit` binds `{"national_currency": {"role": "observationAbout"}}`, which
-`materialise` holds as `FacetBinding(state="national_currency",
+`dfo_data_tools.materialise` holds as `FacetBinding(state="national_currency",
 national_currency=NationalCurrency(role="observationAbout"))`. At each place the role binds,
 the read serves the facet whose unit is the one currency the graph's `nationalCurrencyOf`
 names for that place, within one provenance and one measurement method. Nothing is converted.

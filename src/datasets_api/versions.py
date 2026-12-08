@@ -86,7 +86,7 @@ RENDER_FORMAT = "axis_dcid_party_kind_series_filer"
 """The cells a render writes into a frame-layout file and a derived version's frame for unchanged
 data and options. Under `axis_dcid_party_kind_series_filer` each decoded `stat_var_<code_system>`
 cell holds its code's dcid (`datasets_api.decode`), a party's kind and class cells on a declared
-composite's rows read the composite's component tables (`code_index.types.PartyRow.kinds_over`),
+composite's rows read the composite's component tables (`dfo_data_tools.indexes.code_index.model.types.PartyRow.kinds_over`),
 as a party-totals cut does, and a sum over a dataset declaring
 `members_report_overlapping_accounts` reads an absent member by the member provenance the
 release's coverage records filing its series (`groupby.ReporterCheck`). It salts the link key of
@@ -751,7 +751,7 @@ class MaterialisationRecord:
     `selection` has the run's `trace.facets` under `facets`, and `conversion` its
     `trace.conversion` entries under `entries`, which name
     the rate and deflator table row digests, or `None` for an unconverted run.
-    `code_index_stamp` is the code index's content hash, and `graph_generation` the graph
+    `code_index_stamp` is the code index's content hash, and `dfo_data_tools.platform.generation` the graph
     service's serving revision, `None` when unknown. The store stamps `materialised_at`.
     `materialiser_build` names the release that ran it and is never empty.
     """

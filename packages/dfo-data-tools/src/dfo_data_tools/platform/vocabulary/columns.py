@@ -5,7 +5,7 @@ A role column takes the noun of its graph role name, so `financingRecipient` rea
 "recipient" and `creditor` reads "creditor". A role this module does not name reads "entity".
 A reserved frame column (`stat_var`, `time_period`, `value`, `unit`, `status`,
 `measurementMethod`, `provenance`, `reporting_organisation`) takes its noun. Graph role names and column keys never
-reach a header. This standard-library module keeps `assembler` and `materialise` reading one
+reach a header. This standard-library module keeps `dfo_data_tools.assembler` and `dfo_data_tools.materialise` reading one
 table.
 """
 
@@ -29,7 +29,7 @@ ROLE_NOUNS: Mapping[str, str] = MappingProxyType(
     }
 )
 """The noun per graph role name, keyed by the role so a creditor reads "creditor" while
-`dfo_platform.roles.ROLE_AXES` places it on the same axis as a provider."""
+`dfo_data_tools.platform.vocabulary.roles.ROLE_AXES` places it on the same axis as a provider."""
 
 UNKNOWN_ROLE_NOUN = "entity"
 """The noun of a role column whose role `ROLE_NOUNS` does not name."""

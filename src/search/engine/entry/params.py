@@ -38,7 +38,7 @@ class EntryParams:
     stream_observations: bool
     include_observations: bool
 
-    # The request option defaults to false. `skills_index` is the request's shared
+    # The request option defaults to false. `dfo_data_tools.indexes.skills_index` is the request's shared
     # snapshot, or `None` when skills are off or the index has no initial build.
     include_skills: bool
     skills_index: SkillsIndex | None

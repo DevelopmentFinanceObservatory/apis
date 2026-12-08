@@ -750,7 +750,7 @@ def render_derived_file(
     """The derived frame's file in `options`' format, alone or in a bundle, from the frame
     `source` locates (`locate_derived_frame`), citing the sources `source` includes, so the
     render reads no record. A bundle's composite notes read the serving code index,
-    `code_index`. A bare Parquet file whose stored copy is gone is stored again
+    `dfo_data_tools.indexes.code_index`. A bare Parquet file whose stored copy is gone is stored again
     through `reads.artifact_store`, the caller's deferred view, and named in
     `DerivedFile.stored_again` for the caller to link (`link_frame_file`). See the module
     docstring.

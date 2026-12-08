@@ -209,7 +209,7 @@ class PriceBasisWords(ResponseModel):
 
 
 class UnitBlock(ResponseModel):
-    """A unit's detail block: the words `unit_words` names it by."""
+    """A unit's detail block: the words `dfo_data_tools.indexes.unit_words` names it by."""
 
     model_config = ConfigDict(title="GraphUnitBlock")
 

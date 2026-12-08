@@ -120,7 +120,7 @@ class Deps:
     task_creates: TaskCreates
     coverage: ServedCoverage
     rate_cache: RateTableCache
-    # The code index a request reads (`code_index`): the caller's when it supplied one, else
+    # The code index a request reads (`dfo_data_tools.indexes.code_index`): the caller's when it supplied one, else
     # `get_index()`, which can change between requests.
     code_index_source: Callable[[], CodeIndex]
     # Wraps `graph` and caches country-code and label lookups for the lifespan.
@@ -228,7 +228,7 @@ class DepsOverrides:
     """Dependencies the caller supplies in place of live ones. `None` builds the live one.
 
     `coverage` and `rate_cache` are process-wide services the surface resolves when it is
-    built. A given `code_index` serves every request, and `None` reads `get_index()` per
+    built. A given `dfo_data_tools.indexes.code_index` serves every request, and `None` reads `get_index()` per
     request. `release` is the process's graph release service.
     """
 

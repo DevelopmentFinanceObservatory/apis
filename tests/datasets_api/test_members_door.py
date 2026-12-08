@@ -302,7 +302,7 @@ def test_a_member_refusal_is_the_mint_s():
 
 
 class _CompleteInconsistentReadGraphReader(_InconsistentReadGraphReader):
-    """Reads every node in full (`statvar_members.CompleteArcReads`), as the origin
+    """Reads every node in full (`dfo_data_tools.indexes.statvar_members.types.CompleteArcReads`), as the origin
     catalogue's tables do, so a contradiction it returns is the graph's own."""
 
     def arcs_complete(self, dcid: str) -> bool:

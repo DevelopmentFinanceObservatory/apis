@@ -34,9 +34,9 @@ The rule, per `StatVar`:
    no waiter, up to `SETTLE_THREADS`. So `AWAITED_RESERVE` threads are free
    or run reads a call waits for, however many earlier callers left their reads, until
    `SETTLE_THREADS - AWAITED_RESERVE` running reads have no waiter. Each read's GETs run under a
-   claim (`dc_sdmx.GetClaim`) whose flag indicates whether a call waits on the read, set as calls
+   claim (`dfo_data_tools.datacommons.sdmx.slots.GetClaim`) whose flag indicates whether a call waits on the read, set as calls
    join and leave and read when the GET asks for its slot, so Search's GET slots
-   (`dc_sdmx.ClaimedSlots`) apply the same rule. A GET without a waiter can take an ordinary
+   (`dfo_data_tools.datacommons.sdmx.slots.ClaimedSlots`) apply the same rule. A GET without a waiter can take an ordinary
    slot only within `AWAITED_RESERVE`, or fewer if `total_slots` reduces the reserve. A GET
    with a waiter can use the slots above those allocated to GETs without waiters. An
    unattended read stops after its first GET and stays unsettled. A read runs for at most
@@ -172,7 +172,7 @@ ended would otherwise hold every thread past a later call's `EVERY_PLACE_SECONDS
 SETTLE_THREADS: Final = 2 * AVAILABILITY_WORKERS
 """The settle pool's threads, the most reads running at once however many callers left theirs.
 Reads past `AVAILABILITY_WORKERS` start only for a call waiting on them. Search's GET slots
-(`SDMX_TOTAL_SEMAPHORE`, a `dc_sdmx.ClaimedSlots`) hold a reserve of their total back for such
+(`SDMX_TOTAL_SEMAPHORE`, a `dfo_data_tools.datacommons.sdmx.slots.ClaimedSlots`) hold a reserve of their total back for such
 reads in the same way. `AWAITED_RESERVE` is the reserve's upper bound; `total_slots` in
 `search.engine.clients.sdmx` sizes it from the configured total and chunk width."""
 
@@ -233,7 +233,7 @@ class AvailabilityReader(Protocol):
     `max_bytes` bounds the body it downloads, raising the same error past it. `deadline` bounds
     the read and `read_seconds` bounds it from when it has its GET slot. Either expiry raises
     `TimeoutError`. A failed read raises an error with the response's `upstream_status`,
-    which `read_default_presence` raises as `PlaceScopeReadError`. `dc_sdmx.SdmxClient` and
+    which `read_default_presence` raises as `PlaceScopeReadError`. `dfo_data_tools.datacommons.sdmx.client.SdmxClient` and
     Search's SDMX clients satisfy it."""
 
     def source_key(self) -> str:
@@ -255,7 +255,7 @@ class AvailabilityReader(Protocol):
 
 
 class PresenceReader(Protocol):
-    """The graph reads the default scope takes. `dc_graph.GraphClient`,
+    """The graph reads the default scope takes. `dfo_data_tools.datacommons.graph.client.GraphClient`,
     `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient` and Search's graph clients satisfy it."""
 
     def generation_stamp(self) -> GenerationStamp:
@@ -276,8 +276,8 @@ class PresenceReader(Protocol):
         self, dcids: Sequence[str], *, properties: Sequence[str], deadline: float | None = None
     ) -> Mapping[str, Mapping[str, tuple[str, ...]] | None]:
         """Each of `dcids` mapped to its arcs, or to `None` when the graph has no node for it.
-        A failed read raises `dc_graph.GraphReadError`, and a read `deadline` ends raises
-        `dc_graph.GraphDeadlineExceededError`."""
+        A failed read raises `dfo_data_tools.datacommons.graph.errors.GraphReadError`, and a read `deadline` ends raises
+        `dfo_data_tools.datacommons.graph.errors.GraphDeadlineExceededError`."""
         ...
 
     def child_places_batch(
@@ -671,7 +671,7 @@ def end_wait(flight: Future[Outcome]) -> None:
 
 
 def claim_of(flight: Future[Outcome]) -> GetClaim:
-    """The claim `flight`'s GETs run under (`dc_sdmx.GetClaim`), its `waited` flag set by
+    """The claim `flight`'s GETs run under (`dfo_data_tools.datacommons.sdmx.slots.GetClaim`), its `waited` flag set by
     `join_wait` and `end_wait` under `lock`, so a GET slot's admission reads it under no
     lock of this module's."""
     claim = _claims.get(flight)

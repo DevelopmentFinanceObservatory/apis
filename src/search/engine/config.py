@@ -263,7 +263,7 @@ class SearchSettings(BaseSettings):
     sdmx_max_rows: int = 200_000
     sdmx_max_bytes: int = 64 * 1024 * 1024
 
-    # Per-call width for chunked SDMX reads. Defaults to dc_sdmx's 8 and is bounded by the total.
+    # Per-call width for chunked SDMX reads. Defaults to dfo_data_tools.datacommons.sdmx's 8 and is bounded by the total.
     sdmx_chunk_concurrency: int = 8
 
     # Both SDMX clients share the process-wide GET semaphore from clients/sdmx.py.

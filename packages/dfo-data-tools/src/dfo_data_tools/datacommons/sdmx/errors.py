@@ -1,4 +1,4 @@
-"""Typed errors for the `dc_sdmx` client.
+"""Typed errors for the `dfo_data_tools.datacommons.sdmx` client.
 
 Envoy/ESPv2 transcodes mixer errors to JSON with a gRPC `code`. The client
 uses the `message` and records the actual HTTP status as `upstream_status`.

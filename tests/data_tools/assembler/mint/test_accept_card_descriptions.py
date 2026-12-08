@@ -249,7 +249,7 @@ def described_frame(
     catalogue_build: str = "build-1",
 ) -> ResolvedFrame:
     """`frame` as the frame store loads it once its version's record exists, its labels read
-    at `graph_generation` under catalogue build `catalogue_build`."""
+    at `dfo_data_tools.platform.generation` under catalogue build `catalogue_build`."""
     _vocabulary_port()
     return dataclasses.replace(
         frame,

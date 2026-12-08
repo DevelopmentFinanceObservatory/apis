@@ -2,7 +2,7 @@
 
 The Datasets surface owns two (`datasets_api.deps`), one for reads and one for materialising
 work, and every Datasets door submits to one of them. Presentation's doors one each. The
-module imports only the standard library, `dfo_platform`, `datasets_api.background_admission`,
+module imports only the standard library, `dfo_data_tools.platform`, `datasets_api.background_admission`,
 `datasets_api.ledger` and `datasets_api.shutdown`, so any surface's doors can use it.
 
 The work executor seats its jobs by caller class (`ClassSeats`): Studio may take every thread,

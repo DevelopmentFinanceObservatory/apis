@@ -2,7 +2,7 @@
 
 A resolve response must include ``search.models.SCHEMA_VERSION`` and validate with
 ``RESOLVE_RESPONSE_ADAPTER``. A problem document (``base.problem_code``) must validate
-as ``dfo_platform.ProblemDetails``. These are the models of the checkout the driver runs
+as ``dfo_data_tools.platform.wire.problem.ProblemDetails``. These are the models of the checkout the driver runs
 from, which is the head checkout in CI, so the check scores the head app against those
 models and is n/a on the base side (``ctx.side == "base"``). A driver run from another
 checkout scores the head app against that checkout's models.

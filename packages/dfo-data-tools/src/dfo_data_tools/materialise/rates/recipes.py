@@ -53,7 +53,7 @@ type SpecRole = Literal["observationAbout", "origin", "destination"]
 
 MAX_NAMED_ENTITIES = 10
 """Caps how many entity/currency dcids `RateCoverageGapError.entities`
-carries on the wire, matching `materialise.facets`' own
+carries on the wire, matching `dfo_data_tools.materialise.facets.facets`' own
 `_MAX_ALTERNATIVES_PER_ISSUE` truncation convention."""
 
 _CURRENCY_UNIT_TYPE = "CurrencyUnit"
@@ -75,7 +75,7 @@ _MAX_ENTITY_CURRENCIES = 2
 ENTITY_CURRENCY_READS_MAX = 16
 """The most entity-currency reverse reads in flight at once. A role ask over every
 recipient of one donor names about 150 entities, so 16 lanes bring its serial depth to
-ten reads. It matches `dc_graph.GraphClient`'s default per-call arc concurrency, well
+ten reads. It matches `dfo_data_tools.datacommons.graph.client.GraphClient`'s default per-call arc concurrency, well
 inside that client's connection pool."""
 
 CONVERSION_NODE_PROPERTIES: tuple[str, ...] = (

@@ -3,7 +3,7 @@ the caller posted, within the population's members: at the resubmit door's role-
 discovery and whole totals, in each component's preview, in the part memo key, and at the
 options door. A posted identity binding the composite to an agency or the total spanning
 both sides refuses, naming the dataset whose total ODA reads it. Search's SDMX reads key a
-population filter (`dc_sdmx.Among`) by its members.
+population filter (`dfo_data_tools.datacommons.sdmx.query.Among`) by its members.
 
 The fixture is `test_dac2a_destination_populations`': France's 206 to Ethiopia, to the
 European Commission and to `DACAllRecipients`, and its imputed 106 to Ethiopia. The United

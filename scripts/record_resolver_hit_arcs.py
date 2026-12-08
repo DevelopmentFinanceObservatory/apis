@@ -7,7 +7,7 @@ the build lists as DFO or base variables until it holds ``--per-origin`` of each
 ``_FIRST_PASS_PER_QUERY`` new hits of an origin from one query on a first pass over the corpus,
 so the sample spans many queries, and any hit on a second pass.
 
-For each kept variable it records the ``->*`` arcs ``dc_graph.GraphClient.node_arcs_batch``
+For each kept variable it records the ``->*`` arcs ``dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch``
 returns, as the sorted distinct ``dcid`` or ``value`` of each property, and the label and first type
 ``node_labels_batch`` and ``node_types_batch`` return. For every node those arcs name it records
 the label and type too, since the origin client answers those from the arc tables, and

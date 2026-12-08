@@ -198,7 +198,7 @@ type _Targets = dict[str, dict[str, tuple[ArcTarget, ...]] | None]
 
 
 class NodeViewReader(Protocol):
-    """The graph reads `build_node_view` makes. `dc_graph.GraphClient` satisfies it."""
+    """The graph reads `build_node_view` makes. `dfo_data_tools.datacommons.graph.client.GraphClient` satisfies it."""
 
     def node_all_arc_targets_many(
         self,

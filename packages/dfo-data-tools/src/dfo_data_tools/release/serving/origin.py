@@ -19,7 +19,7 @@ both releases have the same `series`, `edges` and `nodes` parts
 variables' arcs and joins its summaries to the catalogue's base ones.
 
 The view also has the release's `ReleaseGraphReader`, built once as the release opens, which
-`statvar_members.MemberEnumerator` walks in place of the graph for a family in the release
+`dfo_data_tools.indexes.statvar_members.cache.MemberEnumerator` walks in place of the graph for a family in the release
 (`ReleaseOrigin.holds_family`).
 """
 

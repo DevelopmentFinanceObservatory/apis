@@ -53,7 +53,7 @@ publishing reads this constant directly rather than duplicating it."""
 
 TABLE_WIDE_ENRICHMENTS: frozenset[str] = frozenset(PARTY_FIELDS)
 """The enrichment fields a bare token requests for every party role of the
-table (`materialise.enrichment.is_party_role`): `party_kind`, `party_class` and
+table (`dfo_data_tools.materialise.reads.enrichment.is_party_role`): `party_kind`, `party_class` and
 `party_whole`. A sum across any party role needs each party's kind, so a caller
 asks for it without knowing which roles the table carries. Every other field
 needs its entity-column prefix."""

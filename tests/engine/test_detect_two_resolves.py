@@ -227,7 +227,7 @@ def test_the_cut_gains_the_family_holding_the_totals_of_its_hits(
 
 
 class _Resolves:
-    """Answers `/v2/resolve` per deployment through a patched `dc_graph.GraphClient.post`."""
+    """Answers `/v2/resolve` per deployment through a patched `dfo_data_tools.datacommons.graph.client.GraphClient.post`."""
 
     def __init__(
         self,
@@ -476,7 +476,7 @@ class _FrozenMonotonic:
 def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
     monkeypatch, bind_catalogue
 ) -> None:
-    """Patched at the HTTP client, below `dc_graph`'s pre-send deadline check."""
+    """Patched at the HTTP client, below `dfo_data_tools.datacommons.graph`'s pre-send deadline check."""
     bind_catalogue(_catalogue())
     release = threading.Event()
     un_started = threading.Semaphore(0)

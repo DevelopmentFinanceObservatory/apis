@@ -130,7 +130,7 @@ def _period_key(time_period: Literal["LATEST"] | Sequence[str] | None) -> _Perio
 
 def _bound_key(entities: Mapping[str, EntityFilter]) -> _Bound | None:
     """`entities` as a planned read's `bound`, a population as its members
-    (`dc_sdmx.Among.members`), or None for a containment filter, which no planned read
+    (`dfo_data_tools.datacommons.sdmx.query.Among.members`), or None for a containment filter, which no planned read
     sends."""
     bound: list[tuple[str, tuple[str, ...]]] = []
     for role, dcids in entities.items():

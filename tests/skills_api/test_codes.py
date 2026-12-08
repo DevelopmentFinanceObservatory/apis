@@ -1,4 +1,4 @@
-"""Pins platform-code ownership and warning catalogue agreement with `skills_index`."""
+"""Pins platform-code ownership and warning catalogue agreement with `dfo_data_tools.indexes.skills_index`."""
 
 from __future__ import annotations
 

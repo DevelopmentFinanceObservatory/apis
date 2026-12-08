@@ -225,7 +225,7 @@ def excluded_rows(
     `(variable, table)` does not exclude (`official_exclusions`), `None` where every row is
     kept, and the providers left out by each `(variable, table)` that left one out. A null cell
     excludes nothing. Each test runs once per dictionary entry and reads each row through its
-    index, in PyArrow alone, since `materialise` installs without numpy."""
+    index, in PyArrow alone, since `dfo_data_tools.materialise` installs without numpy."""
     if not exclusions or not len(donors):
         return None, {}
     grouped = _grouped(exclusions)

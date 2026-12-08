@@ -128,7 +128,7 @@ def _stored_snapshot_manifest(
     stored_version: StoredVersion, *, settings: DatasetsBuildSettings, code_index: CodeIndex
 ) -> Manifest:
     """The stored version's manifest with no artefacts, its `output_options` derived from its
-    stored profile and the current capabilities of the serving `code_index`."""
+    stored profile and the current capabilities of the serving `dfo_data_tools.indexes.code_index`."""
     capabilities = build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),
@@ -408,7 +408,7 @@ def read_snapshot_manifest(
     `move_facts_stamp` is the serving code index's facts stamp (`move_facts.facts_stamp`). Each
     file states the move facts stored for it under that stamp and the version's judged digest
     (`move_facts.stored_judged`, `render.stored_artifact_entry`).
-    `code_index` is the serving code index, whose declarations and parties derive the
+    `dfo_data_tools.indexes.code_index` is the serving code index, whose declarations and parties derive the
     manifest's `output_options`.
     """
     read_at = now()
@@ -490,7 +490,7 @@ def read_snapshot_currency(
     revoked_under: Sequence[str] = (),
 ) -> Manifest:
     """Load stored manifest fields for write-free definition currency checks. `revoked_under`
-    and `code_index` are `read_snapshot_manifest`'s.
+    and `dfo_data_tools.indexes.code_index` are `read_snapshot_manifest`'s.
 
     Check spec, version, and revocation once, then return an empty artefact list.
     """

@@ -33,7 +33,7 @@ gives for it, read apart from its arcs. An arc includes the name the graph's
 none, and `node_label` gives its last name, or none. Search reads both.
 
 `ArcTablesBuilder` builds the tables a node at a time from `->*` answers in
-the shape `dc_graph.GraphClient.node_arcs_batch` returns. `spanner_wire_target` turns the
+the shape `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns. `spanner_wire_target` turns the
 target of a Spanner `Edge` row of DFO's graph into that shape.
 """
 
@@ -212,7 +212,7 @@ class ArcTablesBuilder:
     def add(self, table: ArcTableName, node: str, arcs: WireArcs | None) -> None:
         """Has `node` in `table` with `arcs`, rows ordered by property. A
         target another provenance repeats is kept once, by its `dcid` or
-        `value`, as `dc_graph` keeps it. `None` or no arcs has the node
+        `value`, as `dfo_data_tools.datacommons.graph` keeps it. `None` or no arcs has the node
         empty, as `node_arcs_batch` answers a node the graph does not have."""
         arcs = arcs or {}
         rows: dict[UnArc, None] = {}

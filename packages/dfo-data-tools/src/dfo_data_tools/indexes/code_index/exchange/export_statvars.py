@@ -744,7 +744,7 @@ _SUBJECT_ROLE = "observationAbout"
 def _nominal_currency(ref: str | None) -> str | None:
     """The ISO code of a unit the unit registry reads as money at current or unstated prices,
     else None. `dfo_data_tools.materialise.facets.candidates.nominal_currency` states the rule Search serves a national
-    currency by; this export imports nothing from `materialise`, which reads `dc_graph`."""
+    currency by; this export imports nothing from `dfo_data_tools.materialise`, which reads `dfo_data_tools.datacommons.graph`."""
     value = parse_unit(ref) if ref is not None else None
     if isinstance(value, UnpricedMoney) or (isinstance(value, Money) and value.prices == "current"):
         return value.currency

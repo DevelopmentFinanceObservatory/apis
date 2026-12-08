@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Same extras `ci.yml`'s test job syncs with -- `materialise` (this job's
+  # Same extras `ci.yml`'s test job syncs with -- `dfo_data_tools.materialise` (this job's
   # only import) lives under `datasets`, but syncing identically to the main
   # suite keeps this job's environment interchangeable with the others.
   UV_SYNC_ARGS: --frozen --extra engine --extra eval --extra datasets --extra graph

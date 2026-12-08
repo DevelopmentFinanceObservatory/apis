@@ -7,7 +7,7 @@ the index names it. The index keys datasets (a plain table's provenance or a dec
 dataset's id), so a dataset of several member provenances appears once, under its id. Its
 `label` and `description` come from the Provenance's graph node, read for
 `PROVENANCE_NODE_PROPERTIES`: the label is the node's display name
-(`dc_graph.display_name`) and the description the least of its `description` values, as the
+(`dfo_data_tools.datacommons.graph.wire.arcs.display_name`) and the description the least of its `description` values, as the
 schema document labels its nodes. A Provenance the graph does not have, or whose node includes no
 name or no description, gets null for that field.
 
@@ -197,7 +197,7 @@ def empty_facets() -> SchemaFacets:
 def build_usage(
     *, code_index: CodeIndex, coverage: ProvenanceCoverage, nodes: ProvenanceNodes
 ) -> DatasetUsage:
-    """How each Provenance of `code_index` uses the model, with facet facts from `coverage` and
+    """How each Provenance of `dfo_data_tools.indexes.code_index` uses the model, with facet facts from `coverage` and
     the label and description of its node in `nodes`."""
     facets = _facets_by_dataset(coverage, dataset_of=code_index.dataset_of)
     provenances: list[ProvenanceUsage] = []

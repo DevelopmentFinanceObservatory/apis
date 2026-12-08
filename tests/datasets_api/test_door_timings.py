@@ -335,7 +335,7 @@ def test_over_budget_spec_id_mint_server_timing_names_every_stage(
 
 _STAGE_DELAY_SECONDS = 0.1
 _UNTIMED_TOLERANCE_MS = 25.0
-# Phases recorded inside another phase: `profile` inside `materialise`
+# Phases recorded inside another phase: `profile` inside `dfo_data_tools.materialise`
 # (`dfo_data_tools.materialise.run.finish`), and the connection pool's phases inside whichever
 # store call borrowed the connection (`dataset_store.pool`).
 _NESTED_PHASES = ("profile", "db_pool_wait", "db_connect", "db_ping")

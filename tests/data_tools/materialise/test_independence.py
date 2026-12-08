@@ -1,4 +1,4 @@
-"""Checks that importing `materialise` avoids application, FastAPI, and optional-format modules.
+"""Checks that importing `dfo_data_tools.materialise` avoids application, FastAPI, and optional-format modules.
 
 A fresh subprocess checks imports; CI's clean install checks which packages are installed.
 """

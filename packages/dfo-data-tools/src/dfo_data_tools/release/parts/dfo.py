@@ -143,7 +143,7 @@ cannot build over it."""
 
 
 class Page(Protocol):
-    """A page of subjects, as `dc_graph.SubjectPage` and `statvar_members.SubjectPage` give it."""
+    """A page of subjects, as `dfo_data_tools.datacommons.graph.wire.records.SubjectPage` and `dfo_data_tools.indexes.statvar_members.types.SubjectPage` give it."""
 
     @property
     def dcids(self) -> tuple[str, ...]: ...
@@ -153,7 +153,7 @@ class Page(Protocol):
 
 
 class ArcReader(Protocol):
-    """The reads `read_base_parties` makes. `dc_graph.GraphClient` implements them."""
+    """The reads `read_base_parties` makes. `dfo_data_tools.datacommons.graph.client.GraphClient` implements them."""
 
     def node_subjects(
         self,

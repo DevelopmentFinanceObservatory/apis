@@ -1,8 +1,8 @@
 """Filters materialised rows by year and records the applied window.
 
-`dc_sdmx` `/data` returns unwindowed rows, so `columnar` filters them
+`dfo_data_tools.datacommons.sdmx` `/data` returns unwindowed rows, so `columnar` filters them
 before frame construction. This module mirrors `search.models.in_window`
-locally to keep `materialise` independent of Search. Unparseable periods
+locally to keep `dfo_data_tools.materialise` independent of Search. Unparseable periods
 remain included.
 """
 

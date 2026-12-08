@@ -450,7 +450,7 @@ def build_meta_door(
 ) -> DoorContribution:
     """Build the meta door over the surface's dependency cell. `settings` sets the published
     capability limits. The capabilities document reads the serving code index as a request
-    does (`datasets_api.deps.index_source`): `code_index` when given, else `get_index()`. It
+    does (`datasets_api.deps.index_source`): `dfo_data_tools.indexes.code_index` when given, else `get_index()`. It
     reads no lifespan dependency, so it answers before the lifespan opens them. Operation
     polls run on the read executor.
     """

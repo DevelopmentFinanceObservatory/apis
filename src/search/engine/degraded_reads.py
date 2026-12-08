@@ -200,7 +200,7 @@ LOST_READ_ERRORS: Final = (
 """What a read that fails open loses to: an infrastructure failure of the graph or LLM client
 (`EngineInfraError`, `GraphInfraError` among them), a deadline it crossed (a graph
 `GraphDeadlineExceededError`, or a `TimeoutError` such as a single-flight `WaitTimeout`), a
-response past its byte cap (`dc_graph.GraphCapExceededError`, which the engine's own cap error
+response past its byte cap (`dfo_data_tools.datacommons.graph.errors.GraphCapExceededError`, which the engine's own cap error
 extends), an SDMX failure, or an upstream answer the read could not use. A fault in the code,
 such as a `ValueError`, `TypeError` or pydantic `ValidationError`, is none of these and
 raises."""

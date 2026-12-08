@@ -1,7 +1,7 @@
 # Separate from ci.yml because these jobs need a real Postgres service
 # container and only dataset_store/artifact_store or presentation_store
 # changes can affect their outcome. The paths filter keeps unrelated
-# packages (search, dc_sdmx) from booting Postgres on every push/PR.
+# packages (search, dfo_data_tools.datacommons.sdmx) from booting Postgres on every push/PR.
 # Triggers: pull requests to dev and main once out of draft, and pushes to
 # dev. Branch protection lets a PR merge without updating to dev's latest
 # tip, and this workflow has no schedule, so the dev push run is its only

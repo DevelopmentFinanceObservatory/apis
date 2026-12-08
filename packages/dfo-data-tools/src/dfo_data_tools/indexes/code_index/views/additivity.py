@@ -6,7 +6,7 @@ The arcs are ones already in hand, so neither fact costs a graph read: a `StatVa
 index row (`CodeIndex.statvar_by_dcid`), else the arcs its mint's trace states, which the
 graph read of a pinned `dcid:` shape gives (`dfo_data_tools.materialise.vocabulary.trace.stated_five_tuples`), else the
 five-tuple of the described identity whose members the frame has, which every member
-includes exactly (`statvar_members.five_tuple_arcs_match`). A `StatVar` none of them states,
+includes exactly (`dfo_data_tools.indexes.statvar_members.role_elections.five_tuple_arcs_match`). A `StatVar` none of them states,
 such as a pinned `StatVar` off the index whose trace entry has no arcs, has unknown arcs.
 """
 

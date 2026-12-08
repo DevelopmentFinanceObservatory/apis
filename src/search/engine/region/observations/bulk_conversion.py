@@ -98,7 +98,7 @@ class ServedFacet(Protocol):
 
 NATIVE_CURRENCY_SELECTION_REASON = "native_currency_preferred"
 """`FacetSelection.selection_reason`'s own literal on the unit axis
-(`materialise.facets._preferred_native_unit_selection`) when a request-form
+(`dfo_data_tools.materialise.facets.selection.preferred_native_unit_selection`) when a request-form
 unit binding's elected facet already carries the requested `{currency,
 prices: "current"}` natively -- the same condition `materialise.
 member_conversion.decide_member_conversion` calls `natively_satisfied` and

@@ -44,11 +44,11 @@ must read the same one."""
 
 
 DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "GRAPH_DUPLICATE_LONE_NODE_READS"
-"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for our mixer when `true`."""
+"""Turns on `dfo_data_tools.datacommons.graph.client.GraphClient`'s `duplicate_lone_node_reads` for our mixer when `true`."""
 
 
 UN_DUPLICATE_LONE_NODE_READS_ENV: Final[str] = "UN_GRAPH_DUPLICATE_LONE_NODE_READS"
-"""Turns on `dc_graph.GraphClient`'s `duplicate_lone_node_reads` for the UN deployment when
+"""Turns on `dfo_data_tools.datacommons.graph.client.GraphClient`'s `duplicate_lone_node_reads` for the UN deployment when
 `true`."""
 
 
@@ -83,7 +83,7 @@ OBS_CACHE_SIZE: Final[int] = 512
 
 
 class GraphClientOptions(TypedDict, total=False):
-    """`dc_graph.GraphClient` settings shared by both backends. An omitted
+    """`dfo_data_tools.datacommons.graph.client.GraphClient` settings shared by both backends. An omitted
     key keeps `GraphClient`'s default."""
 
     timeout: float

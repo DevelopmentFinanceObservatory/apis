@@ -833,7 +833,7 @@ def test_a_no_op_resubmit_keeps_its_answers_shape_id_and_label(no_op_resubmit):
 
 
 # The constraint keys each IDS case's expected StatVar lists once the graph read drops the
-# import-added `sourceIndicatorCode` (`dc_graph.IMPORT_ADDED_CONSTRAINT_PROPERTIES`).
+# import-added `sourceIndicatorCode` (`dfo_data_tools.datacommons.graph.visible_arcs.IMPORT_ADDED_CONSTRAINT_PROPERTIES`).
 _IDS_CASE_MEMBER_KEYS = {
     "Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal": (
         "financialFlowType",
