@@ -2217,6 +2217,10 @@ _FOLD_MODULES = (
     "dfo_apis.datasets.render.streaming",
 )
 
+# Definitions no refusing function calls by name that still decide a refusal: `member_coverage`
+# builds the `MemberCoverage` that the groupby reshapes take as their `member_coverage` argument.
+_FOLD_HELPERS = (("dfo_apis.datasets.render.collapse", "member_coverage"),)
+
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
 _FOLD_FINGERPRINTS = {
     1: "5213c3acb69a25e77fad8858a70cc836084db8c046fc2d3caf393530ec4a6e41",
@@ -2227,7 +2231,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "7aa9a969f4e0204ba3da4ff1c150509947a8c86d402fe6eb3b8bec05303353ed",
+    9: "e95f4dbbffeaa87b697a305e959ad3c2513c6ffcb01436a467f56b7110da0877",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -2389,6 +2393,7 @@ def _fold_definitions() -> dict[tuple[str, str], _Definition]:
         ]
         assert raising, f"{name} raises no RollupNotSummableError"
         pending.extend((name, key) for key in raising)
+    pending.extend(_FOLD_HELPERS)
     kept: dict[tuple[str, str], _Definition] = {}
     while pending:
         module, name = pending.pop()
