@@ -19,7 +19,7 @@ from typing import Any, Literal
 import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Frozen,
     Replayable,
@@ -95,7 +95,7 @@ def _scoped(body: dict[str, Any]) -> dict[str, Any]:
 def _reproducing(body: dict[str, Any]) -> dict[str, Any]:
     """`body` at version 1 under the hashes its own tree and roots give, as data-mcp wrote a
     row."""
-    normal, key = recipe_store.recipe_hashes(body)
+    normal, key = forms.recipe_hashes(body)
     return {**body, "schema_version": 1, "normal_form_hash": normal, "replay_key": key}
 
 

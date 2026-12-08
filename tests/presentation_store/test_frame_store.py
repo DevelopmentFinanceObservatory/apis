@@ -36,7 +36,8 @@ from dfo_apis.datasets.admission.retention_admission import (
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
 )
-from dfo_apis.datasets.analysis.recipes.store import RecipeRecord, RunWarnings
+from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
+from dfo_apis.datasets.analysis.recipes.store import RunWarnings
 from dfo_apis.datasets.analysis.runner.requests import overlap_policy_key
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps, served_record
