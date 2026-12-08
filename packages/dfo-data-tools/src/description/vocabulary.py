@@ -157,7 +157,7 @@ class Vocabulary:
         A `measurementDenominator` in `shape` that the matched label or noun does not key on
         divides the measure: a per-head one (`unit_words.unit_class.is_per_head_denominator`)
         over anything but a count of persons, which is a share of the population, names it
-        "per capita" ("GDP per capita"); any other leaves the measure unnamed.
+        "per capita" ("GDP per capita"). Any other leaves the measure unnamed.
         """
         pairs = [
             (axis.axis, (shape if axis.kind == "shape" else constraints).get(axis.axis))

@@ -25,7 +25,7 @@ def get_frame_view(
 ) -> Mapping[str, object]:
     """Returns the structural view, one full dimension listing, or substring-filtered listings.
 
-    Dimension listings read frame rows. Filters match case-insensitively. Each carries
+    Dimension listings read frame rows. Filters match case-insensitively. Each has
     `labels`, the label of each listed value the frame's label read found
     (`ResolvedFrame.labels`, the map an observation group's label reads)."""
     resolved_frame = frame_store.load(frame_ref=frame_ref)

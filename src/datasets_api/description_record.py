@@ -1269,7 +1269,7 @@ def variable_facts(
     role the trace indicates the mint declared and the definition leaves open is a dimension whose
     values are unknown. A constraint's values count
     the variables with data that have each, or every resolved variable where the trace records
-    no observation counts. When the index has none of the variables, `dimensions` holds the
+    no observation counts. When the index has none of the variables, `dimensions` has the
     role dimensions alone, and is `None` when there are none. A constraint dimension is
     `partial` when a variable with data is missing from the index.
     """

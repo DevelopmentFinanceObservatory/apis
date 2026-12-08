@@ -550,7 +550,7 @@ def _assemble_skills(
     """
     skills: dict[str, SkillEntry] = {}
     node_to_skills: dict[str, list[SkillMatch]] = {}
-    # `graph` reads through the build's own counter, which already tries each read again.
+    # `graph` reads through the build's counter, which already tries each read again.
     reach_graph = _ReadCountingGraph(graph, attempts=1, retry_initial_s=0.0, sleep=_pause)
     attachments_by_skill = {
         skill_id: _skill_attachments(state, classified, skill_id) for skill_id in state.skill_ids

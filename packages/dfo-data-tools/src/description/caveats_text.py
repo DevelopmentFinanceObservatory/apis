@@ -145,7 +145,7 @@ def _left_out(
 ) -> str:
     """What the step left out: the observation group, for the entities. The step's reasons follow when
     their counts add up to the caveat's. The parties of pooled roles the step left out follow,
-    counted as its sentence counts them, with the members of left-out totals that hold no rank.
+    counted as its sentence counts them, with the members of left-out totals that have no rank.
     A step no id matches is named by its id."""
     step = left_out_of(steps, step_id, vocabulary, grain=grain, family=family)
     operation = step.operation if step is not None else f"step {step_id}"

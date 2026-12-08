@@ -337,7 +337,7 @@ def _party_kinds(
     counts as a party a value the index does not list, and every value when all are totals),
     in the record's sources. `example_total` names one group total when there is one: a total
     that is not the side's whole total in those sources ahead of one that is, then the one
-    held by the most variables, by label, then by ref. `None` for a dimension that is not a
+    that the most variables have, by label, then by ref. `None` for a dimension that is not a
     flow role, and for a `partial` one, whose values miss some members."""
     axis = axis_for_role(dimension.property)
     if axis is None or dimension.values is None or dimension.partial:

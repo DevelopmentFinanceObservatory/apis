@@ -243,7 +243,7 @@ class StepLeftOut:
     phrase its sentence gives the reason ("with no gross national income figure"). `pooled`
     gives each count of a pooled role's parties it left out with its words in the step's
     sentence (14, "14 group totals"). On a rank, `unranked` counts the members of the party
-    totals it left out of a role it ranks that hold no rank, as a number and in words with
+    totals it left out of a role it ranks that have no rank, as a number and in words with
     their noun (5, "5 providers"), or is `None` where no total counts any;
     `undeclared_totals` counts those totals whose members are not known; and
     `unchecked_totals` counts those totals the rank left out without counting either
@@ -321,7 +321,7 @@ def _ranked_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut]:
 
 
 def _unranked_text(words: _Words, ranked_totals: Sequence[LeftOut]) -> tuple[int, str] | None:
-    """The members of a rank's left-out totals that hold no rank (`LeftOut.unranked_members`),
+    """The members of a rank's left-out totals that have no rank (`LeftOut.unranked_members`),
     as a number and counted with their role's noun (5, "5 providers"), or `None` where no
     total counts any."""
     counts: dict[str, int] = {}

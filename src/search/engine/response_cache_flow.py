@@ -317,7 +317,7 @@ class CacheScope:
     way that may pass (`studio_router.JevOutcome.unsettled`), decided without it
     (`note_route_unsettled`), so layer 1 stores nothing under its query, and the next
     request of the wording asks again or routes on the verdict the router memoised.
-    `skills_index_incomplete` is whether the request asked for skills and read them from an
+    `skills_index_incomplete` is whether the request named skills and read them from an
     index snapshot that may omit published skills, which keeps its answer out of the cache
     (`is_storable`).
     """

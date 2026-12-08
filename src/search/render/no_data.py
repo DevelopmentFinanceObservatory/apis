@@ -394,7 +394,7 @@ def no_data_phrase(
 
 
 _WHOLE_SET_QUANTIFIERS: frozenset[str] = frozenset({"all", "every", "each", "any"})
-# Words between a quantifier and its noun: "all of the donors".
+# Words between a quantifier and its noun: "all of the providers".
 _WHOLE_SET_FILLERS: frozenset[str] = frozenset({"the", "of"})
 # Words that narrow a set to some of its members: "all countries in Africa".
 _NARROWING_PREPOSITIONS: frozenset[str] = ROLE_PREPOSITIONS | {"in", "within", "outside", "at"}
@@ -402,9 +402,9 @@ _NARROWING_PREPOSITIONS: frozenset[str] = ROLE_PREPOSITIONS | {"in", "within", "
 
 def whole_set_role(term: str) -> tuple[bool, str | None]:
     """Whether entity text `term` names a whole set rather than a place ("all countries",
-    "every donor", "all of the recipients"), and the role word it names, singular, where one
+    "every provider", "all of the recipients"), and the role word it names, singular, where one
     of its words is a role word `dfo_platform.roles.role_axis_for_text` maps to a flow axis
-    ("donor" for "all donors"). That word is the `open_roles` value that asks for every
+    ("provider" for "all providers"). That word is the `open_roles` value that asks for every
     member of the role. A text that narrows the set with a preposition ("all countries in
     Africa") names no whole set."""
     words = [word.strip(".,;:!?\"'") for word in term.casefold().split()]

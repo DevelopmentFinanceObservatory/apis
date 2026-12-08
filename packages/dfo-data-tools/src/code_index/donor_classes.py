@@ -268,9 +268,9 @@ def excluded_rows(
 
 
 def private_donors_left_out(count: int) -> str:
-    """The sentence that says `count` private donors are left out of an official-finance
+    """The sentence that says `count` private providers are left out of an official-finance
     measure's provider side, and why. A `count` of 0 states it without a count, for a side
-    that leaves out only the private donors' total. Datasets' `official_donors_read` warning
+    that leaves out only the private providers' total. Datasets' `official_donors_read` warning
     and Search's `official_donors_read` departure both state it."""
     if count == 0:
         return (

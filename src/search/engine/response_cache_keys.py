@@ -786,7 +786,7 @@ def is_storable(
     bound. An empty one stores no answer that names a refused place.
 
     `skills_index_incomplete` is judged from the request's index snapshot and not from the
-    response's warnings: an answer that matched no skill carries no
+    response's warnings: an answer that matched no skill does not have a
     `skills_index_incomplete` warning, yet a skill the index left out might have matched it,
     and the cache key does not name the index build, so storing it would outlive the rebuild.
     """

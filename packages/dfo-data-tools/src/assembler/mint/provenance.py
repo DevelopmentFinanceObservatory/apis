@@ -278,7 +278,7 @@ def _translate_warnings(
     warnings: Sequence[Mapping[str, object]], *, labels: Mapping[str, str]
 ) -> list[dict[str, object]]:
     """Maps manifest warnings to the envelope's `{kind, code, detail}`: `kind` from the closed
-    vocabulary, and `code`, the manifest's own code, so a reader can choose by code which
+    vocabulary, and `code`, the manifest's code, so a reader can choose by code which
     warnings it shows.
 
     A warning's `detail` is its message, then, for each counted field it includes, the field's

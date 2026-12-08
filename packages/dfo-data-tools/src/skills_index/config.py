@@ -97,7 +97,7 @@ SKILLS_CORPUS_CONTENT_BUDGET_BYTES = 128 * 1024 * 1024
 # or an HTTP 5xx or 429 answer) is tried again up to twice inside the build, after 1 and then
 # 2 seconds, before the build counts it failed and leaves its skill unconfirmed. A build that
 # starts beside an instance's cold start loses reads to a graph answering in tens of
-# seconds; retrying in place keeps those builds from serving an index that may omit skills
+# seconds. Retrying in place keeps those builds from serving an index that may omit skills
 # until the next build. A 4xx answer, a malformed body or a stuck page fails at once.
 SKILLS_GRAPH_READ_ATTEMPTS = 3
 SKILLS_GRAPH_READ_RETRY_INITIAL_SECONDS = 1.0

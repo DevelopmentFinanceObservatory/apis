@@ -22,7 +22,7 @@ _RECIPIENT_PREPS: frozenset[str] = frozenset({"to"})
 assert _DONOR_PREPS | _RECIPIENT_PREPS == ROLE_PREPOSITIONS
 _TOKEN_RE = re.compile(r"[a-z][a-z'\-]*[a-z]|[a-z]")
 
-# The caller lexicon of role words lives in `dfo_platform.roles`, so render code can read it
+# `dfo_platform.roles` has the caller lexicon of role words, so render code can read it
 # without loading the engine. test_role_text.py checks it against _ROLE_AXES.
 _ROLE_TEXT_TO_AXIS = ROLE_TEXT_AXES
 

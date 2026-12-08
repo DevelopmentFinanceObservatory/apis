@@ -2313,7 +2313,7 @@ MEASURE_NOUNS: tuple[MeasurePartitionLabel, ...] = (
     # The graph has the World Bank's gross national income only at purchasing power parity
     # (`Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity` and its per capita
     # twin). The noun keys on no denominator, so it names both twins, and a description adds
-    # "per capita" to the twin's (`description.vocabulary.Vocabulary.measure`); the definition
+    # "per capita" to the twin's (`description.vocabulary.Vocabulary.measure`). The definition
     # names the measure and no aggregate.
     _noun(
         "GNI, PPP",
