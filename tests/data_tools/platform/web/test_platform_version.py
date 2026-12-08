@@ -48,8 +48,8 @@ def test_platform_capability_version_is_stable_across_processes():
         [
             sys.executable,
             "-c",
-            "from dfo_data_tools.platform.web.version import _compute_platform_capability_version; "
-            "print(_compute_platform_capability_version())",
+            "from dfo_data_tools.platform.web.version import compute_platform_capability_version; "
+            "print(compute_platform_capability_version())",
         ],
         capture_output=True,
         text=True,
@@ -66,8 +66,8 @@ def test_importing_version_leaves_no_trace_id_bound():
             sys.executable,
             "-c",
             "import dfo_data_tools.platform.web.version\n"
-            "from dfo_data_tools.platform.telemetry.trace import _current\n"
-            "print(_current.get())\n",
+            "from dfo_data_tools.platform.telemetry.trace import current\n"
+            "print(current.get())\n",
         ],
         capture_output=True,
         text=True,
@@ -265,7 +265,7 @@ def _isinstance_checked_types(func) -> set[type]:
 
 
 def test_default_exception_types_matches_default_problems_real_source():
-    """The exception types in `default_problem` must match `_DEFAULT_EXCEPTION_TYPES`."""
+    """The exception types in `default_problem` must match `DEFAULT_EXCEPTION_TYPES`."""
     assert _isinstance_checked_types(refusal.default_problem) == set(
         refusal.DEFAULT_EXCEPTION_TYPES
     )
@@ -388,6 +388,10 @@ def test_every_public_refusal_constant_is_represented_in_canonical_data():
             continue
         if type(value).__module__ == "__future__":
             # The `annotations` feature is interpreter metadata.
+            continue
+        if name in {"DEFAULT_EXCEPTION_TYPES", "DEFAULT_EXEMPLARS"}:
+            # Exception types and instances: version.py digests the bodies the exemplars render,
+            # and the default-exemplar tests tie each type to an exemplar.
             continue
         missing = {
             leaf for leaf in _leaf_values(value) if not _is_represented(leaf, canonical_leaves)
