@@ -30,7 +30,7 @@ from graph_release.context import bound_release_or_none
 from graph_release.service import ReleaseService, get_release_service
 from origin_catalogue import current_catalogue
 from search.engine.errors import GraphReadFailure
-from search.eval.cases import Case, asserted_checks, load_cases
+from search.eval.cases import Case, asserted_checks, load_case_files, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
 from search.eval.runner import Sample, run_cases
@@ -763,6 +763,64 @@ def test_tier_core_lists_full_case_edits_and_runs_the_cases_the_change_adds_or_c
     }
 
 
+def test_tier_core_runs_a_full_case_whose_known_failure_the_change_drops(tmp_path):
+    """Dropping a check from a full case's known failure leaves its hash alone but claims
+    the check passes, so the case runs and a failure on the dropped check reads as new; a
+    full case keeping its known failure does not run."""
+    base = (
+        _tiered("core", tier="core")
+        + _tiered("fixed", tier="full", known=True, query=REGRESSING)
+        + _tiered("still-known", tier="full", known=True)
+    )
+    head = (
+        _tiered("core", tier="core")
+        + _tiered("fixed", tier="full", query=REGRESSING)
+        + _tiered("still-known", tier="full", known=True)
+    )
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    code, _, _ = run_driver([*paired_args(corpus, tmp_path), "--tier=core"])
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert list(report["cases"]) == ["core", "fixed"]
+    assert report["cases"]["fixed"]["new_case"] is False
+    assert report["cases"]["fixed"]["dropped_known_failure"] == ["entities"]
+    assert _verdicts(tmp_path, "fixed")["entities"] == "new_case_failure"
+    assert code == 1
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "dropped"),
+    [
+        (None, ["entities"], None),
+        (["entities"], ["entities", "measure"], None),
+        (["entities", "measure"], ["entities"], ["measure"]),
+        (["entities"], ["measure"], ["entities"]),
+        (["entities"], None, ["entities"]),
+    ],
+    ids=["added", "widened", "narrowed", "swapped", "removed"],
+)
+def test_a_case_changes_when_its_known_failure_drops_a_check(tmp_path, before, after, dropped):
+    """Only a dropped check marks the case changed, and only that check is judged as new."""
+
+    def corpus(name: str, checks: list[str] | None) -> dict[str, list[Case]]:
+        marker = f"\n  known_failure: {{issue: 1, checks: [{', '.join(checks)}]}}" if checks else ""
+        path = tmp_path / name
+        path.mkdir()
+        (path / "main.yaml").write_text(
+            f"- id: x\n  query: {STEADY}\n  why: w.{marker}\n"
+            "  expect:\n    definite:\n"
+            "      entities: [{dcid: country/ETH, role: destination}]\n"
+            "      measure: {shape: {measured_property: amount}}\n"
+        )
+        return load_case_files(path)
+
+    base, head = corpus("base", before), corpus("head", after)
+
+    assert m._dropped_known(head, base).get("x") == (frozenset(dropped) if dropped else None)
+    assert m._changed_ids(head, base) == ({"x"} if dropped else set())
+
+
 def test_tier_core_keeps_to_core_cases_when_the_base_corpus_does_not_load(tmp_path):
     head = _tiered("core", tier="core") + _tiered("full", tier="full")
     corpus = make_corpus(tmp_path, base="- not: a case\n", head=head)
@@ -1270,6 +1328,22 @@ def _state(*, new_case: bool = False, **outcomes: Outcome | Judgement) -> m.Case
     for check, outcome in outcomes.items():
         state.judgements[check] = outcome if isinstance(outcome, Judgement) else Judgement(outcome)
     return state
+
+
+def test_a_dropped_known_failure_check_reads_new_while_the_others_stay_paired():
+    """A check dropped from the known failure that still fails reads as new; another
+    check failing at head and base alike stays pre-existing."""
+    case = next(c for c in load_cases() if c.id == "dq-crs-015")
+    state = m.CaseState(
+        case=case, file="crs", new_case=False, dropped_known=frozenset({"entities"})
+    )
+    state.rounds["head"] = [_score(entities=Verdict.FAIL, measure=Verdict.FAIL)] * 3
+    state.rounds["base"] = [_score(entities=Verdict.FAIL, measure=Verdict.FAIL)] * 3
+
+    state.judge()
+
+    assert state.judgements["entities"].outcome == Outcome.NEW_CASE_FAILURE
+    assert state.judgements["measure"].outcome == Outcome.PRE_EXISTING
 
 
 @pytest.mark.parametrize(

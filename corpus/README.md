@@ -101,7 +101,7 @@ A case gates when it sits in the `main` slice, its activation is `live`, it hold
 
 ## Tiers
 
-The nightly runs every eligible case. The eval gate on a pull request runs the `core` cases, about 150 of them, plus every case the pull request adds or changes. For a pull request that changes few cases, that cuts its model calls by about three quarters. The `run-eval-full` label runs every eligible case on a pull request.
+The nightly runs every eligible case. The eval gate on a pull request runs the `core` cases, about 150 of them, plus every case the pull request adds or changes, including a case whose `known_failure` it drops a check from. For a pull request that changes few cases, that cuts its model calls by about three quarters. The `run-eval-full` label runs every eligible case on a pull request.
 
 The core set is a random sample drawn within each cell of capability by domain, six cases a cell (all of them where a cell has fewer), seeded so a redraw gives the same set. Three additions follow the draw: five cases of each expected answer kind (answer, candidates, the no-data reasons, decline, catalogue), three expert and three novice phrasings in each of aid, debt and macro, and one sentinel case for each search issue open at the time of selection, so the gate shows when a pull request fixes it. Cost plays no part in the draw, because the cheapest cases are the short, easy ones that rarely fail.
 
@@ -109,4 +109,4 @@ A pull request that breaks a full case it does not change passes the gate and sh
 
 ## Expectation hash
 
-`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new.
+`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new. A case that drops a check from its `known_failure` also runs on a pull request: the gate judges the dropped checks as new and compares its other checks with base.

@@ -203,7 +203,8 @@ def _tier_note(report: Report) -> list[str]:
     changed = sum(
         1
         for case in report["cases"].values()
-        if case.get("new_case") and case.get("tier", "core") != "core"
+        if (case.get("new_case") or case.get("dropped_known_failure"))
+        and case.get("tier", "core") != "core"
     )
     extra = (
         f", plus {_count(changed, 'case')} outside it that this PR adds or changes"

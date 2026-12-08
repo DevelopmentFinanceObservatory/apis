@@ -93,7 +93,7 @@ head and base apps, and combines their exit codes: 1 if any shard exits 1, else 
 exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 
 ``--tier core`` runs the cases whose ``tier`` is ``core``, the set the eval gate runs on
-every pull request, plus every case the change adds or changes (``is_new_case``) whatever
+every pull request, plus every case the change adds or changes (``_changed_ids``) whatever
 its tier, so a new case's failure still shows on the pull request; the nightly runs every
 eligible case. When the base corpus does not load every case counts as new, so the run
 keeps to the core cases. The case-set diff ignores the tier: it lists every selected case
@@ -294,6 +294,8 @@ class CaseState:
     case: Case
     file: str
     new_case: bool
+    # Checks base's `known_failure` names and head's drops: judged as new, the rest paired.
+    dropped_known: frozenset[str] = frozenset()
     rounds: dict[Round, list[SampleScore]] = field(default_factory=dict)
     infra_errors: dict[Round, str] = field(default_factory=dict)
     judgements: dict[str, Judgement] = field(default_factory=dict)
@@ -339,7 +341,7 @@ class CaseState:
                 confirm=confirm,
                 known_failure=check in known,
                 known_task_failure="task_outcome" in known,
-                new_case=self.new_case,
+                new_case=self.new_case or check in self.dropped_known,
             )
 
     def waiting_for(self, outcome: Outcome) -> bool:
@@ -559,8 +561,14 @@ async def run_paired(
     regressions.
     """
     base_hashes = None if base_cases is None else _expectation_hashes(base_cases)
+    dropped = _dropped_known(head_cases, base_cases)
     states = [
-        CaseState(case, stem, is_new_case(case.id, expectation_hash(case), base_hashes))
+        CaseState(
+            case,
+            stem,
+            is_new_case(case.id, expectation_hash(case), base_hashes),
+            dropped.get(case.id, frozenset()),
+        )
         for stem, cases in head_cases.items()
         for case in cases
         if not ineligibility(case, implemented_checks=CHECKS)
@@ -998,7 +1006,7 @@ def case_set_changes(
     newly_known = {}
     for case_id, case in head.items():
         before = base.get(case_id)
-        old = set(before.known_failure.checks) if before and before.known_failure else set()
+        old = _marked(before) if before else set()
         added = [
             c for c in (case.known_failure.checks if case.known_failure else []) if c not in old
         ]
@@ -1029,6 +1037,44 @@ def _expectation_hashes(by_file: Mapping[str, list[Case]]) -> dict[str, str]:
     return {case.id: expectation_hash(case) for cases in by_file.values() for case in cases}
 
 
+def _marked(case: Case) -> set[str]:
+    """The checks ``case`` names in its ``known_failure``."""
+    return set(case.known_failure.checks) if case.known_failure else set()
+
+
+def _dropped_known(
+    head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]] | None
+) -> dict[str, frozenset[str]]:
+    """The checks each head case drops from the ``known_failure`` of the base case of the
+    same id, for the cases that drop any.
+
+    The expectation hash leaves ``known_failure`` out, and dropping a check claims it now
+    passes, so the gate runs the case and judges the dropped checks as new: a dropped check
+    that still fails reads ``new_case_failure``. Its other checks keep their base comparison.
+    """
+    base = _by_id(base_cases or {})
+    return {
+        case.id: dropped
+        for cases in head_cases.values()
+        for case in cases
+        if case.id in base and (dropped := frozenset(_marked(base[case.id]) - _marked(case)))
+    }
+
+
+def _changed_ids(
+    head_cases: Mapping[str, list[Case]], base_cases: Mapping[str, list[Case]]
+) -> set[str]:
+    """The ids of the head cases new or changed against ``base_cases``: a new expectation
+    hash (``is_new_case``) or a check dropped from ``known_failure`` (``_dropped_known``)."""
+    base_hashes = _expectation_hashes(base_cases)
+    return {
+        case.id
+        for cases in head_cases.values()
+        for case in cases
+        if is_new_case(case.id, expectation_hash(case), base_hashes)
+    } | _dropped_known(head_cases, base_cases).keys()
+
+
 def with_changed_cases(
     head_cases: Mapping[str, list[Case]],
     base_cases: Mapping[str, list[Case]] | None,
@@ -1043,14 +1089,9 @@ def with_changed_cases(
     picked = selection.filter(head_cases)
     if selection.tier is None or base_cases is None:
         return picked
-    base_hashes = _expectation_hashes(base_cases)
+    changed = _changed_ids(head_cases, base_cases)
     return {
-        stem: [
-            case
-            for case in cases
-            if case.tier == selection.tier
-            or is_new_case(case.id, expectation_hash(case), base_hashes)
-        ]
+        stem: [case for case in cases if case.tier == selection.tier or case.id in changed]
         for stem, cases in selection.filter(head_cases, by_tier=False).items()
     }
 
@@ -1157,6 +1198,7 @@ def _case_report(state: CaseState) -> dict[str, Any]:
         "file": state.file,
         "query": case.query,
         "new_case": state.new_case,
+        "dropped_known_failure": sorted(state.dropped_known),
         "tier": case.tier,
         "known_failure": list(case.known_failure.checks) if case.known_failure else [],
         # Issue 0 means none is filed yet, which is no issue to link.
