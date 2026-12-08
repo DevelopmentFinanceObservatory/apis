@@ -20,18 +20,18 @@ from __future__ import annotations
 
 import logging
 
-from artifact_store import Tier
-from dataset_store.clock import utc_now
-from dataset_store.snapshot import (
+from datasets_api.manifest_models import RetentionModel
+from datasets_api.render import servable_frame_location, stored_frame_location
+from datasets_api.retention import RetentionUnreadable
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.snapshot import (
     WORKING_TIER_RETENTION,
     SnapshotNotFound,
     SnapshotReader,
     SnapshotRevoked,
     read_servable_version,
 )
-from datasets_api.manifest_models import RetentionModel
-from datasets_api.render import servable_frame_location, stored_frame_location
-from datasets_api.retention import RetentionUnreadable
 from dfo_data_tools.assembler.core.ports import FrameRef
 
 __all__ = ["frame_retention", "stated_retention"]

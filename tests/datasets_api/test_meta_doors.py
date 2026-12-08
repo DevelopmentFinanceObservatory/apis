@@ -14,8 +14,6 @@ import pytest
 from fastapi.responses import JSONResponse
 from pydantic import SecretStr
 
-from artifact_store import Tier
-from dataset_store.snapshot import Revocation, StoredArtifactLocation
 from datasets_api.adapter import family_basis
 from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
@@ -52,6 +50,9 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import enriched_rendering_key, rendering_key
 from datasets_api.versions import NullVersionRecordWriter, RenderingName
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.snapshot import Revocation, StoredArtifactLocation
+from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -66,7 +67,6 @@ from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.runtime.config import CallerSettings, PublicSiteSettings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.problem import Alternative, Cause, ProblemIssue, ProblemSpec
-from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

@@ -49,6 +49,8 @@ from datasets_api.mint_models import (
 )
 from datasets_api.models import CanonicalDefinition
 from datasets_api.shape import StatVarShape, resolve_shape
+from dfo_apis.stores.specs import SpecIdMismatch, recompute_identity
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.query import Among, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import current_build_id, scoped_reads
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
@@ -116,8 +118,6 @@ from dfo_data_tools.platform.vocabulary.declared_roles import axis_ambiguous_for
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
-from spec_registry import SpecIdMismatch, recompute_identity
-from spec_registry.reader import StoredDefinition
 
 # Identity documents store bare dcids. Shapes include the `dcid:` prefix.
 _STAT_VAR_PREFIX = "dcid:"

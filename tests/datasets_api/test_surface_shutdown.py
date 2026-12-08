@@ -9,9 +9,6 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import Tier
-from dataset_store import provider
-from dataset_store.pool import ConnectionPool
 from datasets_api import deps as deps_module
 from datasets_api import generation as generation_module
 from datasets_api.app import datasets_surface
@@ -19,11 +16,14 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.shutdown import SHUTDOWN_BUDGET_SECONDS
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database import provider
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.materialise.facets import facet_profile, shared_profiles
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._app_factories import offline_allowances, offline_recipe_stores
 from tests.datasets_api._artifact_doubles import FakeArtifactStore, RecordingArtifactStore
 from tests.datasets_api._identity_builders import pinned_identity, register_body
@@ -77,7 +77,9 @@ def _build_fully_live_app(monkeypatch: pytest.MonkeyPatch):
     """Compose the surface with live dependencies, as `deployed_surfaces()` does."""
     monkeypatch.setenv("DATASET_STORE_RUNTIME_DB_USER", "runtime")
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME", raising=False)
-    monkeypatch.setattr("dataset_store.connection.connect", lambda **kwargs: _FakeConnection())
+    monkeypatch.setattr(
+        "dfo_apis.stores.database.connection.connect", lambda **kwargs: _FakeConnection()
+    )
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     # The process's profile cache builds its own graph and SDMX clients.

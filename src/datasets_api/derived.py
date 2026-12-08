@@ -68,16 +68,6 @@ from typing import Any, cast
 
 from dfo_frame_grammar import Frame
 
-from artifact_store import ArtifactStore, Tier
-from artifact_store.errors import ArtifactNotFoundError
-from artifact_store.inventory import InventoryBatch
-from dataset_store.clock import Clock
-from dataset_store.snapshot import (
-    ManifestFacts,
-    SnapshotReader,
-    StoredArtifactLocation,
-    read_servable_version,
-)
 from datasets_api.analysis import overlap_policy_key, resolved_periods
 from datasets_api.codes_snapshot import ArtifactExpired
 from datasets_api.manifest_models import (
@@ -111,6 +101,16 @@ from datasets_api.warnings import (
     REPORTERS_COMBINED,
     REPORTERS_SUMMED,
     reporters_combined_message,
+)
+from dfo_apis.stores.artifacts import ArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import (
+    ManifestFacts,
+    SnapshotReader,
+    StoredArtifactLocation,
+    read_servable_version,
 )
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

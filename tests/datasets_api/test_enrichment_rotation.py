@@ -17,8 +17,6 @@ from types import MappingProxyType
 import httpx
 import pytest
 
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import current_enrichment_locations
 from datasets_api.version_store import (
@@ -30,14 +28,20 @@ from datasets_api.version_store import (
     rendering_key,
 )
 from datasets_api.versions import carries_party_kind, enrichment_stamp, link_digest
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    LiveSnapshotReader,
+    StoredArtifactLocation,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.platform.vocabulary import roles
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.datasets_api import test_mint_single_role as subject_only
 from tests.datasets_api._app_factories import make_client

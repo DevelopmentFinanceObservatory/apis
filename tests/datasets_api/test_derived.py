@@ -24,8 +24,6 @@ from starlette.types import Message
 
 import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render_module
-from artifact_store import LiveArtifactInventory, Tier
-from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import AnalysisRequest, run_analysis
@@ -44,6 +42,9 @@ from datasets_api.recipe_store import StoredRecipeInvalid
 from datasets_api.render import frame_file_location, frame_file_rendering, stored_frame_location
 from datasets_api.retention import WORKING_TIER_RETENTION
 from datasets_api.version_store import LiveVersionLister
+from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -52,7 +53,6 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame_table,
 )
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from spec_registry import LiveSpecRegistry
 from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 from tests.datasets_api._analysis_doubles import (
     AID,
@@ -994,7 +994,7 @@ def _signing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sign as a URL the object name, with no V4 date, so the redirect's life is the shortest a
     reused signature leaves."""
     monkeypatch.setattr(
-        "artifact_store.store.sign_get_url",
+        "dfo_apis.stores.artifacts.store.sign_get_url",
         lambda **kwargs: f"https://storage.googleapis.com/b/{kwargs['object_name']}",
     )
 

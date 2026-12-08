@@ -22,14 +22,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from dataset_store import DatasetStore
-from dataset_store.snapshot import (
+from datasets_api.store_errors import DatasetsStoreUnavailable
+from datasets_api.version_store import lock_version_links
+from dfo_apis.stores.database import DatasetStore
+from dfo_apis.stores.database.snapshot import (
     ArtifactNotFound,
     SnapshotRevoked,
     revoking_subjects_sql,
 )
-from datasets_api.store_errors import DatasetsStoreUnavailable
-from datasets_api.version_store import lock_version_links
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 # The pin door writes `pin` to the free-text kind column.
@@ -67,7 +67,7 @@ class ReferenceWrite:
 
 
 class LiveArtifactReferenceWriter:
-    """`dataset_store.snapshot.ArtifactReferenceWriter` over a `DatasetStore`."""
+    """`dfo_apis.stores.database.snapshot.ArtifactReferenceWriter` over a `DatasetStore`."""
 
     def __init__(self, *, store: DatasetStore) -> None:
         self._store = store

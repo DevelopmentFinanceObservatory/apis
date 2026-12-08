@@ -221,15 +221,6 @@ from pydantic import (
     model_validator,
 )
 
-from artifact_store import ArtifactStore
-from dataset_store.clock import Clock
-from dataset_store.snapshot import (
-    SnapshotNotFound,
-    SnapshotReader,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    read_servable_version,
-)
 from datasets_api import pricing
 from datasets_api.config import Frame1DecodeSettings
 from datasets_api.description_record import MAX_SUMMED_NAMED
@@ -366,6 +357,15 @@ from dfo_analysis_engine.spec.rolling import (
     PopulationLevelColumnMissingError,
     anchor_populations,
     canonical_populations,
+)
+from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import (
+    SnapshotNotFound,
+    SnapshotReader,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
 )
 from dfo_data_tools.description.records.steps import Step
 from dfo_data_tools.indexes.code_index.model.five_tuples import fold_text

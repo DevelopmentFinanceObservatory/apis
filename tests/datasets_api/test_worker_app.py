@@ -13,8 +13,6 @@ from typing import cast, override
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import ArtifactStore
-from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import _resolve_operation
 from datasets_api.ledger import ByteLedger
@@ -36,6 +34,8 @@ from datasets_api.operations.worker_app import (
 from datasets_api.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import NullVersionRecordWriter
+from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.database.snapshot import LiveSnapshotReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index

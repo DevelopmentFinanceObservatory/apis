@@ -112,11 +112,11 @@ class TestConnectCallable:
             captured.update(kwargs)
             return object()
 
-        # `connect_callable` is inherited from `dataset_store.connection
+        # `connect_callable` is inherited from `dfo_apis.stores.database.connection
         # .BaseConnectionSettings`, so its own `connect` name resolves in
         # that module's globals regardless of which settings subclass
         # calls it -- patch it there, not in this module.
-        monkeypatch.setattr("dataset_store.connection.connect", fake_connect)
+        monkeypatch.setattr("dfo_apis.stores.database.connection.connect", fake_connect)
 
         settings = PresentationStoreSettings(
             instance_connection_name="proj:region:inst",

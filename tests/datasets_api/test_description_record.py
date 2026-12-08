@@ -22,7 +22,6 @@ from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
 import datasets_api.description_record as description_record
-from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api.description_record import (
     CHOICE_RANKING,
     FIGURES_UNORDERED_EVENT,
@@ -42,6 +41,7 @@ from datasets_api.description_record import (
 )
 from datasets_api.version_descriptions import mint_title
 from datasets_api.versions import VersionRecord
+from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

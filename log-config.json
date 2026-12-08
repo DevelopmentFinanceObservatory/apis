@@ -26,7 +26,7 @@
     "dfo_data_tools.indexes.entity_resolution.pack.entities": {
       "level": "INFO"
     },
-    "dfo_apis": {
+    "dfo_apis.app": {
       "level": "INFO"
     },
     "graph_api": {

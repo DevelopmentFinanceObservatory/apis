@@ -5,8 +5,8 @@ from __future__ import annotations
 import dataclasses
 from datetime import UTC, datetime
 
-from dataset_store.snapshot import Revocation
 from datasets_api.render import CANONICAL_FRAME_RENDERING
+from dfo_apis.stores.database.snapshot import Revocation
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_api.retention import stated_retention
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, _location, _version

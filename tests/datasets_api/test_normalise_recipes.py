@@ -18,8 +18,6 @@ from typing import Any, get_args
 import pytest
 import rfc8785
 
-from dataset_store.errors import PoolTimeoutError
-from dataset_store.snapshot import EVERY_FACTS_ROW
 from datasets_api import maintenance, recipe_store
 from datasets_api.analysis import (
     AnalysisBounds,
@@ -46,8 +44,10 @@ from dfo_analysis_engine.spec.recipe import (
     replay_key,
     root_identity,
 )
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW
+from dfo_apis.stores.specs import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from spec_registry import recompute_identity
 from tests._json_fields import json_fields
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,

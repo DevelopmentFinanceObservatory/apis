@@ -41,15 +41,15 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import StoredArtifact, Tier
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import rss_bytes
 from datasets_api.operation_store import NullOperationStore
+from dfo_apis.stores.artifacts import StoredArtifact, Tier
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_app
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
@@ -203,7 +203,7 @@ def test_child_mint_at_the_ceiling(monkeypatch: pytest.MonkeyPatch) -> None:
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     monkeypatch.setattr(
-        "artifact_store.store.sign_get_url",
+        "dfo_apis.stores.artifacts.store.sign_get_url",
         lambda **kwargs: f"https://storage.googleapis.com/signed/{kwargs['object_name']}",
     )
     _mint("Warm", providers=5, recipients=10, years=5)

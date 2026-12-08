@@ -14,7 +14,6 @@ from types import SimpleNamespace
 import pytest
 from dfo_frame_grammar import Frame
 
-from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api import analysis, exports, pricing
 from datasets_api.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
@@ -30,6 +29,7 @@ from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, ad
 from datasets_api.pricing import OperatorClass, PriceKind, RootRead, Step
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.verbs.join import JoinAmbiguousKeyError, run_join
+from dfo_apis.stores.database.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 

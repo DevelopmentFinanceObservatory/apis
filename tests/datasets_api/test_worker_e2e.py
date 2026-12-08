@@ -12,9 +12,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import LiveArtifactInventory
-from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import current as current_module
 from datasets_api import kinds
 from datasets_api.config import DatasetsBuildSettings
@@ -26,6 +23,11 @@ from datasets_api.operations.oidc import FakeOidcVerifier
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -34,8 +36,6 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.vocabulary import window as window_module
 from dfo_data_tools.release.serving.service import ReleaseService
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._deps_doubles import ledger_of
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

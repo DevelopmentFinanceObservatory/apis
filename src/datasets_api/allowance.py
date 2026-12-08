@@ -80,15 +80,15 @@ from types import MappingProxyType
 from typing import Any, Protocol, cast
 from uuid import uuid4
 
-from dataset_store import (
+from datasets_api.config import DatasetsBuildSettings
+from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import (
     DatasetStore,
     Transaction,
     TransactionBounds,
     default_is_broken,
 )
-from dataset_store.clock import Clock
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.clock import Clock
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.problem import Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics

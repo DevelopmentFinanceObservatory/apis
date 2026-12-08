@@ -33,13 +33,6 @@ from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import cast
 
-from artifact_store import Tier
-from dataset_store.clock import Clock
-from dataset_store.snapshot import (
-    WORKING_TIER_RETENTION,
-    SnapshotReader,
-    StoredArtifactLocation,
-)
 from datasets_api.artifact_delivery import LISTABLE_MEDIA_TYPES
 from datasets_api.manifest_models import Manifest, RetentionModel
 from datasets_api.recorded_rendering import serving_frames
@@ -49,6 +42,13 @@ from datasets_api.render import (
     stored_frame_location,
 )
 from datasets_api.timings import phase
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import (
+    WORKING_TIER_RETENTION,
+    SnapshotReader,
+    StoredArtifactLocation,
+)
 
 
 class RetentionUnreadable(Exception):

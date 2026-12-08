@@ -16,16 +16,6 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
-from artifact_store.inventory import InventoryEntry
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    ArtifactNotFound,
-    LiveSnapshotReader,
-    Revocation,
-    read_servable_version,
-    working_tier_expired,
-)
 from datasets_api import current as current_module
 from datasets_api import deps as deps_module
 from datasets_api.config import DatasetsBuildSettings
@@ -39,10 +29,20 @@ from datasets_api.render import (
     rendition_token,
 )
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.inventory import InventoryEntry
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    ArtifactNotFound,
+    LiveSnapshotReader,
+    Revocation,
+    read_servable_version,
+    working_tier_expired,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
+from tests.apis.stores.artifacts.conftest import FakeGCSClient, RecordingArtifactInventory
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell, ledger_of
@@ -616,7 +616,7 @@ def test_a_renewal_inside_the_reuse_window_signs_the_renewed_object_name(monkeyp
         client=FakeGCSClient(),
     )
     monkeypatch.setattr(
-        "artifact_store.store.sign_get_url",
+        "dfo_apis.stores.artifacts.store.sign_get_url",
         lambda **kwargs: f"https://signed.example/{kwargs['object_name']}",
     )
     digest = "sha256:aaa"

@@ -53,10 +53,6 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataset_store import LiveDatasetStore
-from dataset_store import close_shared_pool as close_dataset_pool
-from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import SnapshotReader
 from datasets_api.allowance import (
     AllowanceExhausted,
     AllowanceKind,
@@ -73,6 +69,11 @@ from datasets_api.principals import Grant, Principals
 from datasets_api.recipe_store import RecipeReader
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.snapshot import SnapshotReader
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.errors import (
     AssemblerRefusal,
@@ -169,7 +170,6 @@ from presentation_store import (
 )
 from presentation_store import close_shared_pool as close_presentation_pool
 from presentation_store import shared_pool as presentation_shared_pool
-from spec_registry.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 
 # Includes the write token a create returned; a revise, or a create into an existing
 # composition, sends it back.

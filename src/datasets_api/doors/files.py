@@ -65,21 +65,6 @@ from typing import NamedTuple
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 
-from artifact_store import ArtifactSigningError, ArtifactStore, RenewingArtifactStore, Tier
-from artifact_store.errors import (
-    ArtifactCopyMismatchError,
-    ArtifactIntegrityError,
-    ArtifactNotFoundError,
-)
-from dataset_store.snapshot import (
-    ArtifactNotFound,
-    ServableVersion,
-    SnapshotNotFound,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    read_servable_version,
-)
-
 # Register the route converter before building routes.
 from datasets_api import routing  # noqa: F401
 from datasets_api.artifact_delivery import artifact_content_disposition
@@ -127,6 +112,26 @@ from datasets_api.render import (
 )
 from datasets_api.timings import door_call, phase, run_with_timings
 from datasets_api.version_store import current_rendering_keys, rendering_key
+from dfo_apis.stores.artifacts import (
+    ArtifactSigningError,
+    ArtifactStore,
+    RenewingArtifactStore,
+    Tier,
+)
+from dfo_apis.stores.artifacts.errors import (
+    ArtifactCopyMismatchError,
+    ArtifactIntegrityError,
+    ArtifactNotFoundError,
+)
+from dfo_apis.stores.database.snapshot import (
+    ArtifactNotFound,
+    ServableVersion,
+    SnapshotNotFound,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
+)
+from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_data_tools.materialise.output.formats import (
     ExcelIllegalCharacterError,
     ExcelLimitError,
@@ -137,7 +142,6 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.examples import openapi_example
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from spec_registry import IdentityQuarantined
 
 logger = logging.getLogger(__name__)
 

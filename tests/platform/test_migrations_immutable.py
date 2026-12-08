@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from dataset_store import migrate as dataset_migrate
+from dfo_apis.stores.database import migrate as dataset_migrate
 from presentation_store import migrate as presentation_migrate
 
 _DATASET_STORE = {

@@ -81,8 +81,6 @@ from typing import Annotated
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from dataset_store.clock import Clock
-from dataset_store.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
 from datasets_api.adapter import family_basis
 from datasets_api.backpressure import Backpressure
 from datasets_api.capabilities import DatasetsCapabilities, build_capabilities
@@ -130,6 +128,10 @@ from datasets_api.schema import (
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import VersionRecordWriter
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import SnapshotNotFound, SnapshotReader, SnapshotRevoked
+from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import per_index_read
@@ -139,8 +141,6 @@ from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_en
 from dfo_data_tools.platform.web.static_response import FrozenJSON, freeze_public_json
 from dfo_data_tools.platform.wire.health import HealthResponse, health_response
 from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, Cause, ProblemSpec, Refusal
-from spec_registry import IdentityQuarantined
-from spec_registry.reader import SpecReader
 
 logger = logging.getLogger(__name__)
 

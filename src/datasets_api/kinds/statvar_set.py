@@ -19,7 +19,7 @@ from datasets_api.mint_deps import MintDeps
 from datasets_api.mint_models import MintOptions, Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.timings import phase
-from spec_registry.identity import recompute_identity
+from dfo_apis.stores.specs.identity import recompute_identity
 
 
 def mint_statvar_set(

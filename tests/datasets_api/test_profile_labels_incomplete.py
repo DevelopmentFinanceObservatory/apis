@@ -16,10 +16,10 @@ from typing import Any
 
 import pytest
 
-from dataset_store.snapshot import ManifestFacts
 from datasets_api.ledger import holding
 from datasets_api.serve import _with_rebuilt_reads
 from datasets_api.version_store import LiveHeadStore
+from dfo_apis.stores.database.snapshot import ManifestFacts
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,

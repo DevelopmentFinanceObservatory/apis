@@ -23,17 +23,17 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store import ConnectionPool, LiveDatasetStore
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._app_factories import make_app
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import (
@@ -316,7 +316,7 @@ def test_concurrent_mints_never_oversubscribe_the_shared_pool(
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     monkeypatch.setattr(
-        "artifact_store.store.sign_get_url",
+        "dfo_apis.stores.artifacts.store.sign_get_url",
         lambda **kwargs: f"https://storage.googleapis.com/signed/{kwargs['object_name']}",
     )
     stat_vars = [_stat_var(i) for i in range(_CONCURRENT_MINTS)]
