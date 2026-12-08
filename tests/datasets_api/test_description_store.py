@@ -314,7 +314,7 @@ _RECORD_SCHEMA_DIGESTS = {
     4: "696ff47415a5c40fc63854e5a5340770729b2149511394c0d2354afc20e5cbef",
     5: "0d174085f610a352e2c87c430515a453f1aedfd3a69482f3f02804a9ad8d3adb",
     6: "8ac0ddea943c7e05801ab201592412d5ced61dc611de0095bf5d7033b0af5f45",
-    7: "02afe6e9c6fe3b94fed9cf3790c1e17ac9158ef4a5f5b7e71ea14860b34ecce6",
+    7: "561d7315ca8dce30df581f1066188407e2781915f145398594eddc6a1dc4f651",
 }
 
 # The members each schema version added to the record's models, by model name.
