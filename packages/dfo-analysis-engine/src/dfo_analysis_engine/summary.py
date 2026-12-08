@@ -34,6 +34,8 @@ from dfo_client_contract.analysis_summary import (
     LIST_CAP,
     NAMED_CAP,
     PERIOD_CAP,
+    SERIES_POINT_ENTRIES,
+    SERIES_POINTS_MEMBER,
     SUMMABLE_MEMBER,
     SUMMARY_TABLE,
     FieldBound,
@@ -171,14 +173,96 @@ def _rule_window(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any
 
 
 def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any]:
+    """The `LIST_CAP` entries largest in magnitude, and, for a per-period list
+    (`FieldBound.series`), its `series_points`, read in the same pass over the entries."""
     entries = facts[bound.name]
     if isinstance(entries, MatchedKeys):
         return _largest_matched_keys(entries, bound)
     entries = cast("Sequence[Any]", entries)
     measure = bound.measure
     assert measure is not None
-    sizes = [abs(getattr(entry, measure)) for entry in entries]
-    return _kept(entries, bound, _largest_positions(sizes, LIST_CAP))
+    points = None if bound.series is None else _SeriesPoints()
+    sizes: list[float] = []
+    for position, entry in enumerate(entries):
+        value = getattr(entry, measure)
+        sizes.append(abs(value))
+        if points is None:
+            continue
+        if bound.series == "group_key":
+            pairs: KeyPairs = entry.group_key
+            periods = [cell for column, cell in pairs if column == "time_period"]
+            if not periods and position == 0:
+                # An aggregate grouped by no period: it has no period column.
+                points = None
+                continue
+            if len(periods) != 1:
+                raise ValueError(f"group {pairs!r} names other than one time_period")
+            if points.held is not None:
+                key = tuple(pair for pair in pairs if pair[0] != "time_period")
+                points.read(position, key, periods[0], value)
+        elif points.held is not None:
+            points.read(position, getattr(entry, "key", ()), entry.time_period, value)
+    kept = _kept(entries, bound, _largest_positions(sizes, LIST_CAP))
+    return kept if points is None else kept | points.stated(entries)
+
+
+class _SeriesPoints:
+    """The `series_points` of a per-period list, read an entry at a time: per key, in the
+    order keys first appear, its entry count and its first, latest, lowest and highest
+    entries, ties going to the earliest period and then the earlier entry; nothing for an
+    empty list or one of more than `LIST_CAP` keys. The contract README's `series_points`
+    section states the rule.
+
+    `held` maps each key to its count, then the position and period of its first and
+    latest entries and the position, value and period of its lowest and highest. It is
+    `None` once a key past `LIST_CAP` is read, so a wide list holds at most `LIST_CAP + 1`
+    keys' state and the reader stops reading keys."""
+
+    def __init__(self) -> None:
+        self.held: dict[KeyPairs, list[Any]] | None = {}
+
+    def read(self, position: int, key: KeyPairs, period: str, value: float) -> None:
+        """Read the entry at `position`: its key, period and measure."""
+        held = self.held
+        if held is None:
+            return
+        at = held.get(key)
+        if at is None:
+            held[key] = [
+                *(1, position, period, position, period),
+                *(position, value, period, position, value, period),
+            ]
+            if len(held) > LIST_CAP:
+                self.held = None
+            return
+        at[0] += 1
+        if period < at[2]:
+            at[1:3] = position, period
+        if period > at[4]:
+            at[3:5] = position, period
+        if (value, period) < (at[6], at[7]):
+            at[5:8] = position, value, period
+        if (-value, period) < (-at[9], at[10]):
+            at[8:11] = position, value, period
+
+    def stated(self, entries: Sequence[Any]) -> dict[str, Any]:
+        """The `series_points` member of the list `entries` read, if it states one."""
+        if not self.held:
+            return {}
+        points = [
+            {
+                "key": facts_json(key),
+                "count": at[0],
+                **{
+                    entry: facts_json(entries[position])
+                    for entry, position in zip(
+                        SERIES_POINT_ENTRIES, (at[1], at[3], at[5], at[8]), strict=True
+                    )
+                },
+            }
+            for key, at in self.held.items()
+        ]
+        return {SERIES_POINTS_MEMBER: points}
 
 
 def _largest_matched_keys(matched: MatchedKeys, bound: FieldBound) -> dict[str, Any]:
@@ -227,10 +311,16 @@ def _rule_key_periods(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str
     `LIST_CAP` keys whose largest share is largest, with each one's share count; un-keyed,
     the `LIST_CAP` largest shares, with the first and the latest share."""
     shares = _listed(facts, bound.name)
-    keys: list[KeyPairs] = [share.key for share in shares]
-    sizes = [abs(share.percent) for share in shares]
-    stated: dict[str, Any] = {"key_count": len(set(keys))}
-    if not any(keys):
+    points = _SeriesPoints()
+    sizes: list[float] = []
+    by_key: dict[KeyPairs, list[int]] = {}
+    for position, share in enumerate(shares):
+        sizes.append(abs(share.percent))
+        by_key.setdefault(share.key, []).append(position)
+        points.read(position, share.key, share.time_period, share.percent)
+    stated: dict[str, Any] = {"key_count": len(by_key)}
+    stated |= points.stated(shares)
+    if not any(by_key):
         if shares:
             stated |= {
                 "first_share": facts_json(shares[0]),
@@ -238,9 +328,6 @@ def _rule_key_periods(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str
             }
         kept = _largest_positions(sizes, LIST_CAP)
         return _kept(shares, bound, kept) | stated | {"key_share_counts": []}
-    by_key: dict[KeyPairs, list[int]] = {}
-    for position, key in enumerate(keys):
-        by_key.setdefault(key, []).append(position)
     ordered = list(by_key)
     largest = [max(0.0, *(sizes[position] for position in by_key[key])) for key in ordered]
     shown = [ordered[i] for i in _largest_positions(largest, LIST_CAP)]
