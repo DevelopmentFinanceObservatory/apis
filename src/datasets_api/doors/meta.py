@@ -373,7 +373,7 @@ def _resolve_operation(
         raise OperationNotFound(operation_id=operation_id)
     operation = operation_store.get(operation_id)
     if operation is None or sweep_stamp(operation.request_identity) is not None:
-        # A move facts sweep is the worker's own work, which no caller submits or polls.
+        # A move facts sweep is the worker's work, which no caller submits or polls.
         raise OperationNotFound(operation_id=operation_id)
     # Each row is judged on the store's clock when the store read it (`Operation.read_at`),
     # the clock that stamped it, so a poll on an instance whose clock is skewed answers as every

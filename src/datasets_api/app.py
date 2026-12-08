@@ -314,7 +314,7 @@ def datasets_surface(
             yield
 
     # A surface whose lifespan builds the live operation store and task client sweeps the
-    # move facts of the stamp each release it opens serves; one given either reads no sweep.
+    # move facts of the stamp each release it opens serves. One given either reads no sweep.
     follows_stamp = operation_store is None and task_client is None
 
     @asynccontextmanager

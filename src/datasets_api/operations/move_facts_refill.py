@@ -22,10 +22,10 @@ alone gains them once the refill stores them. The serve states no facts for the 
 refill stores them. No request reads the facts: the door joins only the queue's task create, for
 at most `REFILL_OFFER_JOIN_SECONDS`. A stamp that moves also has a sweep, which reads the facts of
 the files callers read in the last week before a reader lists them
-(`operations.move_facts_sweep`); these queues cover the files it has not reached. The same
+(`operations.move_facts_sweep`). These queues cover the files it has not reached. The same
 offer records each listed bare frame-layout Parquet file's read (`datasets.file_read`,
 `mark_listed_read`), at most once per `READ_MARK_INTERVAL` a process, which the sweep selects
-by; no worker records one.
+by. No worker records one.
 
 The operation is an ordinary row, one per link, file and key: its `request_identity` is
 `{subject_id, content_version, refill_move_facts: <rendering_key>, artifact_digest, stamp: <facts
@@ -858,7 +858,7 @@ class FactsUnread(Exception):
 
 class FactsPastBudget(FactsUnread):
     """Raised by a refill whose read ran past its budget (`REFILL_BUDGET_S`) or the run's work
-    deadline before it read the facts: a large file's own read, or a slow artefact store. A
+    deadline before it read the facts: a large file's read, or a slow artefact store. A
     sweep tells the two apart by trying the file again at its end (`worker.sweep_move_facts`)."""
 
 

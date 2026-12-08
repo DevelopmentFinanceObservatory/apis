@@ -14,7 +14,7 @@ A file's last read is `datasets.file_read.read_at`, which a listing writes: ever
 answers a manifest and every analysis root read, the Presentation frames, components and
 shares doors among them, write it for each bare frame-layout Parquet file they list, at most
 once an hour a process (`move_facts_refill.offer_listed_reads`, `mark_listed_read`). The
-sweep and the refills read files for no caller and write none, so the window holds the files
+sweep and the refills read files for no caller and write none, so the window contains the files
 callers read, whatever the sweeps before it refilled. The daily `datasets-maintenance
 age-operations` run deletes the reads older than `FILE_READ_RETENTION`.
 
@@ -45,7 +45,7 @@ process (`move_facts_refill.refill_move_facts`), for each link that links the fi
 background ledger class, as a refill does. Where the sweep resumes is on its row
 (`SweepProgress`, `Operation.resume_state`): after each file it passes, the worker records the
 file as the keyset cursor, so a requeue, a transient failure or a reset resumes after it,
-and a reset keeps the held files and their tries. A file costs a pass over the sweep's files
+and a reset keeps the deferred files and their tries. A file costs a pass over the sweep's files
 at most `SWEEP_HELD_TRIES` tries.
 
 What a file's read does next follows one taxonomy (`worker.swept_file_class`):
@@ -61,24 +61,24 @@ What a file's read does next follows one taxonomy (`worker.swept_file_class`):
   attempt, scheduled `SWEEP_RETRY_SECONDS` ahead.
 - `HELD`: everything else, a read past its budget and any exception the taxonomy does not
   name, as a storage 403 or 503, a transport error or a pool timeout. A large file and a
-  failure nobody listed both cause it. The file is passed and held for another try
+  failure nobody listed both cause it. The file is passed and deferred for another try
   (`SweepProgress.deferred`, at most `SWEEP_DEFERRED_MAX` files, with its tries), once the
-  selection ends, and before a new file is read while the list is full. A held file whose read
-  is held again is passed once the sweep has stored another file since it was held, which
+  selection ends, and before a new file is read while the list is full. A deferred file whose read
+  is deferred again is passed once the sweep has stored another file since it was deferred, which
   shows the stores answer, or once it has been tried `SWEEP_HELD_TRIES` times; until then
   each such try backs the run off. The first two tries can fall in one run, so the three
   span at least one back-off of `SWEEP_RETRY_SECONDS`. An outage that fails every read as
-  held therefore passes about one held file a minute once it outlasts a back-off, until the
+  deferred therefore passes about one deferred file a minute once it outlasts a back-off, until the
   yield budget is spent, and each later reset passes one or two more.
 
 A finish guard keeps such an outage from finishing a sweep that stored nothing: the sweep
-finishes `done` only when it stored at least one file in the pass, or held none of the files
-it passed. One that reaches the end having stored nothing while it passed held files
+finishes `done` only when it stored at least one file in the pass, or deferred none of the files
+it passed. One that reaches the end having stored nothing while it passed deferred files
 (`worker.SweepOutcome.UNPROVEN`) records a new pass's progress, its cursor back at the start,
 and fails retryable, so the hourly reset retries the whole set. The guard counts any store in
-the pass, so the held files an outage passes after a file stored before it are left to the
+the pass, so the deferred files an outage passes after a file stored before it are left to the
 lazy refill. After `SWEEP_MAX_RESTARTS` such restarts the next pass finishes `done`, logging
-the held files it passed, which the lazy refill covers.
+the deferred files it passed, which the lazy refill covers.
 
 Before each file the sweep hands the slot back when a mint, export or head check waits for a
 worker now (`OperationStore.foreground_waiting`), and when less than
@@ -86,12 +86,12 @@ worker now (`OperationStore.foreground_waiting`), and when less than
 moves the row to a new submission with its progress in the same statement
 (`OperationStore.resubmit`), and the worker route schedules that submission's task
 `SWEEP_RETRY_SECONDS` ahead, or at once after a deadline. Yields and backoffs share
-`SWEEP_YIELD_BUDGET`: past it the sweep no longer yields, and its next backoff fails the row
+`SWEEP_YIELD_BUDGET`: past it the sweep stops yielding, and its next backoff fails the row
 retryable for a listing to reset. A waiting row whose task is gone counts as waiting until the
 operation deadline, so it can spend the budget with no file read; the budget bounds that to an
 hour.
 
-A worker serving another stamp than the sweep's, as during a deploy or before the worker's own
+A worker serving another stamp than the sweep's, as during a deploy or before the worker's
 release swap, reads nothing and hands the row back the same way, until the row is
 `SWEEP_INDEX_WAIT` old, when it fails retryable, so a worker rollout that lags the API's runs
 the sweep once it lands. A sweep that ends finishes its row `done`, naming no version
@@ -349,7 +349,7 @@ def follow_stamp_moves(
 ) -> Callable[[], None]:
     """Ensure the sweep of the stamp the process serves (`ensure_sweep`) under `release`'s
     served release now, on a daemon thread `start` runs it on, so a slow store or task client
-    holds up no startup, and again after each swap, in the recheck thread
+    delays no startup, and again after each swap, in the recheck thread
     (`ReleaseService.on_swap`), which first forgets the stamps ensured before it
     (`forget_ensured_stamps`). `queue` builds the deps under the bound release, so the stamp
     is the swapped release's. A first ensure that has not run when a listing comes is made
@@ -477,8 +477,8 @@ class SweepCursor:
 
 @dataclass(frozen=True)
 class DeferredFile:
-    """A file a sweep passed with its read held (`worker.SweptFileClass.HELD`): how many files
-    the sweep had stored when it held it (`SweepProgress.stored`), and how many times its read
+    """A file a sweep passed with its read deferred (`worker.SweptFileClass.HELD`): how many files
+    the sweep had stored when it deferred it (`SweepProgress.stored`), and how many times its read
     has been tried (`tries`)."""
 
     file: SweptFile
@@ -490,7 +490,7 @@ class SweepEnding(StrEnum):
     """How a finished sweep ended, recorded on its row (`SweepProgress.ending`). `COMPLETE`: it
     passed every file its selection found. `FILE_CAP`: it passed `SWEEP_MAX_FILES` files and
     its selection had more, which are left to the lazy refill. `RESTARTS_EXHAUSTED`: its pass after
-    `SWEEP_MAX_RESTARTS` restarts stored nothing while it passed held files, which it leaves to
+    `SWEEP_MAX_RESTARTS` restarts stored nothing while it passed deferred files, which it leaves to
     the lazy refill."""
 
     COMPLETE = "complete"
@@ -502,8 +502,8 @@ class SweepEnding(StrEnum):
 class SweepProgress:
     """Where a sweep's next run starts, stored on its row (`Operation.resume_state`), which a
     reset keeps: the last file it passed (`cursor`), how many it has passed (`files`), stored
-    facts of (`stored`) and passed with their read still held (`held_passed`, the first
-    `_HELD_NAMES_MAX` of them named in `held_names`), the files it holds for another try
+    facts of (`stored`) and passed with their read still deferred (`held_passed`, the first
+    `_HELD_NAMES_MAX` of them named in `held_names`), the files it defers for another try
     (`deferred`, at most `SWEEP_DEFERRED_MAX`), how many times the sweep has started over
     (`restarts`), the seconds it has spent handed back (`yielded_seconds`), whether its last run
     ended by handing its slot back (`yielding`), so the next run adds the time since to
@@ -575,7 +575,7 @@ class SweepProgress:
         }
 
     def passed(self, file: SweptFile, *, stored: bool, held: bool = False) -> SweepProgress:
-        """This progress once the sweep has passed `file`, whose facts it `stored`, holding
+        """This progress once the sweep has passed `file`, whose facts it `stored`, deferring
         its read for another try when `held`."""
         return replace(
             self,
@@ -593,7 +593,7 @@ class SweepProgress:
         )
 
     def retried(self, held: DeferredFile) -> DeferredFile:
-        """`held` once another try of its read has ended held again."""
+        """`held` once another try of its read has ended deferred again."""
         return replace(held, tries=held.tries + 1)
 
     def holding(self, held: DeferredFile, again: DeferredFile) -> SweepProgress:
@@ -606,7 +606,7 @@ class SweepProgress:
         self, held: DeferredFile, *, stored: bool, held_passed: bool = False
     ) -> SweepProgress:
         """This progress once another try of `held` ended: having `stored` its facts, or
-        passing the file with its read still held (`held_passed`)."""
+        passing the file with its read still deferred (`held_passed`)."""
         named = held.file
         return replace(
             self,

@@ -100,8 +100,8 @@ the version foreign key admits.
 `record_resume_state` writes where a running sweep's next run starts (`resume_state`), which no
 reset clears. `foreground_waiting` answers whether a `pending` row whose identity names none of
 the markers it is given, the background kinds, waits for a worker now, so a sweep can tell a
-mint, an export or a head check waits: its current submission has made no claim, so no
-scheduled retry holds it, and its task create is recorded or started within
+mint, an export or a head check waits: its current submission has not made a claim, so no
+scheduled retry delays it, and its task create is recorded or started within
 `ENQUEUE_RECOVERY_SECONDS`, so it is no lost create.
 
 `fail_unservable_done` fails a `done` row as retryable `internal_error` in one update guarded by
@@ -391,7 +391,7 @@ class Operation:
     at the statement that read or wrote this row, and for a claim the instant it stamped
     `claimed_at`. Every row a store returns includes it. `resume_state` is where a move facts
     sweep's next run starts (`record_resume_state`), and how it ended once `done`, `None` on
-    every other operation; no reset clears it. `reset_at` is when `create_or_join` last reset
+    every other operation. No reset clears it. `reset_at` is when `create_or_join` last reset
     the row, `None` on a row never reset.
     """
 
@@ -499,7 +499,7 @@ class OperationStore(Protocol):
         as the reset, for a caller whose finished row must not run again. With
         `reset_spacing`, a row last reset less than that ago (`Operation.reset_at`), or created
         less than that ago when never reset, is joined, decided in the reset statement, so the
-        spacing holds across processes.
+        spacing applies across processes.
         """
         ...
 
@@ -620,7 +620,7 @@ class OperationStore(Protocol):
     def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
         """Whether a live `pending` row whose request identity names none of
         `background_markers`, a mint, an export or a head check, waits for a worker now: its
-        current submission has made no claim, so it waits on no scheduled retry, and its task
+        current submission has not made a claim, so it waits on no scheduled retry, and its task
         create is recorded, or was started within `ENQUEUE_RECOVERY_SECONDS`, so it is no lost
         create."""
         ...
@@ -1298,7 +1298,7 @@ class LiveOperationStore:
         )
         live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         # A claim of the current submission means it was released for a scheduled retry, and a
-        # create unrecorded past the recovery window was lost; neither runs now.
+        # create unrecorded past the recovery window was lost. Neither runs now.
         unclaimed = (
             "(submission_attempts_of IS DISTINCT FROM submission_count "
             "OR COALESCE(submission_attempts, 0) = 0)"

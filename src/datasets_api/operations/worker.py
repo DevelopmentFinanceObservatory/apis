@@ -705,7 +705,7 @@ class SweptFileClass(StrEnum):
     nothing of the file, so the sweep backs off with the file still ahead of it. `HELD`: any
     other end, a read past its budget and every exception the taxonomy does not name among
     them, which a large file and a store failing in a way nobody listed both cause, so the sweep
-    holds the file for another try (`SweepProgress.deferred`)."""
+    defers the file for another try (`SweepProgress.deferred`)."""
 
     STORED = "stored"
     OWN = "own"
@@ -740,12 +740,12 @@ def swept_file_class(failure: Exception | None, *, stored: bool = True) -> Swept
 
 
 class SweepOutcome(StrEnum):
-    """How a sweep run ended. `FINISHED`: it passed every selected file and settled every held
-    one, having stored a file or held none it passed. `UNPROVEN`: it reached the end that way
-    having stored nothing while it passed held files, so nothing shows the files were at
+    """How a sweep run ended. `FINISHED`: it passed every selected file and settled every deferred
+    one, having stored a file or deferred none it passed. `UNPROVEN`: it reached the end that way
+    having stored nothing while it passed deferred files, so nothing shows the files were at
     fault. `YIELDED`: a mint, export or head check waited, so it handed its slot back.
-    `BACKOFF`: a store, graph or ledger failed, or a held file failed again with nothing
-    stored since, so it handed its slot back with the file still ahead of it or held.
+    `BACKOFF`: a store, graph or ledger failed, or a deferred file failed again with nothing
+    stored since, so it handed its slot back with the file still ahead of it or deferred.
     `DEADLINE`: too little of its work deadline remained for another file. `OTHER_INDEX`: the
     worker serves another stamp, so it read nothing."""
 
@@ -760,7 +760,7 @@ class SweepOutcome(StrEnum):
 @dataclasses.dataclass(frozen=True)
 class SweepResult:
     """A sweep run's outcome, the progress it stopped at, what it did to the files it reached
-    (stored their facts, left them to the lazy refill, held them for another try), for a
+    (stored their facts, left them to the lazy refill, deferred them for another try), for a
     backoff the name of what failed (`cause`), and whether the pass stopped at
     `SWEEP_MAX_FILES` with files still to select (`capped`)."""
 
@@ -794,15 +794,16 @@ def sweep_move_facts(
 
     What each file's read does next follows its class (`swept_file_class`). A `STORED` or
     `OWN` file is passed, an `OWN` one logged with what ended it. A `HELD` file is passed and
-    held for another try (`SweepProgress.deferred`). The held files are tried again once the
-    selection ends, and before a new file is read while `SWEEP_DEFERRED_MAX` are held. A held
-    file whose read is held again is passed when the sweep has stored a file since it was
-    held, which shows the stores answer, or once it has been tried `SWEEP_HELD_TRIES` times;
-    else the run backs off, its tries counted. An `ENVIRONMENT` read, or a store failure of
-    the selection, of `waiting` or of `record`, ends the run with `BACKOFF`, the cursor still
-    before the file. A run that reaches the end having stored nothing in the whole sweep while
-    it passed held files ends `UNPROVEN`. A pass that reaches `SWEEP_MAX_FILES` selects one more
-    file to learn whether any is left (`SweepResult.capped`)."""
+    deferred for another try (`SweepProgress.deferred`). The deferred files are tried again
+    once the selection ends, and before a new file is read while `SWEEP_DEFERRED_MAX` are
+    deferred. A deferred file whose read is deferred again is passed when the sweep has stored
+    a file since it was deferred, which shows the stores answer, or once it has been tried
+    `SWEEP_HELD_TRIES` times; else the run backs off, its tries counted. An `ENVIRONMENT` read,
+    or a store failure of the selection, of `waiting` or of `record`, ends the run with
+    `BACKOFF`, the cursor still before the file. A run that reaches the end having stored
+    nothing in the whole sweep while it passed deferred files ends `UNPROVEN`. A pass that
+    reaches `SWEEP_MAX_FILES` selects one more file to learn whether any is left
+    (`SweepResult.capped`)."""
     if stamp != deps.facts_stamp:
         return SweepResult(outcome=SweepOutcome.OTHER_INDEX, progress=progress)
     refilled = unread = deferred = 0
@@ -827,7 +828,7 @@ def sweep_move_facts(
         return None
 
     def settle_held() -> SweepResult | None:
-        """Try each held file again, and return the result the run ends with, if any."""
+        """Try each deferred file again, and return the result the run ends with, if any."""
         nonlocal progress, refilled, unread
         for held in progress.deferred:
             if (stop := stopping()) is not None:
@@ -838,7 +839,7 @@ def sweep_move_facts(
             if verdict is SweptFileClass.HELD:
                 again = progress.retried(held)
                 if progress.stored == held.stored and again.tries < SWEEP_HELD_TRIES:
-                    # Nothing stored since it was held, so nothing shows the stores answer.
+                    # Nothing stored since it was deferred, so nothing shows the stores answer.
                     progress = progress.holding(held, again)
                     record(progress)
                     return result(SweepOutcome.BACKOFF, reason)
@@ -864,7 +865,7 @@ def sweep_move_facts(
             assert swept_files is not None
             limit = min(SWEEP_PAGE_FILES, SWEEP_MAX_FILES - progress.files)
             if limit <= 0:
-                # One more file tells a pass that stopped at the cap from one that ran out.
+                # Selecting one more file shows whether a pass stopped at the cap or ran out.
                 capped = bool(
                     swept_files.select(
                         stamp=stamp,
@@ -995,19 +996,19 @@ def _run_move_facts_sweep(
     because it serves another stamp moves its row to a new submission with its progress in the
     same statement (`OperationStore.resubmit`), so none spends an attempt, and raises
     `OperationRequeued`: the worker app schedules it `SWEEP_RETRY_SECONDS` ahead, or at once
-    after a deadline. The time a yield or a backoff waits counts against `SWEEP_YIELD_BUDGET`; a
+    after a deadline. The time a yield or a backoff waits counts against `SWEEP_YIELD_BUDGET`. A
     backoff once it is spent, and a sweep of another stamp than the worker's older than
     `SWEEP_INDEX_WAIT`, fail the row retryable, which the next listing of a due file resets
     (`move_facts_sweep.recover_sweep`). A sweep that ends `UNPROVEN`, having stored nothing
-    while it passed held files, records a new sweep's progress and fails the row retryable, so
+    while it passed deferred files, records a new sweep's progress and fails the row retryable, so
     the next reset sweeps every file again, at most `SWEEP_MAX_RESTARTS` times; the pass after
-    them finishes the row and logs the held files it passed. A failure the sweep does not
+    them finishes the row and logs the deferred files it passed. A failure the sweep does not
     classify, as a resubmit the store refuses, takes the transient path, and on the last attempt
     fails the row retryable the same way.
 
     A foreground row that counts as waiting but whose task is gone, until the operation
     deadline stops counting it, makes each run yield at once, so it can spend the whole yield
-    budget with no file read. The budget bounds that to an hour; past it the sweep reads on
+    budget with no file read. The budget bounds that to an hour. Past it the sweep reads on
     and only stops yielding."""
 
     def record(progress: SweepProgress) -> None:
@@ -1097,7 +1098,7 @@ def _run_move_facts_sweep(
         )
         return
     if outcome is SweepOutcome.UNPROVEN:
-        # Nothing shows the held files were at fault, so the next reset sweeps them all again.
+        # Nothing shows the deferred files were at fault, so the next reset sweeps them all again.
         record(result.progress.restarted())
         _fail_sweep(operation, store=store)
         return

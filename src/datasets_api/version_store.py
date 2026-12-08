@@ -2238,7 +2238,7 @@ def delete_aged_file_reads(
     batch_size: int = 1_000,
 ) -> int:
     """Delete the `datasets.file_read` rows whose last read is more than `older_than` ago, so
-    the table holds the reads a move facts sweep may still select
+    the table contains the reads a move facts sweep may still select
     (`operations.move_facts_sweep.FILE_READ_RETENTION`). A later listing of the file writes
     its row again (`LiveVersionLister.mark_files_read`). Each batch of at most `batch_size`
     rows commits in its transaction, and the run stops at the first short batch. The delete
