@@ -103,6 +103,7 @@ from datasets_api.operations.move_facts_sweep import (
     SWEEP_INDEX_WAIT,
     SWEEP_MARKER,
     SWEEP_MAX_FILES,
+    SWEEP_MAX_RESTARTS,
     SWEEP_PAGE_FILES,
     SWEEP_RETRY_SECONDS,
     SWEEP_WINDOW,
@@ -982,7 +983,9 @@ def _run_move_facts_sweep(
     another stamp than the worker's older than `SWEEP_INDEX_WAIT`, fail the row retryable,
     which the next listing of a due file resets (`move_facts_sweep.recover_sweep`). A sweep
     that ends `UNPROVEN`, having stored nothing while it passed held files, records a new
-    sweep's progress and fails the row retryable, so the next reset sweeps every file again. A
+    sweep's progress and fails the row retryable, so the next reset sweeps every file again,
+    at most `SWEEP_MAX_RESTARTS` times; the pass after them finishes the row and logs the held
+    files it passed. A
     failure the sweep does not classify, as a resubmit the store refuses, takes the transient
     path, and on the last attempt fails the row retryable the same way.
 
@@ -1057,6 +1060,18 @@ def _run_move_facts_sweep(
         "on" if may_yield else "spent",
     )
     if outcome is SweepOutcome.FINISHED:
+        if store.finish(operation.id, attempt=operation.attempt_count) is None:
+            raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
+        return
+    if outcome is SweepOutcome.UNPROVEN and result.progress.restarts >= SWEEP_MAX_RESTARTS:
+        logger.warning(
+            "Datasets move facts sweep of stamp %r stored nothing on its pass %d, so it "
+            "finishes and leaves its %d held files to the lazy refill: %s",
+            stamp,
+            result.progress.restarts + 1,
+            result.progress.held_passed,
+            ", ".join(result.progress.held_names),
+        )
         if store.finish(operation.id, attempt=operation.attempt_count) is None:
             raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
         return

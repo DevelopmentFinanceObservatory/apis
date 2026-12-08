@@ -37,6 +37,7 @@ from datasets_api.operations.move_facts_sweep import (
     SWEEP_DEFERRED_MAX,
     SWEEP_HELD_TRIES,
     SWEEP_INDEX_WAIT,
+    SWEEP_MAX_RESTARTS,
     SWEEP_REFUSED_RETRY_SECONDS,
     SWEEP_RESET_INTERVAL_SECONDS,
     SWEEP_RETRY_SECONDS,
@@ -534,6 +535,31 @@ def test_a_failure_nobody_listed_on_every_file_never_finishes_the_sweep(
     assert Counter(refill[0] for refill in rig.refills) == {
         f"spec_{index}": SWEEP_HELD_TRIES for index in range(3)
     }
+
+
+def test_a_sweep_that_stores_nothing_starts_over_at_most_twice_then_finishes(
+    rig: _Rig, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Lazy refills stored every ordinary file, so each pass reads only a file that always
+    ends held. Each pass ends `UNPROVEN`; after `SWEEP_MAX_RESTARTS` restarts, an hour apart,
+    the next pass finishes and names the file it leaves to the lazy refill."""
+    rig.add_file("spec_large", "sha256:large", "rk_large")
+    rig.raises["sha256:large"] = _SLOW
+    ensure_sweep(rig.queue())
+
+    states = []
+    for _pass in range(SWEEP_MAX_RESTARTS + 1):
+        _run_until_settled(rig)
+        states.append(rig.sweep().state)
+        rig.now += timedelta(hours=1)
+        ensure_sweep(rig.queue())
+
+    assert states == ["failed"] * SWEEP_MAX_RESTARTS + ["done"]
+    assert len(rig.refills) == SWEEP_HELD_TRIES * (SWEEP_MAX_RESTARTS + 1)
+    (warning,) = [
+        record.getMessage() for record in caplog.records if "stored nothing" in record.getMessage()
+    ]
+    assert "spec_large cv_1 sha256:large" in warning
 
 
 def test_nine_large_files_are_tried_at_most_three_times_each_and_the_sweep_ends(
