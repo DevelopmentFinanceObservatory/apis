@@ -54,6 +54,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     StoredHead,
 )
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.minting import definition
@@ -920,14 +921,14 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
         code_index=_code_index_no_summable_axis() if cause == "refused_sum" else None
     )
     keyed: list[bool] = []
-    key_job = analysis_door._key_job
+    key_job = analysis_routes._key_job
 
     def keying(**kwargs: Any) -> Any:
         result = key_job(**kwargs)
         keyed.append(result.prepared is not None)
         return result
 
-    monkeypatch.setattr(analysis_door, "_key_job", keying)
+    monkeypatch.setattr(analysis_routes, "_key_job", keying)
     tree = _aggregate(root, group_by=["recipient"])
     first = _post(client, tree)
     work = _count_work(monkeypatch)
@@ -1051,7 +1052,7 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
     )
     client, _, root = _rig()
     keying = threading.local()
-    key_job = analysis_door._key_job
+    key_job = analysis_routes._key_job
 
     def keyed(**kwargs: Any) -> Any:
         keying.on = True
@@ -1060,7 +1061,7 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
         finally:
             keying.on = False
 
-    monkeypatch.setattr(analysis_door, "_key_job", keyed)
+    monkeypatch.setattr(analysis_routes, "_key_job", keyed)
     needed: list[bool] = []
 
     class Needed(analysis.StatVarsNeeded):
@@ -1113,14 +1114,14 @@ def test_a_refused_sum_recorded_under_an_earlier_fold_is_folded_again(
     earlier refusal."""
     client, _, root = _rig(code_index=_code_index_no_summable_axis())
     keyed: list[bool] = []
-    key_job = analysis_door._key_job
+    key_job = analysis_routes._key_job
 
     def keying(**kwargs: Any) -> Any:
         result = key_job(**kwargs)
         keyed.append(result.prepared is not None)
         return result
 
-    monkeypatch.setattr(analysis_door, "_key_job", keying)
+    monkeypatch.setattr(analysis_routes, "_key_job", keying)
     tree = _aggregate(root, group_by=["recipient"])
     assert _post(client, tree).status_code == 422
     change(monkeypatch)
@@ -1736,7 +1737,7 @@ def test_keying_reads_no_graph_and_takes_no_reservation_for_any_root(
         settles.append(threading.current_thread().name)
         return settle_heads(**kwargs)
 
-    monkeypatch.setattr(analysis_door, "settle_heads", settling)
+    monkeypatch.setattr(analysis_routes, "settle_heads", settling)
 
     def tree(read: dict) -> dict:
         return _aggregate(read, group_by=["recipient"]) if summed else _filter(read)
@@ -1827,7 +1828,7 @@ def test_an_anchor_settles_a_stale_head_on_the_work_executor_and_its_thread_read
         settles.append(threading.current_thread().name)
         return settle_heads(**kwargs)
 
-    monkeypatch.setattr(analysis_door, "settle_heads", settling)
+    monkeypatch.setattr(analysis_routes, "settle_heads", settling)
     monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     populations = [{"spec_id": root["spec_id"], "bindings": {}}]
 
@@ -1857,7 +1858,7 @@ def test_an_anchor_over_invalid_populations_refuses_before_reading_a_head(
     monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     settles: list[str] = []
     monkeypatch.setattr(
-        analysis_door, "settle_heads", lambda **kwargs: settles.append("settle") or {}
+        analysis_routes, "settle_heads", lambda **kwargs: settles.append("settle") or {}
     )
 
     response = client.post(
@@ -1881,16 +1882,16 @@ def test_a_head_no_stage_settled_answers_202_and_logs_it(
     read no version for it."""
     if stage == "analysis_thread":
         # The door binds its analysis job when the app is built.
-        job = analysis_door._analysis_job
+        job = analysis_routes._analysis_job
 
         def forgetting(*, keyed: Any, **kwargs: Any) -> Any:
             return job(keyed=replace(keyed, versions={}), **kwargs)
 
-        monkeypatch.setattr(analysis_door, "_analysis_job", forgetting)
+        monkeypatch.setattr(analysis_routes, "_analysis_job", forgetting)
     client, _, root = _rig()
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     if stage == "second_key":
-        monkeypatch.setattr(analysis_door, "settle_heads", lambda **_: {})
+        monkeypatch.setattr(analysis_routes, "settle_heads", lambda **_: {})
         monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
     else:
         fresh = analysis_roots.fresh_head_version
@@ -1952,7 +1953,7 @@ def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202
         return settle_heads(**kwargs)
 
     monkeypatch.setattr(analysis_roots, "settle_head", settling)
-    monkeypatch.setattr(analysis_door, "settle_heads", job)
+    monkeypatch.setattr(analysis_routes, "settle_heads", job)
     share = {"verb": "share_of", "arguments": {"on": ["recipient"]}}
     tree = {
         **share,
@@ -2083,7 +2084,7 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     head would settle while another request's settle holds that place waits for it, and
     refuses retryable 503 once the wait, shortened to a fifth of a second, ends. It never
     reaches the work executor."""
-    monkeypatch.setattr(analysis_door, "_SETTLE_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "_SETTLE_WAIT_SECONDS", 0.2)
     client, _, root = _rig(
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"analysis_settle_max_concurrency": 1}
@@ -2103,7 +2104,7 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
             assert release.wait(10)
         return settle_heads(heads=heads, **kwargs)
 
-    monkeypatch.setattr(analysis_door, "settle_heads", settling)
+    monkeypatch.setattr(analysis_routes, "settle_heads", settling)
     held: list[Any] = []
     holder = threading.Thread(
         target=lambda: held.append(
@@ -2131,7 +2132,7 @@ def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
     answers 504 while the job runs on, and the job keeps the settle place until it ends: a
     second request meanwhile refuses retryable 503 and never reaches the work executor. Once
     the job ends, the place is free again."""
-    monkeypatch.setattr(analysis_door, "_SETTLE_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "_SETTLE_WAIT_SECONDS", 0.2)
     client, _, root = _rig(
         settings=settings_with(
             DatasetsBuildSettings.from_env(),
@@ -2151,7 +2152,7 @@ def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
             assert release.wait(10)
         return settle_heads(heads=heads, **kwargs)
 
-    monkeypatch.setattr(analysis_door, "settle_heads", settling)
+    monkeypatch.setattr(analysis_routes, "settle_heads", settling)
     other = _filter({"spec_id": spec_id, "rendering": root["rendering"]})
     try:
         timed_out = _post(
@@ -2391,6 +2392,7 @@ def _verifying(
         return taking
 
     monkeypatch.setattr(analysis_door, "analysis_permit", counted)
+    monkeypatch.setattr(analysis_routes, "analysis_permit", counted)
     return client, store, root, taken
 
 
@@ -2407,6 +2409,11 @@ def _verify_capped(
     bounds = analysis_door.analysis_bounds
     monkeypatch.setattr(
         analysis_door,
+        "analysis_bounds",
+        lambda current: replace(bounds(current), max_root_rows=max_root_rows),
+    )
+    monkeypatch.setattr(
+        analysis_routes,
         "analysis_bounds",
         lambda current: replace(bounds(current), max_root_rows=max_root_rows),
     )
@@ -2727,6 +2734,7 @@ def test_a_root_revoked_between_staging_and_its_read_is_named_unavailable(
         return taking
 
     monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
+    monkeypatch.setattr(analysis_routes, "analysis_permit", revoking)
 
     verified = client.post(
         "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
@@ -2761,6 +2769,7 @@ def test_a_root_read_from_a_file_and_revoked_as_it_is_read_is_named_unavailable(
         return taking
 
     monkeypatch.setattr(analysis_door, "analysis_permit", revoking)
+    monkeypatch.setattr(analysis_routes, "analysis_permit", revoking)
 
     verified = client.post(
         "/api/datasets/analysis", json={"tree": _filter(root), "verify": True}, headers=_PROBE
@@ -2801,6 +2810,7 @@ def _two_renderings(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict, list[tu
         return taking
 
     monkeypatch.setattr(analysis_door, "analysis_permit", asking)
+    monkeypatch.setattr(analysis_routes, "analysis_permit", asking)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -2873,7 +2883,7 @@ def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
         captured.append(definition_deps(*args, **kwargs))
         return captured[-1]
 
-    monkeypatch.setattr(analysis_door, "definition_deps", capturing)
+    monkeypatch.setattr(analysis_routes, "definition_deps", capturing)
     assert _post(client, _aggregate(root, group_by=["recipient"])).status_code == 200
     deps = captured[-1]
     spec_id, content_version = root["spec_id"], root["content_version"]

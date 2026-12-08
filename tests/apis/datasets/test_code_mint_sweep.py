@@ -79,7 +79,7 @@ _KNOWN_PASSTHROUGHS: frozenset[tuple[str, str | None, str]] = frozenset(
         # The code `classify_analysis_exception` gave.
         ("src/dfo_apis/datasets/doors/computed/analysis.py", "_refused", "spec.code"),
         # The door's exemplars, one per `RefusalCode`.
-        ("src/dfo_apis/datasets/doors/computed/analysis.py", "build_analysis_door", "code"),
+        ("src/dfo_apis/datasets/doors/computed/analysis_routes.py", "build_analysis_door", "code"),
         # A codes-table entry's `code` is a data cell, not an error code.
         (
             "packages/dfo-data-tools/src/dfo_data_tools/materialise/download/bundle_columns.py",

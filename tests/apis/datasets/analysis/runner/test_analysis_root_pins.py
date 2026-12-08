@@ -36,6 +36,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SpecRoot,
 )
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -1091,14 +1092,14 @@ def _between_keying_and_the_run(monkeypatch: pytest.MonkeyPatch) -> list[Callabl
     """Run each change queued on the list returned once a request is keyed, before its run
     starts. Called before the rig is made, whose door binds the run then."""
     queued: list[Callable[[], None]] = []
-    run = analysis_door._analysis_job
+    run = analysis_routes._analysis_job
 
     def changed(**kwargs: Any) -> Any:
         while queued:
             queued.pop()()
         return run(**kwargs)
 
-    monkeypatch.setattr(analysis_door, "_analysis_job", changed)
+    monkeypatch.setattr(analysis_routes, "_analysis_job", changed)
     return queued
 
 
@@ -1194,13 +1195,13 @@ def test_a_link_replaced_between_a_prepared_keying_and_the_run_refuses_for_the_p
     version naming the file linked now, where the stale keying would read the old file."""
     queued = _between_keying_and_the_run(monkeypatch)
     prepared: list[bool] = []
-    run = analysis_door._analysis_job
+    run = analysis_routes._analysis_job
 
     def noted(**kwargs: Any) -> Any:
         prepared.append(kwargs["keyed"].prepared is not None)
         return run(**kwargs)
 
-    monkeypatch.setattr(analysis_door, "_analysis_job", noted)
+    monkeypatch.setattr(analysis_routes, "_analysis_job", noted)
     rig = _Rig()
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     version, pin, _ = _recorded_sum(rig, _SUMMED)
@@ -1274,14 +1275,14 @@ def test_a_pinned_run_prepared_again_reads_no_stat_vars_keying_read(
     prepared again by its run, which reads the StatVars keying read and none again."""
     old_traces(monkeypatch)
     prepared: list[bool] = []
-    run = analysis_door._analysis_job
+    run = analysis_routes._analysis_job
 
     def noted(**kwargs: Any) -> Any:
         prepared.append(kwargs["keyed"].prepared is not None)
         return run(**kwargs)
 
     # The door binds the run job when the rig's client is built.
-    monkeypatch.setattr(analysis_door, "_analysis_job", noted)
+    monkeypatch.setattr(analysis_routes, "_analysis_job", noted)
     rig = _Rig()
     pin = _pinned(rig, _COLUMNS)
     assert rig.run(_COLUMNS, group_by=("recipient",)).status_code == 200
@@ -1345,7 +1346,7 @@ def test_a_pin_checked_under_one_posted_id_is_checked_again_under_another(
         captured.append(deps_of(*args, **kwargs))
         return captured[-1]
 
-    monkeypatch.setattr(analysis_door, "definition_deps", capturing)
+    monkeypatch.setattr(analysis_routes, "definition_deps", capturing)
     rig = _Rig()
     assert rig.run(_SUMMED).status_code == 200
     version, pin, _ = _recorded_sum(rig, _SUMMED)
@@ -1514,7 +1515,7 @@ def test_a_request_keyed_again_marks_each_read_once(
     async def settled(self: Any, **kwargs: Any) -> dict[str, str]:
         return {alias: rig.content_version}
 
-    monkeypatch.setattr(analysis_door._AnalysisRoutes, "_settle", settled)
+    monkeypatch.setattr(analysis_routes._AnalysisRoutes, "_settle", settled)
     monkeypatch.setattr(analysis_roots, "read_recently", lambda *_, **__: False)
     key_job = "_anchor_key_job" if request_kind == "anchor" else "_key_job"
     keyed = getattr(analysis_door, key_job)
@@ -1593,7 +1594,7 @@ def test_a_located_pinned_file_carries_its_pin_and_is_read_only_under_it(
         captured.append(deps_of(*args, **kwargs))
         return captured[-1]
 
-    monkeypatch.setattr(analysis_door, "definition_deps", capturing)
+    monkeypatch.setattr(analysis_routes, "definition_deps", capturing)
     rig = _Rig()
     pin = _pinned(rig, _COLUMNS)
     source = LiveRootSource(deps=captured[-1], recipes=LiveRecipeStore(store=rig.store))
