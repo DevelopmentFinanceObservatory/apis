@@ -17,8 +17,15 @@ from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOG
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 _DATASETS_SRC = _REPO_ROOT / "src" / "datasets_api"
-_MATERIALISE_SRC = (
-    _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools" / "materialise"
+_DATA_TOOLS_SRC = _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools"
+_MATERIALISE_SRC = _DATA_TOOLS_SRC / "materialise"
+# The declared roles and source facts materialise reads, swept with it.
+_MATERIALISE_DEPENDENCIES = (
+    _DATA_TOOLS_SRC / "platform" / "vocabulary" / "declared_roles.py",
+    _DATA_TOOLS_SRC / "indexes" / "source_facts" / "held_back.py",
+    _DATA_TOOLS_SRC / "indexes" / "source_facts" / "member_folds.py",
+    _DATA_TOOLS_SRC / "indexes" / "source_facts" / "method_status.py",
+    _DATA_TOOLS_SRC / "indexes" / "source_facts" / "partial_period.py",
 )
 
 # The union contains this surface's refusals, shared platform codes, warnings, and
@@ -129,10 +136,12 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
-def _sweep_dir(src_dir: pathlib.Path) -> tuple[set[str], list[str]]:
+def _sweep_dir(
+    src_dir: pathlib.Path, extra_files: tuple[pathlib.Path, ...] = ()
+) -> tuple[set[str], list[str]]:
     """Returns resolved `code=` and class-attribute code literals, and failures for unresolved,
-    unlisted `code=` expressions."""
-    paths = sorted(src_dir.rglob("*.py"))
+    unlisted `code=` expressions, over `src_dir`'s modules and `extra_files`."""
+    paths = sorted(src_dir.rglob("*.py")) + list(extra_files)
     trees = {path: ast.parse(path.read_text(), filename=str(path)) for path in paths}
 
     all_constants: dict[str, str] = {}
@@ -181,7 +190,9 @@ def _sweep_dir(src_dir: pathlib.Path) -> tuple[set[str], list[str]]:
 
 # Computed at collection time from both source trees.
 _MINTED_DATASETS_CODES, _DATASETS_FAILURES = _sweep_dir(_DATASETS_SRC)
-_MINTED_MATERIALISE_CODES, _MATERIALISE_FAILURES = _sweep_dir(_MATERIALISE_SRC)
+_MINTED_MATERIALISE_CODES, _MATERIALISE_FAILURES = _sweep_dir(
+    _MATERIALISE_SRC, _MATERIALISE_DEPENDENCIES
+)
 _MINTED_CODES = _MINTED_DATASETS_CODES | _MINTED_MATERIALISE_CODES
 _UNRESOLVED = (*_DATASETS_FAILURES, *_MATERIALISE_FAILURES)
 
