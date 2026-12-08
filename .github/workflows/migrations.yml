@@ -29,7 +29,12 @@ on:
       - src/datasets_api/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/candidates.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/selection.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/generation.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/served_rows.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/group_generation.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/preview_generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/datasets_api/test_warning_backfill_live.py
@@ -62,7 +67,12 @@ on:
       - src/datasets_api/**
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/finish.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/facets.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/candidates.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/selection.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/generation.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/served_rows.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/group_generation.py
+      - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/preview_generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/datasets_api/test_warning_backfill_live.py
