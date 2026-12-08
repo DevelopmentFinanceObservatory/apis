@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import maintenance
-from dfo_apis.datasets.warning_backfill import (
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.warning_backfill import (
     PAGE_ROWS,
     Readers,
     WarningRow,
@@ -1109,7 +1109,7 @@ def _raising(error: Exception) -> Callable[..., object]:
     ],
 )
 def test_a_deterministic_failure_is_refused_for_good(fault, reason, monkeypatch, capsys):
-    from dfo_apis.datasets import warning_backfill
+    from dfo_apis.maintenance import warning_backfill
 
     row = _row(_warning([_IN]), zero=[_IN])
     if fault == "ceiling":
@@ -1318,7 +1318,7 @@ def test_a_paged_read_whose_token_repeats_is_refused_for_good(capsys):
 
 
 def test_a_probe_timeout_is_retried_and_the_run_goes_on(monkeypatch, capsys):
-    from dfo_apis.datasets import warning_backfill
+    from dfo_apis.maintenance import warning_backfill
 
     monkeypatch.setattr(warning_backfill, "PROBE_DEADLINE_SECONDS", -1.0)
     store = _Store(

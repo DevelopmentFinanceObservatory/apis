@@ -6444,7 +6444,7 @@ def test_release_pin_removes_the_reference_row_and_a_repeat_call_is_a_no_op():
 
 def test_release_pin_leaves_the_pinned_copy_in_place():
     """`release_pin` removes only the reference row -- the pinned artifact
-    copy stays, the same shape `dfo_apis.datasets.reconciliation`'s own
+    copy stays, the same shape `dfo_apis.maintenance.reconciliation`'s own
     unreferenced-pinned-digest leg already exists to catch."""
     snapshots, artifacts, frame_ref, digest = _happy_path_fixture()
     store = _store(snapshots=snapshots, artifacts=artifacts)

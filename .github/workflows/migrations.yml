@@ -32,7 +32,7 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
-      - tests/apis/datasets/test_warning_backfill_live.py
+      - tests/apis/maintenance/test_warning_backfill_live.py
       - src/presentation_store/**
       - tests/presentation_store/**
       - .github/workflows/migrations.yml
@@ -65,7 +65,7 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/run/generation.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
-      - tests/apis/datasets/test_warning_backfill_live.py
+      - tests/apis/maintenance/test_warning_backfill_live.py
       - src/presentation_store/**
       - tests/presentation_store/**
       - .github/workflows/migrations.yml
@@ -306,7 +306,7 @@ jobs:
       - name: Run the live-gated dataset_store suite against the ephemeral instance
         env:
           DFO_DATASET_STORE_LIVE_DSN: postgresql://dataset_store_migrator:ci-throwaway@localhost:5432/datasets
-        run: uv run pytest -q tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/datasets/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py
+        run: uv run pytest -q tests/apis/stores/database/test_live.py tests/apis/stores/database/test_warning_formats_live.py tests/apis/maintenance/test_warning_backfill_live.py tests/apis/datasets/test_normalise_recipes_live.py
 
   presentation-migrations:
     # Proves presentation_store's own migrations apply forward against an

@@ -62,7 +62,7 @@ from tests.apis.datasets._frame_doubles import _version_artifact_rows, link_fram
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._identity_builders import pinned_identity, register_body
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore, wire_definition_for
+from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_definition_door import (
     _CSV_HEADER,
     _DESCRIBED_TWO_MEMBER_IDENTITY,

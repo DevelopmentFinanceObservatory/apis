@@ -20,7 +20,7 @@ import pytest
 from dfo_frame_grammar import frame_sha256
 
 from dfo_apis.datasets import config as config_module
-from dfo_apis.datasets import maintenance, pricing
+from dfo_apis.datasets import pricing
 from dfo_apis.datasets.allowance import (
     BUDGET_KEY,
     AllowanceKind,
@@ -36,7 +36,6 @@ from dfo_apis.datasets.config import (
     stored_render_rows_fitting,
 )
 from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.reconciliation import sweep_tier
 from dfo_apis.datasets.render import (
     CANONICAL_FRAME_RENDERING,
     linked_stored_frame,
@@ -46,6 +45,8 @@ from dfo_apis.datasets.retention_admission import sweep_budget, sweep_copy_claim
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR

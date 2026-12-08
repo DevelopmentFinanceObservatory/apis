@@ -17,9 +17,9 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets import maintenance
 from dfo_apis.datasets.description_record import UnrecordedSets, unrecorded_sets
-from dfo_apis.datasets.maintenance import run_backfill_within_sets
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import run_backfill_within_sets
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, DescriptionRecord
 from tests.apis.datasets import test_serve_groupby_collapse as family_fixture
 from tests.apis.datasets._description_doubles import FAMILY_AXIS, read_record
