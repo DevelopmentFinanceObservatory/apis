@@ -11,11 +11,10 @@ from datasets_api.manifest_models import CitationSource
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import render_and_store
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_chunks import frame_of_rows
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_chunks import frame_of_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 _COLUMNS = ("stat_var", "recipient", "time_period", "value", "unit")

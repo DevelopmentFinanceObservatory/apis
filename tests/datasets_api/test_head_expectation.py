@@ -34,20 +34,19 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import build_coverage_index
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import FakeSnapshotReader
-from ._version_record_store import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.engine._fake_coverage import build_coverage_index
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _RECIPIENT = "country/KEN"

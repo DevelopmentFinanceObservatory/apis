@@ -29,13 +29,12 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
-
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client, _coverage_service
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client, _coverage_service
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _PROVIDER = "country/FRA"
 _RECIPIENT = "country/KEN"

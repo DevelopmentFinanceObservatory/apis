@@ -22,8 +22,7 @@ from dfo_descriptions import StepsError, StepsErrorReason
 
 from datasets_api import publish_models, version_descriptions
 from datasets_api.publish_models import MAX_STEPS, MAX_STEPS_BYTES
-
-from ._description_doubles import (
+from tests.datasets_api._description_doubles import (
     AUTH_HEADERS,
     DENOMINATOR,
     NUMERATOR,
@@ -37,7 +36,7 @@ from ._description_doubles import (
     served_steps,
     version_rows,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 
 def _retrieve(step_id: str, version: tuple[str, str] = NUMERATOR) -> dict[str, object]:

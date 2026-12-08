@@ -20,9 +20,8 @@ from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE, write_frame1
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
+from tests.datasets_api._analysis_doubles import Stores
 from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
-
-from ._analysis_doubles import Stores
 
 _SPEC = "spec_aid_dataset"
 _CV = "cv_aid_large"

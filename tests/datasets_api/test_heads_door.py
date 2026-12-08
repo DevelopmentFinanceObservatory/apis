@@ -41,17 +41,16 @@ from dfo_data_tools.platform.telemetry.timings import count
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
-from tests.spec_registry.conftest import shape_for
-
-from ._app_factories import make_client
-from ._deps_doubles import fake_deps
-from ._version_record_store import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._deps_doubles import fake_deps
+from tests.datasets_api._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from .conftest import minimal_identity
-from .test_mint_canonical_identity import _identity as _aid_identity
+from tests.datasets_api.conftest import minimal_identity
+from tests.datasets_api.test_mint_canonical_identity import _identity as _aid_identity
+from tests.spec_registry.conftest import shape_for
 
 _PATH = "/api/datasets/heads"
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

@@ -39,13 +39,11 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from spec_registry import recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client
-from .test_mint_composite import (
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_mint_composite import (
     _CSV_HEADER,
     _DAC2A,
     _DAC2A_FACET,
@@ -59,6 +57,7 @@ from .test_mint_composite import (
     _identity,
     _mint,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _BILATERAL = "provenance/ONEDAC2aBilateral"
 _TOTAL_ODA = "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"

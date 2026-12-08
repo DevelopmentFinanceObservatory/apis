@@ -34,8 +34,7 @@ from dfo_data_tools.datacommons.graph.errors import (
 )
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, ComposedVariable
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._description_doubles import (
+from tests.datasets_api._description_doubles import (
     DENOMINATOR,
     FAMILY_AXIS,
     FAMILY_MEMBERS,
@@ -56,7 +55,10 @@ from ._description_doubles import (
     served_steps,
     version_rows,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore, _VersionRecordFakeTransaction
+from tests.datasets_api._version_record_store import (
+    FakeVersionRecordDatasetStore,
+    _VersionRecordFakeTransaction,
+)
 
 
 def test_a_spec_mint_writes_its_record_with_basis_mint() -> None:

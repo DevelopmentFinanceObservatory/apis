@@ -20,11 +20,10 @@ from datasets_api.render import (
     render_and_store,
 )
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ..artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
-from ._frame_chunks import frame_of_rows
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
+from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
+from tests.datasets_api._frame_chunks import frame_of_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 
 _BUCKETS = {
     Tier.working: "dev-fin-observatory-datasets-working",

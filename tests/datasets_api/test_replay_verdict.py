@@ -40,10 +40,8 @@ from datasets_api.replay_verdict import (
 )
 from datasets_api.root_options import BASE_OPTIONS, DatasetRoot, RootRendering, record_rendering
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from tests.presentation_store.conftest import FakePresentationStore
-
-from ._analysis_doubles import AID, AID_V1, Stores, source, step
-from ._verdict_cases import (
+from tests.datasets_api._analysis_doubles import AID, AID_V1, Stores, source, step
+from tests.datasets_api._verdict_cases import (
     CASES,
     IDS,
     REFUSALS,
@@ -53,7 +51,8 @@ from ._verdict_cases import (
     routed,
     stored_code,
 )
-from .test_analysis_door import _client
+from tests.datasets_api.test_analysis_door import _client
+from tests.presentation_store.conftest import FakePresentationStore
 
 _PATH = "/api/datasets/analysis"
 # Before every row the doubles record, so no row reads as a data-mcp row from before the count.

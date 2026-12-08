@@ -18,13 +18,12 @@ from datasets_api.doors.meta import build_meta_door
 from datasets_api.doors.register import build_register_door
 from dfo_data_tools.platform.web.doors import DoorContribution, flatten
 from spec_registry import LiveSpecRegistry
-
-from ._app_factories import make_client
-from ._deps_doubles import fake_deps_cell
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client, _graph, _mint_one_spec
-from .test_output_options_doors import _body as _options_body
-from .test_output_options_doors import _mint_and_snapshot_client
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client, _graph, _mint_one_spec
+from tests.datasets_api.test_output_options_doors import _body as _options_body
+from tests.datasets_api.test_output_options_doors import _mint_and_snapshot_client
 
 
 def test_meta_static_paths_precede_every_other_doors_routes() -> None:

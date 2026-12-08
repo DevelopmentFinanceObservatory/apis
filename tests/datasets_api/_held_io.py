@@ -22,8 +22,10 @@ from starlette.types import Send
 
 from datasets_api.doors.derived import _HeldFileResponse
 from datasets_api.ledger import HandedBytes, Reservation, holding
-
-from ._version_record_store import FakeVersionRecordDatasetStore, _VersionRecordFakeTransaction
+from tests.datasets_api._version_record_store import (
+    FakeVersionRecordDatasetStore,
+    _VersionRecordFakeTransaction,
+)
 
 _SRC = str(Path(__file__).resolve().parents[2] / "src")
 

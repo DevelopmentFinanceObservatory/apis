@@ -16,8 +16,7 @@ from datasets_api.analysis import AnalysisRequest, compute_analysis
 from datasets_api.output_digest import digest_document, minted_variable_names, output_digest
 from dfo_analysis_engine.identity import execution_identity
 from dfo_data_tools.materialise.frames.frame_build import build_frame
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     POPULATION,

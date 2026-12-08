@@ -33,10 +33,9 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore, _BufferedSink
-from ._frame_doubles import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore, _BufferedSink
+from tests.datasets_api._frame_doubles import (
     _BASE_URL,
     _body,
     _canonical_frame_row,
@@ -46,10 +45,10 @@ from ._frame_doubles import (
     _statistics_row,
     _version_artifact_rows,
 )
-from ._snapshot_doubles import FakeSnapshotReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 
 def _client(*, artifact_store, version_writer=None, head_writer=None):

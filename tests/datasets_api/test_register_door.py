@@ -20,20 +20,23 @@ from spec_registry import LiveSpecRegistry
 from spec_registry.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
 from spec_registry.reader import LiveSpecReader
 from spec_registry.registry import IDENTITY_COLLISION_QUARANTINED_MARKER
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell, settings_with
-from ._executor_doubles import BrokenSubmitExecutor, NeverStartingExecutor
-from ._identity_builders import described_identity, pinned_identity, register_body
-from ._snapshot_doubles import FakeSnapshotReader
-from ._store_fault_doubles import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with
+from tests.datasets_api._executor_doubles import BrokenSubmitExecutor, NeverStartingExecutor
+from tests.datasets_api._identity_builders import described_identity, pinned_identity, register_body
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api._store_fault_doubles import (
     BlockingFakeDatasetStore,
     DriverExplodingFakeDatasetStore,
     PoolTimeoutFakeDatasetStore,
 )
-from .conftest import FakeDatasetStore, identity_of_encoded_size, wire_definition_for
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.conftest import (
+    FakeDatasetStore,
+    identity_of_encoded_size,
+    wire_definition_for,
+)
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 # The composed lifespan reads these settings in the test that enters the client.
 _SETTINGS_ENV = {

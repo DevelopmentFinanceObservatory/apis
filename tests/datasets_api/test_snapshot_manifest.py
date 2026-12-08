@@ -67,11 +67,10 @@ from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.output.profile import compute_output_profile
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import IdentityQuarantined
-
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps, fake_deps_cell
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import (
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps, fake_deps_cell
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
     FakeSpecReader,
@@ -81,7 +80,7 @@ from ._snapshot_doubles import (
     make_client_for_door,
     version_body,
 )
-from ._version_facts import facts_from_body
+from tests.datasets_api._version_facts import facts_from_body
 
 _STAT_VAR_A = "dcid:GrantA"
 # A bundle rendered under the current settings carries this rendition.

@@ -23,9 +23,8 @@ from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _pool
-
-from ._analysis_doubles import Stores
-from .test_normalise_recipes import (
+from tests.datasets_api._analysis_doubles import Stores
+from tests.datasets_api.test_normalise_recipes import (
     _AXES,
     _CONSTANT,
     _DAC,
@@ -46,7 +45,7 @@ from .test_normalise_recipes import (
     _store_recipe,
     _store_version,
 )
-from .test_restore_recipes import _LINKED, _cycle, _refusals, _swept_chain
+from tests.datasets_api.test_restore_recipes import _LINKED, _cycle, _refusals, _swept_chain
 
 pytestmark = [
     pytest.mark.live,

@@ -36,20 +36,24 @@ from dfo_data_tools.materialise.vocabulary import window as window_module
 from dfo_data_tools.release.serving.service import ReleaseService
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from tests.engine._fake_coverage import FakeCoverageService
-
-from ._app_factories import make_client
-from ._deps_doubles import ledger_of
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_materialise_semaphore import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._deps_doubles import ledger_of
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_materialise_semaphore import (
     _PermitLog,
     _SwapBeforePermit,
     _swapping_release,
 )
-from .test_mint_statvar_set import _CSV_BODY, _HAPPY_PATH_BODY, _coverage_service, _graph
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_mint_statvar_set import (
+    _CSV_BODY,
+    _HAPPY_PATH_BODY,
+    _coverage_service,
+    _graph,
+)
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.engine._fake_coverage import FakeCoverageService
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _WORKER_URL = "https://worker.example.org"

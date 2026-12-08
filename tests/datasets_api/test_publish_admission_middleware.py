@@ -31,11 +31,10 @@ from datasets_api.versions import NullVersionRecordWriter
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 from dfo_data_tools.platform.wire.problem import Envelope
 from tests.artifact_store.conftest import FakeGCSClient
-
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
-from ._snapshot_doubles import FakeSnapshotReader, make_client_for_door
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, make_client_for_door
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 # The admission check runs before the request scope binds a release, so the tests bind none of their own.
 pytestmark = pytest.mark.usefixtures("release_from_request_scope")

@@ -25,15 +25,14 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import held_reservation
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
-
-from ._deps_doubles import settings_with
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_groupby_collapse import (
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_groupby_collapse import (
     _hierarchical_code_index,
     _RenderableArtifactStore,
 )
-from .test_serve_groupby_collapse import (
+from tests.datasets_api.test_serve_groupby_collapse import (
     _coverage_service,
     _graph,
     _mint,

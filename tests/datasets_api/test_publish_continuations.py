@@ -22,11 +22,15 @@ from dfo_data_tools.assembler.core.frame_view import (
 )
 from dfo_data_tools.assembler.testing.frames import build_frame_doc
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
-
-from ._description_doubles import datasets_client, forget_record, publish, read_record
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door_currency import _RenderableArtifactStore
-from .test_serve_groupby_collapse import _code_index
+from tests.datasets_api._description_doubles import (
+    datasets_client,
+    forget_record,
+    publish,
+    read_record,
+)
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door_currency import _RenderableArtifactStore
+from tests.datasets_api.test_serve_groupby_collapse import _code_index
 
 _SOURCE = "provenance/IMFWorldEconomicOutlook"
 _ROOT = ("spec_" + "a1" * 16, "cv_" + "b2" * 16)

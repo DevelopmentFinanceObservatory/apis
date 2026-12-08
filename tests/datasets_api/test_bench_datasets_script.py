@@ -10,9 +10,8 @@ from typing import cast
 import httpx
 
 from scripts.bench_datasets import Shape, run_bench, window_variants
-
-from ._frame_doubles import _body
-from .test_store_budget import surface  # noqa: F401 -- the shared fixture
+from tests.datasets_api._frame_doubles import _body
+from tests.datasets_api.test_store_budget import surface  # noqa: F401 -- the shared fixture
 
 _SERVE_COUNTS = {
     "sdmx_requests",

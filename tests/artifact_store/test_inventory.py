@@ -23,8 +23,7 @@ from artifact_store.inventory import (
 )
 from artifact_store.store import LiveArtifactStore, StoredArtifact, Tier
 from dataset_store.snapshot import WORKING_TIER_RETENTION
-
-from .conftest import FakeArtifactInventoryDatasetStore, FakeGCSClient
+from tests.artifact_store.conftest import FakeArtifactInventoryDatasetStore, FakeGCSClient
 
 _BUCKETS = {
     Tier.working: "dev-fin-observatory-datasets-working",

@@ -13,8 +13,7 @@ from dataset_store.bounds import TransactionBounds
 from dataset_store.errors import DatasetStoreConnectionError, DatasetStoreError
 from dataset_store.pool import ConnectionPool
 from dataset_store.store import LiveDatasetStore
-
-from .conftest import (
+from tests.dataset_store.conftest import (
     FakeDatasetStore,
     RecordingConnection,
     _to_sqlite_paramstyle,

@@ -26,11 +26,10 @@ from datasets_api.operations.worker import OperationTransientFailure, run_operat
 from datasets_api.render_ahead import heads_read_since, render_ahead
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
-
-from ._deps_doubles import settings_with
-from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import (
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import (
     _BARE,
     _CSV_BODY,
     _aggregate,
@@ -40,7 +39,7 @@ from .test_analysis_summed_roots import (
     _swapping_transport,
     _two_axis_spec_id_and_sidecar,
 )
-from .test_serve_groupby_collapse import _mint, _spec_id_and_sidecar
+from tests.datasets_api.test_serve_groupby_collapse import _mint, _spec_id_and_sidecar
 
 # Another 2020 value of the first member: a new dataset version with another sum.
 _MOVED_BODY = _CSV_BODY.replace(",2020,1000,", ",2020,600,")

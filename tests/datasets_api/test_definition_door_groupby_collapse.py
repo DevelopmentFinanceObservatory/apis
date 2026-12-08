@@ -40,21 +40,22 @@ from dfo_data_tools.materialise.output.formats import (
     write_frame1,
 )
 from spec_registry.identity import recompute_identity
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._frame_doubles import (
+from tests.datasets_api._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     link_frame1_only,
     record_frame1_size,
     spy_on_requests,
 )
-from ._graph_doubles import FakeMintGraphReader
-from ._legacy_conversion_trace import MIGRATED_CONVERSION
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_currency import _FakeHeadStore, _RenderableArtifactStore
-from .test_download_links import _RenewingArtifactStore
-from .test_serve_groupby_collapse import (
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._legacy_conversion_trace import MIGRATED_CONVERSION
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_currency import (
+    _FakeHeadStore,
+    _RenderableArtifactStore,
+)
+from tests.datasets_api.test_download_links import _RenewingArtifactStore
+from tests.datasets_api.test_serve_groupby_collapse import (
     _CSV_BODY,
     _CSV_HEADER,
     _FACET_ID,
@@ -75,6 +76,7 @@ from .test_serve_groupby_collapse import (
     _spec_id_and_sidecar,
     _spec_id_and_sidecar_sole_member,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _GROUPBY_OPTIONS = {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}
 _GROUPBY_QUERY = "bundle=false&groupby.by=recipient&groupby.op=sum"

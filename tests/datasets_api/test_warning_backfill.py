@@ -47,8 +47,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
-
-from ._release_doubles import bound_index
+from tests.datasets_api._release_doubles import bound_index
 
 _KEN = "country/KEN"
 _PROVENANCE = "PROV1"

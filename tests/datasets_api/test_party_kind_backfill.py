@@ -13,10 +13,13 @@ from typing import Any
 from datasets_api import maintenance
 from datasets_api.maintenance import run_backfill_party_kind_coverage
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-
-from . import test_serve_party_totals as party_totals
-from ._artifact_doubles import FakeArtifactStore
-from .test_version_file_selector import _cut_family_code_index, _cut_with_groupby, _PartyRig
+from tests.datasets_api import test_serve_party_totals as party_totals
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api.test_version_file_selector import (
+    _cut_family_code_index,
+    _cut_with_groupby,
+    _PartyRig,
+)
 
 _OTHER_DATASET = "provenance/OtherTable"
 

@@ -22,8 +22,7 @@ from datasets_api import recipe_store
 from datasets_api.analysis import AnalysisRequest, run_analysis
 from datasets_api.replay_verdict import Frozen, Replayable, Settleable, Verdict
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-
-from ._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
+from tests.datasets_api._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
 
 TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
 # The same sum over the aid root read with an enrichment column, which the route records as a

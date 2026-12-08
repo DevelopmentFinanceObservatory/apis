@@ -29,15 +29,14 @@ from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_has
 from datasets_api.replay_verdict import Frozen, FrozenReason, Replayable, replay_verdict
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from spec_registry import LiveSpecRegistry
+from tests._json_fields import json_fields
 from tests.artifact_store.conftest import FakeGCSClient
-
-from .._json_fields import json_fields
-from ._app_factories import make_client
-from ._render_inputs import PREPARED_AT, SITE
-from ._snapshot_doubles import FakeSpecReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._snapshot_doubles import FakeSpecReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 _SPEC_ID = "ops_abc123"
 _CONTENT_VERSION = "ocv_abc123"

@@ -36,8 +36,7 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberReadDeadline,
 )
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 _SPEC_ID = "spec_test"
 _MEASURED_PROPERTY = "amount"

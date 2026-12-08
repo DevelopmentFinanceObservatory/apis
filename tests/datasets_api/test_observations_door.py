@@ -51,24 +51,23 @@ from search.observations import ObservationSettings
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._canonical_frame import canonical_frame_of_frame1
 from tests.data_tools.materialise._packed_series_conversions import pack_series_conversions
-from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_observations_planned
-from tests.fixtures import FakeGraph
-
-from ._app_factories import offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell, ledger_of
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, ledger_of
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
     StoreBackedSnapshotReader,
     _store_and_locate,
 )
-from ._version_facts import facts_from_body
-from .test_materialise_semaphore import _FrameTrackingLedger
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._version_facts import facts_from_body
+from tests.datasets_api.test_materialise_semaphore import _FrameTrackingLedger
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
+from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._harness import build_observations_planned
+from tests.fixtures import FakeGraph
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 _SPEC = "spec_a"

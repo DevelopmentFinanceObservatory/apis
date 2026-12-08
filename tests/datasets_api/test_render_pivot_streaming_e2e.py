@@ -31,11 +31,10 @@ from dfo_data_tools.materialise.output.reshape import (
 )
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks
-
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_chunks import frame_chunks_of
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_chunks import frame_chunks_of
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 
 _GRAPH = FakeMintGraphReader()
 _CONTENT_VERSION = "sha256:" + "0" * 64

@@ -16,19 +16,18 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import pin as pin_door
 from dfo_data_tools.platform.wire.caller import address_key
 from spec_registry import LiveSpecRegistry
-
-from ._app_factories import make_client, offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import make_client, offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
     _store_and_locate,
     _version,
     make_client_for_door,
 )
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 _PIN_PRINCIPAL = "datasets-pin-key"

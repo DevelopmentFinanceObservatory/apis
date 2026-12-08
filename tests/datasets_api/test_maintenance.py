@@ -71,11 +71,10 @@ from dfo_data_tools.platform.wire.caller import (
 )
 from presentation_store import LiveShareStore, ShareNotFound, provider
 from tests.artifact_store.conftest import FakeGCSClient
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.presentation_store.conftest import FakePresentationStore
-
-from ._artifact_doubles import FakeArtifactStore
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import FakeVersionRecordDatasetStore
 
 
 def test_the_daily_run_logs_counts_and_capped_sorted_names_for_each_tier(capsys):

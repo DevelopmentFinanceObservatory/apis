@@ -16,8 +16,12 @@ from spec_registry.errors import (
 )
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-
-from .conftest import FakeDatasetStore, FakeRegistryState, minimal_identity, shape_for
+from tests.spec_registry.conftest import (
+    FakeDatasetStore,
+    FakeRegistryState,
+    minimal_identity,
+    shape_for,
+)
 
 
 def _registry(store: FakeDatasetStore) -> LiveSpecRegistry:
