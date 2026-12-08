@@ -77,7 +77,7 @@ from presentation_api.app import presentation_surface
 from search.engine.app import search_documents, search_surface
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
-from tests.apis.datasets.test_worker_app import _complete_run, _submit, _task_body
+from tests.apis.datasets.doors.worker.test_worker_app import _complete_run, _submit, _task_body
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import (
     build_test_release,

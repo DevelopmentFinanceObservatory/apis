@@ -15,7 +15,7 @@ import pytest
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import main, run_restore_recipes
 from tests.apis.datasets._analysis_doubles import Stores
-from tests.apis.datasets.test_normalise_recipes import (
+from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _ACCEPTED,
     _FRAME_LAYOUT,
     _HASHES,

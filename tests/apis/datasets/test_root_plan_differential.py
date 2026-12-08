@@ -35,8 +35,7 @@ from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_api.newest_frames import DatasetsNewestFrames
-from tests.apis.datasets import test_definition_door as definition_tests
-from tests.apis.datasets.test_analysis_root_pins import (
+from tests.apis.datasets.analysis.runner.test_analysis_root_pins import (
     _COLUMNS,
     _CUT,
     _CUT_GRAIN,
@@ -49,6 +48,10 @@ from tests.apis.datasets.test_analysis_root_pins import (
     _revoke,
     _Rig,
 )
+from tests.apis.datasets.doors.minting import test_definition_door as definition_tests
+from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
+    _RenderableArtifactStore,
+)
 from tests.apis.datasets.test_analysis_summed_roots import (
     _aggregate,
     _code_index_no_summable_axis,
@@ -58,7 +61,6 @@ from tests.apis.datasets.test_analysis_summed_roots import (
 )
 from tests.apis.datasets.test_analysis_summed_roots import _old_trace as old_traces
 from tests.apis.datasets.test_analysis_summed_roots import _rig as summed_rig
-from tests.apis.datasets.test_definition_door_groupby_collapse import _RenderableArtifactStore
 
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 _RECORD = os.environ.get("ROOT_PLAN_GOLDEN") == "write"

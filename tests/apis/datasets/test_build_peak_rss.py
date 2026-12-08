@@ -53,8 +53,8 @@ from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_R
 from tests.apis.datasets._app_factories import make_app
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets.doors.minting.test_mint_pool_contention import _FACET, _SETTINGS_ENV
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_mint_pool_contention import _FACET, _SETTINGS_ENV
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 # 50 providers x 100 recipients x 50 years of one StatVar, exactly the ceiling, which the guard

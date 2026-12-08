@@ -52,7 +52,6 @@ from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, Mate
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.apis.datasets import _analysis_doubles as analysis_doubles
 from tests.apis.datasets import test_analysis_summed_roots as summed_fixture
-from tests.apis.datasets import test_serve_groupby_collapse as groupby_fixture
 from tests.apis.datasets._app_factories import RunningClient
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._description_doubles import (
@@ -71,18 +70,20 @@ from tests.apis.datasets._frame_doubles import (
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._held_io import refuse_held_transactions
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_analysis import (
+from tests.apis.datasets.analysis.runner.test_analysis import (
     _ELSEWHERE,
     _computed_apart,
     _computed_under,
     _hashless,
 )
-from tests.apis.datasets.test_analysis_door import _PROBE as _VERIFY
-from tests.apis.datasets.test_analysis_door import _PROBE_PRINCIPAL as _VERIFY_PRINCIPAL
-from tests.apis.datasets.test_analysis_door import _client as analysis_door_client
-from tests.apis.datasets.test_analysis_door import _RenamingSource
-from tests.apis.datasets.test_definition_door import _client as definition_door_client
-from tests.apis.datasets.test_description_record_writers import _summing_steps
+from tests.apis.datasets.doors.computed.test_analysis_door import _PROBE as _VERIFY
+from tests.apis.datasets.doors.computed.test_analysis_door import (
+    _PROBE_PRINCIPAL as _VERIFY_PRINCIPAL,
+)
+from tests.apis.datasets.doors.computed.test_analysis_door import _client as analysis_door_client
+from tests.apis.datasets.doors.computed.test_analysis_door import _RenamingSource
+from tests.apis.datasets.doors.minting.test_definition_door import _client as definition_door_client
+from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as groupby_fixture
 from tests.apis.datasets.test_remint_returns_persisted_version import (
     _FACET,
     _RECIPIENT,
@@ -96,6 +97,7 @@ from tests.apis.datasets.test_snapshot_lifecycle import (
     _deferred_batch,
     _InventoryRecordingArtifactStore,
 )
+from tests.apis.datasets.versions.manifests.test_description_record_writers import _summing_steps
 
 _SERVE = Path(serve.__file__)
 

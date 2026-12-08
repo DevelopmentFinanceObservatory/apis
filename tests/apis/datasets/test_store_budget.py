@@ -36,7 +36,6 @@ from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.timings import count
-from tests.apis.datasets import test_mint_canonical_identity as canonical_fixture
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._frame_doubles import (
     _BASE_URL,
@@ -47,11 +46,12 @@ from tests.apis.datasets._frame_doubles import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_definition_door import (
+from tests.apis.datasets.doors.minting import test_mint_canonical_identity as canonical_fixture
+from tests.apis.datasets.doors.minting.test_definition_door import (
     _coverage_service as _definition_coverage_service,
 )
-from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.data_tools.indexes.code_index.aid_identity import IMPUTED_PROVENANCE
 

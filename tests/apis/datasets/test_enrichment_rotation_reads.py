@@ -20,17 +20,17 @@ from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, Live
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from tests.apis.datasets import test_serve_party_totals as party_totals
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_definition_door import _client
-from tests.apis.datasets.test_enrichment_rotation import (
+from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.datasets.versions.storage.test_enrichment_rotation import (
     _FRAME_OPTIONS,
     _of_rendering,
     _Rig,
     index_x,
     index_y,
 )
-from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 # The fixtures imported from `test_enrichment_rotation` are used as test arguments.
 # ruff: noqa: F401, F811

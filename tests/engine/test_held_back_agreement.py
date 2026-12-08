@@ -59,12 +59,12 @@ from search.engine.spec_build import build_spec
 from search.models import BaseIdentity, IdentityWindow, TimeWindow
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
-from tests.apis.datasets import test_composite_download as composite_download
-from tests.apis.datasets import test_serve_groupby_collapse as collapse
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.runtime import test_composite_download as composite_download
+from tests.apis.datasets.serving.reads import test_serve_groupby_collapse as collapse
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,

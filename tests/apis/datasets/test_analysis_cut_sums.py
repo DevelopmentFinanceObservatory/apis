@@ -28,8 +28,8 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_definition_door import _client
-from tests.apis.datasets.test_definition_door_currency import _FakeHeadStore
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

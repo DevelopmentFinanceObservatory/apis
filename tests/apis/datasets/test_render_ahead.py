@@ -33,6 +33,10 @@ from dfo_apis.maintenance import cli as maintenance
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+    _mint,
+    _spec_id_and_sidecar,
+)
 from tests.apis.datasets.test_analysis_summed_roots import (
     _BARE,
     _CSV_BODY,
@@ -43,7 +47,6 @@ from tests.apis.datasets.test_analysis_summed_roots import (
     _swapping_transport,
     _two_axis_spec_id_and_sidecar,
 )
-from tests.apis.datasets.test_serve_groupby_collapse import _mint, _spec_id_and_sidecar
 
 # Another 2020 value of the first member: a new dataset version with another sum.
 _MOVED_BODY = _CSV_BODY.replace(",2020,1000,", ",2020,600,")
