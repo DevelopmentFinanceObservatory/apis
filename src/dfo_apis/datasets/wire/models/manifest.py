@@ -77,7 +77,7 @@ class CoverageDimension(BaseModel):
 
 def year_coverage_counted(coverage: Mapping[str, object]) -> bool:
     """Whether the mint that stored `coverage` counted its year members
-    (`dfo_apis.datasets.versions.manifests.manifest.year_coverage`), stating them or finding none to state.
+    (`dfo_apis.datasets.versions.manifests.coverage.year_coverage`), stating them or finding none to state.
 
     That mint names the members of every dimension on a flow axis (`CoverageDimension.noun`)
     in the same assembly, so a flow dimension with no noun marks a coverage stored before
@@ -183,7 +183,7 @@ class CoverageModel(BaseModel):
     """A frame's row and dimension counts and its applied window.
 
     `recent_years`, `elected_year` and `fullest_year` set the frame's one year beside the
-    years around it (`dfo_apis.datasets.versions.manifests.manifest.year_coverage`). They are counted once, when
+    years around it (`dfo_apis.datasets.versions.manifests.coverage.year_coverage`). They are counted once, when
     the version is minted, and stored with it, all three or none, so every read of the
     version states the same ones. A `None` member is left out of every dump."""
 
