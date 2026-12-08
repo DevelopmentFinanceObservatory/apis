@@ -2034,6 +2034,40 @@ def test_a_root_gaining_facts_recomputes_and_the_response_states_one_set(
         assert response.json()["summary"]["move_facts"] == facts
 
 
+# Population growth over its two years: its input is a count exactly where its root says so.
+_POPULATION_GROWTH = step(
+    "growth",
+    dataset(POPULATION, POPULATION_V1),
+    window_start="2021",
+    window_end="2022",
+    entity_by=["observationAbout"],
+)
+
+
+@pytest.mark.parametrize(
+    ("computed_under", "read_under"), [(None, True), (True, False), (False, None)]
+)
+def test_a_stored_growth_states_whether_its_roots_count_now(
+    monkeypatch: pytest.MonkeyPatch, computed_under: bool | None, read_under: bool | None
+) -> None:
+    """A growth's result is no count whatever its root, so its stored record stands when the
+    root's `measure_is_count` moves and a repeat reads no root; the stored summary states the
+    fact the root states now, as a recompute would."""
+    stores = Stores()
+    roots = _carrying(stores)
+    roots.carried = CarriedFacts(measure_is_count=computed_under)
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": _POPULATION_GROWTH, "include": ["summary"]})
+        reads = roots.reads
+        roots.carried = CarriedFacts(measure_is_count=read_under)
+        again = client.post(_PATH, json={"tree": _POPULATION_GROWTH, "include": ["summary"]})
+
+    assert first.status_code == again.status_code == 200, again.text
+    assert first.json()["summary"]["bounded"]["measure_is_count"] is computed_under
+    assert roots.reads == reads
+    assert again.json()["summary"]["bounded"]["measure_is_count"] is read_under
+
+
 @pytest.mark.parametrize("include", [[], ["summary"]], ids=["empty", "summary"])
 def test_include_without_manifest_embeds_none(
     monkeypatch: pytest.MonkeyPatch, include: list[str]

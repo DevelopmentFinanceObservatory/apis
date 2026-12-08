@@ -40,6 +40,8 @@ _PROVIDER = "financingProvider"
 _RECIPIENT = "financingRecipient"
 _KIND = f"{_PROVIDER}_party_kind"
 _RECIPIENT_KIND = f"{_RECIPIENT}_party_kind"
+_POPULATION = "dcid:Count_Person"
+_UNEMPLOYMENT_RATE = "dcid:UnemploymentRate_Person"
 _KEYED = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
 
 
@@ -178,6 +180,29 @@ def _growth_annual() -> tuple[dict[str, Frame], dict[str, Any]]:
         "window_end": axis[-1],
         "entity_by": ["reporter"],
     }
+
+
+def _growth_unitless(stat_var: str) -> Case:
+    """A relative growth of `stat_var` over three reporters from 1991 to 2025, every row with
+    no unit, as Data Commons serves `Count_Person`."""
+
+    def case() -> tuple[dict[str, Frame], dict[str, Any]]:
+        axis = _years(1991, 35)
+        rows = [
+            {
+                **_row(_reporter(i), year, 1000.0 * (i + 1) + 10.0 * at, stat_var=stat_var),
+                "unit": None,
+            }
+            for at, year in enumerate(axis)
+            for i in range(3)
+        ]
+        return {"frame_ref": _frame(rows)}, {
+            "window_start": axis[0],
+            "window_end": axis[-1],
+            "entity_by": ["reporter"],
+        }
+
+    return case
 
 
 def _share_of_keyed_review() -> tuple[dict[str, Frame], dict[str, Any]]:
@@ -544,6 +569,8 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
     "sum-of-monthly": ("sum_of", _sum_of_monthly),
     "aggregate-daily": ("aggregate", _aggregate_daily),
     "growth-annual": ("growth", _growth_annual),
+    "growth-count-measure": ("growth", _growth_unitless(_POPULATION)),
+    "growth-rate-measure": ("growth", _growth_unitless(_UNEMPLOYMENT_RATE)),
     "share-of-keyed-review": ("share_of", _share_of_keyed_review),
     "rank-party-totals": ("rank", _provider_totals(1000, lambda i: f"dcid:T{i:04d}")),
     "aggregate-over-budget": ("aggregate", _aggregate_over_budget),
@@ -597,14 +624,17 @@ VECTOR_CASES: Mapping[str, tuple[str, Case]] = {
 }
 
 # The facts each case's frames are admitted with (`calls.admit`), by vector name: an
-# additive measure for the cases whose ranks state their totals. Every other case's frames
-# state none, so its rank states no `entities_summable`.
+# additive measure for the cases whose ranks state their totals, and a measure that is a count
+# or no count for the growths stating `measure_is_count`. Every other case's frames state
+# none, so its rank states no `entities_summable` and its growth a null `measure_is_count`.
 _ADDITIVE = CarriedFacts(additive_across_entities=True)
 VECTOR_CARRIED: Mapping[str, CarriedFacts] = {
     "rank-totals-limit": _ADDITIVE,
     "rank-totals-partitioned-per-period": _ADDITIVE,
     "rank-totals-not-summable": _ADDITIVE,
     "rank-totals-all-zero": _ADDITIVE,
+    "growth-count-measure": CarriedFacts(measure_is_count=True),
+    "growth-rate-measure": CarriedFacts(measure_is_count=False),
 }
 
 

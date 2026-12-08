@@ -240,6 +240,7 @@ def _finish_member(
                 ref=request.stat_var,
                 roles=request.declared_roles,
                 observation_count=outcome.coverage.rows,
+                measured_property=request.measured_property,
                 stat_type=request.stat_type,
                 measurement_denominator=request.measurement_denominator,
             ).as_trace_entry(),
@@ -358,6 +359,7 @@ def _finish_group(
             ref=request.stat_var,
             roles=request.declared_roles,
             observation_count=outcome.member_observation_counts[request.stat_var],
+            measured_property=request.measured_property,
             stat_type=request.stat_type,
             measurement_denominator=request.measurement_denominator,
         ).as_trace_entry()

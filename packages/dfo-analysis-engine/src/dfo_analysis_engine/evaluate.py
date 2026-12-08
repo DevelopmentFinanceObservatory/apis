@@ -38,7 +38,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import pyarrow as pa
@@ -604,7 +604,7 @@ class _Walk:
         )
         rule = call.carry_rule
         carried = {
-            "rule": {"additive": rule.additive, "dimensionless": rule.dimensionless},
+            "rule": asdict(rule),
             # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
             "inputs": [carries.pop("frame_ref"), *carries.values()],
         }

@@ -21,10 +21,19 @@ from pydantic import BaseModel
 
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from datasets_api import current, manifest_models, move_facts, render, version_store
+from datasets_api import (
+    current,
+    ledger,
+    manifest_models,
+    mint_deps,
+    move_facts,
+    render,
+    version_store,
+)
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.operations import move_facts_refill
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
 from datasets_api.version_store import LiveVersionLister
@@ -38,6 +47,7 @@ from materialise import formats, groupby_codes
 from materialise.enrichment import EnrichmentLookup
 from materialise.graph import Facet, GraphReader
 from materialise.reshape import RollupNotSummableError
+from materialise.trace import ResolvedStatVar
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
@@ -891,6 +901,8 @@ def test_a_manifest_states_the_move_facts_of_the_frame_file_it_lists(
         "units": 1,
         "facets_uniform": True,
         "additive_across_entities": True,
+        # The index's StatVars are amounts, no counts.
+        "measure_is_count": False,
         "dimensionless": False,
         "ordinal": False,
         "composed_unit": False,
@@ -1982,12 +1994,15 @@ def test_a_file_naming_columns_outside_the_default_enrichment_states_no_move_fac
 _KENYA = "country/KEN"
 _GNI = "GrossNationalIncome_Nominal_Fixture"
 _GNI_PER_HEAD = "GrossNationalIncome_Nominal_PerCapita_Fixture"
+_POPULATION = "Count_Person_Fixture"
 
 
-def _off_index_stores(stat_var: str, denominator: str | None) -> dict[str, Any]:
+def _off_index_stores(
+    stat_var: str, denominator: str | None, *, measured_property: str = "grossNationalIncome"
+) -> dict[str, Any]:
     arcs: dict[str, tuple[str, ...]] = {
         "typeOf": ("StatisticalVariable",),
-        "measuredProperty": ("grossNationalIncome",),
+        "measuredProperty": (measured_property,),
         "populationType": ("EconomicActivity",),
         "statType": ("measuredValue",),
     }
@@ -2076,10 +2091,13 @@ def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    ("stat_var", "denominator", "additive"),
+    ("stat_var", "measured_property", "denominator", "additive", "count"),
     [
-        pytest.param(_GNI, None, True, id="amount"),
-        pytest.param(_GNI_PER_HEAD, "Count_Person", False, id="per_head"),
+        pytest.param(_GNI, "grossNationalIncome", None, True, False, id="amount"),
+        pytest.param(
+            _GNI_PER_HEAD, "grossNationalIncome", "Count_Person", False, False, id="per_head"
+        ),
+        pytest.param(_POPULATION, "count", None, True, True, id="count"),
     ],
 )
 @pytest.mark.parametrize(
@@ -2094,19 +2112,24 @@ def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
     monkeypatch: pytest.MonkeyPatch,
     stat_var: str,
+    measured_property: str,
     denominator: str | None,
     additive: bool,
+    count: bool,
     first: dict[str, Any],
     renderer: str,
 ) -> None:
     """The graph read of the pinned shape states its arcs in the trace, so a render at the
-    mint and one from the stored version both read them."""
+    mint and one from the stored version both read them: whether its values add and whether
+    they are counts."""
     served: list[dict[str, Any]] = []
     monkeypatch.setitem(
         _DATASETS,
         stat_var,
         _Dataset(
-            stores=lambda: _off_index_stores(stat_var, denominator),
+            stores=lambda: _off_index_stores(
+                stat_var, denominator, measured_property=measured_property
+            ),
             mint=_off_index_mint(stat_var, first=first, served=served),
         ),
     )
@@ -2117,8 +2140,93 @@ def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
     [resolved] = served[-1]["trace"]["resolved_stat_vars"]
 
     assert rendered_by[-1] == renderer
-    assert (resolved["stat_type"], resolved["measurement_denominator"]) == (
-        "measuredValue",
-        denominator,
-    )
+    assert (
+        resolved["measured_property"],
+        resolved["stat_type"],
+        resolved["measurement_denominator"],
+    ) == (measured_property, "measuredValue", denominator)
     assert served[-1]["move_facts"]["additive_across_entities"] is additive
+    assert served[-1]["move_facts"]["measure_is_count"] is count
+
+
+def test_a_swept_count_version_of_an_old_trace_gains_its_count_fact_off_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A pinned `Count_Person`-like version minted before trace entries stated
+    `measured_property` states no count fact, and no door that serves it reads the arc. Once
+    the facts stamp moves, the refill reads the arc in one batch, holding no reservation, and
+    stores the file's facts with `measure_is_count` true."""
+    trace_entry = ResolvedStatVar.as_trace_entry
+
+    def old_entry(self: Any) -> dict[str, object]:
+        entry = trace_entry(self)
+        entry.pop("measured_property", None)
+        return entry
+
+    monkeypatch.setattr(ResolvedStatVar, "as_trace_entry", old_entry)
+    stores = _off_index_stores(_POPULATION, None, measured_property="count")
+    graph = cast(Any, stores["graph"])
+    arc_reads: list[tuple[tuple[str, ...], bool]] = []
+    arcs_many = graph.node_arcs_many
+
+    def watched(dcids: Any, *, properties: Any, **kwargs: Any) -> Any:
+        if "measuredProperty" in properties:
+            arc_reads.append((tuple(dcids), ledger.holding()))
+        return arcs_many(dcids, properties=properties, **kwargs)
+
+    monkeypatch.setattr(graph, "node_arcs_many", watched)
+    served: list[dict[str, Any]] = []
+    monkeypatch.setitem(
+        _DATASETS,
+        _POPULATION,
+        _Dataset(
+            stores=lambda: stores, mint=_off_index_mint(_POPULATION, first=_FRAME, served=served)
+        ),
+    )
+    captured: list[Any] = []
+    to_definition_deps = mint_deps.MintDeps.to_definition_deps
+
+    def capture(self: Any) -> Any:
+        captured.append(to_definition_deps(self))
+        return captured[-1]
+
+    monkeypatch.setattr(mint_deps.MintDeps, "to_definition_deps", capture)
+    rig = _Rig("fetched", monkeypatch, dataset=_POPULATION)
+    # The mint renders the file; the second request serves the stored version and its link.
+    _DATASETS[_POPULATION].mint(rig.client, _FRAME)
+    _DATASETS[_POPULATION].mint(rig.client, _FRAME)
+    [resolved] = served[-1]["trace"]["resolved_stat_vars"]
+    assert "measured_property" not in resolved
+    assert "measure_is_count" not in served[-1]["move_facts"]
+
+    # The next stamp's sweep: no row of the file is stored under it.
+    deps = dataclasses.replace(captured[-1], facts_coverage="next-coverage", deadline=None)
+    spec_id = served[-1]["definition"]["spec_id"]
+    content_version = served[-1]["content_version"]
+    [link] = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
+        if location.rendering.get("layout") == "frame"
+    ]
+    assert arc_reads == []
+
+    outcome = move_facts_refill.refill_move_facts(
+        subject_id=spec_id,
+        content_version=content_version,
+        target=move_facts_refill.RefillTarget(
+            rendering_key=link.rendering_key,
+            artifact_digest=link.artifact_digest,
+            stamp=deps.facts_stamp,
+        ),
+        deps=deps,
+    )
+
+    assert outcome is move_facts_refill.RefillOutcome.STORED
+    assert arc_reads == [((_POPULATION,), False)]
+    [refilled] = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
+        if location.artifact_digest == link.artifact_digest
+    ]
+    [row] = [row for row in refilled.move_facts if row["stamp"] == deps.facts_stamp]
+    assert row["facts"]["measure_is_count"] is True

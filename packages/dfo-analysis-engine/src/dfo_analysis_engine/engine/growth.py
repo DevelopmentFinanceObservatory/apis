@@ -212,10 +212,14 @@ class GrowthResult:
     `reporter_cells` contains one reporter cell per row of `frame`, which names
     the overlapping reporters its value reads (`columnar.reported`) for a next verb.
     None when no cell names any beside the member it shows.
+    `measure_is_count` is whether the input's values are counts, as its roots state
+    (`calls.CarriedFacts.measure_is_count`), None where none states it. It describes the
+    measure the growth read, whose unit `resolved_unit` names; the growth rate is no count.
     """
 
     frame: Frame
     resolved_unit: UnitCell | None
+    measure_is_count: bool | None = None
     facet_selections: tuple[FacetSelection, ...]
     warnings: tuple[str, ...]
     window_start: str
@@ -290,6 +294,7 @@ def run_growth(
     change: GrowthChange = "relative",
     pinned_unit: UnitCell | None = None,
     overlapping_reporters: frozenset[str] = frozenset(),
+    measure_is_count: bool | None = None,
 ) -> GrowthResult:
     """Compute each entity's growth across `[window_start, window_end]`
     (whole calendar years) -- a relative rate or an absolute change per
@@ -302,6 +307,8 @@ def run_growth(
     `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
     reporter cell continues those its `window_end` row read, the current period
     (`columnar.agreed_cells`). A growth rate adds none.
+    `measure_is_count` is whether `frame`'s values are counts, which the result states as given
+    (`GrowthResult.measure_is_count`).
     """
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
@@ -481,6 +488,7 @@ def run_growth(
     return GrowthResult(
         frame=output_frame,
         resolved_unit=resolved.unit,
+        measure_is_count=measure_is_count,
         facet_selections=resolved.facet_selections,
         warnings=warnings,
         window_start=window_start,

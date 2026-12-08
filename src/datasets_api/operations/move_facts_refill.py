@@ -50,7 +50,10 @@ one-holder ledger has `DatasetsBuildSettings.single_holder_bytes`, sized to have
 `DATASETS_ASYNC_MAX_ROWS` rows whose file has at most `config.REFILL_FILE_BYTES_PER_ROW` a
 row. The graph is never read under the reservation: a first pass answers no name and ends at
 the first ref the facts ask for, the names are read with nothing, and a second pass under a
-new reservation reads the facts with them (`_ReadNames`). Whether the facts read the graph at
+new reservation reads the facts with them (`_ReadNames`). Before either pass, with no
+reservation, one batched graph read gives the `measuredProperty` of each `StatVar` off the code
+index whose trace entry was written before entries stated it (`_stated_arcs`), so a version
+stored then states whether its measure is a count. No render or door reads it. Whether the facts read the graph at
 all comes from the link's rendering (`render.reads_graph_names`), as it does for the render. It
 reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier has of
 those that serve the version (`recorded_rendering.serving_frames`), a derived version's and
@@ -80,6 +83,7 @@ only through an analysis run of the pair (`analysis._recorded_facts`).
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import threading
 import time
@@ -150,6 +154,7 @@ from materialise.trace import stated_five_tuples
 from origin_catalogue import Catalogue, CatalogueNotBound, bound_catalogue, current_catalogue
 from series_coverage.index import Estimate
 from series_coverage.shared import get_coverage_service
+from statvar_members import FiveTuple
 
 if TYPE_CHECKING:
     from code_index.query import CodeIndex
@@ -1014,7 +1019,7 @@ def refill_move_facts(
                             partial_years=partial_years,
                             subject_id=subject_id,
                             identity=facts.definition.get("identity"),
-                            stated_five_tuples=stated_five_tuples(resolved),
+                            stated_five_tuples=stated,
                             version_roles=coverage_roles(coverage),
                             groupby_fold_max_rows=deps.settings.groupby_fold_max_rows,
                             deadline=deadline,
@@ -1048,6 +1053,11 @@ def refill_move_facts(
             raise FactsUnreadable("over_ledger", str(past)) from past
         return None
 
+    # Read before any reservation, as the names are (`pricing`, rule 3).
+    read_arcs = _stated_arcs(deps, resolved, subject_id=subject_id, deadline=deadline)
+    if read_arcs is None:
+        raise FactsNamesUnread("reading the measured properties the facts ask failed")
+    stated: Mapping[str, FiveTuple] = read_arcs
     with admitting_as(CallerClass.background):
         # The graph is never read under the reservation (`pricing`, rule 3). A first pass
         # answers no name and ends at the first ref the facts ask for. The names are read
@@ -1126,6 +1136,58 @@ def _read_names(
             exc_info=True,
         )
         return None
+
+
+_MEASURED_PROPERTY = "measuredProperty"
+_STAT_VAR_PREFIX = "dcid:"
+
+
+def _stated_arcs(
+    deps: DefinitionDeps,
+    resolved: Sequence[Mapping[str, object]],
+    *,
+    subject_id: str,
+    deadline: float,
+) -> dict[str, FiveTuple] | None:
+    """The arcs the trace entries `resolved` state (`materialise.trace.stated_five_tuples`),
+    with the `measuredProperty` of each `StatVar` whose entry states a `statType` and no
+    `measured_property`, as every entry of a trace written before entries stated it, and
+    that the code index has no row of, read from the graph in one batch
+    (`GraphReader.node_arcs_many`), so a stored version of `Count_Person` states whether its
+    measure is a count (`code_index.additivity.measure_is_count`). A `StatVar` the graph states
+    no single `measuredProperty` for keeps none. `None` when the read fails, which is logged
+    and leaves the facts unread. Only a refill reads these arcs: a render reads the trace
+    as it stands."""
+    stated = stated_five_tuples(resolved)
+    missing = sorted(
+        ref
+        for ref, five_tuple in stated.items()
+        if five_tuple.measured_property is None
+        and deps.code_index.statvar_by_dcid(ref.removeprefix(_STAT_VAR_PREFIX)) is None
+    )
+    if not missing:
+        return stated
+    try:
+        arcs = deps.graph.node_arcs_many(
+            [ref.removeprefix(_STAT_VAR_PREFIX) for ref in missing],
+            properties=(_MEASURED_PROPERTY,),
+            deadline=deadline,
+        )
+    except Exception:
+        # A failed read leaves the facts unread, so Cloud Tasks delivers the refill again.
+        logger.warning(
+            "Datasets move facts refill of %r: reading %d measured properties failed",
+            subject_id,
+            len(missing),
+            exc_info=True,
+        )
+        return None
+    for ref in missing:
+        node = arcs.get(ref.removeprefix(_STAT_VAR_PREFIX)) or {}
+        values = node.get(_MEASURED_PROPERTY, ())
+        if len(values) == 1:
+            stated[ref] = dataclasses.replace(stated[ref], measured_property=values[0])
+    return stated
 
 
 def _refs(resolved: list[dict[str, object]]) -> tuple[str, ...]:

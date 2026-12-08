@@ -762,6 +762,13 @@ class MoveFactsModel(BaseModel):
         default=None,
         description="whether the measure's values add across entities; null where no source says",
     )
+    measure_is_count: bool | None = Field(
+        default=None,
+        exclude_if=_is_none,
+        description="whether the measure is a count: every StatVar's measuredProperty is "
+        "count, its statType measuredValue and it has no measurementDenominator. Absent where "
+        "no source says",
+    )
     dimensionless: bool | None = Field(
         default=None, description="whether the measure is dimensionless; null where no source says"
     )

@@ -193,6 +193,7 @@ import pyarrow as pa
 import rfc8785
 from dfo_client_contract.analysis_summary import (
     BOUNDED_MEMBER,
+    MEASURE_IS_COUNT_MEMBER,
     envelope_kind,
     exclusion_counts,
     fit_summary,
@@ -4116,6 +4117,33 @@ def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[
     return {**summary, "move_facts": dict(record.facts)}
 
 
+def _with_input_count(
+    summary: Mapping[str, Any], basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
+) -> Mapping[str, Any]:
+    """`summary` with a growth's `measure_is_count` read again from `resolved`, the request's
+    roots, through the steps below the growth that `basis` keeps (`_carried_result`). The
+    fact describes the growth's input, which the record of the growth's facts does not
+    state, so a stored growth states what its roots' facts give now. Any other summary, a
+    bounded envelope stating no fact, and one whose basis cannot place its roots are returned
+    as they are."""
+    bounded = summary.get(BOUNDED_MEMBER)
+    if (
+        summary.get("verb") != "growth"
+        or basis is None
+        or not isinstance(bounded, Mapping)
+        or MEASURE_IS_COUNT_MEMBER not in bounded
+    ):
+        return summary
+    carried = _carried_result({**basis, "carry": basis["carry"]["inputs"][0]}, resolved)
+    if carried is None:
+        return summary
+    # In place, so the members keep their order.
+    return {
+        **summary,
+        BOUNDED_MEMBER: {**bounded, MEASURE_IS_COUNT_MEMBER: carried.measure_is_count},
+    }
+
+
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
 """The root rendering groupby that sums a reading's StatVars when it is read, keeping its roles
 and periods. A summable axis named in `by` beside `time_period` stays apart as
@@ -4263,11 +4291,13 @@ def compute_analysis(
 # (`framed_reporters`), which no answer of format 12 states. Format 14 states a rank's block and
 # partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
 # engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
-# of format 13 states. The format is a member of every
+# of format 13 states. Format 15 states a growth's `measure_is_count`, read again from the roots
+# on every stored answer (`_with_input_count`), and states each step's whole `calls.CarryRule`
+# in its facts basis (`CarryRule.count`), which no answer of format 14 states. The format is a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/14"
+ANSWER_FORMAT = "analysis_answer/15"
 
 
 def _keyed_tree(node: object) -> object:
@@ -4462,7 +4492,10 @@ def stored_answered(
             )
             return None
         if "summary" in body:
-            body["summary"] = wire_summary(_with_record(body["summary"], record))
+            summary_read = _with_input_count(
+                _with_record(body["summary"], record), stored.facts_basis, prepared.resolved
+            )
+            body["summary"] = wire_summary(summary_read)
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)

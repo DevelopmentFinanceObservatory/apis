@@ -25,19 +25,21 @@ class ResolvedStatVar:
     `roles` is `request.declared_roles`. `observation_count` is per member,
     after filtering and duplicate-facet collapse. Group coverage reports the
     combined row count and cannot show which member contributed zero rows.
-    `stat_type` and `measurement_denominator` are the arcs a graph read of the `StatVar`
-    states (`MaterialisationRequest.stat_type`), `None` when none was read.
+    `measured_property`, `stat_type` and `measurement_denominator` are the arcs a graph read
+    of the `StatVar` states (`MaterialisationRequest.stat_type`), `None` when none was read.
     """
 
     ref: str
     roles: tuple[str, ...]
     observation_count: int
+    measured_property: str | None = None
     stat_type: str | None = None
     measurement_denominator: str | None = None
 
     def as_trace_entry(self) -> dict[str, object]:
         """Returns a JSON-safe entry with `roles` as a list. It has `stat_type` and
-        `measurement_denominator`, the latter null for none, only when `stat_type` is set."""
+        `measurement_denominator`, the latter null for none, only when `stat_type` is set,
+        and `measured_property` when it is set too."""
         entry: dict[str, object] = {
             "ref": self.ref,
             "roles": list(self.roles),
@@ -46,16 +48,20 @@ class ResolvedStatVar:
         if self.stat_type is not None:
             entry["stat_type"] = self.stat_type
             entry["measurement_denominator"] = self.measurement_denominator
+            if self.measured_property is not None:
+                entry["measured_property"] = self.measured_property
         return entry
 
 
 def stated_five_tuples(entries: Iterable[Mapping[str, object]]) -> dict[str, FiveTuple]:
-    """The `statType` and `measurementDenominator` each `resolved_stat_vars` entry states
-    (`ResolvedStatVar.as_trace_entry`), as a `FiveTuple` with those two arcs, by `ref`. An
-    entry stating no `stat_type`, as every entry of a trace written before entries stated
-    them, is left out."""
+    """The `measuredProperty`, `statType` and `measurementDenominator` each
+    `resolved_stat_vars` entry states (`ResolvedStatVar.as_trace_entry`), as a `FiveTuple`
+    with those arcs, by `ref`. An entry stating no `stat_type`, as every entry of a trace
+    written before entries stated them, is left out, and one stating no `measured_property`,
+    as every entry of a trace written before entries stated it, has none."""
     return {
         cast(str, entry["ref"]): FiveTuple(
+            measured_property=cast("str | None", entry.get("measured_property")),
             stat_type=cast(str, entry["stat_type"]),
             measurement_denominator=cast("str | None", entry.get("measurement_denominator")),
         )

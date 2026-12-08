@@ -87,8 +87,8 @@ class MoveFacts:
     (`common.narrow_and_resolve`'s facet rule). `composed_unit` is whether a declared unit
     is a composed unit. `dimensionless` and `ordinal` are what the caller states. `sum_all`
     is the refusal code of `aggregate` with `group_by=["time_period"]`, None when it passes
-    every check made before a value is computed. `additive_across_entities` and
-    `summed_read` come from outside the engine.
+    every check made before a value is computed. `additive_across_entities`,
+    `measure_is_count` and `summed_read` come from outside the engine.
 
     `calls` are the windowed calls checked over the frame, each ending at
     `periods.complete_through`, and none when that is no calendar year: a `rank` per entity
@@ -101,7 +101,8 @@ class MoveFacts:
     `checked` is False when the engine ran no check over the frame's rows, for a frame past
     the facts' cell cap or time budget: `calls` is empty, and `sum_all` and each role's
     `sum_over` are None without a check. Every other fact reads the frame's columns and is
-    stated as when `checked` is True. The wire leaves `checked` out when it is True.
+    stated as when `checked` is True. The wire leaves `checked` out when it is True, and
+    `measure_is_count` out when it is None.
     """
 
     version: int = MOVE_FACTS_VERSION
@@ -111,6 +112,7 @@ class MoveFacts:
     stat_vars: int
     facets_uniform: bool
     additive_across_entities: bool | None = None
+    measure_is_count: Annotated[bool | None, Field(exclude_if=lambda known: known is None)] = None
     dimensionless: bool | None
     ordinal: bool
     composed_unit: bool

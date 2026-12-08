@@ -1426,6 +1426,144 @@ def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     assert stands is (read_under == "not-a-period" and computed_under is None)
 
 
+def _count_trees() -> dict[str, tuple[dict[str, Any], bool]]:
+    """Trees over two roots whose values are counts, each with whether its top result's values
+    are counts (`calls.carry_rule`'s `count`)."""
+    keyed = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
+    growth = {"window_start": "2019", "window_end": "2022", "entity_by": ["reporter"]}
+    by_reporter = {"group_by": ["reporter", "time_period"]}
+    two = {"frame_ref": _root(0), "right_frame_ref": _root(1)}
+    sides = {"left_entity": {"reporter": "dcid:USA"}, "right_entity": {"reporter": "dcid:USA"}}
+    return {
+        "aggregate_sum": (
+            _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", **by_reporter),
+            True,
+        ),
+        "aggregate_max": (
+            _node("aggregate", {"frame_ref": _root(0)}, aggregation="max", **by_reporter),
+            True,
+        ),
+        "aggregate_mean": (
+            _node("aggregate", {"frame_ref": _root(0)}, aggregation="mean", **by_reporter),
+            False,
+        ),
+        "rank_sum": (
+            _node("rank", {"frame_ref": _root(0)}, rank_by=["reporter"], aggregation="sum"),
+            True,
+        ),
+        "rank_positions": (
+            _node("rank", {"frame_ref": _root(0)}, rank_by=["reporter"], per_period=True),
+            False,
+        ),
+        "filter": (
+            _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}
+                ],
+            ),
+            True,
+        ),
+        "join": (_node("join", two, join_keys=["reporter"]), True),
+        "sum_of": (_node("sum_of", two, **sides), True),
+        "compare": (_node("compare", two, **sides), False),
+        "relative_growth": (
+            _node("growth", {"frame_ref": _root(0)}, change="relative", **growth),
+            False,
+        ),
+        "absolute_growth": (
+            _node("growth", {"frame_ref": _root(0)}, change="absolute", **growth),
+            False,
+        ),
+        "share_of": (
+            _node("share_of", {"frame_ref": _root(0), "denominator_frame_ref": _root(1)}, **keyed),
+            False,
+        ),
+        "quotient_of": (
+            _node(
+                "quotient_of", {"frame_ref": _root(0), "denominator_frame_ref": _root(1)}, **keyed
+            ),
+            False,
+        ),
+    }
+
+
+@pytest.mark.parametrize("tree", list(_count_trees()))
+@pytest.mark.parametrize(
+    ("roots", "inputs_fact"),
+    [((True, True), True), ((True, None), None), ((True, False), False)],
+)
+def test_a_result_is_a_count_where_its_verb_keeps_its_inputs_counts(
+    tree: str, roots: tuple[bool | None, bool | None], inputs_fact: bool | None
+) -> None:
+    """A sum, maximum or minimum of counts, a rank's values, a filter, a join and a `sum_of`
+    are counts where every input is, unknown where one is unknown; a mean, rank positions, a
+    `compare`, a growth, a share and a quotient are no count whatever their inputs.
+    `carried_through` over the evaluation's stored rules reads the same fact as the call."""
+    node, keeps = _count_trees()[tree]
+    population = _reporter_years(
+        [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Count_Person"
+    )
+    other = _reporter_years(
+        [(r, y, 10.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Count_Death"
+    )
+    facts = {index: calls.CarriedFacts(measure_is_count=fact) for index, fact in enumerate(roots)}
+    roots_read = {
+        0: RootFrame(ref=_ROOT, frame=population, carried=facts[0]),
+        1: RootFrame(ref=_OTHER_ROOT, frame=other, carried=facts[1]),
+    }
+    # A one-input tree reads root 0 alone, so its fact is root 0's.
+    used = {0, 1} if tree in {"join", "sum_of", "compare", "share_of", "quotient_of"} else {0}
+    expected = (inputs_fact if len(used) == 2 else roots[0]) if keeps else False
+
+    evaluation = evaluate(node, {index: roots_read[index] for index in used})
+
+    assert carried_through(evaluation.carry, facts).measure_is_count is expected
+
+
+@pytest.mark.parametrize("fact", [True, False, None])
+def test_a_growth_states_whether_its_input_is_a_count(fact: bool | None) -> None:
+    """A growth's summary states its input's `measure_is_count` beside its unit, read through
+    the steps below it, while the growth's result, a rate, is no count."""
+    population = _reporter_years(
+        [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Count_Person"
+    )
+    growth = _node(
+        "growth",
+        {
+            "frame_ref": _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}
+                ],
+            )
+        },
+        window_start="2019",
+        window_end="2022",
+        entity_by=["reporter"],
+    )
+
+    evaluation = evaluate(
+        growth,
+        {
+            0: RootFrame(
+                ref=_ROOT, frame=population, carried=calls.CarriedFacts(measure_is_count=fact)
+            )
+        },
+    )
+
+    assert evaluation.summary["bounded"]["measure_is_count"] is fact
+    assert (
+        carried_through(
+            evaluation.carry, {0: calls.CarriedFacts(measure_is_count=fact)}
+        ).measure_is_count
+        is False
+    )
+    assert "measure_is_count" not in evaluation.summary["move_facts"]
+
+
 _ODA_GROWTH = _node(
     "growth",
     {"frame_ref": _root(0)},

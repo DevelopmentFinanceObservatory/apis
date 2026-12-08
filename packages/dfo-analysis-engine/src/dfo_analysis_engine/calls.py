@@ -53,7 +53,9 @@ next call reads it (`move_facts`), so each aggregate refusal code is the one
 `checked_call` gives that call, and each stated rank and growth call's code the one
 `call_verb` gives it. `ordinal` is the result's derived marker, and
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
-`periods.complete_through` are copied from the roots (`CarriedFacts`).
+`periods.complete_through` are copied from the roots (`CarriedFacts`). A result's facts state no
+`measure_is_count`: a next call reads it from `VerbCall.carried`, and a growth states its
+input's in its result (`engine.growth.GrowthResult.measure_is_count`).
 A result of more than `RESULT_FACTS_MAX_CELLS` rows, or whose checks pass
 `RESULT_FACTS_BUDGET_S`, states the facts its columns give with no check
 (`MoveFacts.checked` false). `move_facts` is left out when the facts cannot be read and
@@ -303,11 +305,14 @@ class CarriedFacts:
 
     `additive_across_entities` is whether a sum over the frame's entities is a
     total of the same measure, `dimensionless` whether its values are pure
-    numbers, and `complete_through` the last period no root serves partly
-    reported or projected. A None `complete_through` does not leave any period complete."""
+    numbers, `measure_is_count` whether its values are counts
+    (`code_index.additivity.measure_is_count`), and `complete_through` the last period no
+    root serves partly reported or projected. A None `complete_through` does not leave any
+    period complete."""
 
     additive_across_entities: bool | None = None
     dimensionless: bool | None = None
+    measure_is_count: bool | None = None
     complete_through: str | None = None
 
 
@@ -1183,6 +1188,16 @@ _ADDITIVE_VERBS = frozenset({"aggregate", "compare", "filter", "growth", "join",
 # reads. `mean`, `max` and `min` are not additive.
 _ADDITIVE_AGGREGATIONS = frozenset({None, "sum"})
 
+# The verbs whose values are counts where every input's are: a sum or a pick of input values
+# (`aggregate` and `rank` by `_COUNT_AGGREGATIONS`, `sum_of`), and the verbs that keep their
+# input's values (`filter`, `join`). A `compare` is a difference, a `growth` a change,
+# and a `share_of` or `quotient_of` a ratio, none of them a count.
+_COUNT_VERBS = frozenset({"aggregate", "filter", "join", "rank", "sum_of"})
+
+# The aggregations whose value is a count where every value it reads is: `sum`, none, and
+# `max` and `min`, which give one of the values. A `mean` is no count.
+_COUNT_AGGREGATIONS = frozenset({None, "sum", "max", "min"})
+
 
 def _agreed(values: Sequence[bool | None]) -> bool | None:
     """True when every value is True, False when any is False, else None."""
@@ -1197,11 +1212,13 @@ class CarryRule:
     marker (`carry_rule`). `additive` is `"inputs"` for a result additive where every input
     is, `"never"` for one that is not. `dimensionless` is `"inputs"` for a result
     dimensionless where every input is, `"always"` for one that is, and `"unknown"` for one
-    nothing states it for. A result is complete through its earliest input's period whatever
-    the rule."""
+    nothing states it for. `count` is `"inputs"` for a result whose values are counts where
+    every input's are, `"never"` for one whose values are not. A result is complete through
+    its earliest input's period whatever the rule."""
 
     additive: Literal["inputs", "never"]
     dimensionless: Literal["inputs", "always", "unknown"]
+    count: Literal["inputs", "never"]
 
 
 def carry_rule(op_spec: OpSpecVariant, *, marker: DerivedMarker | None) -> CarryRule:
@@ -1214,6 +1231,11 @@ def carry_rule(op_spec: OpSpecVariant, *, marker: DerivedMarker | None) -> Carry
     `growth`, rank positions, and a reduction by `mean`, `max` or `min`. It is dimensionless
     where its marker says so (a share or a relative growth). A quotient's composed unit and
     rank positions leave it unknown, and otherwise it is dimensionless where every input is.
+    Its values are counts where every input's are when its verb is one of `_COUNT_VERBS`
+    (`aggregate`, `filter`, `join`, `rank` and `sum_of`), its aggregation one of
+    `_COUNT_AGGREGATIONS` (`sum`, `max`, `min` or none) and its values are no rank positions.
+    Any other result is no count: a `compare`, a `growth`, a `share_of`, a `quotient_of`,
+    rank positions, and a `mean`.
     """
     ordinal = marker is not None and marker.ordinal
     aggregation = getattr(op_spec, "aggregation", None)
@@ -1228,12 +1250,19 @@ def carry_rule(op_spec: OpSpecVariant, *, marker: DerivedMarker | None) -> Carry
         dimensionless = "always"
     elif ordinal or str(op_spec.verb) == "quotient_of":
         dimensionless = "unknown"
-    return CarryRule(additive="inputs" if additive_verb else "never", dimensionless=dimensionless)
+    count_verb = (
+        str(op_spec.verb) in _COUNT_VERBS and not ordinal and aggregation in _COUNT_AGGREGATIONS
+    )
+    return CarryRule(
+        additive="inputs" if additive_verb else "never",
+        dimensionless=dimensionless,
+        count="inputs" if count_verb else "never",
+    )
 
 
 def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
-    """The facts a result of `rule` includes from its inputs' `carried`: additive and
-    dimensionless as `rule` says, and complete through the earliest input's period, so a
+    """The facts a result of `rule` includes from its inputs' `carried`: additive,
+    dimensionless and a count as `rule` says, and complete through the earliest input's period, so a
     result period after any input's is not complete."""
     additive = (
         _agreed([facts.additive_across_entities for facts in carried])
@@ -1247,6 +1276,9 @@ def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
             dimensionless = None
         case "inputs":
             dimensionless = _agreed([facts.dimensionless for facts in carried])
+    measure_is_count = (
+        _agreed([facts.measure_is_count for facts in carried]) if rule.count == "inputs" else False
+    )
     bounds = [_readable_bound(facts.complete_through) for facts in carried]
     complete_through = (
         None
@@ -1256,6 +1288,7 @@ def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
     return CarriedFacts(
         additive_across_entities=additive,
         dimensionless=dimensionless,
+        measure_is_count=measure_is_count,
         complete_through=complete_through,
     )
 
@@ -1390,7 +1423,8 @@ def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Seq
     bound `carried.complete_through` gives over `periods`, the result's distinct periods, as
     `_result_facts` reads it. A bound that is no time period reads as none
     (`_readable_bound`). Every stated call reads these three, so facts that stand are the facts
-    a recompute under `carried` states, and any other facts are not."""
+    a recompute under `carried` states, and any other facts are not. A result's facts state no
+    `measure_is_count` (`_result_facts`)."""
     bound = _readable_bound(carried.complete_through)
     complete_through = period_facts(periods, _partial_periods(periods, bound)).complete_through
     return (
@@ -1414,6 +1448,7 @@ def move_facts(
     partial_periods: Collection[str] | None,
     dimensionless: bool | None = None,
     additive_across_entities: bool | None = None,
+    measure_is_count: bool | None = None,
     summed_read: SummedRead | None = None,
     coverage_floor: float = DEFAULT_COVERAGE_FLOOR,
     checked: bool = True,
@@ -1433,7 +1468,8 @@ def move_facts(
     the distinct cells of a frame, each once, with their values, states the frame's.
     `partial_periods` are the periods served partly reported or projected
     (`PeriodFacts.complete_through`), None when nothing states them. `ordinal` is `marker`'s,
-    and `dimensionless`, `additive_across_entities` and `summed_read` are stated as given.
+    and `dimensionless`, `additive_across_entities`, `measure_is_count` and `summed_read` are
+    stated as given.
 
     Raises:
         TimeoutError: `deadline`, a reading of `clock`, passed before one of the checks.
@@ -1452,6 +1488,7 @@ def move_facts(
         marker=marker,
         dimensionless=dimensionless,
         additive_across_entities=additive_across_entities,
+        measure_is_count=measure_is_count,
         summed_read=summed_read,
     )
     if not checked:
@@ -1506,6 +1543,7 @@ def unchecked_move_facts(
     marker: DerivedMarker | None = None,
     dimensionless: bool | None = None,
     additive_across_entities: bool | None = None,
+    measure_is_count: bool | None = None,
     summed_read: SummedRead | None = None,
 ) -> MoveFacts:
     """The move facts a frame's columns give with no check over its rows
@@ -1532,6 +1570,7 @@ def unchecked_move_facts(
         stat_vars=count_distinct(column(STAT_VAR_COLUMN), STAT_VAR_COLUMN),
         facets_uniform=_facets_uniform(columns),
         additive_across_entities=additive_across_entities,
+        measure_is_count=measure_is_count,
         dimensionless=dimensionless,
         ordinal=marker is not None and marker.ordinal,
         composed_unit=any(isinstance(unit, ComposedUnit) for unit in declared),
@@ -1964,6 +2003,7 @@ def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str])
             change=op_spec.change,
             pinned_unit=op_spec.unit,
             overlapping_reporters=overlapping,
+            measure_is_count=frame.carried.measure_is_count,
         ),
         [frame],
     )

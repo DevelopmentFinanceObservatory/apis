@@ -57,8 +57,9 @@ collapses, the method and `value`, the group cells, and gives each the method an
 group (`CodesCollapse.cells`).
 `summed_read` states the refusal and how many statistical variables the read sums.
 
-`additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
-`measurementDenominator` of every `StatVar` the file's cells have, the members a summed read adds
+`additive_across_entities`, `dimensionless` and `measure_is_count` read the frame's units and
+the `measuredProperty`, `statType` and `measurementDenominator` of every `StatVar` the file's
+cells have, the members a summed read adds
 (`code_index.additivity`), from the code index, the arcs the mint's trace states
 (`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum has the
 definition's ref, so its statistical variables are those the definition resolved. `periods.complete_through` stops before
@@ -92,7 +93,12 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
+from code_index.additivity import (
+    additive_across_entities,
+    dimensionless,
+    measure_is_count,
+    stat_var_five_tuples,
+)
 from code_index.query import CodeIndex
 from code_index.types import summable_axes
 from dataset_store.snapshot import ManifestFacts, StoredVersion
@@ -163,8 +169,9 @@ _METHOD_COLUMN = "measurementMethod"
 # Format 5 counts a file's statistical variables against `MOVE_FACTS_MAX_DISTINCT`, states a summing rank
 # only for an additive measure and refuses growth keyed on an untyped ISO group of several
 # places. Format 6 runs the summed read's reporter check against the release's coverage
-# (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`).
-_FACTS_FORMAT = "6"
+# (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`). Format 7
+# states `measure_is_count` (`code_index.additivity.measure_is_count`).
+_FACTS_FORMAT = "7"
 
 
 def coverage_key(release: Release) -> str:
@@ -688,6 +695,7 @@ class MoveFactsTap:
                 partial_periods=self._partial_periods(distinct(frame.table, TIME_PERIOD_COLUMN)),
                 dimensionless=dimensionless(units),
                 additive_across_entities=self._additive(units),
+                measure_is_count=measure_is_count(self._five_tuples()),
                 summed_read=summed_read,
                 deadline=deadline,
                 clock=self._clock,
@@ -771,6 +779,7 @@ class MoveFactsTap:
             ),
             dimensionless=dimensionless(units),
             additive_across_entities=self._additive(units),
+            measure_is_count=measure_is_count(self._five_tuples()),
             summed_read=summed_read,
         )
         return _model(facts)
@@ -801,18 +810,20 @@ class MoveFactsTap:
         return frame_from_frame_layout_table(enriched)
 
     def _additive(self, units: Collection[UnitCell]) -> bool | None:
-        return additive_across_entities(
-            stat_var_five_tuples(
-                self._code_index,
-                self._additive_refs(),
-                identity=self._identity,
-                stated=self._stated_five_tuples,
-            ),
-            units=units,
+        return additive_across_entities(self._five_tuples(), units=units)
+
+    def _five_tuples(self) -> tuple[FiveTuple | None, ...]:
+        """The arcs of each `StatVar` of `_additive_refs`, `None` where they are unknown."""
+        return stat_var_five_tuples(
+            self._code_index,
+            self._additive_refs(),
+            identity=self._identity,
+            stated=self._stated_five_tuples,
         )
 
     def _additive_refs(self) -> list[str]:
-        """The statistical variables whose arcs decide `additive_across_entities`: those the file's cells
+        """The statistical variables whose arcs decide `additive_across_entities` and
+        `measure_is_count`: those the file's cells
         contain, so a resolved `StatVar` without rows determines nothing. A file of a `groupby` sum
         has the definition's ref alone (`dcid:<subject_id>`), so its arcs are those of
         the statistical variables the sum added, `summed_stat_var_refs` (`groupby.selected_contributors`),

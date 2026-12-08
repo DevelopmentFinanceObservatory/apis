@@ -1,8 +1,9 @@
-"""Whether a frame's values add across its entities (`additive_across_entities`), and whether
-its unit is a pure number (`dimensionless`), from its statistical variables' `statType` and
+"""Whether a frame's values add across its entities (`additive_across_entities`), whether
+its unit is a pure number (`dimensionless`), and whether its measure is a count
+(`measure_is_count`), from its statistical variables' `measuredProperty`, `statType` and
 `measurementDenominator` arcs and its `unit` cells.
 
-The arcs are ones already in hand, so neither fact costs a graph read: a `StatVar`'s code
+The arcs are ones already in hand, so no fact costs a graph read: a `StatVar`'s code
 index row (`CodeIndex.statvar_by_dcid`), else the arcs its mint's trace states, which the
 graph read of a pinned `dcid:` shape gives (`materialise.trace.stated_five_tuples`), else the
 five-tuple of the described identity whose members the frame has, which every member
@@ -23,11 +24,17 @@ from statvar_members import FiveTuple
 from statvar_members.enumerate import five_tuple_from_identity
 from unit_words.unit_class import RATIO_KINDS, classify_unit
 
-__all__ = ["additive_across_entities", "dimensionless", "stat_var_five_tuples"]
+__all__ = [
+    "additive_across_entities",
+    "dimensionless",
+    "measure_is_count",
+    "stat_var_five_tuples",
+]
 
 _STAT_VAR_PREFIX = "dcid:"
 _DESCRIBED_SHAPE = "statvar_schema"
 _MEASURED_VALUE = "measuredValue"
+_COUNT = "count"
 
 # How a `unit` cell reads: an amount that adds (a currency, purchasing power or a count), a
 # per cent or a growth rate (`unit_class.RATIO_KINDS`), a rate over a stated count, a quotient
@@ -131,3 +138,35 @@ def dimensionless(units: Collection[UnitCell]) -> bool | None:
     if readings == {"amount"}:
         return False
     return None
+
+
+def measure_is_count(five_tuples: Collection[FiveTuple | None]) -> bool | None:
+    """Whether a frame's measure is a count, as Data Commons states one: True when every
+    `StatVar`'s `measuredProperty` is `count`, its `statType` `measuredValue` and it includes
+    no `measurementDenominator`. False when any `StatVar` has another `measuredProperty`,
+    another `statType` or any denominator, resolved or not. None when no false condition
+    applies and a fact is unknown: a `StatVar` of unknown arcs (`None`), one with no
+    `measuredProperty` or no `statType`, or no `StatVar` at all. A known non-count `StatVar`
+    outranks an unknown one. The rule reads no unit, so a frame with no unit, as Data
+    Commons serves `Count_Person`, reads as a count from its arcs alone.
+
+    Args:
+        five_tuples: one per `StatVar` of the frame (`stat_var_five_tuples`), `None` when its
+            arcs are unknown.
+    """
+    unknown = not five_tuples
+    for five_tuple in five_tuples:
+        if five_tuple is None:
+            unknown = True
+            continue
+        if five_tuple.measurement_denominator is not None or five_tuple.denominator_unresolved:
+            return False
+        for arc, value in (
+            (five_tuple.measured_property, _COUNT),
+            (five_tuple.stat_type, _MEASURED_VALUE),
+        ):
+            if arc is None:
+                unknown = True
+            elif arc != value:
+                return False
+    return None if unknown else True
