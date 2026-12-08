@@ -23,9 +23,9 @@ from typing import cast
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._weo_recorded import (

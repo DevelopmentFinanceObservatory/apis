@@ -13,7 +13,7 @@ import httpx
 from dfo_data_tools.platform.generation.build import build_from_env
 from dfo_data_tools.platform.generation.protocol import CatalogueBuilds
 from dfo_data_tools.platform.generation.provider import GraphGeneration
-from dfo_data_tools.platform.generation.source import Credentials
+from dfo_data_tools.platform.generation.serving_revision import Credentials
 from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 
 

@@ -70,11 +70,11 @@ from openpyxl.utils import get_column_letter
 from dfo_data_tools.materialise.frames.frame_build import RECIPE_UNIT_TYPE
 from dfo_data_tools.materialise.output.unit_cells import unit_cell_text
 from dfo_data_tools.materialise.vocabulary.cell_safety import spreadsheet_safe
-from dfo_data_tools.materialise.vocabulary.codes import CodeCatalogue
 from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
     MaterialisationUsageError,
 )
+from dfo_data_tools.platform.wire.codes import CodeCatalogue
 
 if TYPE_CHECKING:
     from typing import IO

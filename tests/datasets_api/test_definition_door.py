@@ -17,6 +17,7 @@ import datasets_api.doors.definition as definition_module
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import (
@@ -26,7 +27,6 @@ from dfo_data_tools.indexes.series_coverage.schema import (
     RoleNames,
 )
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

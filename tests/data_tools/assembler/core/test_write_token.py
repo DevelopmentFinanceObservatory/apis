@@ -13,7 +13,8 @@ import json
 
 import pytest
 
-from dfo_data_tools.assembler.core.errors import DraftNotFound, WriteRefused
+from dfo_data_tools.assembler.core.errors import WriteRefused
+from dfo_data_tools.assembler.core.ports import DraftNotFound
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.write import write_component
 from tests.data_tools.assembler._pipeline_support import _malaria_intent, _stat_card_intent

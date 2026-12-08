@@ -28,6 +28,8 @@ from datasets_api.codes_materialise import (
     RoleSignatureIncompatible,
 )
 from datasets_api.doors.mint_errors import classify_mint_exception
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
@@ -48,7 +50,6 @@ from dfo_data_tools.materialise.output.reshape import (
     PivotNotHomogeneousError,
     PivotNotUniqueError,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,
     DefaultFacetUndefinedError,

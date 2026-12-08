@@ -21,16 +21,13 @@ import pytest
 import dfo_data_tools.indexes.series_coverage.index as coverage_index_module
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.series_coverage.coverage_types import (
+    BoundRoles,
+    Estimate,
     MissingYear,
     SeriesSelection,
     ServedExtent,
 )
-from dfo_data_tools.indexes.series_coverage.index import (
-    BoundRoles,
-    CoverageIndex,
-    Estimate,
-    ProvenanceShape,
-)
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, ProvenanceShape
 from dfo_data_tools.indexes.series_coverage.kernels import key_codes
 from dfo_data_tools.indexes.series_coverage.kernels.row_masks import (
     excluded_row_mask,

@@ -21,14 +21,15 @@ from unittest.mock import patch
 import httpx
 from dfo_frame_grammar import Frame
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.facets import probe_facets
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import PreviewResult
 from dfo_data_tools.materialise.vocabulary.window import Coverage as MaterialisePreviewCoverage
 from dfo_data_tools.platform.generation.stamp import GenerationStamp

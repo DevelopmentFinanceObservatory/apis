@@ -32,6 +32,7 @@ from dfo_analysis_engine.run import move_facts as engine
 from dfo_analysis_engine.run.calls import admit, build_op_spec
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -44,7 +45,7 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from dfo_data_tools.materialise.output import formats, groupby_codes
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from . import test_analysis_summed_roots as summed_roots

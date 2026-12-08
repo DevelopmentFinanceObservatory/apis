@@ -6,14 +6,9 @@ import dataclasses
 
 import pytest
 
-from dfo_data_tools.assembler.core.errors import (
-    DraftNotFound,
-    EditConflict,
-    ReleaseMismatch,
-    RevisionNotFound,
-)
+from dfo_data_tools.assembler.core.errors import ReleaseMismatch, RevisionNotFound
 from dfo_data_tools.assembler.core.frame_view import compute_structural_view
-from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
+from dfo_data_tools.assembler.core.ports import DraftNotFound, EditConflict, FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.intents.reply import (
     SERIES_COORDINATES_INCONSISTENT_MARKER,
     TABLE_ROW_SERIES_ID_INCONSISTENT_MARKER,

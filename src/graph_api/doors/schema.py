@@ -193,14 +193,18 @@ from typing import Annotated, NamedTuple
 
 from fastapi import APIRouter, Body, Path, Request, Response
 
-from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphNotAdvancingError
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphNotAdvancingError,
+    GraphReadError,
+)
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import is_un_dcid
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import UNKNOWN_KEY, GenerationStamp
 from dfo_data_tools.platform.single_flight_cache import SingleFlightCache, WaitTimeout

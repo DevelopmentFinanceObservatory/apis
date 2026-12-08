@@ -59,6 +59,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, cast
 
+from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -77,7 +78,7 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.facets.candidates import _probe_provenance_refresh
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
-from dfo_data_tools.materialise.reads.graph import GraphReader, ProvenanceRefresh
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.served_rows import (
     MemberElection,
     bare_stat_var_ref,

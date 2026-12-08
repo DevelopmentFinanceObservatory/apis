@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _REPROBE_BUDGET,
-    SlotBinding,
-    enumerate_members,
-)
+from dfo_data_tools.indexes.statvar_members.enumerate import _REPROBE_BUDGET, enumerate_members
+from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (
     FakeMemberArcReader,

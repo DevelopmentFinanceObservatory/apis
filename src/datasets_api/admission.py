@@ -84,7 +84,8 @@ from datasets_api.timings import count, label, phase
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, PartyRow
-from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, Estimate, Role
+from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Estimate, Role
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
     ExcelLimitError,

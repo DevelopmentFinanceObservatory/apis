@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from dfo_frame_grammar import Frame
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_columns
@@ -32,7 +33,6 @@ from dfo_data_tools.materialise.facets.selection import FacetSelection, selected
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.frames.content_version import stream_frame_sha256
 from dfo_data_tools.materialise.frames.frame_build import (
-    Frame,
     ParquetFrameSink,
     build_frame_from_member_tables,
     fold_method_periods,

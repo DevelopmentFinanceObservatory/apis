@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dfo_data_tools.assembler.core.errors import EditConflict, RevisionNotFound
-from dfo_data_tools.assembler.core.ports import RevisionRecord, RevisionStore
+from dfo_data_tools.assembler.core.errors import RevisionNotFound
+from dfo_data_tools.assembler.core.ports import EditConflict, RevisionRecord, RevisionStore
 
 
 def read_stored_revision(

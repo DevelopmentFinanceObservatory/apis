@@ -13,6 +13,7 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -31,7 +32,6 @@ from dfo_data_tools.materialise.facets.selection import (
 )
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.reads.default_presence import MAX_EVERY_PLACE
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from dfo_data_tools.materialise.run import finish as finish_module
 from dfo_data_tools.materialise.run.pipeline import (

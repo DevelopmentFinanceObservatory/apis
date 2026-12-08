@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.facets.candidates import (
@@ -27,7 +28,7 @@ from dfo_data_tools.materialise.facets.candidates import UnitRequest as Material
 from dfo_data_tools.materialise.facets.selection import (
     FacetSelection,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,

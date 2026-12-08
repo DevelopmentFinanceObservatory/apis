@@ -16,10 +16,10 @@ from collections.abc import Coroutine
 import pytest
 from pydantic import TypeAdapter
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.read_identity import reader_identity
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine.envelope import now_ms

@@ -11,8 +11,8 @@ from io import BytesIO
 import pytest
 
 from datasets_api import manifest, serve
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.materialise.reads.provenance_doc import (
     _CITATION_LINKED_PROPERTIES,
     _CITATION_NODE_PROPERTIES,

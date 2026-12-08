@@ -87,6 +87,8 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TypeGuard, cast
 
+from dfo_frame_grammar import Frame
+
 from artifact_store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from artifact_store.inventory import InventoryBatch
@@ -229,7 +231,8 @@ from datasets_api.warnings import REPORTER_CODES
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.series_coverage.index import CoverageIndex, Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.download.bundle import ReproducingCall
@@ -238,10 +241,7 @@ from dfo_data_tools.materialise.facets.candidates import (
     bound_variable_breadth,
 )
 from dfo_data_tools.materialise.frames.statistics import SeriesFigures
-from dfo_data_tools.materialise.output.formats import (
-    Frame,
-    frame_entity_columns,
-)
+from dfo_data_tools.materialise.output.formats import frame_entity_columns
 from dfo_data_tools.materialise.output.profile import MeasuredProfile, OutputProfile
 from dfo_data_tools.materialise.output.projection import totals_axes
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

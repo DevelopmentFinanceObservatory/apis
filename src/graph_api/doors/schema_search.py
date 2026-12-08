@@ -67,6 +67,7 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import StringConstraints
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
@@ -77,7 +78,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
     is_un_dcid,
     parse_indicator_candidates,
 )
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key

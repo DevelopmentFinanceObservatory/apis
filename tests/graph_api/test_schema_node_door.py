@@ -15,6 +15,7 @@ from dfo_data_tools.datacommons.graph.client import (
 )
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
+    GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
 )
@@ -22,7 +23,6 @@ from dfo_data_tools.datacommons.graph.wire.records import (
     ArcTarget,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as graph_app
 from graph_api import node_view

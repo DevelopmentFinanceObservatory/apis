@@ -114,11 +114,8 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     OverCeilingError,
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
-from dfo_data_tools.platform.vocabulary.declared_roles import (
-    axis_ambiguous_for,
-    axis_for_role,
-    declared_role_for,
-)
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_ambiguous_for
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
 from dfo_data_tools.platform.wire.named import cut
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
 from spec_registry import SpecIdMismatch, recompute_identity

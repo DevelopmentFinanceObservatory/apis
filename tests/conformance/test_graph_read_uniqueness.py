@@ -12,9 +12,10 @@ import httpx
 import pytest
 
 import dfo_data_tools.datacommons.graph.client
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.indexes.statvar_members.types import MemberArcReader
-from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from graph_api.reader import GraphNodeReader
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient

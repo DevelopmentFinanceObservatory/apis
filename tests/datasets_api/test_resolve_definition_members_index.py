@@ -26,12 +26,12 @@ from datasets_api.codes_materialise import (
 from datasets_api.kinds.spec_id import _resolve_members
 from datasets_api.mint_models import Scope
 from datasets_api.shape import StatVarShape
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from dfo_data_tools.release.parts.dfo import ReleaseGraphReader
 from tests.data_tools.indexes.code_index.aid_identity import (

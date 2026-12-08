@@ -19,6 +19,7 @@ from functools import partial
 import pyarrow as pa
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
@@ -44,7 +45,6 @@ from dfo_data_tools.materialise.frames.columnar import (
 )
 from dfo_data_tools.materialise.frames.observation_rows import UN_OBSERVATION_ROLES, _variable_batch
 from dfo_data_tools.materialise.output.formats import write_frame1
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import absent_zero_members
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.served_rows import _select_member_facets

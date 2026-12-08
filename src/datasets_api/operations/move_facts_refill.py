@@ -151,7 +151,7 @@ from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples

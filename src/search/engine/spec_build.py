@@ -150,7 +150,7 @@ from search.scope_window import WindowTooLong
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
-    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan

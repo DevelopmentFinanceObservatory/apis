@@ -21,13 +21,13 @@ import httpx
 import pyarrow as pa
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.bulk_pair_reads import BulkPairSdmx, PlannedRead
 from search.engine.region.observations.fetch import _build_observations

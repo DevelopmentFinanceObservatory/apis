@@ -15,13 +15,13 @@ from datasets_api.mint_deps import MintDeps
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
 from datasets_api.surgery import apply_scope_surgery
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS, cut
 from spec_registry import LiveSpecRegistry

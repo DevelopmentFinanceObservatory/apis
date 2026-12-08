@@ -156,6 +156,7 @@ from datasets_api.shape import StatVarShape
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import PhaseTimings, door_call, phase, run_with_timings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
@@ -190,7 +191,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     RateCoverageGapError,
     RecipeNotDeclaredError,
 )
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )

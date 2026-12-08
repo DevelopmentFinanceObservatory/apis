@@ -8,12 +8,7 @@ import pytest
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.code_index.model.types import (
-    IndexStamp,
-    PartyRow,
-    RoleAxis,
-    WholeMarker,
-)
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, WholeMarker
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
@@ -24,6 +19,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     Sovereignty,
 )
 from dfo_data_tools.indexes.entity_resolution.types import EntityKind
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from graph_api.kinds import KINDS, classify
 
 _SOVEREIGNTY = Sovereignty(states={}, dissolved=frozenset(), other_states=frozenset())

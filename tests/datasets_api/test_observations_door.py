@@ -31,6 +31,7 @@ from datasets_api.doors.observations import build_observations_door, observation
 from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp, PartyRow, StatVarRow
@@ -41,7 +42,6 @@ from dfo_data_tools.materialise.conversion.series_conversion import (
     encode_series_conversions,
 )
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from search.engine.clients.graph import Facet

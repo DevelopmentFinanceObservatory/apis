@@ -97,7 +97,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.problem import Alternative
 from search.engine.clients.graph import EngineGraphClient

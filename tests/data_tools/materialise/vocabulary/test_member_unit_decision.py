@@ -10,6 +10,7 @@ import dataclasses
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets.candidates import (
     CoverageAdmission,
@@ -23,7 +24,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     RoleAxisNotDeclaredError,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.generation import _generate_member
 from dfo_data_tools.materialise.run.pipeline import (
     decide_group_unit,

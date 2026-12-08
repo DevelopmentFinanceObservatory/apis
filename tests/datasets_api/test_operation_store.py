@@ -29,7 +29,7 @@ from datasets_api.operations.head_check import head_check_state
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, ProblemSpec

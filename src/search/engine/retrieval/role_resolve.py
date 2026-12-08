@@ -73,9 +73,10 @@ from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
-    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex, Role
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
-    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.sdmx import EngineSdmxClient
     from search.engine.extract import DateRequest

@@ -18,6 +18,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
 )
@@ -46,7 +47,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
     DFO,
 )
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import combine_classifiers, flatten

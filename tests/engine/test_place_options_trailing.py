@@ -14,7 +14,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dfo_data_tools.materialise.reads.graph import SubjectPage
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.app import create_app, search_surface
 from search.engine.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_options
 from search.engine.events import PlaceOptionsEvent

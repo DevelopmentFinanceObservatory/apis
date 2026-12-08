@@ -9,7 +9,7 @@ import httpx
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput

@@ -761,7 +761,7 @@ import pg8000.exceptions
 import pyarrow as pa
 import pyarrow.parquet as pq
 import rfc8785
-from dfo_frame_grammar import frame_sha256
+from dfo_frame_grammar import Frame, frame_sha256
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
     DeflationBasis,
@@ -988,7 +988,6 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
     FRAME1_MEDIA_TYPE,
-    Frame,
     frame_entity_columns,
 )
 from dfo_data_tools.materialise.output.profile import OutputProfile, with_party_kind_coverage

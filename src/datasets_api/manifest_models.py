@@ -28,8 +28,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 from typing_extensions import TypedDict  # `extra_items` (PEP 728) reaches `typing` in 3.15
 
-from dfo_data_tools.platform.vocabulary.declared_roles import axis_for_role
-from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 from dfo_data_tools.platform.wire.response_model import optional_in_schema
 
 logger = logging.getLogger(__name__)

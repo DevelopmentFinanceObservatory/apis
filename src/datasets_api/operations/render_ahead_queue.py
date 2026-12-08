@@ -46,7 +46,7 @@ from datasets_api.operations.head_check import (
 )
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.origin import catalogue_build_id
-from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 logger = logging.getLogger(__name__)
 

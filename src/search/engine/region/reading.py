@@ -78,7 +78,7 @@ from search.scope.tables import PartFacts, ScopeFacts
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
-    from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.extract import DateRequest
     from search.engine.region.place_context import PlaceContext

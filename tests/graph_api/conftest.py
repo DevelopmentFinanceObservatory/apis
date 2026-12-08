@@ -17,13 +17,13 @@ from dfo_data_tools.datacommons.graph.wire.records import (
     ArcSubject,
     ArcSubjectPage,
     ArcTarget,
+    SubjectPage,
     SubjectsCoverageFlag,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.materialise.facets.facet_profile import ProfileGraphReader
-from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.web.app import create_app

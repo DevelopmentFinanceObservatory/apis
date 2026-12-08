@@ -5,6 +5,7 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.conversion import member_conversion
 from dfo_data_tools.materialise.conversion.convert import merged_record
@@ -36,7 +37,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     RateCoverageGapError,
     RecipeNotDeclaredError,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import decide_group_unit
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import _convert_by_series, _split_by_roles

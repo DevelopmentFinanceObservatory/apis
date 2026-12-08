@@ -24,6 +24,7 @@ from functools import partial
 from itertools import groupby
 from typing import TYPE_CHECKING
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
@@ -72,11 +73,7 @@ from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
 from dfo_data_tools.materialise.reads.default_presence import (
     read_default_presence,
 )
-from dfo_data_tools.materialise.reads.graph import (
-    Facet,
-    FacetDefaultPolicy,
-    GraphReader,
-)
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import (
     AvailabilityReader,
     DefaultPlaceScope,

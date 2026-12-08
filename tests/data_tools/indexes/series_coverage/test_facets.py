@@ -6,13 +6,13 @@ import itertools
 import random
 from dataclasses import replace
 
+from dfo_data_tools.indexes.series_coverage.coverage_types import FacetCoverage
 from dfo_data_tools.indexes.series_coverage.facets import (
     FacetCandidate,
-    FacetMetadata,
     facet_candidates,
     rank_candidates,
 )
-from dfo_data_tools.indexes.series_coverage.index import FacetCoverage
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 
 _BASE = FacetCandidate(facet_id="fA", n_obs=1, first_year=2020, last_year=2020)
 

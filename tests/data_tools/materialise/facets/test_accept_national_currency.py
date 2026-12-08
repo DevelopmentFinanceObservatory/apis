@@ -23,13 +23,13 @@ from dataclasses import replace
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.output.reshape import (
     RollupNotSummableError,
     classify_columns,
     groupby_sum,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationResult, PreviewResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._weo_recorded import (

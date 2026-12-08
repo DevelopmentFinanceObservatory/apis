@@ -12,8 +12,11 @@ from typing import TYPE_CHECKING, Literal, Protocol, final
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.graph.wire.facets import earliest_date as _earliest
 from dfo_data_tools.datacommons.graph.wire.facets import latest_date as _latest
+from dfo_data_tools.datacommons.graph.wire.records import ProvenanceRefresh
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn, EntityFilter
 from dfo_data_tools.indexes.binding.catalogue import (
     UnUnserved,
@@ -38,12 +41,7 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     newest_refresh,
     refresh_nodes,
 )
-from dfo_data_tools.materialise.reads.graph import (
-    Facet,
-    GraphReader,
-    GraphReadError,
-    ProvenanceRefresh,
-)
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from dfo_data_tools.materialise.vocabulary.errors import (
     DatasetDisagreementError,

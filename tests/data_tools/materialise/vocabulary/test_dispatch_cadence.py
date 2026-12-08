@@ -18,6 +18,7 @@ import pytest
 from dfo_frame_grammar import count_periods
 
 from dfo_data_tools.assembler.core.frame_view import compute_structural_view
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
@@ -31,7 +32,6 @@ from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.generation import (
     AbsentRule,

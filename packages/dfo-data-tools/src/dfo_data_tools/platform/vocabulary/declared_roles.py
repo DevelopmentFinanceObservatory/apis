@@ -15,7 +15,6 @@ from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING as _GE
 from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES as _ROLE_AXES
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role as axis_for_role
-from dfo_data_tools.platform.vocabulary.roles import declared_role_for as declared_role_for
 
 _OBSERVATION_ABOUT = "observationAbout"
 

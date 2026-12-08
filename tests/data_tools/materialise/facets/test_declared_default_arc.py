@@ -15,6 +15,7 @@ import pytest
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.transport import GraphTransport
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets import selection as facets_selection
 from dfo_data_tools.materialise.facets.candidates import (
     DEPLOYMENT_FACET_POLICY,
@@ -26,7 +27,6 @@ from dfo_data_tools.materialise.facets.facets import (
 from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
 _STAT_VAR = "dcid:Amount_FinancialObligation_Commitment_ClimateChange_Nominal"

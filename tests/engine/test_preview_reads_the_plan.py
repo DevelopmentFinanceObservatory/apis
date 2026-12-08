@@ -10,13 +10,13 @@ from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
+from dfo_frame_grammar import Frame
 
 import search.engine.region.observations.fetch as region_fetch
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord, merged_record
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from dfo_data_tools.materialise.frames.frame_build import Frame
-from dfo_data_tools.materialise.reads.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations.fetch import _build_observations

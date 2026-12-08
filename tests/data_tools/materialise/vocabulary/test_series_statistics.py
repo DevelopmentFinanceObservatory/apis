@@ -14,6 +14,7 @@ from typing import get_args
 
 import pytest
 
+from dfo_data_tools.indexes.source_facts.method_status import StatusClass, method_status_classes
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.frames.statistics import (
     SERIES_STATISTICS_SCHEMA,
@@ -24,12 +25,10 @@ from dfo_data_tools.materialise.frames.statistics import (
     SeriesFigures,
     SeriesStatisticsSink,
     SourceUnitFigure,
-    StatusClass,
     StatusFigures,
     compute_series_statistics_table,
     count_statuses,
     fold_series_figures,
-    method_status_classes,
     summarise_series,
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries

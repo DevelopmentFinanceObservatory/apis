@@ -14,6 +14,7 @@ from typing import NamedTuple
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
@@ -29,7 +30,6 @@ from dfo_data_tools.materialise.facets.group_facets import (
 from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run.generation import (
     _generate_chunk,
     _MemberFetchPlan,

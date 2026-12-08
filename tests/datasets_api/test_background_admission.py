@@ -29,7 +29,7 @@ from datasets_api.operation_store import LiveOperationStore, OperationBacklogFul
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.version_store import LiveHeadStore
 from dfo_data_tools.indexes.binding.release import bound_release
-from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.release.serving.service import Release
 
 from ._deps_doubles import BUILD_CHARGE, closable_ledgers, ledger_of, settings_with

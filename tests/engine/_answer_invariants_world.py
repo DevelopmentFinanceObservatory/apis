@@ -32,6 +32,9 @@ from typing import Any
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
@@ -40,8 +43,6 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from dfo_data_tools.platform.runtime import executor as platform_executor
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet

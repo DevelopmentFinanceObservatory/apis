@@ -123,7 +123,8 @@ from dfo_data_tools.materialise.output.formats import (
     write_canonical_frame,
 )
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
-from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup, GraphReader
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from dfo_data_tools.release.serving.service import Release

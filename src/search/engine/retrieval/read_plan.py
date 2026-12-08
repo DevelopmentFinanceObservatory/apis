@@ -90,11 +90,11 @@ from search.scope_window import read_range as _read_range
 from search.scope_window import role_read_years
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.index import BoundRoles
-    from dfo_data_tools.indexes.series_coverage.index import Role as CoverageRole
+    from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.coverage_types import Role as CoverageRole
     from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
     from dfo_data_tools.materialise.facets.held_runs import HeldRun
-    from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
     from search.engine.clients.sdmx import RoleFacetCandidate, RoleTuple
     from search.engine.extract import DateRequest
     from search.engine.retrieval.facet_policy import DeclaredPolicies

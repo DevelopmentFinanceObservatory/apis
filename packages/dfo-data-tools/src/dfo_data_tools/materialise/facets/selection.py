@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from functools import partial
 from typing import Final, Literal, cast
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.facets.candidates import (
     _MAX_ALTERNATIVES_PER_ISSUE,
     DEPLOYMENT_FACET_POLICY,
@@ -46,7 +47,7 @@ from dfo_data_tools.materialise.facets.facets import (
     rank_candidates,
     years_in_window,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy, GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import note_un_unserved
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
@@ -37,7 +38,7 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.default_presence import read_default_presence
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.dependencies import build_dependencies
 from dfo_data_tools.materialise.run.finish import (
     _build_warnings,

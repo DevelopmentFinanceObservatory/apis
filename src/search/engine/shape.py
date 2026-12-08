@@ -12,7 +12,8 @@ from typing import Literal
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX, DataCommons
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, roles_by_axis
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.axis import classify_axis
 from search.engine.errors import RoleEntityUnplaced
 from search.engine.reading_coverage import ReadingCoverage

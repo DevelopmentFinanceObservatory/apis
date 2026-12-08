@@ -12,6 +12,7 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -31,7 +32,6 @@ from dfo_data_tools.materialise.facets.facets import (
     probe_collection_candidates,
 )
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError

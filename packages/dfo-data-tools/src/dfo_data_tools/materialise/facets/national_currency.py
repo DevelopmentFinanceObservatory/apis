@@ -15,6 +15,8 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import Literal, Protocol
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.materialise.facets.candidates import (
     MemberProbe,
     NationalCurrency,
@@ -25,7 +27,6 @@ from dfo_data_tools.materialise.facets.facets import (
     currency_native_matches,
     subject_probe,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, SubjectPage
 from dfo_data_tools.materialise.vocabulary.errors import (
     FacetBindingUnsupportedError,
     UpstreamResponseError,

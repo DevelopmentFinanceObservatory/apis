@@ -102,7 +102,7 @@ from datasets_api.versions import (
     VersionRecord,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.indexes.series_coverage.index import Estimate
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from dfo_data_tools.platform.wire.caller import Caller

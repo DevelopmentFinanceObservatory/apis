@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
     FacetBinding,
@@ -27,7 +28,6 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import CONVERSION_NODE_PROPERTIES
 from dfo_data_tools.materialise.reads import default_presence, place_scope
-from dfo_data_tools.materialise.reads.graph import SubjectPage
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInfraError, EngineInputError

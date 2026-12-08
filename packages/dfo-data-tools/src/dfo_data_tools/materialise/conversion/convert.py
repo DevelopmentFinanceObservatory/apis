@@ -47,15 +47,14 @@ from typing import Literal, cast
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from dfo_frame_grammar import array_kernel, scalar_kernel
+from dfo_frame_grammar import DeflationBasis, array_kernel, scalar_kernel
 
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN
 from dfo_data_tools.materialise.frames.columnar import leading_years, observed_values
 from dfo_data_tools.materialise.rates.rate_tables import RateTable
-from dfo_data_tools.materialise.rates.recipe_bodies import DeflationBasis
+from dfo_data_tools.materialise.rates.recipe_bodies import ConversionRecipe
 from dfo_data_tools.materialise.rates.recipes import (
     _MAX_NAMED_ENTITIES,
-    ConversionRecipe,
     RateCoverageGapError,
     SpecRole,
     graph_role_for_spec_role,

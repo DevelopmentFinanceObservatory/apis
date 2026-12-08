@@ -23,13 +23,13 @@ from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
     IndexStamp,
     PartyRow,
-    RoleAxis,
     StatVarRow,
     WholeMarker,
 )
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 from ._artifact_doubles import FakeArtifactStore
 from ._graph_doubles import FakeMintGraphReader

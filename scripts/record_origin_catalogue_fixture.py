@@ -32,12 +32,11 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO_ROOT))
 
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue  # noqa: E402
-from dfo_data_tools.indexes.origin_catalogue.serving.service import DEFAULT_MAX_RESIDENT_BYTES  # noqa: E402
-from dfo_data_tools.indexes.origin_catalogue.tables.schema import (  # noqa: E402
-    FORMAT_ROOT,
-    POINTER_FILE,
-    VERSIONS_PREFIX,
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (  # noqa: E402
+    DEFAULT_MAX_RESIDENT_BYTES,
 )
+from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT  # noqa: E402
+from dfo_data_tools.platform.publication import POINTER_FILE, VERSIONS_PREFIX  # noqa: E402
 from scripts.stage_origin_catalogue_fixture import stage_fixture  # noqa: E402
 from tests.data_tools.indexes.origin_catalogue.support import (  # noqa: E402
     FIXTURE_BUILD_ID,

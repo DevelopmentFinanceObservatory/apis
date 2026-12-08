@@ -52,10 +52,10 @@ from dfo_data_tools.materialise.frames.facet_collapse import (
     collapse_duplicate_identity_facets_table,
 )
 from dfo_data_tools.materialise.rates.rate_tables import RateTable, RateTableCache, load_table
+from dfo_data_tools.materialise.rates.recipe_bodies import ConversionRecipe
 from dfo_data_tools.materialise.rates.recipes import (
     CONVERSION_DECISION_PROPERTIES,
     CONVERSION_NODE_PROPERTIES,
-    ConversionRecipe,
     EntityCurrencies,
     RecipeNotDeclaredError,
     SpecRole,

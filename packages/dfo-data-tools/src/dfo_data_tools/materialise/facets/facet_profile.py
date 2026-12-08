@@ -47,6 +47,7 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -69,7 +70,6 @@ from dfo_data_tools.materialise.reads.default_presence import (
     MAX_EVERY_PLACE,
     read_default_presence,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.reads.place_scope import (
     AvailabilityReader,
     PresenceReader,

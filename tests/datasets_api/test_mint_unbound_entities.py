@@ -17,11 +17,11 @@ from datasets_api.adapter import build_identity_document
 from datasets_api.mint_models import Scope
 from datasets_api.shape import resolve_shape
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.reads import default_presence
 from dfo_data_tools.materialise.reads.default_presence import read_default_presence
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity

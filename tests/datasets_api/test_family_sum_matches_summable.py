@@ -17,6 +17,7 @@ from collections.abc import Sequence
 import httpx
 import pyarrow as pa
 import pytest
+from dfo_frame_grammar import Frame
 
 import search.engine.retrieval.bound_values as bound_values_module
 from artifact_store import LiveArtifactInventory
@@ -36,7 +37,6 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability

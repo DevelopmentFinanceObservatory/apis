@@ -126,7 +126,12 @@ from datasets_api.manifest import warning_model
 from datasets_api.manifest_models import WarningModel
 from datasets_api.operation_store import Clock
 from datasets_api.shape import StatVarShape
-from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphOmittedDcidsError
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxClientError,
     SdmxHttpError,
@@ -160,7 +165,7 @@ from dfo_data_tools.materialise.facets.selection import (
     FacetSelection,
     continues_selection,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader, GraphReadError
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader, PlaceScopeReadError
 from dfo_data_tools.materialise.run.finish import (
     COUNTRIES_FALLBACK_SENTENCE,

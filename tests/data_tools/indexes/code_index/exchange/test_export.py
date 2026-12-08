@@ -16,6 +16,8 @@ from pathlib import Path
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, SubjectPage
 from dfo_data_tools.indexes.code_index.exchange.export import (
     SOURCE_CODE_UNIT_CONFLICT,
     CoverageJoin,
@@ -23,7 +25,6 @@ from dfo_data_tools.indexes.code_index.exchange.export import (
     _verify_measure_label_named_values,
     _verify_measure_nouns,
     _verify_measure_partition_labels,
-    content_hash,
     enumerate_statvar_dcids,
     export_graph_blocks,
     export_index,
@@ -56,11 +57,8 @@ from dfo_data_tools.indexes.code_index.exchange.export_statvars import (
     export_source_codes,
     export_value_parents,
 )
-from dfo_data_tools.indexes.code_index.exchange.loader import (
-    IndexFormatError,
-    parse_index,
-    parse_measure_axes,
-)
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index, parse_measure_axes
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.declarations import (
     CODE_SYSTEMS,
@@ -96,6 +94,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
     DatasetDeclaration,
     DeclaredDefault,
     ImpliedValue,
+    IndexFormatError,
     IndexStamp,
     MeasureAxis,
     MeasurePartitionLabel,
@@ -108,12 +107,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     ShapeSlotDefault,
     WholeMarker,
     WholeTotalSet,
-)
-from dfo_data_tools.materialise.reads.graph import (
-    UNRESOLVED_NODE,
-    GraphNotAdvancingError,
-    GraphReadError,
-    SubjectPage,
 )
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from tests.data_tools.indexes.code_index.support import (

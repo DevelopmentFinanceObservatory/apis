@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
@@ -31,7 +32,6 @@ from dfo_data_tools.materialise.facets.facets import (
     subject_probe,
 )
 from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import _select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow

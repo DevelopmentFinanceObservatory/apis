@@ -73,6 +73,7 @@ from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.retention_admission import PinUnitHeld, PreparingCopy
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
@@ -83,7 +84,6 @@ from dfo_data_tools.materialise.output.formats import (
     ParquetSizeBoundError,
 )
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import CallerUnresolved, address_key
 from spec_registry import IdentityQuarantined, LiveSpecRegistry

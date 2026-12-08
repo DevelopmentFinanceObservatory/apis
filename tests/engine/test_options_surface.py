@@ -11,6 +11,9 @@ import pydantic
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.binding.catalogue import (
     UnReadFailure,
     note_un_blocked_places,
@@ -18,8 +21,6 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, bound_variable_breadth
-from dfo_data_tools.materialise.reads.graph import Facet as MaterialiseFacet
-from dfo_data_tools.materialise.reads.graph import GraphReadError, SubjectPage
 from search.engine.config import settings
 from search.engine.errors import EngineInputError, GraphCapExceededError, GraphInfraError
 from search.engine.options import surface

@@ -7,8 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
+    DEFAULT_MAX_RESIDENT_BYTES,
+)
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import entry_ref
-from dfo_data_tools.indexes.origin_catalogue.serving.service import DEFAULT_MAX_RESIDENT_BYTES
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import ORIGINS
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import CatalogueManifest
 from scripts.stage_origin_catalogue_fixture import stage_fixture

@@ -13,7 +13,6 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyClass,
     PartyKind,
     PartyRow,
-    RoleAxis,
     WholeMarker,
 )
 from dfo_data_tools.materialise.output.projection import (
@@ -31,6 +30,7 @@ from dfo_data_tools.materialise.output.projection import (
 )
 from dfo_data_tools.materialise.output.reshape import Table
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 _AXIS_LABELS = {
     "crsPurpose": {"dcid:CRSPurposeCode122": "Basic health care"},

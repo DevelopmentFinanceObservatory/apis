@@ -25,11 +25,11 @@ from dfo_analysis_engine.run.calls import admit
 from dfo_analysis_engine.spec.op_spec import RootPopulation
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.verbs.growth import run_growth
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding import catalogue as catalogue_context
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_catalogue
 from dfo_data_tools.indexes.source_facts import held_back as held_back_module
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

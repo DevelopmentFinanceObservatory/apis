@@ -24,7 +24,7 @@ from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
-from dfo_data_tools.platform.vocabulary.declared_roles import RoleAxis, axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,

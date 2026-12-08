@@ -19,7 +19,8 @@ from collections.abc import Collection, Iterable, Mapping
 from dfo_data_tools.indexes.code_index.model.multilaterals import is_multilateral, party_facts
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import per_index
-from dfo_data_tools.indexes.code_index.model.types import PartyRow, RoleAxis
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 
 def holds_multilaterals(

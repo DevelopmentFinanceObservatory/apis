@@ -53,6 +53,7 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.arcs import display_name
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import served_content_key
@@ -61,7 +62,6 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipP
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, ProfileOutcome
 from dfo_data_tools.materialise.facets.national_currency import read_national_currencies
-from dfo_data_tools.materialise.reads.graph import GraphReadError
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.runtime.executor import submit_with_context

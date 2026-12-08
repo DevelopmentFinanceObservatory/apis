@@ -28,8 +28,8 @@ from dfo_data_tools.materialise.conversion.convert import (
 )
 from dfo_data_tools.materialise.frames.columnar import observed_values
 from dfo_data_tools.materialise.rates.rate_tables import RATE_TABLE_SCHEMA, RateTable, RateTableKind
-from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
-from dfo_data_tools.materialise.rates.recipes import ConversionRecipe, RateCoverageGapError
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES, ConversionRecipe
+from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationUsageError,
     UpstreamResponseError,

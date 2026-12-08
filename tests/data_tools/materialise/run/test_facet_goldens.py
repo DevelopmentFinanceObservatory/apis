@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
@@ -13,7 +14,6 @@ from dfo_data_tools.materialise.facets.candidates import (
     DEPLOYMENT_FACET_POLICY_VERSION,
     FacetBinding,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.run.pipeline import materialise_spec
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError

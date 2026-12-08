@@ -4,7 +4,9 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 import pyarrow as pa
+from dfo_frame_grammar import Frame
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.query import EntityFilter
 from dfo_data_tools.indexes.code_index.model.types import ComponentRole
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
@@ -13,13 +15,11 @@ from dfo_data_tools.materialise.conversion.series_conversion import SeriesConver
 from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from dfo_data_tools.materialise.frames.frame_build import Frame
 from dfo_data_tools.materialise.frames.reported_share import YearTotals
 from dfo_data_tools.materialise.frames.stated_unit import StatedUnit
 from dfo_data_tools.materialise.frames.statistics import SeriesStatisticsFile
 from dfo_data_tools.materialise.output.profile import MeasuredProfile
 from dfo_data_tools.materialise.output.reshape import TableLike
-from dfo_data_tools.materialise.reads.graph import Facet
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.preview_generation import _PreparedPreview
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning

@@ -13,9 +13,9 @@ import httpx
 from dfo_data_tools.platform.generation import config
 from dfo_data_tools.platform.generation.protocol import CatalogueBuilds
 from dfo_data_tools.platform.generation.provider import GraphGeneration
+from dfo_data_tools.platform.generation.serving_revision import Credentials
 from dfo_data_tools.platform.generation.source import (
     CloudRunGenerationSource,
-    Credentials,
     FixedGenerationSource,
     GenerationSource,
 )

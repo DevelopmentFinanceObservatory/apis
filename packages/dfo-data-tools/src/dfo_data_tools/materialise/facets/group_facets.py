@@ -14,6 +14,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
 from dfo_data_tools.materialise.facets.candidates import (
     # Reuse facets.py's selection helpers so group and single-member rules
@@ -68,7 +69,7 @@ from dfo_data_tools.materialise.facets.selection import (
     ranked_values,
     select_bound_facet,
 )
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy, GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,

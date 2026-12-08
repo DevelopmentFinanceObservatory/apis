@@ -8,6 +8,7 @@ from collections.abc import Sequence
 
 import pytest
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
@@ -15,7 +16,6 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, Da
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
-from dfo_data_tools.materialise.reads.graph import Facet
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     FacetFilter,

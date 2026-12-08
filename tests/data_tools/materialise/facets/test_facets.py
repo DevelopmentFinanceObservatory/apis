@@ -15,6 +15,8 @@ from typing import Literal
 import pytest
 
 from dfo_data_tools.datacommons.graph.wire.facets import (
+    Facet,
+    FacetDefaultPolicy,
     _build_facet,
     _parse_ordered_facets,
     earliest_date,
@@ -60,7 +62,6 @@ from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
-from dfo_data_tools.materialise.reads.graph import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, DefaultPresence
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import (

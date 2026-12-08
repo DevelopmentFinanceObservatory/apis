@@ -89,6 +89,7 @@ from datasets_api.principals import PublishNotPermitted, RefreshNotPermitted
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeDiverges, RecipeFrameNotStored, ReplayKeyHeld
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
@@ -123,7 +124,6 @@ from dfo_data_tools.materialise.rates.recipes import (
     RateCoverageGapError,
     RecipeNotDeclaredError,
 )
-from dfo_data_tools.materialise.reads.graph import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.materialise.vocabulary.errors import (
     CollectionProbeCeilingExceededError,
     DatasetDisagreementError,

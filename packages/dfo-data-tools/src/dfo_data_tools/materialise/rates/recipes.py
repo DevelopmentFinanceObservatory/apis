@@ -32,13 +32,12 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Literal
 
+from dfo_frame_grammar import DeflationBasis
+
+from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_recipe_id, members_of
-from dfo_data_tools.materialise.rates.recipe_bodies import (
-    RECIPE_BODIES,
-    ConversionRecipe,
-    DeflationBasis,
-)
-from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES, ConversionRecipe
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, UpstreamResponseError
 from dfo_data_tools.platform.runtime.executor import submit_with_context
 from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis

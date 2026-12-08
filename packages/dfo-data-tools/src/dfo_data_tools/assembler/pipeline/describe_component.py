@@ -11,8 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from dfo_data_tools.assembler.core.errors import EditConflict
-from dfo_data_tools.assembler.core.ports import RevisionStore
+from dfo_data_tools.assembler.core.ports import EditConflict, RevisionStore
 from dfo_data_tools.assembler.intents.reply import build_fact_summary
 from dfo_data_tools.assembler.intents.rolling import period_fields
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision

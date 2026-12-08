@@ -36,12 +36,12 @@ from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
     IndexStamp,
     PartyRow,
-    RoleAxis,
     StatVarRow,
     WholeMarker,
 )
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of

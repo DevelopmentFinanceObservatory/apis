@@ -68,7 +68,8 @@ from search.engine.retrieval.role_scope import member_probes, pair_series
 from search.observations import observation_settings
 
 if TYPE_CHECKING:
-    from dfo_data_tools.indexes.series_coverage.index import BoundRoles, CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.materialise.facets.candidates import MemberProbe
     from search.engine.retrieval.facet_policy import DeclaredPolicies
 

@@ -7,7 +7,9 @@ from typing import TYPE_CHECKING
 
 import pyarrow as pa
 import pyarrow.compute as pc
+from dfo_frame_grammar import Frame
 
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord, merged_record
@@ -20,15 +22,11 @@ from dfo_data_tools.materialise.facets.facets import probe_from_candidates
 from dfo_data_tools.materialise.facets.selection import FacetSelection, joint_dispatch_facet_ids
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.frames.facet_collapse import FacetRank
-from dfo_data_tools.materialise.frames.frame_build import (
-    Frame,
-    build_frame_from_table,
-    names_reporters,
-)
+from dfo_data_tools.materialise.frames.frame_build import build_frame_from_table, names_reporters
 from dfo_data_tools.materialise.frames.observation_rows import stream_observation_batches
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipes import EntityCurrencies
-from dfo_data_tools.materialise.reads.graph import Facet, GraphReader
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import NO_DEFAULT_SCOPE, DefaultPlaceScope
 from dfo_data_tools.materialise.run.generation import (
     _log_no_joint_facet_match,

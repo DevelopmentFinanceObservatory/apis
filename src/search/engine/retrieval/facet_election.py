@@ -37,9 +37,9 @@ from search.engine.clients.sdmx import RoleFacetCandidate, RoleFacetIndex, RoleT
 from search.engine.retrieval.elected_dataset import provenance_axis
 
 if TYPE_CHECKING:
+    from dfo_data_tools.datacommons.graph.wire.facets import FacetDefaultPolicy
     from dfo_data_tools.indexes.series_coverage.coverage_types import FacetSpan
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
-    from dfo_data_tools.materialise.reads.graph import FacetDefaultPolicy
     from search.engine.clients.sdmx import RolePairs
     from search.engine.retrieval.facet_policy import DeclaredPolicies
 

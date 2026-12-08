@@ -69,6 +69,7 @@ from typing import Any
 import httpx
 
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.graph.wire.arc_spec import reject_unsafe_property_token
 from dfo_data_tools.indexes.skills_index.config import (
     CONSTRAINT_PROPERTIES_ARC,
     CONTENT_ARC,
@@ -133,7 +134,6 @@ from dfo_data_tools.indexes.skills_index.types import (
     UnconfirmedAttachment,
     index_may_omit_published_skills,
 )
-from dfo_data_tools.materialise.reads.graph import reject_unsafe_property_token
 from dfo_data_tools.platform.runtime.executor import map_in_threads
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 
