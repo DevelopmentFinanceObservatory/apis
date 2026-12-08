@@ -84,12 +84,12 @@ from dfo_apis.datasets.analysis.derived import (
     render_derived_file,
     restore_frame_file,
 )
+from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader, StoredRecipeInvalid
 from dfo_apis.datasets.analysis.runner.requests import derived_facts_stamp, overlapping_reporters
 from dfo_apis.datasets.doors import (
     routing,  # noqa: F401
 )
-from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import (
     DerivedContentVersionPath,

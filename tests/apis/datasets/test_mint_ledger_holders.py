@@ -31,6 +31,7 @@ from pydantic import BaseModel
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import pair
 from dfo_apis.datasets.admission.ledger import holding
+from dfo_apis.datasets.analysis import published
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.doors.computed import analysis as analysis_door_module
@@ -737,7 +738,7 @@ def test_a_published_frame_is_freed_when_the_publish_slot_exits(
     tables: list[weakref.ref[object]] = []
     stored_alive: list[bool] = []
     freed: list[bool] = []
-    store_frame, slot = publish_door.store_published_frame, publish_door.bounded_materialise_slot
+    store_frame, slot = published.store_published_frame, publish_door.bounded_materialise_slot
 
     def watched_store(*, frame: Frame, **kwargs):
         tables.append(weakref.ref(frame.table))
@@ -769,7 +770,7 @@ def test_a_stored_frame_holds_no_frame():
     """`doors.publish.StoredFrame`, which a publish's store hands its record, names no type
     that holds a frame's rows, no bytes and no callable, in any field or any field of the
     dataclasses its fields name."""
-    held = _held_types(publish_door.StoredFrame, seen=set()) - {publish_door.StoredFrame}
+    held = _held_types(published.StoredFrame, seen=set()) - {published.StoredFrame}
 
     assert set(_FRAME_HOLDERS) & held == set()
     assert {bytes, bytearray, memoryview} & held == set()
