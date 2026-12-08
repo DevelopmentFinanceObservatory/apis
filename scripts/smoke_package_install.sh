@@ -58,8 +58,24 @@ echo "ok: the bare install carries none of $checked disallowed packages"
 
 # `assembler` (jsonschema plus the frame grammar, both core dependencies) is the one
 # module presentation_api and presentation_store need from this package that a bare
-# install carries. materialise and dc_sdmx need the sdmx extra (httpx, pyarrow).
-"$bare/bin/python" -c "import dfo_data_tools.assembler; import dfo_data_tools.platform; import dfo_spec_kit.registry; print('ok: the pure imports load')"
+# install carries. The platform's contract modules (problem bodies, codes, validation,
+# roles, trace ids) load without FastAPI. materialise and datacommons.sdmx need the sdmx
+# extra (httpx, pyarrow).
+pure_modules=(
+    dfo_data_tools.assembler.catalogue
+    dfo_data_tools.platform.wire.codes
+    dfo_data_tools.platform.wire.diagnostics
+    dfo_data_tools.platform.wire.health
+    dfo_data_tools.platform.wire.problem
+    dfo_data_tools.platform.wire.validation
+    dfo_data_tools.platform.vocabulary.roles
+    dfo_data_tools.platform.telemetry.trace
+    dfo_spec_kit.registry
+)
+"$bare/bin/python" -c "import importlib, sys
+for name in sys.argv[1:]:
+    importlib.import_module(name)
+print(f'ok: the {len(sys.argv) - 1} pure imports load')" "${pure_modules[@]}"
 
 absent_without() {
     local module="$1" extra="$2"
