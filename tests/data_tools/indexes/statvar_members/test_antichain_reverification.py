@@ -6,10 +6,10 @@ import pytest
 
 import dfo_data_tools.indexes.statvar_members.enumerate as enumerate_module
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _REPROBE_BUDGET,
-    _Confirmer,
-    _reverify_antichain,
+    REPROBE_BUDGET,
+    Confirmer,
     enumerate_members,
+    reverify_antichain,
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     Member,
@@ -78,12 +78,12 @@ def _count_arcs(**constraints: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
     }
 
 
-@pytest.mark.parametrize("budget", [_REPROBE_BUDGET, 0])
+@pytest.mark.parametrize("budget", [REPROBE_BUDGET, 0])
 def test_a_winner_whose_re_read_conflicts_leaves_without_a_fallback(monkeypatch, budget):
     """The batch re-read shows a winner's `race` carrying two values. The conflict waits for
-    `_Confirmer.settle`, so the winner spends no single-dcid fallback and, with the budget
+    `Confirmer.settle`, so the winner spends no single-dcid fallback and, with the budget
     spent, is not listed inconsistent as well."""
-    monkeypatch.setattr(enumerate_module, "_REPROBE_BUDGET", budget)
+    monkeypatch.setattr(enumerate_module, "REPROBE_BUDGET", budget)
     female = Member("Count_Person_Female", {"gender": "Female"}, ("observationAbout",))
     raced = Member("Count_Person_RaceA", {"race": "RaceA"}, ("observationAbout",))
     reader = FakeMemberArcReader(
@@ -92,11 +92,11 @@ def test_a_winner_whose_re_read_conflicts_leaves_without_a_fallback(monkeypatch,
             raced.stat_var: _count_arcs(race=("RaceA", "RaceB")),
         }
     )
-    confirmer = _Confirmer(
+    confirmer = Confirmer(
         five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": _UNBOUND, "race": _UNBOUND}
     )
 
-    antichain, kept, inconsistent = _reverify_antichain(
+    antichain, kept, inconsistent = reverify_antichain(
         [female, raced],
         confirmer=confirmer,
         graph=reader,

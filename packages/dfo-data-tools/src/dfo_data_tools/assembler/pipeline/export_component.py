@@ -103,8 +103,8 @@ from dfo_data_tools.assembler.core.ports import (
 )
 from dfo_data_tools.assembler.intents.bind import role_columns
 from dfo_data_tools.assembler.mint.provenance import (
-    _UNATTRIBUTED_SOURCE_NAME,
-    _citation_sources_by_ref,
+    UNATTRIBUTED_SOURCE_NAME,
+    citation_sources_by_ref,
 )
 from dfo_data_tools.assembler.pipeline.render import render_on_frame
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
@@ -853,7 +853,7 @@ def _sources(
     composite's rows are cited by its component tables (`dfo_data_tools.indexes.code_index.model.composites
     .provenance_datasets`), as its citation names them, each once. Rows without a provenance
     cite one unattributed source."""
-    cited_by_ref = _citation_sources_by_ref(resolved_frame.manifest)
+    cited_by_ref = citation_sources_by_ref(resolved_frame.manifest)
     cited = dict.fromkeys(
         dataset
         for ref in provenance_refs
@@ -862,7 +862,7 @@ def _sources(
     return tuple(
         source_provenance(ref, cited_by_ref.get(ref))
         if ref is not None
-        else SourceProvenance(ref=None, name=_UNATTRIBUTED_SOURCE_NAME)
+        else SourceProvenance(ref=None, name=UNATTRIBUTED_SOURCE_NAME)
         for ref in cited
     )
 
@@ -880,7 +880,7 @@ def _known_labels(
     """The codes table's labels: the frame's resolved labels (`_frame_labels`), with each
     cited source's name in place of its provenance ref's graph name. A source the citation
     lacks is named by its ref, so it keeps the frame's label."""
-    cited_by_ref = _citation_sources_by_ref(resolved_frame.manifest)
+    cited_by_ref = citation_sources_by_ref(resolved_frame.manifest)
     labels = _frame_labels(resolved_frame)
     labels.update(
         (source.ref, source.name)

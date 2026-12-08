@@ -48,7 +48,7 @@ from dfo_data_tools.materialise.run.composite import (
     stacked_years,
 )
 from dfo_data_tools.materialise.run.dependencies import Dependencies
-from dfo_data_tools.materialise.run.finish import _coverage_below_scope_warning
+from dfo_data_tools.materialise.run.finish import coverage_below_scope_warning
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError, ZeroRowUnitError
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
@@ -167,7 +167,7 @@ def _component(
         coverage=Coverage(rows=frame.num_rows, dimensions=(), window=None),
         warnings=(
             (
-                _coverage_below_scope_warning(
+                coverage_below_scope_warning(
                     (),
                     countries_fallback=False,
                     off_cadence=(),
@@ -995,7 +995,7 @@ def test_composed_chunks_keep_each_member_whole_and_hash_as_one_frame(target_row
         covered=(2011, 2012),
     )
     whole = _compose([bilateral, imputed])
-    monkeypatch.setattr(composite_module, "_COMPOSED_CHUNK_TARGET_ROWS", target_rows)
+    monkeypatch.setattr(composite_module, "COMPOSED_CHUNK_TARGET_ROWS", target_rows)
 
     chunked = _compose([bilateral, imputed])
 

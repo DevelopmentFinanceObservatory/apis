@@ -797,7 +797,7 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
     """The refill reads the file's row groups with the columns the facts keep, and checks its
     deadline before each: once it passes after the first group, no later group is decoded and
     the read ends unread."""
-    monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
+    monkeypatch.setattr(formats, "PARQUET_ROW_GROUP_ROWS", 1)
     _store, deps, _operations, refill = _deferred_mint(monkeypatch)
     identity = refill.request_identity
     target = refill_target(identity)

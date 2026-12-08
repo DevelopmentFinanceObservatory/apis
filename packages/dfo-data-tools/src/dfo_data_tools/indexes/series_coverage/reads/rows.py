@@ -10,15 +10,15 @@ import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _ROLE_COLUMNS,
-    _SERIES_KEY_COLUMNS,
-    _code_lookup,
-    _codes,
-    _dictionary_encode_keys,
-    _group_rows,
-    _runs,
+    ROLE_COLUMNS,
+    SERIES_KEY_COLUMNS,
+    code_lookup,
+    code_runs,
+    dictionary_codes,
+    dictionary_encode_keys,
+    group_rows,
 )
-from dfo_data_tools.indexes.series_coverage.kernels.year_masks import _pair_year_masks, _PairYears
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import PairYears, pair_year_masks
 from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, VARIABLE_COLUMN, YearHorizon
 
 
@@ -35,12 +35,12 @@ class CoverageRows:
     role_code_columns: dict[Role, np.ndarray]
     facet_codes: dict[str, int]
     facet_ids: pa.Array
-    pair_years: _PairYears
+    pair_years: PairYears
 
     @classmethod
     def from_table(cls, table: pa.Table, horizon: YearHorizon) -> CoverageRows:
         """Dictionary-encodes `table`'s key columns, sorts its rows by `(variable, facet_id)`
-        and ORs each pair's year masks into one (`_pair_year_masks`).
+        and ORs each pair's year masks into one (`pair_year_masks`).
 
         Raises `ValueError` if mask columns differ from `horizon` or a
         `(variable, facet_id, donor, recipient)` key repeats.
@@ -52,16 +52,18 @@ class CoverageRows:
                 f"horizon ({horizon.mask_words} word(s) from {horizon.epoch_year}) names "
                 f"{list(horizon.mask_columns)}"
             )
-        table = _group_rows(_dictionary_encode_keys(table))
-        variable_codes = _code_lookup(table[VARIABLE_COLUMN])
-        # Non-decreasing after `_group_rows`, so `_run` finds a variable's rows.
-        variable_code_column = _codes(table[VARIABLE_COLUMN])
+        table = group_rows(dictionary_encode_keys(table))
+        variable_codes = code_lookup(table[VARIABLE_COLUMN])
+        # Non-decreasing after `group_rows`, so `_run` finds a variable's rows.
+        variable_code_column = dictionary_codes(table[VARIABLE_COLUMN])
         # Each row's code on each role column, which `positions` reads.
-        role_code_columns = {role: _codes(table[column]) for role, column in _ROLE_COLUMNS.items()}
-        facet_codes = _code_lookup(table[FACET_COLUMN])
+        role_code_columns = {
+            role: dictionary_codes(table[column]) for role, column in ROLE_COLUMNS.items()
+        }
+        facet_codes = code_lookup(table[FACET_COLUMN])
         facet_ids = cast("pa.DictionaryArray", table[FACET_COLUMN].chunk(0)).dictionary
-        pair_years = _pair_year_masks(table, horizon)
-        distinct = table.group_by(list(_SERIES_KEY_COLUMNS)).aggregate([]).num_rows
+        pair_years = pair_year_masks(table, horizon)
+        distinct = table.group_by(list(SERIES_KEY_COLUMNS)).aggregate([]).num_rows
         if distinct != table.num_rows:
             raise ValueError(
                 f"coverage table has {table.num_rows - distinct} row(s) repeating a "
@@ -87,8 +89,8 @@ class CoverageRows:
         codes, so only the surviving rows are copied. Unknown variables contribute no
         rows."""
         codes = {self.variable_codes[v] for v in variables if v in self.variable_codes}
-        positions = _runs(self.variable_code_column, codes)
-        for role, column in _ROLE_COLUMNS.items():
+        positions = code_runs(self.variable_code_column, codes)
+        for role, column in ROLE_COLUMNS.items():
             if role in bound and len(positions):
                 encoded = cast("pa.DictionaryArray", self.table[column].chunk(0))
                 wanted = pc.is_in(

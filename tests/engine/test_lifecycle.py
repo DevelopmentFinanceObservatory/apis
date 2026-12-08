@@ -480,7 +480,7 @@ class TestSkillsIndexLifespanOwnership:
 
     @pytest.fixture(autouse=True)
     def _isolated_singleton(self):
-        skills_shared_module._singleton.force_reset()
+        skills_shared_module.singleton.force_reset()
 
     def test_self_acquired_skills_index_releases_its_refresh_task_on_shutdown(self):
         import search.engine.app as app_module
@@ -541,8 +541,8 @@ class TestSkillsIndexLifespanOwnership:
 
         assert "shared" in captured
         assert captured["shared"]._task.done()
-        assert skills_shared_module._singleton._instance is None
-        assert skills_shared_module._singleton._refcount == 0
+        assert skills_shared_module.singleton._instance is None
+        assert skills_shared_module.singleton._refcount == 0
 
     def test_injected_skills_index_is_never_acquired_or_released(self):
         import search.engine.app as app_module

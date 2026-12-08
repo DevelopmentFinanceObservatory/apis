@@ -2060,7 +2060,7 @@ def test_a_version_s_description_over_the_gaps_cap_warns_once_per_process(
     and at DEBUG after that, each record carrying the count."""
     from dfo_data_tools.description.text import compose
 
-    monkeypatch.setattr(compose, "_OVER_CAP_WARNED", set())
+    monkeypatch.setattr(compose, "OVER_CAP_WARNED", set())
     steps = [
         Step(
             id=f"m{n}",

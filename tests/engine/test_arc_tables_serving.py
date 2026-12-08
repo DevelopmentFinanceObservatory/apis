@@ -27,7 +27,7 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, CatalogueSnapshot
-from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import _table_arcs
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import table_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import (
     FamilyKey,
@@ -600,7 +600,7 @@ def test_a_release_s_dfo_half_serves_the_catalogue_s_families_and_arcs(tmp_path:
     def reads(catalogue: Catalogue) -> tuple[dict, dict]:
         return (
             {key: catalogue.held_family(key) for key in keys},
-            {dcid: _table_arcs(catalogue, dcid) for dcid in dcids},
+            {dcid: table_arcs(catalogue, dcid) for dcid in dcids},
         )
 
     served = reads(cast("Catalogue", JobTables(full)))
@@ -652,7 +652,7 @@ def test_a_read_refuses_with_no_release_bound() -> None:
     with pytest.raises(ReleaseNotBound):
         catalogue.held_family(_FLOWS)
     with pytest.raises(ReleaseNotBound):
-        _table_arcs(catalogue, _FLOW_TOTAL)
+        table_arcs(catalogue, _FLOW_TOTAL)
 
 
 def test_a_held_decode_keys_on_the_bound_release(tmp_path: Path, bind_catalogue) -> None:

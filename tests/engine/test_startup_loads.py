@@ -99,12 +99,12 @@ def test_an_unset_catalogue_uri_raises_before_the_release_loads(
             raise release_error
         return service
 
-    monkeypatch.delenv(catalogue_service._ARTIFACT_URI_ENV_VAR, raising=False)
+    monkeypatch.delenv(catalogue_service.ARTIFACT_URI_ENV_VAR, raising=False)
     monkeypatch.setattr(app_module, "get_release_service", load_release)
     monkeypatch.setattr(app_module, "release_release_service", released.append)
 
     with (
-        catalogue_service._singleton.isolated(),
+        catalogue_service.singleton.isolated(),
         caplog.at_level(logging.INFO, logger=app_module.__name__),
     ):
         with pytest.raises(CatalogueUriMissingError):
@@ -166,10 +166,10 @@ def test_an_abandoned_release_load_frees_the_release_service(
         return service
 
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
-    monkeypatch.delenv(catalogue_service._ARTIFACT_URI_ENV_VAR, raising=False)
+    monkeypatch.delenv(catalogue_service.ARTIFACT_URI_ENV_VAR, raising=False)
     monkeypatch.setattr(app_module, "get_release_service", load_release)
     try:
-        with catalogue_service._singleton.isolated(), release_service._singleton.isolated():
+        with catalogue_service.singleton.isolated(), release_service.singleton.isolated():
             with pytest.raises(CatalogueUriMissingError):
                 app_module._load_catalogue_and_release()
             _join_release_load()
@@ -194,9 +194,9 @@ def test_a_failed_release_load_gives_back_the_catalogue_lease(
     def load_release() -> object:
         raise FileNotFoundError("no release")
 
-    monkeypatch.setattr(catalogue_service._singleton, "_build", build)
+    monkeypatch.setattr(catalogue_service.singleton, "_build", build)
     monkeypatch.setattr(app_module, "get_release_service", load_release)
-    with catalogue_service._singleton.isolated():
+    with catalogue_service.singleton.isolated():
         for _ in range(2):
             with pytest.raises(FileNotFoundError):
                 app_module._load_catalogue_and_release()

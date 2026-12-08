@@ -11,18 +11,18 @@ from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
 from dfo_data_tools.indexes.series_coverage.coverage_types import MissingYear, Role, YearCount
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _ROLE_COLUMNS,
-    _SERIES_COLUMNS,
-    _codes,
-    _keys_in,
-    _row_series,
-    _series_key_table,
+    ROLE_COLUMNS,
+    SERIES_COLUMNS,
+    dictionary_codes,
+    keys_in,
+    row_series,
+    series_key_table,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import (
-    _series_holding,
-    _window_words,
-    _year_bounds,
-    _year_only_words,
+    series_holding,
+    window_words,
+    year_bounds,
+    year_only_words,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
@@ -40,7 +40,7 @@ __all__ = [
 
 # The calendar years `Headline.recent_years` counts and `elected_year` elects among, the
 # latest year with data included.
-_HEADLINE_YEARS = 3
+HEADLINE_YEARS = 3
 
 
 def elected_year(series_by_year: Mapping[int, int]) -> int | None:
@@ -58,7 +58,7 @@ def elected_year(series_by_year: Mapping[int, int]) -> int | None:
     if newest is None:
         return None
     recent = {
-        year: series_by_year.get(year, 0) for year in range(newest, newest - _HEADLINE_YEARS, -1)
+        year: series_by_year.get(year, 0) for year in range(newest, newest - HEADLINE_YEARS, -1)
     }
     floor = ANCHOR_SHARE * max(recent.values())
     return next(year for year, series in recent.items() if series >= floor)
@@ -88,7 +88,7 @@ def series_keys(keys: Iterable[SeriesKeyTuple]) -> pa.Table:
     return pa.table(
         {
             name: pa.array(values, type=pa.string())
-            for name, values in zip(_SERIES_COLUMNS, columns, strict=True)
+            for name, values in zip(SERIES_COLUMNS, columns, strict=True)
         }
     )
 
@@ -114,10 +114,10 @@ class LatestRead:
         """Whether each observation group of `keys`, a table of the same key columns, has the year
         read: served when the read read it, else as `indexed`, whether the index dates it in
         the year, says. Matched in Arrow and numpy, decoding no key."""
-        holding = _keys_in(keys, self.served)
+        holding = keys_in(keys, self.served)
         if self.read is None:
             return holding
-        return np.where(_keys_in(keys, self.read), holding, indexed)
+        return np.where(keys_in(keys, self.read), holding, indexed)
 
 
 def missing_year(
@@ -147,13 +147,13 @@ def missing_year(
     """
     if not keys.num_rows:
         return None
-    indexed = _year_only_words(masks, year, horizon).any(axis=1)
+    indexed = year_only_words(masks, year, horizon).any(axis=1)
     holding = indexed if latest_read is None else latest_read.holding(keys, indexed)
-    before = masks[~holding] & _window_words(horizon, first_year=None, last_year=year - 1)
+    before = masks[~holding] & window_words(horizon, first_year=None, last_year=year - 1)
     lacking = before[before.any(axis=1)]
     if not len(lacking):
         return None
-    latest = _year_bounds(lacking, horizon)[1]
+    latest = year_bounds(lacking, horizon)[1]
     return MissingYear(
         series=len(lacking), start_year=int(latest.min()), end_year=int(latest.max())
     )
@@ -161,14 +161,14 @@ def missing_year(
 
 def to_build_year(masks: np.ndarray, *, horizon: YearHorizon, build_year: int | None) -> np.ndarray:
     """`masks` without the years after `build_year`."""
-    return masks & _window_words(horizon, first_year=None, last_year=build_year)
+    return masks & window_words(horizon, first_year=None, last_year=build_year)
 
 
 def year_count(rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHorizon) -> YearCount:
     """`rows`' observation group, and their distinct provider and recipient dcids, with an
     observation in `year`, a year inside the horizon. `masks` is `rows`'
     `(rows, mask_words)` year-mask matrix."""
-    active_rows = rows.filter(pa.array(_year_only_words(masks, year, horizon).any(axis=1)))
+    active_rows = rows.filter(pa.array(year_only_words(masks, year, horizon).any(axis=1)))
     series = (
         active_rows.select([VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN])
         .group_by([VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN])
@@ -176,7 +176,7 @@ def year_count(rows: pa.Table, masks: np.ndarray, year: int, *, horizon: YearHor
         .num_rows
     )
     role_counts: dict[Role, int] = {}
-    for role, column in _ROLE_COLUMNS.items():
+    for role, column in ROLE_COLUMNS.items():
         found = set(cast("list[str]", pc.unique(active_rows[column]).to_pylist()))
         if count := len(found - {ABSENT_ENTITY}):
             role_counts[role] = count
@@ -199,7 +199,7 @@ def elected_count(
     `rows` are grouped by variable and `masks` is their `(rows, mask_words)` year-mask
     matrix."""
     rows = rows.combine_chunks()
-    codes = _codes(rows[VARIABLE_COLUMN])
+    codes = dictionary_codes(rows[VARIABLE_COLUMN])
     starts = np.flatnonzero(np.r_[True, codes[1:] != codes[:-1]])
     held = np.bitwise_or.reduceat(masks, starts)
     built = to_build_year(held, horizon=horizon, build_year=build_year)
@@ -207,7 +207,7 @@ def elected_count(
     if not heads.any():
         built, heads = held, np.ones(len(starts), dtype=bool)
     years = np.full(len(starts), -1, dtype=np.int64)
-    years[heads] = _year_bounds(built[heads], horizon)[1]
+    years[heads] = year_bounds(built[heads], horizon)[1]
     for variable, year in elected.items():
         years[codes[starts] == variable_codes.get(variable, -1)] = year
     year = int(years.max())
@@ -224,11 +224,11 @@ def elected_over(masks: np.ndarray, *, horizon: YearHorizon, build_year: int | N
     )
     if not held.any():
         return None
-    newest = int(_year_bounds(held[None, :], horizon)[1][0])
+    newest = int(year_bounds(held[None, :], horizon)[1][0])
     year = elected_year(
         {
-            year: _series_holding(masks, year, horizon)
-            for year in range(newest, newest - _HEADLINE_YEARS, -1)
+            year: series_holding(masks, year, horizon)
+            for year in range(newest, newest - HEADLINE_YEARS, -1)
         }
     )
     assert year is not None  # `newest` has an observation group
@@ -245,14 +245,14 @@ def seen_at(
     Keep the index's dates for unread groups.
     """
     rows = rows.combine_chunks()
-    series, inverse = _row_series(rows)
-    keys = _series_key_table(rows, series)
+    series, inverse = row_series(rows)
+    keys = series_key_table(rows, series)
     indexed = np.ones(keys.num_rows, dtype=bool)
     missed = ~latest_read.holding(keys, indexed)[inverse]
     if not missed.any():
         return masks
     seen = masks.copy()
-    seen[missed] &= _window_words(horizon, first_year=None, last_year=year - 1)
+    seen[missed] &= window_words(horizon, first_year=None, last_year=year - 1)
     return seen
 
 
@@ -268,12 +268,12 @@ def series_missing(
     key across its facets, whose `(rows, mask_words)` year masks are
     `masks`."""
     rows = rows.combine_chunks()
-    series, inverse = _row_series(rows)
+    series, inverse = row_series(rows)
     order = np.argsort(inverse, kind="stable")
     starts = np.flatnonzero(np.r_[True, np.diff(inverse[order]) != 0])
     merged = np.bitwise_or.reduceat(masks[order], starts, axis=0)
     return missing_year(
-        _series_key_table(rows, series),
+        series_key_table(rows, series),
         merged,
         latest_read=latest_read,
         year=year,

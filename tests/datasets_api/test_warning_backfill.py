@@ -1115,7 +1115,7 @@ def test_a_deterministic_failure_is_refused_for_good(fault, reason, monkeypatch,
 
     row = _row(_warning([_IN]), zero=[_IN])
     if fault == "ceiling":
-        monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 0)
+        monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 0)
     elif fault == "malformed-identity":
         row["definition"]["identity"]["facets"] = {"unit": {"ref": "USD", "request": {}}}
     else:

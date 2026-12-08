@@ -15,8 +15,8 @@ import json
 import pytest
 
 from dfo_data_tools.indexes.code_index.exchange.export import (
-    _measure_axis_to_dict,
-    _measure_partition_label_to_dict,
+    measure_axis_to_dict,
+    measure_partition_label_to_dict,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import (
     MEASURE_AXES,
@@ -40,12 +40,12 @@ _HELD_LABELS = [
 @pytest.mark.parametrize(
     ("block", "declared"),
     [
-        ("measure_axes", [_measure_axis_to_dict(axis) for axis in MEASURE_AXES]),
+        ("measure_axes", [measure_axis_to_dict(axis) for axis in MEASURE_AXES]),
         (
             "measure_partition_labels",
-            [_measure_partition_label_to_dict(label) for label in _HELD_LABELS],
+            [measure_partition_label_to_dict(label) for label in _HELD_LABELS],
         ),
-        ("measure_nouns", [_measure_partition_label_to_dict(noun) for noun in MEASURE_NOUNS]),
+        ("measure_nouns", [measure_partition_label_to_dict(noun) for noun in MEASURE_NOUNS]),
     ],
 )
 def test_the_fixture_measure_blocks_are_the_declarations(block: str, declared: list[dict]):

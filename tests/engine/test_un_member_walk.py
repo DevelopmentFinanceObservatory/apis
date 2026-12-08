@@ -59,7 +59,7 @@ _OCCUPATION = "undataOccupation"
 _TEACHERS = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_23"
 _NURSES = "undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_222"
 # More siblings lacking the occupation constraint than the walk re-reads for a dropped arc
-# (`dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET`).
+# (`dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET`).
 _AGE_SIBLINGS = 40
 
 _TOTAL = "undata/who/MORT_U5_RATE"

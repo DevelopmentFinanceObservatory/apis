@@ -4,7 +4,7 @@ uvicorn applies this once per process through `--log-config log-config.json`
 (see the Dockerfile CMD), whose root handler is `stdout_handler`. Each line
 includes `severity`, `message`, `logger`, and `time`. A line logged while a
 request is in flight also includes `logging.googleapis.com/trace`, built from
-the Cloud Trace ID that `dfo_data_tools.platform.web.app._trace_id_dispatch` binds, so Cloud
+the Cloud Trace ID that `dfo_data_tools.platform.web.app.trace_id_dispatch` binds, so Cloud
 Logging groups the line under that request. A record logged with
 `extra={JSON_FIELDS_ATTR: {...}}` has those keys merged into its entry as top-level
 JSON fields (`dfo_data_tools.platform.wire.caller` logs one per request this way). `log_event` logs a

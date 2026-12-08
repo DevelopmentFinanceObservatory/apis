@@ -18,13 +18,17 @@ from dfo_data_tools.assembler.core.series_id import mint_series_id
 from dfo_data_tools.assembler.intents.bind import BoundSeries, bind_all
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries, resolve_selectors
 from dfo_data_tools.assembler.mint.builders import default_window
-from dfo_data_tools.assembler.mint.dispatch import _drawn_periods, mint_component, stamp_envelope
+from dfo_data_tools.assembler.mint.dispatch import (
+    member_drawn_periods,
+    mint_component,
+    stamp_envelope,
+)
 from dfo_data_tools.assembler.mint.provenance import (
-    _REF_FIELDS,
-    _WARNING_KIND_BY_CODE,
     DESCRIPTION_PROVENANCE_MEMBERS,
-    _partial_period,
+    REF_FIELDS,
+    WARNING_KIND_BY_CODE,
     drawn_rows,
+    partial_period,
     warned_refs,
 )
 from dfo_data_tools.assembler.testing.frames import (
@@ -1827,7 +1831,7 @@ def _row(provenance, stat_var, period):
 
 
 def _judged(entries, rows):
-    """`_partial_period` over `rows`, drawn from a frame whose version recorded `entries`
+    """`partial_period` over `rows`, drawn from a frame whose version recorded `entries`
     (`None` for a version that recorded none)."""
     manifest: dict[str, object] = {"schema_version": 1}
     if entries is not None:
@@ -1838,7 +1842,7 @@ def _judged(entries, rows):
         rows=[{**row, "recipient": "country/ETH", "unit": None} for row in rows],
         manifest=manifest,
     )
-    return _partial_period(resolved_frame=frame, rows=None)
+    return partial_period(resolved_frame=frame, rows=None)
 
 
 @pytest.mark.parametrize(
@@ -1948,13 +1952,13 @@ def test_partial_period_judges_the_rows_a_card_draws():
     rows = tuple(_row(_WDI_REF, "dcid:X", period) for period in ("2019", "2020"))
     series = [ResolvedSeries(id="s1", coordinates=(), rows=rows)]
 
-    assert _partial_period(
+    assert partial_period(
         resolved_frame=frame, rows=drawn_rows(series=series, periods={"s1": {"2019", "2020"}})
     )
-    assert not _partial_period(
+    assert not partial_period(
         resolved_frame=frame, rows=drawn_rows(series=series, periods={"s1": {"2019"}})
     )
-    assert _partial_period(resolved_frame=frame, rows=None), "a card binding no series"
+    assert partial_period(resolved_frame=frame, rows=None), "a card binding no series"
 
 
 def test_each_series_draws_its_own_observed_periods():
@@ -1968,7 +1972,7 @@ def test_each_series_draws_its_own_observed_periods():
         )
         return BoundSeries(id=id_, label=id_, unit=None, source_ref=None, points=points)
 
-    periods = _drawn_periods(
+    periods = member_drawn_periods(
         member="line_chart",
         component={},
         bound_series=[bound("a", y2021=1.0, y2022=2.0), bound("b", y2021=1.0, y2022=None)],
@@ -2140,11 +2144,11 @@ def test_provenance_warnings_translate_each_mapped_code_to_its_envelope_kind(
 
 
 def test_every_datasets_warning_catalogue_code_has_an_envelope_kind_entry():
-    """Every datasets warning code needs a `_WARNING_KIND_BY_CODE` entry.
+    """Every datasets warning code needs a `WARNING_KIND_BY_CODE` entry.
 
     Translation raises `AssertionError` when a manifest carries an unknown code.
     """
-    missing = sorted(set(DATASETS_WARNING_CATALOGUE) - set(_WARNING_KIND_BY_CODE))
+    missing = sorted(set(DATASETS_WARNING_CATALOGUE) - set(WARNING_KIND_BY_CODE))
     assert missing == []
 
 
@@ -2396,7 +2400,7 @@ def test_a_withheld_provenance_field_states_its_count_and_each_distinct_name(
 
 
 def test_a_card_names_every_counted_field_a_stored_warning_holds():
-    """Each `WarningModel` field holding counted refs has a `_REF_FIELDS` row, so the frame
+    """Each `WarningModel` field holding counted refs has a `REF_FIELDS` row, so the frame
     store labels its refs and a card names them; a field without one would go unnamed."""
     counted = {
         name
@@ -2404,7 +2408,7 @@ def test_a_card_names_every_counted_field_a_stored_warning_holds():
         if {CountedRefsModel, CountedEntityYearsModel} & set(get_args(field.annotation))
     }
 
-    assert counted == {field.key for field in _REF_FIELDS}
+    assert counted == {field.key for field in REF_FIELDS}
 
 
 def test_provenance_warnings_refuses_a_code_absent_from_the_translation_table(release):

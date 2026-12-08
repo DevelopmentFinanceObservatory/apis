@@ -129,9 +129,9 @@ def _run_case(path: Path, shape: str, rows: int, *, absent: str) -> dict[str, ob
     # frame's, and the peak after it is the frame's and the fold's.
     baseline = _peak_rss_bytes()
     held: dict[str, int] = {}
-    finish = groupby_codes._Encoder.finish
+    finish = groupby_codes.Encoder.finish
 
-    def measured_finish(encoder: groupby_codes._Encoder) -> groupby_codes._Codes:
+    def measured_finish(encoder: groupby_codes.Encoder) -> groupby_codes.Codes:
         codes = finish(encoder)
         state = codes.rows
         arrays = [state.origin, state.stat_var, state.value, *state.grain, *state.facets]
@@ -142,7 +142,7 @@ def _run_case(path: Path, shape: str, rows: int, *, absent: str) -> dict[str, ob
         held["fold_state_bytes"] = sum(array.nbytes for array in distinct.values())
         return codes
 
-    groupby_codes._Encoder.finish = measured_finish
+    groupby_codes.Encoder.finish = measured_finish
     started = time.perf_counter()
     outcome = "passes"
     collapse = None

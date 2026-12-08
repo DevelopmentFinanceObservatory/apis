@@ -49,13 +49,13 @@ REFREEZE_SECONDS: Final = 3600.0
 """The longest time between refreezes, give or take a recheck interval."""
 
 _lock = threading.RLock()
-_clock = time.monotonic
+clock = time.monotonic
 # Lifespans that froze the heap and have not released their freeze.
-_freezers = 0
-# `_clock()` at the last freeze.
-_last_freeze = 0.0
+freezers = 0
+# `clock()` at the last freeze.
+last_freeze = 0.0
 # A swap on a request path or a cache clear left a refreeze for the next recheck tick.
-_due = False
+due = False
 
 
 def heap_freeze_enabled() -> bool:
@@ -70,23 +70,23 @@ def freeze_heap() -> None:
 
     The collector stays enabled during the loads. `gc.freeze` does not need any pairing with
     `gc.disable`, which the Python docs advise for a process that forks."""
-    global _freezers
+    global freezers
     with _lock:
-        _freezers += 1
+        freezers += 1
         _refreeze()
 
 
 def unfreeze_heap() -> None:
     """Release one `freeze_heap`. The last release returns every frozen object to the
     collector."""
-    global _freezers, _due
+    global freezers, due
     with _lock:
-        if not _freezers:
+        if not freezers:
             return
-        _freezers -= 1
-        if not _freezers:
+        freezers -= 1
+        if not freezers:
             gc.unfreeze()
-            _due = False
+            due = False
 
 
 def refreeze_heap() -> None:
@@ -95,31 +95,31 @@ def refreeze_heap() -> None:
     replaced build. The collection has the GIL for a few hundred milliseconds, so keep it
     off request paths."""
     with _lock:
-        if _freezers:
+        if freezers:
             _refreeze()
 
 
 def mark_refreeze_due() -> None:
     """Leave a refreeze for the next recheck tick (`refreeze_if_due`), for a swap on a
     request path or a cleared cache. Does not take any lock, so a request path may call it."""
-    global _due
-    _due = True
+    global due
+    due = True
 
 
 def refreeze_if_due() -> None:
     """Refreeze while the heap is frozen if one is marked due or `REFREEZE_SECONDS` have
     passed since the last freeze. A service's recheck thread calls it on each tick."""
     with _lock:
-        if _freezers and (_due or _clock() - _last_freeze >= REFREEZE_SECONDS):
+        if freezers and (due or clock() - last_freeze >= REFREEZE_SECONDS):
             _refreeze()
 
 
 def _refreeze() -> None:
     """The caller has `_lock`. Clears the due mark first, so a mark set during the
     collection waits for the next tick."""
-    global _last_freeze, _due
-    _due = False
+    global last_freeze, due
+    due = False
     gc.unfreeze()
     gc.collect()
     gc.freeze()
-    _last_freeze = _clock()
+    last_freeze = clock()

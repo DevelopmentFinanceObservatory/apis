@@ -35,15 +35,15 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.generation import (
     AbsentRule,
-    _generate_chunk,
-    _MemberFetchPlan,
-    _plan_collection_chunks,
+    MemberFetchPlan,
+    generate_chunk,
+    plan_collection_chunks,
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import (
-    _RawRowBudget,
-    _select_member_facets,
+    RawRowBudget,
+    select_member_facets,
 )
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.errors import MixedGrainError
@@ -420,27 +420,27 @@ def test_a_chunk_serves_nothing_for_a_member_whose_populated_probe_dispatches_no
         {(_RATE, _QUARTERLY_ID): _QUARTERLY, (_YOUTH, _QUARTERLY_ID): _YOUTH_QUARTERLY}, fetched
     )
     chunk_requests = [("0", rate), ("1", youth)]
-    (chunk,) = _plan_collection_chunks(chunk_requests, places=[(), ()])
+    (chunk,) = plan_collection_chunks(chunk_requests, places=[(), ()])
     plans = [
-        _MemberFetchPlan(
+        MemberFetchPlan(
             selections=selections,
             dispatch_ids=(_QUARTERLY_ID,),
             admission=admission,
             conversion_plan=None,
         ),
-        _MemberFetchPlan(
+        MemberFetchPlan(
             selections=selections, dispatch_ids=(), admission=admission, conversion_plan=None
         ),
     ]
 
-    result = _generate_chunk(
+    result = generate_chunk(
         chunk,
         chunk_requests,
         plans,
         sdmx=sdmx,
         graph=FakeGraphReader(),
         ceiling=100,
-        raw_budget=_RawRowBudget(100),
+        raw_budget=RawRowBudget(100),
     )
 
     assert fetched == [{_QUARTERLY_ID}]
@@ -470,7 +470,7 @@ def test_a_chunk_serves_nothing_for_a_member_whose_populated_probe_dispatches_no
 )
 def test_a_mint_refuses_rows_of_two_grains(rows, chunk_rows, monkeypatch):
     if chunk_rows is not None:
-        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", chunk_rows)
+        monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", chunk_rows)
     # The facet states no period, and its bounds, `2019` and `2020-06`, are no evidence of
     # one grain, so nothing tells the election its rows mix until they arrive.
     facet = Facet(
@@ -601,7 +601,7 @@ def test_a_member_judges_an_unstated_facet_by_every_places_dates_before_they_mer
     probe = subject_probe(by_place, list(by_place))
     request = replace(_request(_RATE), role_bindings={"observationAbout": list(by_place)})
 
-    election = _select_member_facets(
+    election = select_member_facets(
         request, probe.candidates, graph=FakeGraphReader(), breadth=probe.breadth_in(request.window)
     )
 
@@ -850,7 +850,7 @@ def test_a_null_provenance_read_cites_only_facets_its_served_group_holds(annual_
     candidates = facets if annual_first else facets[::-1]
     request = replace(_request(_RATE), requires_provenance=False)
 
-    election = _select_member_facets(request, candidates, graph=FakeGraphReader())
+    election = select_member_facets(request, candidates, graph=FakeGraphReader())
     group = served_alone(candidates, stat_var=request.stat_var, window=request.window)
 
     assert joint_dispatch_facet_ids(candidates, election, member=0) == ("fQ",)

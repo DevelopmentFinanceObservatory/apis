@@ -139,4 +139,4 @@ def test_enum_members_max_pages_exceeded_raises(monkeypatch) -> None:
     with pytest.raises(GraphReadError, match="still reported a nextToken") as raised:
         client.enum_members("prop1")
     assert isinstance(raised.value.__cause__, GraphNotAdvancingError)
-    assert arc_walks._ENUM_MEMBERS_TYPEOF_MAX_PAGES > 0
+    assert arc_walks.ENUM_MEMBERS_TYPEOF_MAX_PAGES > 0

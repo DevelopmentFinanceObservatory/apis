@@ -5,12 +5,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.declarations import (
-    _IATI,
-    _IDS,
     CLIMATE_FINANCE,
     DAC1_TOTAL_ODA,
     DAC2A_TOTAL_ODA,
+    IATI,
     IATI_DISBURSEMENTS_ALL,
+    IDS,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
     BroadReading,
@@ -282,7 +282,7 @@ CONCEPTS: tuple[Concept, ...] = (
                             "CRSTypeOfFinance430",
                             "CRSTypeOfFinance500",
                         ),
-                        dataset_codes=((_IATI, ("CRSTypeOfFinance400",)),),
+                        dataset_codes=((IATI, ("CRSTypeOfFinance400",)),),
                     ),
                 ),
                 relation="narrower",
@@ -1220,7 +1220,7 @@ IMPLIED_VALUES: tuple[ImpliedValue, ...] = (
 # stating nothing on the property (`dfo_data_tools.indexes.code_index.exchange.loader._check_partly_stated_values`).
 PARTLY_STATED_VALUES: tuple[PartlyStatedValue, ...] = (
     PartlyStatedValue(
-        provenance=_IDS,
+        provenance=IDS,
         property_dcid="financingResource",
         value_dcid="DebtInstrument",
     ),

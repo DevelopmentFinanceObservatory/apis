@@ -339,7 +339,7 @@ def _request_satisfied(
     facet honouring `request` (`_unit_request_admits`). With `elected_units` the judged svs
     are those the unit decision serves (`convertibility.decide_spec_unit`), and the request
     is unsatisfied when it serves none: a request-form unit elects one group and leaves
-    other members unserved, as the mint does (`group_facets._group_pool` narrows
+    other members unserved, as the mint does (`group_facets.group_pool` narrows
     to the requested currency after the most-holders filter). Without `elected_units` every
     sv is judged. A bound ref or set refuses on any populated sv lacking it
     (`_member_present`), the mint's `group_facets._check_bound_axes`."""

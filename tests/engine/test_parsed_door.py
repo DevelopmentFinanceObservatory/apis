@@ -362,7 +362,7 @@ class TestPartProvenance:
             url="https://example.org",
         )
         service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row}))
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = make_client()
             resp = client.post(
                 "/api/search/resolve",
@@ -423,7 +423,7 @@ class TestPartProvenance:
     ):
         """The catalogue admits no provenance, so the posted one names no admitted source."""
         service = fake_catalogue_service(restrictive_catalogue())
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = make_client()
             resp = client.post("/api/search/resolve", json={"input": request_input})
         assert resp.status_code == 400

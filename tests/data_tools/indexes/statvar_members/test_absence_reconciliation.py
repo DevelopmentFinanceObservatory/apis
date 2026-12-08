@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members.enumerate import _REPROBE_BUDGET, enumerate_members
+from dfo_data_tools.indexes.statvar_members.enumerate import REPROBE_BUDGET, enumerate_members
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE, FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import (
@@ -177,9 +177,9 @@ def test_determinism_regardless_of_which_candidate_the_drop_lands_on():
 
 
 def test_reprobe_budget_is_respected():
-    """Eight more candidates than the re-probe budget. The first `_REPROBE_BUDGET` recover;
+    """Eight more candidates than the re-probe budget. The first `REPROBE_BUDGET` recover;
     the remaining 8 are inconsistent, resting on their batch reads."""
-    count = _REPROBE_BUDGET + 8
+    count = REPROBE_BUDGET + 8
     bucket_refs = tuple(f"Bucket{i:03d}" for i in range(count))
     arcs = {
         f"Amount_Bucket{i:03d}": _arcs(constraintProperties=("bucket",), bucket=(f"Bucket{i:03d}",))
@@ -196,14 +196,14 @@ def test_reprobe_budget_is_respected():
         member_cap=count,
     )
 
-    assert len(group.members) == _REPROBE_BUDGET
+    assert len(group.members) == REPROBE_BUDGET
     assert len(group.inconsistent_candidates) == 8
     assert group.undismissed_rereadable
 
 
 @pytest.mark.parametrize(
     ("budget", "undismissed"),
-    [(0, ("Amount_Scheme",)), (_REPROBE_BUDGET, ())],
+    [(0, ("Amount_Scheme",)), (REPROBE_BUDGET, ())],
     ids=["past-the-budget", "re-read"],
 )
 def test_a_lone_candidate_past_the_reprobe_budget_stays_rereadable(
@@ -212,7 +212,7 @@ def test_a_lone_candidate_past_the_reprobe_budget_stays_rereadable(
     """The walk's one candidate is read alone, and every read drops its constraint arc.
     The re-probe settles its absence. Past the re-probe budget it is never re-read, so a
     later walk, whose budget may reach it, can settle it."""
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", budget)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
     reader = FlakyMemberArcReader(
         arcs={"Amount_Scheme": _arcs(constraintProperties=("scheme",), scheme=("ODAGrants",))},
         drop_always={"Amount_Scheme": "constraintProperties"},
@@ -276,7 +276,7 @@ def _age_arcs(age: str) -> dict[str, tuple[str, ...]]:
 
 @pytest.mark.parametrize(
     ("live_ages", "nurse_live", "undismissed", "rereadable"),
-    [(0, True, 0, False), (_REPROBE_BUDGET + 1, False, 1, True)],
+    [(0, True, 0, False), (REPROBE_BUDGET + 1, False, 1, True)],
     ids=["live_member_recovered", "live_siblings_past_the_budget"],
 )
 def test_only_complete_reads_skip_the_absence_re_read(
@@ -287,7 +287,7 @@ def test_only_complete_reads_skip_the_absence_re_read(
     constraint is re-read and recovered. A live sibling past the budget stays undismissed on
     its batch read, for a later walk to read."""
     complete_ages = {
-        f"Amount_Age{i:03d}": _age_arcs(f"Age{i:03d}") for i in range(_REPROBE_BUDGET + 8)
+        f"Amount_Age{i:03d}": _age_arcs(f"Age{i:03d}") for i in range(REPROBE_BUDGET + 8)
     }
     live = {f"Amount_LiveAge{i:03d}": _age_arcs(f"LiveAge{i:03d}") for i in range(live_ages)}
     arcs = {

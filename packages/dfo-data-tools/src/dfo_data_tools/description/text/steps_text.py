@@ -280,7 +280,7 @@ def left_out_of(
         if step.id != step_id:
             continue
         left_out = step.left_out if step.left_out is not MISSING else []
-        ranked_totals = _ranked_totals(step, left_out)
+        ranked_totals = ranked_party_totals(step, left_out)
         return StepLeftOut(
             operation=operation.noun
             if (operation := _OPERATIONS.get(step.op)) is not None
@@ -310,7 +310,7 @@ def left_out_of(
     return None
 
 
-def _ranked_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut]:
+def ranked_party_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut]:
     """The entries of `left_out` that count the party totals rank `step` left out of a role
     it ranks (`rank_by`): the totals whose members a ranking checks against what it ranks."""
     if step.op != "rank":

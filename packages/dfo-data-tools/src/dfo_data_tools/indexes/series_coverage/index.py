@@ -44,15 +44,15 @@ from dfo_data_tools.indexes.series_coverage.kernels.bits import (
     popcount64,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _ROLE_COLUMNS,
-    _SERIES_COLUMNS,
+    ROLE_COLUMNS,
+    SERIES_COLUMNS,
     SeriesKey,
-    _codes,
-    _int_values,
-    _key_is_in,
-    _key_values,
-    _keys_in,
-    _runs,
+    code_runs,
+    dictionary_codes,
+    int_values,
+    key_is_in,
+    key_values,
+    keys_in,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.row_masks import (
     admitted_row_mask,
@@ -60,22 +60,22 @@ from dfo_data_tools.indexes.series_coverage.kernels.row_masks import (
     served_row_mask,
 )
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import (
-    _apply_window,
-    _at_variable_latest,
-    _latest_year_only,
-    _mask_matrix,
-    _series_holding,
-    _window_words,
-    _year_bounds,
-    _year_counts_from_masks,
-    _year_only_words,
-    _years_of,
+    apply_window,
+    at_variable_latest,
+    latest_year_only,
+    mask_matrix,
+    series_holding,
+    window_words,
+    year_bounds,
+    year_counts_from_masks,
+    year_only_words,
+    years_of,
 )
 from dfo_data_tools.indexes.series_coverage.reads.admission import ScopeAdmission
 from dfo_data_tools.indexes.series_coverage.reads.filers import FilerReads, SeriesFilers
 from dfo_data_tools.indexes.series_coverage.reads.held_cut import HeldBackCut
 from dfo_data_tools.indexes.series_coverage.reads.latest import (
-    _HEADLINE_YEARS,
+    HEADLINE_YEARS,
     FamilyLatest,
     LatestRead,
     elected_count,
@@ -91,8 +91,8 @@ from dfo_data_tools.indexes.series_coverage.reads.pair_rows import PairRows
 from dfo_data_tools.indexes.series_coverage.reads.rows import CoverageRows
 from dfo_data_tools.indexes.series_coverage.reads.series_years import (
     KeptYears,
+    SeriesRead,
     SeriesYears,
-    _SeriesRead,
     keeping,
     kept_facets,
 )
@@ -167,7 +167,7 @@ def _provenance_views(
     periods: dict[str, set[str | None]] = {}
     axes: dict[str, set[frozenset[RoleAxis | None]]] = {}
     for variable, facet_id in zip(
-        _key_values(pairs[VARIABLE_COLUMN]), _key_values(pairs[FACET_COLUMN]), strict=True
+        key_values(pairs[VARIABLE_COLUMN]), key_values(pairs[FACET_COLUMN]), strict=True
     ):
         metadata = facet_metadata.get(facet_id)
         names = role_names.get(variable)
@@ -339,7 +339,7 @@ class CoverageIndex:
         )
         found: dict[str, set[str]] = {}
         for variable, facet_id in zip(
-            _key_values(pairs[VARIABLE_COLUMN]), _key_values(pairs[FACET_COLUMN]), strict=True
+            key_values(pairs[VARIABLE_COLUMN]), key_values(pairs[FACET_COLUMN]), strict=True
         ):
             provenances = found.setdefault(variable, set())
             metadata = self._facet_metadata.get(facet_id)
@@ -364,7 +364,7 @@ class CoverageIndex:
         for role, axis in COVERAGE_ROLE_AXES.items():
             by_facet = self.grouped(by=(role, "facet_id"))
             for party, facet_id in zip(
-                _key_values(by_facet[role]), _key_values(by_facet[FACET_COLUMN]), strict=True
+                key_values(by_facet[role]), key_values(by_facet[FACET_COLUMN]), strict=True
             ):
                 if facet_id in facets and party != ABSENT_ENTITY:
                     axes.setdefault(party, set()).add(axis)
@@ -390,7 +390,7 @@ class CoverageIndex:
         admitted = self._admission.admitted_facets(
             current_catalogue().is_admitted, unattributed=True
         )
-        return rows.filter(_key_is_in(rows[FACET_COLUMN], admitted))
+        return rows.filter(key_is_in(rows[FACET_COLUMN], admitted))
 
     def admitted_pairs(
         self, *, variable: str, bound: BoundRoles = _NO_BINDING
@@ -406,9 +406,9 @@ class CoverageIndex:
         rows = self._member_rows(variables=[variable], bound=bound)
         admitted: dict[str, set[tuple[str, str]]] = {}
         for facet_id, donor, recipient in zip(
-            _key_values(rows[FACET_COLUMN]),
-            _key_values(rows[DONOR_COLUMN]),
-            _key_values(rows[RECIPIENT_COLUMN]),
+            key_values(rows[FACET_COLUMN]),
+            key_values(rows[DONOR_COLUMN]),
+            key_values(rows[RECIPIENT_COLUMN]),
             strict=True,
         ):
             admitted.setdefault(facet_id, set()).add((donor, recipient))
@@ -423,7 +423,7 @@ class CoverageIndex:
         last_year: int | None,
     ) -> pa.Table:
         filtered = self._member_rows(variables=variables, bound=bound)
-        return _apply_window(
+        return apply_window(
             filtered, horizon=self._horizon, first_year=first_year, last_year=last_year
         )
 
@@ -470,7 +470,7 @@ class CoverageIndex:
             CatalogueNotBound: `include` is given without `"partial"`, a judged facet
                 has a year, and no origin catalogue is bound (`held_back.cut_catalogue`).
         """
-        filtered = _apply_window(
+        filtered = apply_window(
             self._candidate_member_rows(variables=variables, bound=bound),
             horizon=self._horizon,
             first_year=first_year,
@@ -525,13 +525,13 @@ class CoverageIndex:
             empty = np.empty(0, dtype=np.int64)
             return rows, empty, empty
         keys = np.zeros(rows.num_rows, dtype=np.int64)
-        for column in (VARIABLE_COLUMN, *(_ROLE_COLUMNS[role] for role in pair_roles)):
+        for column in (VARIABLE_COLUMN, *(ROLE_COLUMNS[role] for role in pair_roles)):
             width = len(cast("pa.DictionaryArray", rows[column].chunk(0)).dictionary)
-            keys = keys * width + _codes(rows[column]).astype(np.int64)
+            keys = keys * width + dictionary_codes(rows[column]).astype(np.int64)
         held = keys
         if first_year is not None or last_year is not None:
-            window = _window_words(self._horizon, first_year=first_year, last_year=last_year)
-            held = keys[((_mask_matrix(rows, self._horizon) & window) != 0).any(axis=1)]
+            window = window_words(self._horizon, first_year=first_year, last_year=last_year)
+            held = keys[((mask_matrix(rows, self._horizon) & window) != 0).any(axis=1)]
         # Arrow's hash-based distinct runs about twice as fast as `np.unique`'s sort here.
         return rows, keys, pc.unique(pa.array(held)).to_numpy()
 
@@ -571,7 +571,7 @@ class CoverageIndex:
         if not (in_kept := np.isin(keys, kept)).all():
             rows = rows.filter(pa.array(in_kept))
         by_pair: dict[tuple[str, tuple[str, ...]], list[FacetCoverage]] = {}
-        role_columns = tuple(_ROLE_COLUMNS[role] for role in pair_roles)
+        role_columns = tuple(ROLE_COLUMNS[role] for role in pair_roles)
         for (variable, *dcids), facet in self._facet_coverages(rows, role_columns=role_columns):
             by_pair.setdefault((variable, tuple(dcids)), []).append(facet)
         return {
@@ -612,7 +612,7 @@ class CoverageIndex:
             variables=[variable], bound=bound, first_year=first_year, last_year=last_year
         )
         counts: dict[str, int] = {}
-        for facet_id in _key_values(rows[FACET_COLUMN]):
+        for facet_id in key_values(rows[FACET_COLUMN]):
             counts[facet_id] = counts.get(facet_id, 0) + 1
         return counts
 
@@ -634,9 +634,9 @@ class CoverageIndex:
             {
                 (donor, recipient)
                 for facet_id, donor, recipient in zip(
-                    _key_values(rows[FACET_COLUMN]),
-                    _key_values(rows[DONOR_COLUMN]),
-                    _key_values(rows[RECIPIENT_COLUMN]),
+                    key_values(rows[FACET_COLUMN]),
+                    key_values(rows[DONOR_COLUMN]),
+                    key_values(rows[RECIPIENT_COLUMN]),
                     strict=True,
                 )
                 if facet_id in wanted
@@ -668,12 +668,12 @@ class CoverageIndex:
                 n_obs=n_obs, first_year=first, last_year=last, first_series_end=series_end
             )
             for variable, facet_id, n_obs, first, last, series_end in zip(
-                _key_values(grouped[VARIABLE_COLUMN]),
-                _key_values(grouped[FACET_COLUMN]),
-                _int_values(grouped[f"{N_OBS_COLUMN}_sum"]),
-                _int_values(grouped[f"{FIRST_YEAR_COLUMN}_min"]),
-                _int_values(grouped[f"{LAST_YEAR_COLUMN}_max"]),
-                _int_values(grouped[f"{LAST_YEAR_COLUMN}_min"]),
+                key_values(grouped[VARIABLE_COLUMN]),
+                key_values(grouped[FACET_COLUMN]),
+                int_values(grouped[f"{N_OBS_COLUMN}_sum"]),
+                int_values(grouped[f"{FIRST_YEAR_COLUMN}_min"]),
+                int_values(grouped[f"{LAST_YEAR_COLUMN}_max"]),
+                int_values(grouped[f"{LAST_YEAR_COLUMN}_min"]),
                 strict=True,
             )
         }
@@ -694,16 +694,16 @@ class CoverageIndex:
         )
         # Arrow stubs mark `to_pylist()` values nullable. Writers populate
         # every non-nullable `YearHorizon.schema` field, as these casts record.
-        key_columns = [_key_values(grouped[column]) for column in (VARIABLE_COLUMN, *role_columns)]
-        facets_col = _key_values(grouped[FACET_COLUMN])
+        key_columns = [key_values(grouped[column]) for column in (VARIABLE_COLUMN, *role_columns)]
+        facets_col = key_values(grouped[FACET_COLUMN])
         words_by_column = [
             cast("list[list[int]]", grouped[f"{name}_list"].to_pylist())
             for name in self._horizon.mask_columns
         ]
-        series_ends = _int_values(grouped[f"{LAST_YEAR_COLUMN}_min"])
+        series_ends = int_values(grouped[f"{LAST_YEAR_COLUMN}_min"])
         result: list[tuple[tuple[str, ...], FacetCoverage]] = []
         for row, facet_id in enumerate(facets_col):
-            year_counts = _year_counts_from_masks(
+            year_counts = year_counts_from_masks(
                 [words[row] for words in words_by_column], horizon=self._horizon
             )
             result.append(
@@ -768,8 +768,8 @@ class CoverageIndex:
             for suffix in ("low_min", "high_max")
         )
         observed = (highs != 0).any(axis=1)
-        first_years, _ = _year_bounds(lows[observed], self._horizon)
-        _, last_years = _year_bounds(highs[observed], self._horizon)
+        first_years, _ = year_bounds(lows[observed], self._horizon)
+        _, last_years = year_bounds(highs[observed], self._horizon)
         return pa.table(
             {
                 **{name: spans[name].filter(pa.array(observed)) for name in by},
@@ -790,7 +790,7 @@ class CoverageIndex:
         last_year]` window, stored in columnar form as `PairRows`: one row per
         (variable, facet_id, provider, recipient) observation group, with `n_obs`/
         `first_year`/`last_year`/`year_mask` window-clipped by
-        `_apply_window`. `bound` filters rows the same way it does for
+        `apply_window`. `bound` filters rows the same way it does for
         `filter_candidates`, so a surviving row keeps its real dcid on the
         axis `bound` leaves open, and a role bound to an empty set matches
         nothing (`BoundRoles`).
@@ -824,7 +824,7 @@ class CoverageIndex:
         )
         if filtered.num_rows == 0:
             return frozenset()
-        found = cast("list[str]", pc.unique(filtered[_ROLE_COLUMNS[axis]]).to_pylist())
+        found = cast("list[str]", pc.unique(filtered[ROLE_COLUMNS[axis]]).to_pylist())
         return frozenset(found) - {ABSENT_ENTITY}
 
     def headline(
@@ -899,10 +899,10 @@ class CoverageIndex:
         if rows.num_rows == 0:
             return None
         rows = rows.combine_chunks()
-        rows, masks = self._cut.cut(rows, _mask_matrix(rows, self._horizon), include)
+        rows, masks = self._cut.cut(rows, mask_matrix(rows, self._horizon), include)
         if rows.num_rows == 0:
             return None
-        window = _window_words(self._horizon, first_year=first_year, last_year=last_year)
+        window = window_words(self._horizon, first_year=first_year, last_year=last_year)
         combined = np.bitwise_or.reduce(masks, axis=0) & window
         if not combined.any():
             return None
@@ -913,8 +913,8 @@ class CoverageIndex:
             ).any()
         ):
             combined = built
-        latest_year = int(_year_bounds(combined[None, :], self._horizon)[1][0])
-        earliest = max(latest_year - _HEADLINE_YEARS + 1, self._horizon.epoch_year)
+        latest_year = int(year_bounds(combined[None, :], self._horizon)[1][0])
+        earliest = max(latest_year - HEADLINE_YEARS + 1, self._horizon.epoch_year)
         recent_years = tuple(
             year_count(rows, masks, year, horizon=self._horizon)
             for year in range(latest_year, earliest - 1, -1)
@@ -999,8 +999,8 @@ class CoverageIndex:
         )
         if found is None:
             return none
-        indexed = _year_only_words(found.masks, year, self._horizon).any(axis=1)
-        unread = indexed & ~_keys_in(found.key_rows, latest_read.read)
+        indexed = year_only_words(found.masks, year, self._horizon).any(axis=1)
+        unread = indexed & ~keys_in(found.key_rows, latest_read.read)
         return found.key_rows.filter(pa.array(unread))
 
     def elected_family_year(
@@ -1060,7 +1060,7 @@ class CoverageIndex:
         year = elected_over(masks, horizon=self._horizon, build_year=self._build_year)
         if year is None:
             return None
-        return FamilyLatest(year=year, series=_series_holding(masks, year, self._horizon))
+        return FamilyLatest(year=year, series=series_holding(masks, year, self._horizon))
 
     def series_by_year(
         self,
@@ -1090,9 +1090,9 @@ class CoverageIndex:
         counts = dict.fromkeys(range(first_year, last_year + 1), 0)
         if read is None:
             return counts
-        held = _years_of(np.bitwise_or.reduce(read.masks, axis=0).tolist(), self._horizon)
+        held = years_of(np.bitwise_or.reduce(read.masks, axis=0).tolist(), self._horizon)
         for year in held.intersection(counts):
-            counts[year] = _series_holding(read.masks, year, self._horizon)
+            counts[year] = series_holding(read.masks, year, self._horizon)
         return counts
 
     def years_held(
@@ -1112,12 +1112,12 @@ class CoverageIndex:
             found = self.series_years(variables=list(variables), bound=bound, include=include)
             if found is None:
                 return frozenset()
-            return _years_of(np.bitwise_or.reduce(found.masks, axis=0).tolist(), self._horizon)
+            return years_of(np.bitwise_or.reduce(found.masks, axis=0).tolist(), self._horizon)
         codes = {self._rows.variable_codes[v] for v in variables if v in self._rows.variable_codes}
         if not codes:
             return frozenset()
         pairs = self._rows.pair_years
-        selected = _runs(pairs.variable_codes, codes)
+        selected = code_runs(pairs.variable_codes, codes)
         if current_source_scope() is not None:
             admitted = self._admission.admitted_facets(
                 current_catalogue().admits_in_scope, unattributed=False
@@ -1128,7 +1128,7 @@ class CoverageIndex:
         if not include >= HELD_KINDS and masks.shape[0]:
             masks = self._cut.facet_cut(pairs.facet_codes[selected], masks, include)
         held = np.bitwise_or.reduce(masks, axis=0)
-        return _years_of(held.tolist(), self._horizon)
+        return years_of(held.tolist(), self._horizon)
 
     def provenance_years(self, provenance: str) -> frozenset[int]:
         """The years any observation group of member provenance `provenance` has an observation in,
@@ -1258,18 +1258,18 @@ class CoverageIndex:
             return None
         filtered, masks, firsts = read.rows, read.masks, read.firsts
         if latest is not None:
-            variable_codes = _codes(filtered[VARIABLE_COLUMN])[firsts]
+            variable_codes = dictionary_codes(filtered[VARIABLE_COLUMN])[firsts]
             held = masks
-            masks = _latest_year_only(held)
-            kept = _at_variable_latest(masks, variable_codes)
+            masks = latest_year_only(held)
+            kept = at_variable_latest(masks, variable_codes)
             for variable, year in latest.items():
                 elects = variable_codes == self._rows.variable_codes.get(variable, -1)
-                masks[elects] = _year_only_words(held[elects], year, self._horizon)
+                masks[elects] = year_only_words(held[elects], year, self._horizon)
                 kept[elects] = masks[elects].any(axis=1)
             masks, firsts = masks[kept], firsts[kept]
         found = SeriesYears(
             masks=masks,
-            key_rows=filtered.select(list(_SERIES_COLUMNS)).take(firsts),
+            key_rows=filtered.select(list(SERIES_COLUMNS)).take(firsts),
             variables=kept_facets(filtered, facet_metadata=self._facet_metadata),
         )
         return found if kept_years is None else keeping(found, kept_years, horizon=self._horizon)
@@ -1285,7 +1285,7 @@ class CoverageIndex:
         first_year: int | None,
         last_year: int | None,
         include: frozenset[str],
-    ) -> _SeriesRead | None:
+    ) -> SeriesRead | None:
         """The rows a read of `variables` under `bound` keeps and each observation group's years, as
         `series_years` selects them before any `latest` or `kept_years` reduction. None
         when nothing survives."""
@@ -1317,18 +1317,18 @@ class CoverageIndex:
         if filtered.num_rows == 0:
             return None
         filtered, row_masks = self._cut.cut(
-            filtered.combine_chunks(), _mask_matrix(filtered, self._horizon), include
+            filtered.combine_chunks(), mask_matrix(filtered, self._horizon), include
         )
         if filtered.num_rows == 0:
             return None
         keys = np.zeros(filtered.num_rows, dtype=np.int64)
-        for column in _SERIES_COLUMNS:
+        for column in SERIES_COLUMNS:
             width = len(cast("pa.DictionaryArray", filtered[column].chunk(0)).dictionary)
-            keys = keys * width + _codes(filtered[column]).astype(np.int64)
+            keys = keys * width + dictionary_codes(filtered[column]).astype(np.int64)
         order = np.argsort(keys, kind="stable")
         sorted_keys = keys[order]
         starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
-        return _SeriesRead(
+        return SeriesRead(
             rows=filtered,
             masks=np.bitwise_or.reduceat(row_masks.take(order, axis=0), starts),
             firsts=order[starts],
@@ -1368,9 +1368,7 @@ class CoverageIndex:
         )
         if found is None:
             return None
-        first, last = _year_bounds(
-            np.bitwise_or.reduce(found.masks, axis=0)[None, :], self._horizon
-        )
+        first, last = year_bounds(np.bitwise_or.reduce(found.masks, axis=0)[None, :], self._horizon)
         return ServedExtent(
             rows=found.rows,
             series=found.series,
@@ -1381,7 +1379,7 @@ class CoverageIndex:
     def variables_with_rows(self, *, variables: Sequence[str], bound: BoundRoles) -> frozenset[str]:
         """The `variables` with a coverage row under `bound` in any year. A mint's facet
         probe (`dfo_data_tools.materialise.facets.candidates.coverage_probe`) does not find any candidate for any other, so its
-        fetch never names them (`dfo_data_tools.materialise.run.generation._plan_collection_chunks`)."""
+        fetch never names them (`dfo_data_tools.materialise.run.generation.plan_collection_chunks`)."""
         rows = self._member_rows(variables=variables, bound=bound)
         return frozenset(cast("list[str]", pc.unique(rows[VARIABLE_COLUMN]).to_pylist()))
 
@@ -1406,7 +1404,7 @@ class CoverageIndex:
 
         `requests` ignores the window, as the fetch does: the facet probe
         (`dfo_data_tools.materialise.facets.candidates.role_bearing_facets`) reads
-        coverage across all years, and `dfo_data_tools.materialise.run.generation._generate_chunk`
+        coverage across all years, and `dfo_data_tools.materialise.run.generation.generate_chunk`
         names every `StatVar` of a chunk in which any member has a dispatch
         facet. So `variables` are grouped by their `RoleNames` in the order
         given, and each group with a coverage row under `bound` in any year
@@ -1430,7 +1428,7 @@ class CoverageIndex:
         members = self._member_rows(variables=variables, bound=bound)
         if members.num_rows == 0:
             return Estimate(rows=0, requests=0)
-        windowed = _apply_window(
+        windowed = apply_window(
             members, horizon=self._horizon, first_year=first_year, last_year=last_year
         )
         rows = int(pc.sum(windowed[N_OBS_COLUMN]).as_py() or 0)
@@ -1490,13 +1488,13 @@ class CoverageIndex:
             return 0
         rows = rows.combine_chunks()
         width = len(cast("pa.DictionaryArray", rows[RECIPIENT_COLUMN].chunk(0)).dictionary)
-        keys = _codes(rows[DONOR_COLUMN]).astype(np.int64) * width + _codes(
+        keys = dictionary_codes(rows[DONOR_COLUMN]).astype(np.int64) * width + dictionary_codes(
             rows[RECIPIENT_COLUMN]
         ).astype(np.int64)
         order = np.argsort(keys, kind="stable")
         sorted_keys = keys[order]
         starts = np.flatnonzero(np.r_[True, sorted_keys[1:] != sorted_keys[:-1]])
-        masks = np.bitwise_or.reduceat(_mask_matrix(rows, self._horizon)[order], starts)
+        masks = np.bitwise_or.reduceat(mask_matrix(rows, self._horizon)[order], starts)
         return int(popcount64(masks).sum())
 
     def exhaustive_single_axis_filter(

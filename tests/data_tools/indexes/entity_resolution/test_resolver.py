@@ -29,12 +29,12 @@ from dfo_data_tools.indexes.entity_resolution.pack.entities import ReleaseEntiti
 from dfo_data_tools.indexes.entity_resolution.pack.membership import UnknownMembership
 from dfo_data_tools.indexes.entity_resolution.pack.regions import identity_to_dcid
 from dfo_data_tools.indexes.entity_resolution.resolver import (
-    _QUERY_ALIASES,
+    QUERY_ALIASES,
     EntityResolver,
-    _GateOutcome,
-    _resolve_batch_job,
-    _ttu,
-    _without_article_and_punctuation,
+    GateOutcome,
+    resolve_batch_job,
+    ttu,
+    without_article_and_punctuation,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from dfo_data_tools.indexes.entity_resolution.types import (
@@ -179,7 +179,7 @@ def test_other_region_style_queries_resolve_without_a_table_entry(
     shared_resolver, text: str, dcid: str, kind: str
 ):
     """Each form resolves to its intended region without a query_aliases.json entry."""
-    assert _normalize_key(text) not in _QUERY_ALIASES, text
+    assert _normalize_key(text) not in QUERY_ALIASES, text
     graph_type = "Continent" if kind == "continent" else "UNGeoRegion"
     graph = FakeGraphLookup(nodes={dcid: {"typeOf": (graph_type,), "name": _UNUSED_GRAPH_NAME}})
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
@@ -682,7 +682,7 @@ def test_every_stored_name_keeps_its_owner_past_the_gate(shared_resolver):
     assert pairs
 
     outcomes = shared_resolver.run(
-        _resolve_batch_job, shared_resolver, None, [name for name, _ in pairs]
+        resolve_batch_job, shared_resolver, None, [name for name, _ in pairs]
     ).result()
 
     unreachable = [
@@ -970,14 +970,14 @@ def test_a_group_node_takes_only_a_name_that_resolves_to_the_group_alone(
         listed = tuple((candidate, None) for candidate in survivors[text])
         return listed, survivors[text], "entity"
 
-    monkeypatch.setattr(resolver_module, "_resolve_text_survivors", scripted_survivors)
+    monkeypatch.setattr(resolver_module, "resolve_text_survivors", scripted_survivors)
     shared = SimpleNamespace(
         resolver=SimpleNamespace(known_groups=lambda: known_groups),
         groups=_GroupGRegistry(),
         policy=SimpleNamespace(holds_region=lambda dcid: False),
     )
 
-    lookup = resolver_module._group_nodes_job(cast(SharedResolver, shared))
+    lookup = resolver_module.group_nodes_job(cast(SharedResolver, shared))
 
     assert lookup.names == expected
     assert lookup.dcids == {"groups/X", "GroupG"}
@@ -1027,7 +1027,7 @@ def test_article_prefixed_or_punctuated_eu_phrasing_recovers_the_groups_membersh
 )
 def test_without_article_and_punctuation(text: str, expected: str):
     """Retry-after-miss preserves Gambia. Theodore has no article boundary."""
-    assert _without_article_and_punctuation(text) == expected
+    assert without_article_and_punctuation(text) == expected
 
 
 def test_the_sudan_region_does_not_resolve_to_the_country_it_names(shared_resolver):
@@ -1099,9 +1099,9 @@ def test_ambiguous_candidates_ordered_by_dcid_not_entity_id(shared_resolver, mon
     )
 
     def fake_batch_job(resolver, code_index, texts):
-        return [_GateOutcome(survivors=(country, org), near_matches=())]
+        return [GateOutcome(survivors=(country, org), near_matches=())]
 
-    monkeypatch.setattr(resolver_module, "_resolve_batch_job", fake_batch_job)
+    monkeypatch.setattr(resolver_module, "resolve_batch_job", fake_batch_job)
 
     graph = FakeGraphLookup(
         nodes={
@@ -1406,13 +1406,13 @@ def test_lru_avoids_a_second_resolvekit_job_for_a_cached_text(shared_resolver, m
     import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 
     calls: list[list[str]] = []
-    original = resolver_module._resolve_batch_job
+    original = resolver_module.resolve_batch_job
 
     def counting(resolver, code_index, texts):
         calls.append(list(texts))
         return original(resolver, code_index, texts)
 
-    monkeypatch.setattr(resolver_module, "_resolve_batch_job", counting)
+    monkeypatch.setattr(resolver_module, "resolve_batch_job", counting)
 
     graph = FakeGraphLookup(
         nodes={"country/KEN": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME}}
@@ -1559,17 +1559,17 @@ def test_stale_write_race_lands_under_the_stamp_its_own_call_captured(shared_res
 
 
 def _counting_resolve_batch_job(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """Record each `_resolve_batch_job` call for cache-hit assertions."""
+    """Record each `resolve_batch_job` call for cache-hit assertions."""
     import dfo_data_tools.indexes.entity_resolution.resolver as resolver_module
 
     calls: list[list[str]] = []
-    original = resolver_module._resolve_batch_job
+    original = resolver_module.resolve_batch_job
 
     def counting(resolver, code_index, texts):
         calls.append(list(texts))
         return original(resolver, code_index, texts)
 
-    monkeypatch.setattr(resolver_module, "_resolve_batch_job", counting)
+    monkeypatch.setattr(resolver_module, "resolve_batch_job", counting)
     return calls
 
 
@@ -1639,11 +1639,11 @@ def test_stats_reports_entries_and_clear_empties_the_cache(shared_resolver):
 
 
 def test_ttu_uses_the_known_lifetime_for_a_real_token():
-    assert _ttu(("gen-a", "kenya"), None, 100.0) == 100.0 + GRAPH_CACHE_MAX_AGE_SECONDS
+    assert ttu(("gen-a", "kenya"), None, 100.0) == 100.0 + GRAPH_CACHE_MAX_AGE_SECONDS
 
 
 def test_ttu_uses_the_unknown_lifetime_for_the_unknown_key():
-    assert _ttu((UNKNOWN_KEY, "kenya"), None, 100.0) == (
+    assert ttu((UNKNOWN_KEY, "kenya"), None, 100.0) == (
         100.0 + GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS
     )
 
@@ -1689,7 +1689,7 @@ def test_every_cache_access_holds_the_lock(shared_resolver):
         nodes={"country/KEN": {"typeOf": ("Country",), "name": _UNUSED_GRAPH_NAME}}
     )
     resolver = EntityResolver(graph=graph, shared=shared_resolver)
-    resolver._cache = _LockAssertingCache(owner=resolver, maxsize=4096, ttu=_ttu)
+    resolver._cache = _LockAssertingCache(owner=resolver, maxsize=4096, ttu=ttu)
 
     _run(resolver.resolve(["Kenya"]))
     _run(resolver.resolve(["Kenya"]))

@@ -107,7 +107,7 @@ def bind_series(
 
     return BoundSeries(
         id=series.id,
-        label=_label(resolved_frame=resolved_frame, coordinates=coordinates),
+        label=label(resolved_frame=resolved_frame, coordinates=coordinates),
         unit=_unit(resolved_frame=resolved_frame, rows=series.rows),
         source_ref=coordinates.get(PROVENANCE_COLUMN),
         points=tuple(points),
@@ -274,7 +274,7 @@ def bind_all(
     )
 
 
-def _label(*, resolved_frame: ResolvedFrame, coordinates: Mapping[str, str | None]) -> str:
+def label(*, resolved_frame: ResolvedFrame, coordinates: Mapping[str, str | None]) -> str:
     """an observation group's label on its frame, from the frame's columns and labels."""
     return series_label(
         coordinates=coordinates,

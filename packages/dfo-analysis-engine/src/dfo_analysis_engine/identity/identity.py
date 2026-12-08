@@ -97,7 +97,7 @@ class OpSpecIdentityError(ValueError):
         super().__init__(message)
 
 
-def _sorted_unique_strings(items: Iterable[str], *, description: str) -> list[str]:
+def sorted_unique_strings(items: Iterable[str], *, description: str) -> list[str]:
     """NFC-normalise, sort by Unicode code point, and refuse a duplicate.
 
     A duplicate is refused rather than collapsed: two entries that only
@@ -115,7 +115,7 @@ def _sorted_unique_strings(items: Iterable[str], *, description: str) -> list[st
     return ordered
 
 
-def _sorted_unique_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def sorted_unique_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     """Normalise each predicate's arrays, then sort/dedup the predicate list.
 
     Sorted and deduplicated by each predicate's canonical JCS bytes --
@@ -129,9 +129,7 @@ def _sorted_unique_predicates(predicates: Sequence[Mapping[str, Any]]) -> list[d
     for predicate in predicates:
         entry = dict(predicate)
         if entry.get("kind") == "category_match":
-            entry["values"] = _sorted_unique_strings(
-                entry["values"], description="predicate values"
-            )
+            entry["values"] = sorted_unique_strings(entry["values"], description="predicate values")
         normalised.append(entry)
 
     keyed = sorted(((canonicalize(entry), entry) for entry in normalised), key=lambda kv: kv[0])
@@ -175,29 +173,29 @@ def _normalise_parameters(parameters: Mapping[str, Any]) -> dict[str, Any]:
     """
     normalised = dict(parameters)
     if "group_by" in normalised:
-        normalised["group_by"] = _sorted_unique_strings(
+        normalised["group_by"] = sorted_unique_strings(
             normalised["group_by"], description="group_by"
         )
     if "entity_by" in normalised:
-        normalised["entity_by"] = _sorted_unique_strings(
+        normalised["entity_by"] = sorted_unique_strings(
             normalised["entity_by"], description="entity_by"
         )
     if "rank_by" in normalised:
-        normalised["rank_by"] = _sorted_unique_strings(normalised["rank_by"], description="rank_by")
+        normalised["rank_by"] = sorted_unique_strings(normalised["rank_by"], description="rank_by")
     if "partition_by" in normalised:
-        normalised["partition_by"] = _sorted_unique_strings(
+        normalised["partition_by"] = sorted_unique_strings(
             normalised["partition_by"], description="partition_by"
         )
     if "join_keys" in normalised:
-        normalised["join_keys"] = _sorted_unique_strings(
+        normalised["join_keys"] = sorted_unique_strings(
             normalised["join_keys"], description="join_keys"
         )
     if "numerator_by" in normalised:
-        normalised["numerator_by"] = _sorted_unique_strings(
+        normalised["numerator_by"] = sorted_unique_strings(
             normalised["numerator_by"], description="numerator_by"
         )
     if "predicates" in normalised:
-        normalised["predicates"] = _sorted_unique_predicates(normalised["predicates"])
+        normalised["predicates"] = sorted_unique_predicates(normalised["predicates"])
     return normalised
 
 
@@ -281,7 +279,7 @@ def mint_toolkit_content_version(
             raise OpSpecIdentityError(
                 "invalid_content_version", f"not a valid input content_version: {version!r}"
             )
-    ordered_versions = _sorted_unique_strings(versions, description="input_content_versions")
+    ordered_versions = sorted_unique_strings(versions, description="input_content_versions")
 
     preimage = {
         "identity_version": TOOLKIT_CONTENT_VERSION_IDENTITY_VERSION,

@@ -51,7 +51,7 @@ logger = logging.getLogger(__name__)
 # stays independent of `search.*` (`tests/data_tools/materialise/test_independence.py`).
 type SpecRole = Literal["observationAbout", "origin", "destination"]
 
-_MAX_NAMED_ENTITIES = 10
+MAX_NAMED_ENTITIES = 10
 """Caps how many entity/currency dcids `RateCoverageGapError.entities`
 carries on the wire, matching `materialise.facets`' own
 `_MAX_ALTERNATIVES_PER_ISSUE` truncation convention."""
@@ -72,7 +72,7 @@ _NATIONAL_CURRENCY_OF = "nationalCurrencyOf"
 # A place with more than one currency refuses, so the reverse read needs only
 # enough room to see a second currency.
 _MAX_ENTITY_CURRENCIES = 2
-_ENTITY_CURRENCY_READS_MAX = 16
+ENTITY_CURRENCY_READS_MAX = 16
 """The most entity-currency reverse reads in flight at once. A role ask over every
 recipient of one donor names about 150 entities, so 16 lanes bring its serial depth to
 ten reads. It matches `dc_graph.GraphClient`'s default per-call arc concurrency, well
@@ -122,7 +122,7 @@ class RecipeNotDeclaredError(MaterialisationError):
 class RateCoverageGapError(MaterialisationError):
     """422 `rate_coverage_gap` for `currency_unmapped`, `rate_missing`,
     `deflator_missing`, or `base_year_projected`. `entities` preserves the
-    affected dcids/keys in order, capped at `_MAX_NAMED_ENTITIES`; truncation
+    affected dcids/keys in order, capped at `MAX_NAMED_ENTITIES`; truncation
     sets `entities_truncated`.
     """
 
@@ -140,8 +140,8 @@ class RateCoverageGapError(MaterialisationError):
         super().__init__(*args, facet_pointer=facet_pointer, detail=detail)
         self.cause = cause
         capped = tuple(entities)
-        self.entities_truncated = len(capped) > _MAX_NAMED_ENTITIES
-        self.entities = capped[:_MAX_NAMED_ENTITIES]
+        self.entities_truncated = len(capped) > MAX_NAMED_ENTITIES
+        self.entities = capped[:MAX_NAMED_ENTITIES]
 
 
 class NonCurrencyUnitError(MaterialisationError):
@@ -491,7 +491,7 @@ def resolve_entity_currencies(
 ) -> EntityCurrencies:
     """Map each of `entities` to the one currency whose `nationalCurrencyOf` names it.
 
-    Each entity's reverse read runs on a pool of at most `_ENTITY_CURRENCY_READS_MAX`
+    Each entity's reverse read runs on a pool of at most `ENTITY_CURRENCY_READS_MAX`
     threads under the caller's context and the one absolute `deadline`, so a wide role
     ask costs its reads divided by the pool width in serial time. One node read then types
     every distinct currency found. An entity named by no currency or by more than one, or
@@ -569,7 +569,7 @@ def _entity_currency_pages(
 
     if len(entities) <= 1:
         return [read(entity) for entity in entities]
-    with ThreadPoolExecutor(max_workers=min(_ENTITY_CURRENCY_READS_MAX, len(entities))) as pool:
+    with ThreadPoolExecutor(max_workers=min(ENTITY_CURRENCY_READS_MAX, len(entities))) as pool:
         futures = [submit_with_context(pool, read, entity) for entity in entities]
         try:
             return [future.result() for future in futures]

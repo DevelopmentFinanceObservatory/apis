@@ -30,9 +30,9 @@ class _Boom(RuntimeError):
 
 @pytest.fixture(autouse=True)
 def _two_statuses(monkeypatch: pytest.MonkeyPatch) -> None:
-    real = codes._problem_statuses
+    real = codes.problem_statuses
     monkeypatch.setattr(
-        codes, "_problem_statuses", lambda code: _STATUSES if code == _CODE else real(code)
+        codes, "problem_statuses", lambda code: _STATUSES if code == _CODE else real(code)
     )
 
 
@@ -209,7 +209,7 @@ def test_registered_status_reads_the_bound_endpoint_or_unbound_the_one_status_ov
     endpoint: str | None,
     expected: int | type[Exception],
 ) -> None:
-    monkeypatch.setattr(codes, "_problem_statuses", lambda _code: statuses)
+    monkeypatch.setattr(codes, "problem_statuses", lambda _code: statuses)
 
     with bound_registry_endpoint(endpoint):
         if isinstance(expected, int):

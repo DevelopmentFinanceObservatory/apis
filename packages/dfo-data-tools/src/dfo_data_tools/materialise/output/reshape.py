@@ -39,13 +39,13 @@ from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue
 # `_STAT_VAR_REF_PREFIX` is this same codebase's precedent for mirroring a
 # grammar constant here rather than importing dfo_frame_grammar for it --
 # this module's independence rule forbids that import).
-_STAT_VAR_COLUMN = "stat_var"
+STAT_VAR_COLUMN = "stat_var"
 _TIME_PERIOD_COLUMN = "time_period"
-_VALUE_COLUMN = "value"
+VALUE_COLUMN = "value"
 _UNIT_COLUMN = "unit"
-_STATUS_COLUMN = "status"
-_MEASUREMENT_METHOD_COLUMN = "measurementMethod"
-_FACET_IDENTITY_COLUMNS: tuple[str, ...] = (_MEASUREMENT_METHOD_COLUMN, PROVENANCE_COLUMN)
+STATUS_COLUMN = "status"
+MEASUREMENT_METHOD_COLUMN = "measurementMethod"
+_FACET_IDENTITY_COLUMNS: tuple[str, ...] = (MEASUREMENT_METHOD_COLUMN, PROVENANCE_COLUMN)
 
 SUPPORTED_ENRICHMENTS: frozenset[str] = frozenset({"iso2", "iso3", "label", "type", *PARTY_FIELDS})
 """The closed enrichment field vocabulary this engine can fill. Capabilities
@@ -58,11 +58,11 @@ table (`materialise.enrichment.is_party_role`): `party_kind`, `party_class` and
 asks for it without knowing which roles the table carries. Every other field
 needs its entity-column prefix."""
 
-_MAX_NAMED_DUPLICATE_KEYS = 10
+MAX_NAMED_DUPLICATE_KEYS = 10
 """Cap on how many duplicate pivot keys a `pivot_not_unique` message names,
 mirroring `facets._MAX_ALTERNATIVES_PER_ISSUE`'s capped-list convention."""
 
-_MAX_HOMOGENEITY_VALUES_PER_GROUP = 3
+MAX_HOMOGENEITY_VALUES_PER_GROUP = 3
 """Cap on how many distinct values `pivot`'s homogeneity check tracks per
 `(column, index_value)` group as it scans the table. `len(values) > 1` is
 the only thing the check itself needs, so a cap at or above 2 preserves the
@@ -132,7 +132,7 @@ def classify_columns(columns: Sequence[str]) -> ColumnClassification:
         for name in columns
         if name not in facet_axis_columns
         and name not in attribute_columns
-        and name not in (_VALUE_COLUMN, _STATUS_COLUMN)
+        and name not in (VALUE_COLUMN, STATUS_COLUMN)
     )
     non_droppable_columns = grain_columns | (present & {_UNIT_COLUMN, PROVENANCE_COLUMN})
     return ColumnClassification(
@@ -237,7 +237,7 @@ class PivotNotUniqueError(MaterialisationError):
     two-tuple `(index_value, columns_value)` for the first failure, or the
     tuple of colliding raw `columns` values (prefixed with `index` itself
     when one of them collides with the retained index column name) for the
-    second -- capped at `_MAX_NAMED_DUPLICATE_KEYS`. `truncated` is `True`
+    second -- capped at `MAX_NAMED_DUPLICATE_KEYS`. `truncated` is `True`
     when more existed than the cap could name. `varying` names the columns
     that differ inside duplicate key groups, with their frame-wide distinct
     counts, as `PivotAnalysis.varying` does; it is empty for a
@@ -318,7 +318,7 @@ class PivotNotHomogeneousError(MaterialisationError):
     it is expected to vary with the pivot key by construction, and is
     dropped like any other unselected column (see `pivot`'s
     docstring). `offenders` names each failing `(column, index_value,
-    sorted_distinct_values)` tuple, capped at `_MAX_NAMED_DUPLICATE_KEYS`;
+    sorted_distinct_values)` tuple, capped at `MAX_NAMED_DUPLICATE_KEYS`;
     `truncated` is `True` when more existed than the cap could name --
     mirrors `PivotNotUniqueError`'s offender/truncation shape.
     """
@@ -402,9 +402,9 @@ class EnrichmentUnavailableWarning(MaterialisationWarning):
 def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnavailableWarning:
     """Builds one `enrichment_unavailable` warning naming `column` (the
     request's `f"{entity_column}_{field}"` output name) and `count`
-    (how many rows left that column's cell empty). Public: `_fill_lookup_columns`
+    (how many rows left that column's cell empty). Public: `fill_lookup_columns`
     is the whole-table caller, and `datasets_api.render._stream_bare_pivot`
-    is a second caller that never builds a `Table` for `_fill_lookup_columns`
+    is a second caller that never builds a `Table` for `fill_lookup_columns`
     to scan -- a streamed pivot's enrichment request only ever needs this
     warning (`pivot`'s docstring: the enrichment column itself never
     survives into a pivot's output), gathered from the distinct refs and
@@ -420,7 +420,7 @@ def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnav
     }
 
 
-def _cell_sort_key(cell: object) -> tuple:
+def cell_sort_key(cell: object) -> tuple:
     """A lightweight local collation for reshape output row order --
     independent of the grammar's `cell_sort_key` (imported nowhere in
     this module). A reshaped table is not a `Frame`,
@@ -490,7 +490,7 @@ def _estimated_total(column: str, values: Set[object]) -> str | None:
     (`is_estimated_method`), since a total containing an estimate is an estimate. `None` for
     another column, or for any other mix, such as no estimated method, two, or two other
     methods beside one, which stays refused (`facet_homogeneity`)."""
-    if column != _MEASUREMENT_METHOD_COLUMN or len(values) != 2:
+    if column != MEASUREMENT_METHOD_COLUMN or len(values) != 2:
         return None
     estimated = {v for v in values if is_estimated_method(v)}
     return next(iter(estimated)) if len(estimated) == 1 else None
@@ -519,7 +519,7 @@ def facet_homogeneity_violation(
     return RollupNotSummableError(
         f"groupby axis {axis!r} refused: column {column!r} is not "
         "homogeneous across the rows this axis would collapse together "
-        f"(values {sorted(values, key=_cell_sort_key)!r})",
+        f"(values {sorted(values, key=cell_sort_key)!r})",
         axis=axis,
         precondition="facet_homogeneity",
     )
@@ -549,10 +549,10 @@ def absent_members_violation(
     *, axis: str, absent: Set[object], columns: Sequence[str], values: Sequence[object]
 ) -> RollupNotSummableError:
     """`missing_members`: the group whose `values` in the population's kept `columns` lacks
-    the expected `absent` members. Names the first `_MAX_NAMED_DUPLICATE_KEYS` of them."""
-    named = sorted(absent, key=_cell_sort_key)
-    truncated = len(named) > _MAX_NAMED_DUPLICATE_KEYS
-    named = named[:_MAX_NAMED_DUPLICATE_KEYS]
+    the expected `absent` members. Names the first `MAX_NAMED_DUPLICATE_KEYS` of them."""
+    named = sorted(absent, key=cell_sort_key)
+    truncated = len(named) > MAX_NAMED_DUPLICATE_KEYS
+    named = named[:MAX_NAMED_DUPLICATE_KEYS]
     group_key = tuple(zip(columns, values, strict=True))
     return RollupNotSummableError(
         f"groupby axis {axis!r} refused: expected member(s) {tuple(named)!r} "
@@ -594,7 +594,7 @@ def groupby_sum(
     hierarchy: Mapping[object, object] | None = None,
     missing_declared_as_zero: bool = False,
     expected_population: ExpectedPopulation | None = None,
-    value_column: str = _VALUE_COLUMN,
+    value_column: str = VALUE_COLUMN,
 ) -> Table:
     """Sum `value_column` by the remaining grain columns, each group's total the
     `summed_total` of its values. Facet columns and `status` pass through and must be
@@ -657,7 +657,7 @@ def groupby_sum(
     passthrough_positions = [
         i
         for i, c in enumerate(columns)
-        if c in classification.facet_axis_columns or c == _STATUS_COLUMN
+        if c in classification.facet_axis_columns or c == STATUS_COLUMN
     ]
     grouping_positions = [
         i
@@ -784,17 +784,17 @@ def groupby_sum(
             if len({row[pos] for row in rows_in_group}) > 1:
                 representative[remaining_positions.index(pos)] = None
         output_rows.append(tuple(representative))
-    output_rows.sort(key=lambda r: tuple(_cell_sort_key(c) for c in r))
+    output_rows.sort(key=lambda r: tuple(cell_sort_key(c) for c in r))
 
     return Table(columns=output_columns, rows=tuple(output_rows))
 
 
 @dataclass(frozen=True)
-class _GroupbySumFoldPlan:
+class GroupbySumFoldPlan:
     """The facts a `groupby_sum` stage of `groupby_codes.collapse_codes` reads by column
     before it codes any row: the grouping columns' positions, the output columns, and (when
     `expected_population` is given) the population lookup its membership check reads from.
-    Built by `_plan_groupby_sum_fold`.
+    Built by `plan_groupby_sum_fold`.
     """
 
     columns: tuple[str, ...]
@@ -804,7 +804,7 @@ class _GroupbySumFoldPlan:
     other_population_columns: tuple[str, ...]
 
 
-def _plan_groupby_sum_fold(
+def plan_groupby_sum_fold(
     columns: Sequence[str],
     *,
     axis: str,
@@ -812,7 +812,7 @@ def _plan_groupby_sum_fold(
     summable_axes: frozenset[str],
     value_column: str,
     expected_population: ExpectedPopulation | None,
-) -> _GroupbySumFoldPlan:
+) -> GroupbySumFoldPlan:
     """Validates `axis`/`value_column` against `columns`, the two
     row-content-independent preconditions `groupby_sum` checks before any
     row is read (`not_declared_summable`: `axis` absent from `columns` or not
@@ -847,7 +847,7 @@ def _plan_groupby_sum_fold(
     passthrough_positions = {
         i
         for i, c in enumerate(columns)
-        if c in classification.facet_axis_columns or c == _STATUS_COLUMN
+        if c in classification.facet_axis_columns or c == STATUS_COLUMN
     }
     grouping_positions = tuple(
         i
@@ -884,7 +884,7 @@ def _plan_groupby_sum_fold(
             other_values = tuple(member[i] for i in other_member_positions)
             population_index.setdefault(other_values, []).append(member[population_axis_pos])
 
-    return _GroupbySumFoldPlan(
+    return GroupbySumFoldPlan(
         columns=tuple(columns),
         grouping_positions=grouping_positions,
         output_columns=output_columns,
@@ -922,7 +922,7 @@ def select_columns(
     return Table(columns=tuple(keep), rows=rows)
 
 
-def _fill_lookup_columns(
+def fill_lookup_columns(
     table: TableLike,
     *,
     requests: Sequence[tuple[str, str]],

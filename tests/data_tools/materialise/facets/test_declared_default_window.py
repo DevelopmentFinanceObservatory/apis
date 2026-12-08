@@ -30,7 +30,7 @@ from dfo_data_tools.materialise.facets.selection import (
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import _STAT_VAR_A, _STAT_VAR_B, _request
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -161,7 +161,7 @@ def test_axes_left_to_fallback_follow_the_declared_default_as_a_member_and_in_a_
     graph = _graph("provenance", "PROV_DECLARED")
     candidates = [_RECORDED, _PROJECTED]
 
-    member = _select_member_facets(
+    member = select_member_facets(
         _request(stat_var=_STAT_VAR_A, facet_bindings={}, window=_YEAR_2027),
         candidates,
         graph=graph,
@@ -248,7 +248,7 @@ def test_a_unit_request_follows_the_other_axes_declared_defaults():
         window=_YEAR_2027,
     )
 
-    selections = _select_member_facets(
+    selections = select_member_facets(
         request, [declared, projected], graph=_graph("provenance", "PROV_DECLARED")
     ).selections
 

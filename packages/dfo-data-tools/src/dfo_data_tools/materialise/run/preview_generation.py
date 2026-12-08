@@ -29,32 +29,32 @@ from dfo_data_tools.materialise.rates.recipes import EntityCurrencies
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.reads.place_scope import NO_DEFAULT_SCOPE, DefaultPlaceScope
 from dfo_data_tools.materialise.run.generation import (
-    _log_no_joint_facet_match,
-    _plan_conversion,
-    _probe_member,
-    _servable_rows,
-    _surviving_tables,
+    log_no_joint_facet_match,
+    plan_conversion,
+    probe_member,
+    servable_rows,
+    surviving_tables,
 )
 from dfo_data_tools.materialise.run.served_rows import (
-    _RAW_FETCH_ROWS_GUARD_MULTIPLIER,
+    RAW_FETCH_ROWS_GUARD_MULTIPLIER,
+    ElectedRead,
+    Election,
     Grains,
-    _admitted,
-    _admitted_series_rows,
-    _check_role_divergence,
-    _dispatch_entities_and_roles,
-    _ElectedRead,
-    _Election,
-    _flatten_bound_entities,
-    _most_recent_rows,
-    _national_currency_probe,
-    _select_member_facets,
-    _split_by_roles,
-    _stated_units,
-    _time_period_for_window,
-    _YearRead,
+    YearRead,
+    admitted,
+    admitted_series_rows,
     bare_stat_var_ref,
+    check_role_divergence,
+    dispatch_entities_and_roles,
     elected_entities,
     elected_latest_year,
+    flatten_bound_entities,
+    most_recent_rows,
+    national_currency_probe,
+    select_member_facets,
+    split_by_roles,
+    stated_units,
+    time_period_for_window,
 )
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.window import (
@@ -71,7 +71,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class _PreviewOutcome:
+class PreviewOutcome:
     """Preview result with a limited frame and full-survivor summary.
 
     `total_rows`, coverage, and served entities describe every survivor.
@@ -167,7 +167,7 @@ def _check_inside(years: RequestedWindow, window: RequestedWindow, *, name: str)
 
 
 @dataclass(frozen=True)
-class _PreparedPreview:
+class PreparedPreviewState:
     """A preview after selection, admission and latest reduction, before arithmetic.
 
     Search uses this short-lived state to choose one actual latest period across
@@ -207,7 +207,7 @@ class _PreparedPreview:
         return latest_period(pc.unique(self.table["TIME_PERIOD"]).to_pylist(), year=self.year)
 
 
-def _prepare_preview_member(
+def prepare_preview_member(
     request: MaterialisationRequest,
     *,
     sdmx: SdmxClient,
@@ -218,7 +218,7 @@ def _prepare_preview_member(
     # Named `coverage_index`, not `coverage`, for the same reason
     # `_generate_group`'s parameter is: this function's tail binds
     # the local name `coverage` to a `dfo_data_tools.materialise.vocabulary.window.Coverage`
-    # (`_PreviewOutcome.coverage`'s field), a different type sharing
+    # (`PreviewOutcome.coverage`'s field), a different type sharing
     # the more natural name.
     coverage_index: CoverageIndex | None = None,
     deadline: float | None = None,
@@ -227,19 +227,19 @@ def _prepare_preview_member(
     series_roles: Sequence[str] = (),
     series_limit: int | None = None,
     allowed_series_keys: frozenset[tuple[str, ...]] | None = None,
-    elect: _Election | None = None,
+    elect: Election | None = None,
     span: SpanRead | None = None,
-) -> _PreparedPreview:
+) -> PreparedPreviewState:
     """Runs the exact facet-selection/dispatch machinery `_generate_member`
-    runs for the same `MaterialisationRequest`: `_probe_member`,
-    `_select_member_facets`, `joint_dispatch_facet_ids`,
+    runs for the same `MaterialisationRequest`: `probe_member`,
+    `select_member_facets`, `joint_dispatch_facet_ids`,
     `stream_observation_batches` under the same raw-fetch guard, 20 times
     `ceiling`. A preview's facet selection therefore cannot diverge
     from what a real `materialise_spec` call would choose for the same
     identity. A raw read past the guard raises `SdmxCapExceededError`.
 
     Once `selections` is resolved, a request-form unit binding is
-    planned right away (`_plan_conversion`, before any fetch), the same
+    planned right away (`plan_conversion`, before any fetch), the same
     splice `_generate_member` runs. `rate_cache=None` with a request-form
     binding raises `MaterialisationUsageError` before any fetch, mirroring
     `_generate_member`'s rule. A ref or unbound unit binding plans
@@ -250,37 +250,37 @@ def _prepare_preview_member(
     the delivered `frame` alike see converted values, and a preview shows
     only rows that clear all refusal checks. The member's
     `convert.ConversionRecord`, when conversion ran arithmetic, is
-    recorded in `_PreviewOutcome.conversion_record`.
+    recorded in `PreviewOutcome.conversion_record`.
 
     `limit` only ever bounds what's delivered (`frame`), never what's read
     or counted (`total_rows`). Every survivor is kept, and `ceiling` sizes
     only the raw-fetch guard. A `"latest"` window fetches with
-    `time_period="LATEST"` (`_time_period_for_window`, as `_generate_member`
+    `time_period="LATEST"` (`time_period_for_window`, as `_generate_member`
     does), which narrows the read server-side to one row per matched observation group.
-    `_servable_rows` then buffers every batch under the raw-fetch guard and
+    `servable_rows` then buffers every batch under the raw-fetch guard and
     filters afterwards, since the client-side reduction that picks the single
     latest period across the member is a global max over the whole member,
     not decidable per batch. It gets the same true-count-then-truncate
     treatment.
 
     A `"latest"` read elects its year as a mint of the request does
-    (`elected_latest_year`) and reads it the same way (`_servable_rows`), one more request
+    (`elected_latest_year`) and reads it the same way (`servable_rows`), one more request
     under the same guard when an observation group ends after that year. `elect`, when given, is the
     election in its place, for a caller reading one `StatVar` over several previews that
     elected over all of them. The prepared rows have the elected year's period beside the newest one
-    (`_PreparedPreview.year`), and `_finish_preview_member` serves the first when a row
+    (`PreparedPreviewState.year`), and `finish_preview_member` serves the first when a row
     has it. A read with `series_roles` and no `elect` elects no year.
 
-    `mint_full_frame`, when true, also builds `_PreviewOutcome.full_frame`
+    `mint_full_frame`, when true, also builds `PreviewOutcome.full_frame`
     over every survivor row. That build is the same one a mint's
     `_finish_member_table` runs, so it is what a caller needs to mint a
     preview's `content_version`. A caller reporting no version (`False`,
     the default) skips it, since the frame is never read.
 
     Truncation, when `total_rows > limit`, keeps the `limit` most recent
-    rows (`_most_recent_rows`).
+    rows (`most_recent_rows`).
 
-    `coverage`, when given, is forwarded to `_probe_member` (real facet counts for a
+    `coverage`, when given, is forwarded to `probe_member` (real facet counts for a
     role-bearing request) -- the same instance a mint reads, so a preview's facet selection can
     never diverge from a real mint's on this account either. A role-bearing request reaching
     `probe_facets` with `coverage=None` raises `MaterialisationUsageError` before any fetch. A
@@ -291,32 +291,32 @@ def _prepare_preview_member(
     roles and keeps SDMX's header pre-scan.
 
     `series_roles` names roles the request leaves open whose every dcid is a
-    separate observation group. `_servable_rows` processes each group's rows independently, so a
+    separate observation group. `servable_rows` processes each group's rows independently, so a
     `"latest"` window keeps each observation group's latest period, which a caller reading the
     `StatVar`'s observation group over several previews reduces to the `StatVar`'s one latest period
     (`window.latest_period`) once they all return, and conversion runs per observation group, so
-    `_PreviewOutcome.series_conversion_records` has each observation group's record and
+    `PreviewOutcome.series_conversion_records` has each observation group's record and
     `conversion_record` their sum (`convert.merged_record`). A gap in any
     observation group refuses the whole read, as it does without `series_roles`. Each
     observation group keeps its most recent `series_limit` rows, so a long observation group
     cannot crowd out a short or older one, and
-    `_PreviewOutcome.series_total_rows` counts each observation group's survivors before
+    `PreviewOutcome.series_total_rows` counts each observation group's survivors before
     that cut. `ceiling` still sizes the raw-fetch guard.
 
     `span`, where its `fetched` years are set, asks SDMX for those years alone and keeps
     the rows in them, while the facets are elected under the request's window (`SpanRead`).
     """
     bare_stat_var = bare_stat_var_ref(request.stat_var)
-    probe, _ = _national_currency_probe(
+    probe, _ = national_currency_probe(
         request,
         (
             probe_from_candidates(
                 precomputed,
                 declared_roles=request.declared_roles,
-                bound_entities=_flatten_bound_entities(request.role_bindings),
+                bound_entities=flatten_bound_entities(request.role_bindings),
             )
             if precomputed is not None
-            else _probe_member(
+            else probe_member(
                 request,
                 graph=graph,
                 availability=sdmx,
@@ -327,8 +327,8 @@ def _prepare_preview_member(
         graph=graph,
         deadline=deadline,
     )
-    probe = _admitted(probe, request)
-    election = _select_member_facets(
+    probe = admitted(probe, request)
+    election = select_member_facets(
         request,
         probe.candidates,
         graph=graph,
@@ -336,7 +336,7 @@ def _prepare_preview_member(
         variable_breadth=probe.variable_breadth,
     )
     selections = election.selections
-    conversion_plan = _plan_conversion(
+    conversion_plan = plan_conversion(
         request=request,
         selections=selections,
         graph=graph,
@@ -346,13 +346,13 @@ def _prepare_preview_member(
     )
 
     dispatch_ids = joint_dispatch_facet_ids(probe.candidates, election, member=0)
-    read_year: _YearRead | None = None
+    read_year: YearRead | None = None
     counted: Callable[[str], Sequence[str]] | None = None
 
     if dispatch_ids:
-        raw_guard = _RAW_FETCH_ROWS_GUARD_MULTIPLIER * ceiling
+        raw_guard = RAW_FETCH_ROWS_GUARD_MULTIPLIER * ceiling
         # The entity filter a mint's fetch sends (`_fetch_member_batches`).
-        entities, _ = _dispatch_entities_and_roles(
+        entities, _ = dispatch_entities_and_roles(
             role_bindings=fetch_role_bindings(
                 request.role_bindings, request.declared_roles, places=probe.places
             ),
@@ -369,14 +369,14 @@ def _prepare_preview_member(
             facet_ids=dispatch_ids,
             max_rows=raw_guard,
             deadline=deadline,
-            stated_units=_stated_units([request]),
+            stated_units=stated_units([request]),
         )
         fetched = span.fetched if span is not None else None
         periods = span.fetched_periods if span is not None else None
         with stream(
-            time_period=periods if periods is not None else _time_period_for_window(request.window)
+            time_period=periods if periods is not None else time_period_for_window(request.window)
         ) as (roles, sdmx_batches):
-            _check_role_divergence(roles, request)
+            check_role_divergence(roles, request)
             schema = observation_schema(roles)
             if request.window.kind == "latest":
                 # The fetch above already includes `time_period="LATEST"`,
@@ -392,7 +392,7 @@ def _prepare_preview_member(
             else:
                 batches = [
                     batch
-                    for table in _surviving_tables(
+                    for table in surviving_tables(
                         sdmx_batches,
                         schema=schema,
                         # A UN read returns every period, whatever the read asks for.
@@ -405,12 +405,12 @@ def _prepare_preview_member(
 
         def read_year(year: int, grains: Grains) -> pa.Table:
             with stream(
-                time_period=_time_period_for_window(request.window, year=year, grains=grains)
+                time_period=time_period_for_window(request.window, year=year, grains=grains)
             ) as (
                 _roles,
                 year_batches,
             ):
-                return _admitted_series_rows(
+                return admitted_series_rows(
                     pa.Table.from_batches(list(year_batches), schema=schema),
                     series_roles,
                     allowed_series_keys,
@@ -428,11 +428,11 @@ def _prepare_preview_member(
         # probed candidate jointly matches all three selected refs at once,
         # so the fetch is skipped and every survivor set below is trivially
         # empty.
-        _log_no_joint_facet_match(request.stat_var, selections)
+        log_no_joint_facet_match(request.stat_var, selections)
         schema = observation_schema(request.declared_roles)
         batches = []
 
-    table = _admitted_series_rows(
+    table = admitted_series_rows(
         pa.Table.from_batches(batches, schema=schema), series_roles, allowed_series_keys
     )
     # Resolve role-shaped omissions before choosing latest, but defer all
@@ -449,18 +449,18 @@ def _prepare_preview_member(
             """Each observation group's rows in `year` at `grains`, from one read of the member however
             many observation groups end after it."""
             assert read_year is not None  # a table with rows was fetched
-            return dict(_split_by_roles(read_year(year, grains), series_roles))
+            return dict(split_by_roles(read_year(year, grains), series_roles))
 
         prepared_tables: list[pa.Table] = []
-        for key, rows in _split_by_roles(table, series_roles):
-            rows, series_currencies[key], year, _omitted = _servable_rows(
+        for key, rows in split_by_roles(table, series_roles):
+            rows, series_currencies[key], year, _omitted = servable_rows(
                 rows,
                 window=request.window,
                 selections=selections,
                 admission=probe.admission,
                 conversion_plan=conversion_plan,
                 elected=(
-                    _ElectedRead(
+                    ElectedRead(
                         elect=elect,
                         read=lambda at, grains, key=key: series_rows_at(at, grains).get(key, none),
                     )
@@ -471,19 +471,19 @@ def _prepare_preview_member(
             prepared_tables.append(rows)
         table = pa.concat_tables(prepared_tables)
     else:
-        table, currencies, year, _omitted = _servable_rows(
+        table, currencies, year, _omitted = servable_rows(
             table,
             window=request.window,
             selections=selections,
             admission=probe.admission,
             conversion_plan=conversion_plan,
             elected=(
-                _ElectedRead(elect=elect, read=read_year, counted=counted)
+                ElectedRead(elect=elect, read=read_year, counted=counted)
                 if elect is not None and read_year is not None
                 else None
             ),
         )
-    return _PreparedPreview(
+    return PreparedPreviewState(
         request=request,
         probe=probe,
         selections=selections,
@@ -500,12 +500,12 @@ def _prepare_preview_member(
     )
 
 
-def _finish_preview_member(
-    prepared: _PreparedPreview,
+def finish_preview_member(
+    prepared: PreparedPreviewState,
     *,
     time_period: str | None = None,
     span: SpanRead | None = None,
-) -> _PreviewOutcome:
+) -> PreviewOutcome:
     """Apply conversion to a prepared preview's rows at `time_period`, or with none given
     at the period a mint of the request serves (`columnar.elected_rows`). With `span`, the
     collapse ranks each observation group's facets by `SpanRead.ranks` where it has them, and the
@@ -522,7 +522,7 @@ def _finish_preview_member(
     conversion_plan = prepared.conversion_plan
     series_conversion_records: dict[tuple[str, ...], ConversionRecord] = {}
     if prepared.series_roles and (table.num_rows or prepared.series_currencies):
-        series_tables = dict(_split_by_roles(table, prepared.series_roles))
+        series_tables = dict(split_by_roles(table, prepared.series_roles))
         empty = table.slice(0, 0)
         converted: list[pa.Table] = []
         for key in dict.fromkeys([*prepared.series_currencies, *series_tables]):
@@ -561,7 +561,7 @@ def _finish_preview_member(
     )
 
     # Built from `table` before the truncation branch below replaces the
-    # name with the delivered subset. `_PreviewOutcome.full_frame` is the
+    # name with the delivered subset. `PreviewOutcome.full_frame` is the
     # only frame over every survivor. A caller minting `content_version`
     # over the full survivor set reads this one, since a mint of the same
     # request hashes every survivor row rather than a `limit`-bounded slice.
@@ -584,19 +584,19 @@ def _finish_preview_member(
     series_total_rows: dict[tuple[str, ...], int] = {}
     if prepared.series_roles and table.num_rows:
         assert prepared.series_limit is not None
-        series_tables = _split_by_roles(table, prepared.series_roles)
+        series_tables = split_by_roles(table, prepared.series_roles)
         series_total_rows = {key: rows.num_rows for key, rows in series_tables}
         truncated = any(rows > prepared.series_limit for rows in series_total_rows.values())
         delivered_table = (
             pa.concat_tables(
-                [_most_recent_rows(rows, prepared.series_limit) for _key, rows in series_tables]
+                [most_recent_rows(rows, prepared.series_limit) for _key, rows in series_tables]
             )
             if truncated
             else table
         )
     else:
         truncated = total_rows > prepared.limit
-        delivered_table = _most_recent_rows(table, prepared.limit)
+        delivered_table = most_recent_rows(table, prepared.limit)
 
     served_entities_by_role = columnar.served_entities_by_role(table, roles=request.declared_roles)
 
@@ -606,7 +606,7 @@ def _finish_preview_member(
         stat_var=request.stat_var,
         reporting_organisation=reporting_organisation,
     )
-    return _PreviewOutcome(
+    return PreviewOutcome(
         frame=frame,
         full_frame=full_frame,
         served_entities_by_role=served_entities_by_role,

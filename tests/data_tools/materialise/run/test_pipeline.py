@@ -19,14 +19,14 @@ from dfo_data_tools.datacommons.sdmx.errors import SdmxResponseError
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
-    _MAX_ALTERNATIVES_PER_ISSUE,
+    MAX_ALTERNATIVES_PER_ISSUE,
     FacetBinding,
     UnitRequest,
 )
 from dfo_data_tools.materialise.facets.facets import (
     declared_default_policies,
 )
-from dfo_data_tools.materialise.facets.group_facets import _as_issue
+from dfo_data_tools.materialise.facets.group_facets import as_issue
 from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
@@ -504,7 +504,7 @@ def test_a_countries_scope_is_stated_once_and_never_beside_an_empty_result(
     )
 
     # A preview-shaped stand-in carries only the fields `_build_warnings` reads.
-    warnings = finish_module._build_warnings(_subject_request(), outcome)  # ty: ignore[invalid-argument-type]
+    warnings = finish_module.build_warnings(_subject_request(), outcome)  # ty: ignore[invalid-argument-type]
 
     assert [warning["code"] for warning in warnings] == codes
     assert warnings[0]["message"].endswith(_COUNTRIES_SCOPE_SENTENCE) is countries_stated
@@ -818,12 +818,12 @@ def test_raw_fetch_guard_trip_refuses_over_ceiling_naming_the_raw_abort():
 def test_counted_early_refusal_aborts_the_stream_before_reading_every_chunk():
     # Every row matches; the survivor count crosses 5 before the raw guard of 100.
     # The 80-block body exceeds Arrow read-ahead, so `chunks_yielded` proves reading stops early.
-    from dfo_data_tools.datacommons.sdmx.response import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
     from tests.data_tools.datacommons.sdmx.conftest import StreamingTransport
 
     ceiling = 5
     one_row = _csv_row(recipient="country/TGO", year="2000", value="1000")
-    rows = -(-80 * _STREAM_BATCH_BLOCK_SIZE // len(one_row))  # well over the read-ahead window
+    rows = -(-80 * STREAM_BATCH_BLOCK_SIZE // len(one_row))  # well over the read-ahead window
     csv_body = (_CSV_HEADER + one_row * rows).encode()
     stream = StreamingTransport(body=csv_body, chunk_size=4096)
     sdmx = SdmxClient(base_url=_BASE_URL, transport=stream)
@@ -964,7 +964,7 @@ def test_a_window_clamp_states_an_open_bound_of_the_requested_range(
 ):
     applied = AppliedWindow(kind="range", start_year=2000, end_year=2024, origin="coverage_clamp")
 
-    clamped = finish_module._clamped_years(requested, applied)
+    clamped = finish_module.clamped_years(requested, applied)
     assert clamped == years
     warning = _coverage_warning(years=clamped)
 
@@ -975,7 +975,7 @@ def test_a_window_clamp_states_an_open_bound_of_the_requested_range(
 def test_an_unclamped_window_states_no_years():
     applied = AppliedWindow(kind="range", start_year=2000, end_year=2024, origin="query")
 
-    assert finish_module._clamped_years(RequestedWindow(kind="range"), applied) is None
+    assert finish_module.clamped_years(RequestedWindow(kind="range"), applied) is None
 
 
 def test_coverage_below_scope_carries_only_the_unserved_entity():
@@ -1039,7 +1039,7 @@ def _coverage_warning(
     unserved_members: Sequence[str] = (),
     years: tuple[YearRange, YearRange] | None = None,
 ) -> MaterialisationWarning:
-    return finish_module._coverage_below_scope_warning(
+    return finish_module.coverage_below_scope_warning(
         unserved,
         countries_fallback=False,
         off_cadence=off_cadence,
@@ -1111,20 +1111,20 @@ def test_a_deflator_warning_carries_the_first_ten_entities_with_their_years_as_r
 
 def test_as_issue_carries_the_wrapped_errors_code_and_message():
     exc = DefaultFacetUndefinedError("axis 'unit' has no default", facet_pointer="/facets/unit")
-    issue = _as_issue("unit", exc)
+    issue = as_issue("unit", exc)
     assert issue.code == exc.code == "default_facet_undefined"
     assert issue.detail == str(exc)
 
 
 def test_as_issue_leaves_detail_unset_for_an_error_with_no_message():
-    issue = _as_issue("unit", FacetNotAvailableError(facet_pointer="/facets/unit"))
+    issue = as_issue("unit", FacetNotAvailableError(facet_pointer="/facets/unit"))
     assert issue.code == "facet_not_available"
     assert issue.detail is None
 
 
 def test_as_issue_truncated_is_none_when_no_alternatives():
     exc = DefaultFacetUndefinedError(facet_pointer="/facets/provenance")
-    issue = _as_issue("provenance", exc)
+    issue = as_issue("provenance", exc)
     assert issue.alternatives is None
     assert issue.truncated is None
 
@@ -1132,17 +1132,17 @@ def test_as_issue_truncated_is_none_when_no_alternatives():
 def test_as_issue_truncated_is_false_below_the_cap():
     alts = [Alternative(ref=f"r{i}", label=f"l{i}") for i in range(5)]
     exc = FacetNotAvailableError(facet_pointer="/facets/unit", alternatives=alts)
-    issue = _as_issue("unit", exc)
+    issue = as_issue("unit", exc)
     assert issue.alternatives == alts
     assert issue.truncated is False
 
 
 def test_as_issue_truncated_is_true_above_the_cap():
-    alts = [Alternative(ref=f"r{i}", label=f"l{i}") for i in range(_MAX_ALTERNATIVES_PER_ISSUE + 5)]
+    alts = [Alternative(ref=f"r{i}", label=f"l{i}") for i in range(MAX_ALTERNATIVES_PER_ISSUE + 5)]
     exc = FacetNotAvailableError(facet_pointer="/facets/unit", alternatives=alts)
-    issue = _as_issue("unit", exc)
+    issue = as_issue("unit", exc)
     assert issue.alternatives is not None
-    assert len(issue.alternatives) == _MAX_ALTERNATIVES_PER_ISSUE
+    assert len(issue.alternatives) == MAX_ALTERNATIVES_PER_ISSUE
     assert issue.truncated is True
 
 
@@ -1158,7 +1158,7 @@ def test_as_issue_reports_truncated_end_to_end_when_select_facet_dedups_over_the
             earliest_date="2015",
             latest_date="2015",
         )
-        for i in range(_MAX_ALTERNATIVES_PER_ISSUE + 3)
+        for i in range(MAX_ALTERNATIVES_PER_ISSUE + 3)
     ]
     graph = FakeGraphReader()
 
@@ -1177,9 +1177,9 @@ def test_as_issue_reports_truncated_end_to_end_when_select_facet_dedups_over_the
             ),
         )
 
-    issue = _as_issue("unit", excinfo.value)
+    issue = as_issue("unit", excinfo.value)
     assert issue.alternatives is not None
-    assert len(issue.alternatives) == _MAX_ALTERNATIVES_PER_ISSUE
+    assert len(issue.alternatives) == MAX_ALTERNATIVES_PER_ISSUE
     assert issue.truncated is True
 
 

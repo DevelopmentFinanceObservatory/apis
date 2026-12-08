@@ -17,13 +17,13 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.indexes.source_facts.member_folds import dataset_policy
 from dfo_data_tools.materialise.facets.candidates import (
-    # Reuse facets.py's selection helpers so group and single-member rules
-    # share axis matching, alternatives, merging, and currency preference.
-    # Narrow bound axes across members before applying currency preference once.
-    _MAX_ALTERNATIVES_PER_ISSUE,
     DEPLOYMENT_FACET_POLICY,
     DEPLOYMENT_FACET_POLICY_VERSION,
     FACET_AXES,
+    # Reuse facets.py's selection helpers so group and single-member rules
+    # share axis matching, alternatives, merging, and currency preference.
+    # Narrow bound axes across members before applying currency preference once.
+    MAX_ALTERNATIVES_PER_ISSUE,
     FacetBinding,
     MemberProbe,
     SeriesCounts,
@@ -39,11 +39,11 @@ from dfo_data_tools.materialise.facets.facets import (
     # share axis matching, alternatives, merging, and currency preference.
     # Narrow bound axes across members before applying currency preference once.
     RankedPool,
-    _decided_by_precedence,
-    _require_currency_native_unit,
     binds_national_currency,
     cadences_by_member,
+    decided_by_precedence,
     facet_axis_value,
+    require_currency_native_unit,
 )
 from dfo_data_tools.materialise.facets.selection import (
     # Reuse facets.py's selection helpers so group and single-member rules
@@ -51,13 +51,7 @@ from dfo_data_tools.materialise.facets.selection import (
     # Narrow bound axes across members before applying currency preference once.
     FacetElection,
     FacetSelection,
-    _alternatives,
-    _match_policy,
-    _narrow_by_bound_axes_only,
-    _narrow_by_currency_native_request,
-    _preferred_native_unit_selection,
-    _select_national_currency,
-    _selection,
+    capped_alternatives,
     continued_election,
     continuing_facet_ids,
     facet_election,
@@ -65,9 +59,15 @@ from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
     joint_matches,
     log_declared_miss,
+    match_policy,
+    narrow_by_bound_axes_only,
+    narrow_by_currency_native_request,
+    preferred_native_unit_selection,
     rank_pool,
     ranked_values,
     select_bound_facet,
+    select_national_currency,
+    selection,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -179,7 +179,7 @@ def _check_bound_axes(
             try:
                 select_bound_facet(axis, binding.ref, candidates=member_candidates, graph=graph)
             except MaterialisationError as exc:
-                issue = _as_issue(axis, exc)
+                issue = as_issue(axis, exc)
                 issue.member = request.stat_var
                 bound_issues.append(issue)
     if bound_issues:
@@ -189,7 +189,7 @@ def _check_bound_axes(
         )
 
 
-def _group_pool(
+def group_pool(
     candidates: Sequence[Sequence[Facet]],
     *,
     bindings: Mapping[str, FacetBinding],
@@ -211,7 +211,7 @@ def _group_pool(
     the members. Empty when no member has a candidate."""
     agreement_key = _agreement_key if index_sourced else _facet_id_key
     viable = [
-        _narrow_by_bound_axes_only([c for c in member if c.facet_id is not None], bindings)
+        narrow_by_bound_axes_only([c for c in member if c.facet_id is not None], bindings)
         for member in candidates
     ]
     holders: dict[object, set[int]] = {}
@@ -228,7 +228,7 @@ def _group_pool(
                 by_id.setdefault(candidate.facet_id, []).append(candidate)
     pool = [merge_facets(facets) for facets in by_id.values()]
     return (
-        _narrow_by_currency_native_request(pool, bindings),
+        narrow_by_currency_native_request(pool, bindings),
         {key: frozenset(members) for key, members in holders.items()},
     )
 
@@ -242,13 +242,13 @@ def _no_group_refusal(
     dispatchable = [c for member in candidates for c in member if c.facet_id is not None]
     issues = []
     for axis in FACET_AXES:
-        alternatives, truncated = _alternatives(dispatchable, axis, graph)
+        alternatives, truncated = capped_alternatives(dispatchable, axis, graph)
         exc = FacetNotAvailableError(
             facet_pointer=f"/facets/{axis}",
             alternatives=alternatives,
             alternatives_truncated=truncated,
         )
-        issues.append(_as_issue(axis, exc))
+        issues.append(as_issue(axis, exc))
     return FacetNotAvailableError(
         "no probed facet serves any member of the group", issues=tuple(issues)
     )
@@ -340,13 +340,11 @@ def _resolve_group_axis_selections(
             continue
         value = facet_axis_value(top, axis)
         if binding.state == "bound":
-            selections[axis] = _selection(
-                axis, value, basis="bound", dispatch_facet_id=top.facet_id
-            )
+            selections[axis] = selection(axis, value, basis="bound", dispatch_facet_id=top.facet_id)
             continue
         if binding.state == "national_currency":
             assert binding.national_currency is not None  # `FacetBinding.__post_init__`.
-            selections[axis] = _select_national_currency(
+            selections[axis] = select_national_currency(
                 axis,
                 binding.national_currency,
                 dispatchable=shared_candidates,
@@ -361,7 +359,7 @@ def _resolve_group_axis_selections(
             )
         request = binding.request if binding.state == "request" else None
         if request is not None:
-            preferred = _preferred_native_unit_selection(
+            preferred = preferred_native_unit_selection(
                 axis,
                 request,
                 shared_candidates,
@@ -374,9 +372,9 @@ def _resolve_group_axis_selections(
                 selections[axis] = preferred
                 continue
         if policy is not None:
-            match = _match_policy(policy, shared_pool, axis)
+            match = match_policy(policy, shared_pool, axis)
             if match is not None:
-                selections[axis] = _selection(
+                selections[axis] = selection(
                     axis,
                     policy.resolved_ref,
                     basis="declared_default",
@@ -387,7 +385,7 @@ def _resolve_group_axis_selections(
                     request=request,
                 )
                 if request is not None:
-                    _require_currency_native_unit(selections[axis].ref)
+                    require_currency_native_unit(selections[axis].ref)
                 continue
             log_declared_miss(policy, axis=axis, stat_vars=stat_vars)
         if value is None:
@@ -402,11 +400,11 @@ def _resolve_group_axis_selections(
             reason = "sole_candidate"
         elif all(facet_axis_value(c, axis) == value for c in shared_candidates):
             reason = "most_observations"
-        elif _decided_by_precedence(top, shared_candidates, precedence):
+        elif decided_by_precedence(top, shared_candidates, precedence):
             reason = "dfo_precedence"
         else:
             reason = "most_observations_over_disagreement"
-        selections[axis] = _selection(
+        selections[axis] = selection(
             axis,
             value,
             basis="deployment_fallback",
@@ -420,7 +418,7 @@ def _resolve_group_axis_selections(
             ),
         )
         if request is not None:
-            _require_currency_native_unit(selections[axis].ref)
+            require_currency_native_unit(selections[axis].ref)
 
     return selections
 
@@ -440,8 +438,8 @@ def _coherence_refusal(
     for member in members:
         dispatchable = [c for c in candidates[member] if c.facet_id is not None]
         for axis in FACET_AXES:
-            alternatives, truncated = _alternatives(dispatchable, axis, graph)
-            issue = _as_issue(
+            alternatives, truncated = capped_alternatives(dispatchable, axis, graph)
+            issue = as_issue(
                 axis,
                 FacetNotAvailableError(
                     facet_pointer=f"/facets/{axis}",
@@ -547,7 +545,7 @@ def elect_group(
 
     `members` has each member's candidates as its dispatch reads them, in `stat_vars`
     order, and `electable` those the election may rank (`facets.dataset_candidates`),
-    `members` when None. The group is the agreement key (`_group_pool`) with the most
+    `members` when None. The group is the agreement key (`group_pool`) with the most
     members: every populated member when one key serves them all, and otherwise the key
     serving the most, the rest named in `GroupElection.unserved`. A member of an
     index-sourced group with the key but no facet under the method a declared default
@@ -581,7 +579,7 @@ def elect_group(
     bindings = bindings or {}
     policies = policies or {}
     electable = members if electable is None else electable
-    pool, holders = _group_pool(electable, bindings=bindings, index_sourced=index_sourced)
+    pool, holders = group_pool(electable, bindings=bindings, index_sourced=index_sourced)
     if not pool:
         return None
     ranked_pool = rank_pool(
@@ -664,11 +662,11 @@ def rank_group(
 ) -> RankedPool | None:
     """The ranking `elect_group` runs over `members` when no axis is bound, under the
     declared defaults of `policies`: the merged candidates of the agreement keys stored by the
-    most members (`_group_pool`), kept to those including each declared default the pool
+    most members (`group_pool`), kept to those including each declared default the pool
     includes and ranked by `rank_pool`. Its top is the facet such an election leads with. None
     when no member has a candidate. A caller serving one facet across every member reads
     its top without the cadence and continuation an election adds."""
-    pool, _holders = _group_pool(members, bindings={}, index_sourced=index_sourced)
+    pool, _holders = group_pool(members, bindings={}, index_sourced=index_sourced)
     if not pool:
         return None
     return rank_pool(
@@ -690,7 +688,7 @@ def declared_in_pool(
     return {
         axis: policy.resolved_ref
         for axis, policy in policies.items()
-        if policy is not None and _match_policy(policy, pool, axis) is not None
+        if policy is not None and match_policy(policy, pool, axis) is not None
     }
 
 
@@ -833,18 +831,18 @@ def _merged_joint_matches(
     return [merge_facets(facets) for facets in by_id.values()]
 
 
-def _as_issue(axis: str, exc: MaterialisationError) -> MaterialisationIssue:
+def as_issue(axis: str, exc: MaterialisationError) -> MaterialisationIssue:
     """Copies the error's facet pointer, alternatives, code, and message into one aggregated
     issue.
 
     `truncated` appears only with alternatives, matching the response wire
     shape. It is true when `facets._alternatives` or this backstop applies
-    `_MAX_ALTERNATIVES_PER_ISSUE`.
+    `MAX_ALTERNATIVES_PER_ISSUE`.
     """
     alternatives = exc.alternatives
     truncated = isinstance(exc, FacetNotAvailableError) and exc.alternatives_truncated
-    if alternatives is not None and len(alternatives) > _MAX_ALTERNATIVES_PER_ISSUE:
-        alternatives = alternatives[:_MAX_ALTERNATIVES_PER_ISSUE]
+    if alternatives is not None and len(alternatives) > MAX_ALTERNATIVES_PER_ISSUE:
+        alternatives = alternatives[:MAX_ALTERNATIVES_PER_ISSUE]
         truncated = True
     return MaterialisationIssue(
         axis=axis,

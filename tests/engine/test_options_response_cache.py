@@ -646,7 +646,7 @@ class TestUnSystemWarnings:
         monkeypatch.setattr(surface, "_observation_about_options_set", unserving)
         graph = _counting_graph()
         service = fake_catalogue_service(FakeCatalogue(un_blocked_places=build_refuses))
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = _make_client(
                 graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
             )
@@ -672,7 +672,7 @@ class TestCatalogueReload:
         service = fake_catalogue_service()
         served = [FakeCatalogue(build_id="build-a")]
         monkeypatch.setattr(service, "snapshot", lambda: served[0])
-        with catalogue_service_module._singleton.poisoned_for_test(service):
+        with catalogue_service_module.singleton.poisoned_for_test(service):
             client = _make_client(
                 graph=graph, materialise_graph=_materialise_graph(), cache=OptionsResponseCache()
             )

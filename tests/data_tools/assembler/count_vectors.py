@@ -4,7 +4,7 @@ verdict dfo-apis' own write gives it.
 A client that counts a chart's series, periods and table rows before writing it holds its
 count to dfo-apis' with `tests/fixtures/chart_count_vectors.json`. `build_vectors` runs each
 request through `write_component`, the code a create runs, and records the series
-`resolve_selectors` resolves, the periods `candidate._window_periods` spans and a table's
+`resolve_selectors` resolves, the periods `candidate.window_periods` spans and a table's
 rows beside the refusal or acceptance the write returns. A change to a resolve rule changes
 the vectors, and `test_the_chart_count_vectors_are_current` fails until the file is
 regenerated with `just count-vectors`
@@ -29,7 +29,7 @@ from dfo_data_tools.assembler.core.select import normalize_select
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
 from dfo_data_tools.assembler.intents.rolling import RollingPeriodInvalid, resolve_rolling
 from dfo_data_tools.assembler.mint.builders import complete_window
-from dfo_data_tools.assembler.pipeline.candidate import _window_periods, table_rows
+from dfo_data_tools.assembler.pipeline.candidate import table_rows, window_periods
 from dfo_data_tools.assembler.pipeline.describe_frame import get_frame_view
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import (
@@ -1029,7 +1029,7 @@ def _counts(
     except AssemblerRefusal:
         in_window = None
     try:
-        effective, periods = _window_periods(resolved_frame=frame, window=completed)
+        effective, periods = window_periods(resolved_frame=frame, window=completed)
     except AssemblerRefusal:
         effective, periods = None, None
     counts["series_in_window"] = None if in_window is None else len(in_window)

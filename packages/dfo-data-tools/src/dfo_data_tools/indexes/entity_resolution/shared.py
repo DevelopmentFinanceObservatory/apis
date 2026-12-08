@@ -106,18 +106,18 @@ def _build_memberships() -> Memberships:
         resolver.close()
 
 
-_memberships: Memberships | None = None
+memberships: Memberships | None = None
 _memberships_lock = threading.Lock()
 
 
 def shared_memberships() -> Memberships:
     """The process's group registry and membership policy, read on the first call and kept
     for the life of the process."""
-    global _memberships
+    global memberships
     with _memberships_lock:
-        if _memberships is None:
-            _memberships = _build_memberships()
-        return _memberships
+        if memberships is None:
+            memberships = _build_memberships()
+        return memberships
 
 
 def shared_membership_policy() -> MembershipPolicy:
@@ -294,13 +294,13 @@ def _resolve_cache_dir(cache_dir: Path | None) -> Path:
     return Path(env_value)
 
 
-_cached_wordings: dict[tuple[str, str], GroupWordings] = {}
+cached_wordings: dict[tuple[str, str], GroupWordings] = {}
 """The last built wordings, keyed by `_wordings_key`. One entry bounds it. Builds run under the
 singleton's lock or the resolver's follow lock, so builds do not race. The process's group
 registry is fixed, so the key leaves it out."""
 
 
-def _wordings_key(entities: ReleaseEntities) -> tuple[str, str]:
+def wordings_key(entities: ReleaseEntities) -> tuple[str, str]:
     """What the wordings derive from: the pack (the entity records, named by their part's
     digest, and the packaged curated aliases) and the curated query aliases file."""
     digest = hashlib.sha256()
@@ -354,11 +354,11 @@ def _build_pack(
         shutil.rmtree(pack_dir, ignore_errors=True)
         raise
     started = time.monotonic()
-    key = _wordings_key(entities)
+    key = wordings_key(entities)
     wordings_ms = 0.0
     queue_ms = 0.0
     try:
-        group_wordings = _cached_wordings.get(key)
+        group_wordings = cached_wordings.get(key)
         if group_wordings is None:
             build_wordings = functools.partial(
                 build_group_wordings,
@@ -388,8 +388,8 @@ def _build_pack(
             else:
                 submitted = time.perf_counter()
                 group_wordings = executor.submit(build).result()
-            _cached_wordings.clear()
-            _cached_wordings[key] = group_wordings
+            cached_wordings.clear()
+            cached_wordings[key] = group_wordings
     except BaseException:
         _discard(resolver, pack_dir)
         raise
@@ -474,7 +474,7 @@ def _build(cache_dir: Path | None) -> SharedResolver:
     return SharedResolver(executor=executor, cache_dir=resolved, built=built)
 
 
-_singleton: RefCountedSingleton[SharedResolver] = RefCountedSingleton(
+singleton: RefCountedSingleton[SharedResolver] = RefCountedSingleton(
     build=_build, close=SharedResolver.close, label="resolver"
 )
 
@@ -485,9 +485,9 @@ def acquire_shared(*, cache_dir: Path | None = None) -> SharedResolver:
     The first acquire builds the `dfo_graph` pack from the bound release's entity records, so
     a release must be bound (`dfo_data_tools.indexes.binding.release`). Pass `cache_dir` or set
     `RESOLVEKIT_CACHE_DIR`. One is required."""
-    return _singleton.acquire(cache_dir)
+    return singleton.acquire(cache_dir)
 
 
 def release_shared(shared: SharedResolver) -> None:
     """Release one reference. Close and discard the instance when the count reaches zero."""
-    _singleton.release(shared)
+    singleton.release(shared)

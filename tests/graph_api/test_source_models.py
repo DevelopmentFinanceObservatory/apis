@@ -6,7 +6,7 @@ from typing import get_args
 
 from dfo_provenance_docs import ChangeKind, DocumentErrorReason
 
-from dfo_data_tools.materialise.reads.provenance_doc import _DOCUMENT_MEMBERS, CONFLICTING_VALUES
+from dfo_data_tools.materialise.reads.provenance_doc import CONFLICTING_VALUES, DOCUMENT_MEMBERS
 from graph_api.source_models import (
     ChangeKindWire,
     DocumentErrorReasonWire,
@@ -27,7 +27,7 @@ def test_change_kinds_are_the_grammar_s():
 
 
 def test_document_members_are_the_reader_s():
-    assert set(get_args(DocumentMember)) == set(_DOCUMENT_MEMBERS.values())
+    assert set(get_args(DocumentMember)) == set(DOCUMENT_MEMBERS.values())
 
 
 def test_version_history_entries_are_date_title_and_changes():

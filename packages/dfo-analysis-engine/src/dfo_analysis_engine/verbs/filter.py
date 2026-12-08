@@ -394,7 +394,7 @@ def _validate_predicate_types(
                 )
 
 
-def _unmatched_breakdown_values(
+def unmatched_breakdown_values(
     predicates: Sequence[Predicate], frame: Frame
 ) -> tuple[UnmatchedBreakdownValues, ...]:
     """Each `category_match` on a `stat_var_<axis>` column whose values no row
@@ -533,7 +533,7 @@ def run_filter(
     # their reporter cells.
     shown, _ = reported(frame)
     _validate_predicate_types(predicates, shown, span=span)
-    unmatched = _unmatched_breakdown_values(predicates, shown)
+    unmatched = unmatched_breakdown_values(predicates, shown)
 
     table = shown.table
     keep = _keep_mask(table, predicates)

@@ -39,7 +39,7 @@ from datasets_api.versions import (
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads import provenance_doc
-from dfo_data_tools.materialise.reads.enrichment import _PROPERTIES as _LABEL_PROPERTIES
+from dfo_data_tools.materialise.reads.enrichment import PROPERTIES as _LABEL_PROPERTIES
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.provenance_doc import SourceDocumentNotFound
 

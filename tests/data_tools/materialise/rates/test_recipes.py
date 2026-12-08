@@ -710,7 +710,7 @@ def test_resolve_entity_currencies_reads_many_entities_concurrently_within_a_bou
     }
     assert graph.calls["node_subjects"] == 150
     assert graph.calls["node_arcs_many"] == 1
-    assert graph.max_in_flight == recipes_module._ENTITY_CURRENCY_READS_MAX
+    assert graph.max_in_flight == recipes_module.ENTITY_CURRENCY_READS_MAX
     # Serially the reads take 3 s; ten rounds of 16 take about 0.2 s.
     assert elapsed < 1.5
 
@@ -768,7 +768,7 @@ def test_resolve_entity_currencies_raises_when_one_pooled_read_fails() -> None:
     """One of 40 reverse reads fails while a full pool of others runs. The call raises that
     error with no partial map, waits for the running reads, and cancels the queued ones, so
     they are never requested."""
-    width = recipes_module._ENTITY_CURRENCY_READS_MAX
+    width = recipes_module.ENTITY_CURRENCY_READS_MAX
     entities = [f"country/C{i:03d}" for i in range(40)]
     arcs = {
         **_base_arcs(),

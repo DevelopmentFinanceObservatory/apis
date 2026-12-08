@@ -11,9 +11,9 @@ from typing import Any
 
 import httpx
 
-from dfo_data_tools.datacommons.sdmx.concurrency import ActiveRequests, _TotalSlotLease
-from dfo_data_tools.datacommons.sdmx.deadline import _DeadlineGuard, _ReadStoppedError
-from dfo_data_tools.datacommons.sdmx.response import _is_csv
+from dfo_data_tools.datacommons.sdmx.concurrency import ActiveRequests, TotalSlotLease
+from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard, ReadStoppedError
+from dfo_data_tools.datacommons.sdmx.response import is_csv
 from dfo_data_tools.platform.telemetry.timings import count
 
 DATA_HEDGE_AFTER_SECONDS = 0.5
@@ -25,14 +25,14 @@ second hedges about one request in twenty and cuts the tail beyond it."""
 
 # A mixer slow on every request would see each one sent twice. Two undecided races per client
 # cover the 3% tail across a mint's fetch workers and cap the extra load.
-_HEDGE_SLOTS = 2
+HEDGE_SLOTS = 2
 
 
 # Losers run on after their race until their timeout, as do sends whose read gave up at its
 # deadline or on a sibling's failure, and each running duplicate has a place from its launch.
 # While this many are still running the mixer is answering slowly, so the client does not send any new
 # duplicate until one of them settles. The cap also bounds the sends beyond the total slots.
-_HEDGE_LOSER_CAP = 4
+HEDGE_LOSER_CAP = 4
 
 
 # Request Timeout and Too Many Requests may clear on a resend, and so may Unauthorized and
@@ -48,13 +48,13 @@ class HedgedSender:
     request has its read's total-concurrency slot and the duplicate a loser place. A request
     that loses a decided race trades its slot for the winner's place, so the total limit
     governs live reads and the loser cap the sends left running. The sends running at once
-    never exceed the slots plus `_HEDGE_LOSER_CAP`. A loser ends at its httpx timeout, which a
+    never exceed the slots plus `HEDGE_LOSER_CAP`. A loser ends at its httpx timeout, which a
     guarded read caps at the time its deadline left when the request was sent, and its
     response is closed unread. Each send counts as an active request, so `SdmxClient.close()`
     waits for a loser to settle.
 
-    At most `_HEDGE_SLOTS` races are undecided per instance. No duplicate is sent while
-    `_HEDGE_LOSER_CAP` sends are still running after their reads returned or raised, or when
+    At most `HEDGE_SLOTS` races are undecided per instance. No duplicate is sent while
+    `HEDGE_LOSER_CAP` sends are still running after their reads returned or raised, or when
     the read's deadline has less than `hedge_after` left, and a request that cannot hedge
     waits for its answer. A read counts the duplicates it sends as `sdmx_hedges` and those
     whose 2xx SDMX-CSV response wins as `sdmx_hedge_wins` (`dfo_data_tools.platform.telemetry.timings.count`), and
@@ -83,18 +83,18 @@ class HedgedSender:
         send: Callable[[float], httpx.Response],
         *,
         timeout: float,
-        guard: _DeadlineGuard | None,
-        slot: _TotalSlotLease,
+        guard: DeadlineGuard | None,
+        slot: TotalSlotLease,
     ) -> Generator[httpx.Response]:
         """`send()`'s deciding response: the request alone, or the request and one duplicate
         when it has no response after `self._hedge_after` seconds, the read's deadline has at
-        least that long left, fewer than `_HEDGE_LOSER_CAP` losers are running, and fewer than
-        `_HEDGE_SLOTS` races are undecided. The duplicate's timeout is the time left.
+        least that long left, fewer than `HEDGE_LOSER_CAP` losers are running, and fewer than
+        `HEDGE_SLOTS` races are undecided. The duplicate's timeout is the time left.
 
         What decides the race, and what waits for the other send, is the rule in the
         `SdmxClient` docstring. When both sends fail, the request's outcome reaches the
         caller. Every wait for the request, with or without a duplicate, ends with
-        `TimeoutError` when the read's deadline passes and with `_ReadStoppedError` when the
+        `TimeoutError` when the read's deadline passes and with `ReadStoppedError` when the
         read is stopped. The race leaves the undecided count as soon as it ends.
 
         Each send runs on its thread and has a place until it settles. The request has
@@ -107,7 +107,7 @@ class HedgedSender:
         arrives after it lost or was abandoned (the response is closed unread, even while the
         caller still reads the winner's body), or, for the winner, when this block exits. So
         the sends running against the mixer never exceed the total-concurrency slots plus
-        `_HEDGE_LOSER_CAP`.
+        `HEDGE_LOSER_CAP`.
 
         When no thread can be started for the request, it is sent on the caller's thread and
         not hedged. When none can be started for the duplicate, the read waits on the request.
@@ -125,7 +125,7 @@ class HedgedSender:
             return
 
         # Each launched send, with its slot lease and whether it has a loser place.
-        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]] = {
+        holds: dict[Future[httpx.Response], tuple[TotalSlotLease | None, bool]] = {
             primary: (slot.retain(), False)
         }
         try:
@@ -148,9 +148,9 @@ class HedgedSender:
         self,
         primary: Future[httpx.Response],
         *,
-        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
+        holds: dict[Future[httpx.Response], tuple[TotalSlotLease | None, bool]],
         winner: Future[httpx.Response] | None,
-    ) -> tuple[_TotalSlotLease | None, bool]:
+    ) -> tuple[TotalSlotLease | None, bool]:
         """Have each send in `holds` other than `winner` settle as soon as it ends, with a
         loser place while it runs, and return the winner's slot lease and place, which the
         caller frees when its block exits. `winner` is None when the read gave up on every
@@ -181,15 +181,15 @@ class HedgedSender:
         primary: Future[httpx.Response],
         send: Callable[[float], httpx.Response],
         *,
-        holds: dict[Future[httpx.Response], tuple[_TotalSlotLease | None, bool]],
-        guard: _DeadlineGuard | None,
+        holds: dict[Future[httpx.Response], tuple[TotalSlotLease | None, bool]],
+        guard: DeadlineGuard | None,
     ) -> Future[httpx.Response]:
         """The send that decides `primary`'s race, after sending one duplicate if a hedge is
         allowed (`send`), or `primary` when every send fails. The duplicate is added to
         `holds` with its loser place."""
         hedge_timeout = self._hedge_timeout(guard)
         if hedge_timeout is None or not self._reserve_hedge(primary):
-            _race((primary,), guard=guard)
+            race_sends((primary,), guard=guard)
             return primary
         hedge: Future[httpx.Response] | None = None
         try:
@@ -202,11 +202,11 @@ class HedgedSender:
                 self._free_loser_place()
                 raise
             if hedge is None:
-                winner = _race((primary,), guard=guard)
+                winner = race_sends((primary,), guard=guard)
             else:
                 holds[hedge] = (None, True)
                 count("sdmx_hedges")
-                winner = _race((primary, hedge), guard=guard)
+                winner = race_sends((primary, hedge), guard=guard)
         finally:
             self._end_race()
         if winner is not None and winner is hedge and winner.result().is_success:
@@ -215,14 +215,14 @@ class HedgedSender:
 
     def _reserve_hedge(self, primary: Future[httpx.Response]) -> bool:
         """Count an undecided race and take a loser place for a duplicate of `primary`, unless
-        `primary` has settled, the losers still running reach `_HEDGE_LOSER_CAP`, or
-        `_HEDGE_SLOTS` races are undecided. Both are taken under the lock that checks them, so
+        `primary` has settled, the losers still running reach `HEDGE_LOSER_CAP`, or
+        `HEDGE_SLOTS` races are undecided. Both are taken under the lock that checks them, so
         concurrent races never exceed either cap."""
         with self._hedge_lock:
             if (
                 primary.done()
-                or self._running_losers >= _HEDGE_LOSER_CAP
-                or self._undecided_races >= _HEDGE_SLOTS
+                or self._running_losers >= HEDGE_LOSER_CAP
+                or self._undecided_races >= HEDGE_SLOTS
             ):
                 return False
             self._undecided_races += 1
@@ -234,11 +234,11 @@ class HedgedSender:
             self._undecided_races -= 1
 
     def _settle_send(
-        self, sent: Future[httpx.Response], *, lease: _TotalSlotLease | None, place: bool
+        self, sent: Future[httpx.Response], *, lease: TotalSlotLease | None, place: bool
     ) -> None:
         """Close a settled send's response and free the slot lease and loser place it had."""
         try:
-            _close_sent_response(sent)
+            close_sent_response(sent)
         finally:
             if lease is not None:
                 lease.release()
@@ -253,7 +253,7 @@ class HedgedSender:
         with self._hedge_lock:
             self._running_losers -= 1
 
-    def _hedge_timeout(self, guard: _DeadlineGuard | None) -> float | None:
+    def _hedge_timeout(self, guard: DeadlineGuard | None) -> float | None:
         """The duplicate's timeout, or None when the read is stopped or has less than
         `self._hedge_after` left."""
         if guard is None:
@@ -294,8 +294,8 @@ class HedgedSender:
         return future
 
 
-def _race(
-    sends: tuple[Future[httpx.Response], ...], *, guard: _DeadlineGuard | None
+def race_sends(
+    sends: tuple[Future[httpx.Response], ...], *, guard: DeadlineGuard | None
 ) -> Future[httpx.Response] | None:
     """The first of `sends` to settle with a deciding response, or None when every one fails.
     With a guard, the wait ends as `_wait_for_sends` describes."""
@@ -312,14 +312,14 @@ def _race(
 def _wait_for_sends(
     sends: Iterable[Future[httpx.Response]],
     *,
-    guard: _DeadlineGuard | None,
+    guard: DeadlineGuard | None,
     timeout: float | None,
 ) -> set[Future[httpx.Response]]:
     """The sends that have settled once one settles or `timeout` seconds pass (`None` waits
     for one).
 
     With a guard, the wait also wakes the moment the read is stopped, raising
-    `_ReadStoppedError`, and ends by the read's deadline, raising `TimeoutError`
+    `ReadStoppedError`, and ends by the read's deadline, raising `TimeoutError`
     once it passes.
     """
     sends = set(sends)
@@ -337,10 +337,10 @@ def _wait_for_sends(
     return settled
 
 
-def _raise_if_read_ended(guard: _DeadlineGuard) -> None:
+def _raise_if_read_ended(guard: DeadlineGuard) -> None:
     guard.check()
     if guard.stopped.is_set():
-        raise _ReadStoppedError()
+        raise ReadStoppedError()
 
 
 def _decides(sent: Future[httpx.Response]) -> bool:
@@ -350,14 +350,14 @@ def _decides(sent: Future[httpx.Response]) -> bool:
         return False
     response = sent.result()
     if response.is_success:
-        return _is_csv(response)
+        return is_csv(response)
     return response.is_client_error and response.status_code not in TRANSIENT_CLIENT_ERRORS
 
 
-def _close_sent_response(sent: Future[httpx.Response]) -> None:
+def close_sent_response(sent: Future[httpx.Response]) -> None:
     """Close a settled send's response, if it has one."""
     if sent.exception() is None:
-        # The set `_DeadlineGuard._abort` expects from `close()`. This runs in Future
+        # The set `DeadlineGuard._abort` expects from `close()`. This runs in Future
         # done-callbacks, where an escaping error is only logged.
         with suppress(OSError, httpx.HTTPError, RuntimeError, ValueError):
             sent.result().close()

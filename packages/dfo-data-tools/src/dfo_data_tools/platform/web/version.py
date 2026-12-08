@@ -143,7 +143,7 @@ def _render_default_classification_exemplars(catalogue: CodeCatalogue) -> list[d
     envelope = Envelope(catalogue=catalogue, capability_version=_EXEMPLAR_CAPABILITY_VERSION)
     return [
         _rendered_response_digest_input(envelope.render(refusal.classify_default(exc)))
-        for exc in refusal._DEFAULT_EXEMPLARS
+        for exc in refusal.DEFAULT_EXEMPLARS
     ]
 
 
@@ -308,7 +308,7 @@ def _render_exemplars(catalogue: CodeCatalogue) -> dict[str, object]:
         refusal_logger.setLevel(previous_level)
 
 
-def _compute_platform_capability_version(
+def compute_platform_capability_version(
     *,
     problem_details_schema: Mapping[str, object] | None = None,
     platform_codes: CodeCatalogue = PLATFORM_CODE_CATALOGUE,
@@ -339,4 +339,4 @@ def _compute_platform_capability_version(
 
 
 # Token for `/codes/{code}` refusals and platform-default exception responses.
-PLATFORM_CAPABILITY_VERSION: str = _compute_platform_capability_version()
+PLATFORM_CAPABILITY_VERSION: str = compute_platform_capability_version()

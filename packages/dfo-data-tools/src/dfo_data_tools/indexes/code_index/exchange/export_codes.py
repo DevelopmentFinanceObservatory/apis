@@ -47,20 +47,20 @@ if TYPE_CHECKING:
 
 
 # Truncated code-system enumeration aborts. Partition reads use truncation as a split signal.
-_DEFAULT_MAX_RESULTS = 5000
+DEFAULT_MAX_RESULTS = 5000
 
 
 # Subjects one unsplit read of a listed row's five-tuple may return
 # (`_verify_listed_five_tuples`). The dev graph's `FinancialFlow` amount five-tuple includes about
 # 14,000 statistical variables, CRS, DAC and IDS together, and reads whole in about 45 s.
-_UNSPLIT_MAX_RESULTS = 40_000
+UNSPLIT_MAX_RESULTS = 40_000
 
 
 # Six levels cover every partition axis and bound recursive splitting.
-_MAX_PARTITION_DEPTH = 6
+MAX_PARTITION_DEPTH = 6
 
 
-_SOURCE_CODE = "sourceIndicatorCode"
+SOURCE_CODE = "sourceIndicatorCode"
 
 
 _PRIVATE_CODE_BLOCK = range(1601, 1700)
@@ -70,7 +70,7 @@ _PRIVATE_CODE_BLOCK = range(1601, 1700)
 _LABEL_SUFFIX_RE = re.compile(r"\s*\((?:CRS|DAC)\s[^()]*\)\s*$")
 
 
-_CODE_ARC_PROPERTIES = (
+CODE_ARC_PROPERTIES = (
     "classificationCode",
     "name",
     "alternateName",
@@ -81,7 +81,7 @@ _CODE_ARC_PROPERTIES = (
 
 
 # `export_statvars` rejects multiple distinct values on these single-valued fields.
-_STATVAR_SHAPE_PROPERTIES = (
+STATVAR_SHAPE_PROPERTIES = (
     "populationType",
     "measuredProperty",
     "statType",
@@ -90,10 +90,10 @@ _STATVAR_SHAPE_PROPERTIES = (
 )
 
 
-_STATVAR_PASS1_PROPERTIES = (
+STATVAR_PASS1_PROPERTIES = (
     "typeOf",
     "constraintProperties",
-    *_STATVAR_SHAPE_PROPERTIES,
+    *STATVAR_SHAPE_PROPERTIES,
     "observationProperties",
 )
 
@@ -139,7 +139,7 @@ class PartyPublication:
         return frozenset(axis for _, axis in self.pairs)
 
 
-def _kind_from_types(
+def kind_from_types(
     dcid: str, types: Collection[str], type_kinds: Mapping[str, PartyKind | None]
 ) -> PartyKind:
     """The kind `types` give the party `dcid` under `type_kinds`, or `ExportRefused` naming why they
@@ -161,13 +161,13 @@ def _kind_from_types(
     return kind
 
 
-def _dac_codes(arcs: Mapping[str, tuple[str, ...]]) -> tuple[int, ...]:
+def dac_codes(arcs: Mapping[str, tuple[str, ...]]) -> tuple[int, ...]:
     """The numeric OECD provider codes in a party's `dacCode` arcs. A code that is not an integer is
     not a provider code and is left out."""
     return tuple(int(code) for code in arcs.get("dacCode", ()) if code.isdecimal())
 
 
-def _check_private_providers(
+def check_private_providers(
     codes: Mapping[str, tuple[int, ...]],
     origins: Collection[str],
     private_providers: Mapping[int, str],
@@ -212,7 +212,7 @@ def _check_private_providers(
         )
 
 
-def _check_whole_population_totals(
+def check_whole_population_totals(
     whole_totals: Mapping[str, WholePopulationTotal],
     kinds: Mapping[str, PartyKind],
     dataset_kinds: Mapping[str, Mapping[str, PartyKind]],
@@ -274,7 +274,7 @@ _MESSAGE_ROWS = 5
 `omitted` counts those it leaves out."""
 
 
-def _capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:
+def capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:
     """The first `_MESSAGE_ROWS` of `rows`, and how many more there are, counting `omitted`
     rows not in `rows`."""
     shown = repr(list(rows[:_MESSAGE_ROWS]))
@@ -282,7 +282,7 @@ def _capped(rows: Sequence[tuple[str, ...]], *, omitted: int = 0) -> str:
     return f"{shown} and {left} more" if left > 0 else shown
 
 
-_PARENT_ENTITY = "parentEntity"
+PARENT_ENTITY = "parentEntity"
 """The property naming an entity's closest controlling country or organisation, at most one."""
 
 
@@ -296,7 +296,7 @@ PARTY_PARENT_CYCLE = "party_parent_cycle"
 are each cycle, as the nodes from the repeated node back to it."""
 
 
-def _party_parents(
+def party_parents(
     reader: ExportReader,
     arcs: Mapping[str, Mapping[str, tuple[str, ...]] | None],
     published: frozenset[str],
@@ -319,10 +319,10 @@ def _party_parents(
     while frontier:
         read.update(frontier)
         for dcid in frontier:
-            parents_of[dcid] = tuple(sorted((node_arcs.get(dcid) or {}).get(_PARENT_ENTITY, ())))
+            parents_of[dcid] = tuple(sorted((node_arcs.get(dcid) or {}).get(PARENT_ENTITY, ())))
         frontier = sorted({p for d in frontier for p in parents_of[d]} - read)
         if frontier:
-            node_arcs = _fetch_arcs_many(reader, frontier, properties=(_PARENT_ENTITY,))
+            node_arcs = fetch_arcs_many(reader, frontier, properties=(PARENT_ENTITY,))
     several: dict[str, tuple[str, ...]] = {}
     cycles: dict[frozenset[str], tuple[str, ...]] = {}
 
@@ -347,7 +347,7 @@ def _party_parents(
     if several:
         rows = sorted(several.values())
         raise ExportRefused(
-            f"parentEntity gives these nodes more than one parent: {_capped(rows)} "
+            f"parentEntity gives these nodes more than one parent: {capped(rows)} "
             "(node, parents) -- an entity has one closest controlling parent",
             code=PARTY_PARENT_NOT_ONE,
             rows=rows,
@@ -364,7 +364,7 @@ def _party_parents(
     if cycles:
         rows = sorted(cycles.values())
         raise ExportRefused(
-            f"parentEntity chains return to a node they hold: {_capped(rows)}",
+            f"parentEntity chains return to a node they hold: {capped(rows)}",
             code=PARTY_PARENT_CYCLE,
             rows=rows,
         )
@@ -397,14 +397,14 @@ def check_composite_whole_totals(whole_totals: Mapping[str, WholePopulationTotal
     if marked:
         raise ExportRefused(
             f"WHOLE_POPULATION_TOTALS marks totals in a table of a composite of several tables: "
-            f"{_capped(marked)} (party, dataset, composite); declare the marker on the composite with "
+            f"{capped(marked)} (party, dataset, composite); declare the marker on the composite with "
             "its own composition check",
             code=WHOLE_MARKER_IN_COMPOSITE,
             rows=marked,
         )
 
 
-def _check_provenance_reads(rows: Sequence[Mapping]) -> None:
+def check_provenance_reads(rows: Sequence[Mapping]) -> None:
     """Raises `ExportRefused` with code `PARTY_KIND_UNRESOLVED` for a party row that does not take a single
     kind (`PartyRow.kind_over`) under a provenance whose rows can have it: a dataset that
     publishes it, or a declared composite one of whose component tables does. It checks each
@@ -415,12 +415,12 @@ def _check_provenance_reads(rows: Sequence[Mapping]) -> None:
 
     The composites are the module-level `DECLARED_COMPOSITES`, the set a `PartyRow` reads them
     through (`dfo_data_tools.indexes.code_index.model.composites.provenance_datasets`). The loader refuses to serve a
-    composite whose tables differ (`dfo_data_tools.indexes.code_index.exchange.loader_checks._check_composites`)."""
+    composite whose tables differ (`dfo_data_tools.indexes.code_index.exchange.loader_checks.check_composites`)."""
     unkinded = unkinded_reads(_party_row(row) for row in rows)
     if unkinded:
         raise ExportRefused(
             f"parties take no one kind under provenances that publish them: "
-            f"{_capped(unkinded)} (party, axis, provenance); scope PARTY_KIND_OVERRIDES so each "
+            f"{capped(unkinded)} (party, axis, provenance); scope PARTY_KIND_OVERRIDES so each "
             "composite's tables "
             "agree on the party's kind",
             code=PARTY_KIND_UNRESOLVED,
@@ -467,7 +467,7 @@ def _party_row(row: Mapping) -> PartyRow:
     )
 
 
-def _check_override_datasets(
+def check_override_datasets(
     kind_overrides: Mapping[str, KindOverride], parties: Mapping[str, PartyPublication]
 ) -> None:
     """Raises `ExportRefused` for a `kind_overrides` row whose `datasets` are empty, name a
@@ -509,7 +509,7 @@ def _check_override_datasets(
         )
 
 
-def _party_class(kind: PartyKind, *, private: bool) -> PartyClass | None:
+def party_class(kind: PartyKind, *, private: bool) -> PartyClass | None:
     """A row's class before whole markers: `private` for a private `party`, else the class its
     kind gives (`KIND_CLASSES`)."""
     return "private" if private and kind == "party" else KIND_CLASSES[kind]
@@ -524,13 +524,13 @@ def strip_system_suffix(name: str) -> str:
     return stripped if stripped else name
 
 
-def _single_value(dcid: str, prop: str, values: tuple[str, ...]) -> str:
+def single_value(dcid: str, prop: str, values: tuple[str, ...]) -> str:
     if not values:
         raise ExportRefused(f"{dcid} carries no {prop} arc -- cannot export a row missing it")
     return values[0]
 
 
-def _check_single_valued(dcid: str, prop: str, values: tuple[str, ...]) -> None:
+def check_single_valued(dcid: str, prop: str, values: tuple[str, ...]) -> None:
     """Reject multiple distinct values on `prop`.
 
     `parse_arcs` collapses repeated imports. Callers apply this to shape and constraint fields.
@@ -542,7 +542,7 @@ def _check_single_valued(dcid: str, prop: str, values: tuple[str, ...]) -> None:
         )
 
 
-def _check_typed_as_statvar(dcid: str, type_of: tuple[str, ...]) -> None:
+def check_typed_as_statvar(dcid: str, type_of: tuple[str, ...]) -> None:
     """Require `StatisticalVariable` in `typeOf`.
 
     `ProvisionalNode` alongside a real type is allowed.
@@ -584,25 +584,25 @@ class ExportReader(Protocol):
         ...
 
 
-def _graph_label(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str | None:
+def graph_label(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str | None:
     """The node's label as `GraphClient.node_label` gives it (`dc_graph.label_or_self_name`)."""
     from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 
     return label_or_self_name(arcs.get("name", ()), dcid)
 
 
-def _required_name(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str:
-    name = _graph_label(dcid, arcs)
+def required_name(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str:
+    name = graph_label(dcid, arcs)
     if name is None:
         raise ExportRefused(f"{dcid} carries no name arc -- cannot export a row missing it")
     return name
 
 
-def _first_or_none(values: tuple[str, ...]) -> str | None:
+def first_or_none(values: tuple[str, ...]) -> str | None:
     return values[0] if values else None
 
 
-def _fetch_arcs_many(
+def fetch_arcs_many(
     reader: ExportReader, dcids: Sequence[str], *, properties: Sequence[str]
 ) -> dict[str, dict[str, tuple[str, ...]] | None]:
     """Read all dcids in one call.
@@ -612,7 +612,7 @@ def _fetch_arcs_many(
     return reader.node_arcs_many(dcids, properties=list(properties))
 
 
-def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[str, ...]]) -> dict:
+def build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[str, ...]]) -> dict:
     """One code row of `config`'s system. A value of a system declaring classification codes
     must include one, except a dcid in `config.uncoded`, which must include none, and a value of a
     system declaring none must include none (`CodeSystemConfig.classification_codes`)."""
@@ -625,7 +625,7 @@ def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[s
             )
         code = None
     elif config.classification_codes:
-        code = _single_value(dcid, "classificationCode", codes)
+        code = single_value(dcid, "classificationCode", codes)
     elif codes:
         raise ExportRefused(
             f"{dcid} carries classificationCode {codes[0]!r} but {config.code_system} declares "
@@ -633,14 +633,14 @@ def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[s
         )
     else:
         code = None
-    name = _required_name(dcid, arcs)
+    name = required_name(dcid, arcs)
     label = strip_system_suffix(name)
     synonyms = sorted(
         {v for v in arcs.get("alternateName", ()) if v and v != label}
         | set(CODE_SYNONYMS.get(dcid, ()))
     )
-    parent = _first_or_none(arcs.get("specializationOf", ()))
-    short_name = _first_or_none(arcs.get("shortName", ())) or CODE_SHORT_NAMES.get(dcid)
+    parent = first_or_none(arcs.get("specializationOf", ()))
+    short_name = first_or_none(arcs.get("shortName", ())) or CODE_SHORT_NAMES.get(dcid)
     return {
         "dcid": dcid,
         "code_system": config.code_system,
@@ -649,16 +649,16 @@ def _build_code_row(config: CodeSystemConfig, dcid: str, arcs: dict[str, tuple[s
         "synonyms": synonyms,
         "short_name": short_name,
         "parent": parent,
-        "definition": _first_or_none(arcs.get("description", ())),
+        "definition": first_or_none(arcs.get("description", ())),
         "also_called": list(CODE_ALSO_CALLED.get(dcid, ())),
     }
 
 
-def _synonym_groups(
+def synonym_groups(
     concepts: Sequence[Concept], codes: Sequence[Mapping[str, object]]
 ) -> list[list[tuple[str, str]]]:
     """Each concept's `exact` members of one code system as `(code_system, dcid)` pairs, the
-    codes `_apply_concept_groups` gives each other's texts. A member of one code reads as
+    codes `apply_concept_groups` gives each other's texts. A member of one code reads as
     that code. A member of several codes reads as their parent among `codes` where they are
     every child it has, as the CRS's purposes 720, 730 and 740 read as its humanitarian aid
     (700), and otherwise does not take any part."""
@@ -762,14 +762,14 @@ def _check_concepts(
                     )
 
 
-def _apply_concept_groups(
+def apply_concept_groups(
     codes: Sequence[dict],
     concepts: Sequence[Concept],
     exported_systems: Collection[str],
     *,
     datasets: Collection[str],
 ) -> None:
-    """Give the code row each `exact` member of each of `concepts` reads as (`_synonym_groups`)
+    """Give the code row each `exact` member of each of `concepts` reads as (`synonym_groups`)
     the union of those rows' labels and synonyms as its synonyms, its label left out. A
     member of a code system the export does not enumerate (`exported_systems`) is skipped.
     `datasets` has every declared dataset id (`_check_concepts`).
@@ -779,14 +779,14 @@ def _apply_concept_groups(
     """
     _check_concepts(codes, concepts, exported_systems, datasets=datasets)
     by_dcid = {row["dcid"]: row for row in codes}
-    for group in _synonym_groups(concepts, codes):
+    for group in synonym_groups(concepts, codes):
         rows = [by_dcid[dcid] for system, dcid in group if system in exported_systems]
         texts = {text for row in rows for text in (row["label"], *row["synonyms"])}
         for row in rows:
             row["synonyms"] = sorted(text for text in texts if text != row["label"])
 
 
-def _check_quantities(quantities: Sequence[Quantity], concepts: Sequence[Concept]) -> None:
+def check_quantities(quantities: Sequence[Quantity], concepts: Sequence[Concept]) -> None:
     """Raise `ExportRefused` where a quantity id repeats, a quantity names a dataset twice,
     a dataset is in two quantities, a caveat or scope names a dataset outside its quantity,
     or a scope names no declared concept. The loader serves each quantity with the datasets
@@ -819,10 +819,10 @@ def _check_quantities(quantities: Sequence[Quantity], concepts: Sequence[Concept
             )
 
 
-type _MeasureNames = frozenset[tuple[str, str]]
+type MeasureNames = frozenset[tuple[str, str]]
 
 
-def _measure_texts(measure_values: Sequence[dict]) -> TokenLookup[_MeasureNames]:
+def measure_text_lookup(measure_values: Sequence[dict]) -> TokenLookup[MeasureNames]:
     """Every matchable measure-value label and synonym, found as the matcher finds it
     (`dfo_data_tools.indexes.code_index.tokens`), to the `(axis, dcid)` pairs it reads. A text names its value's
     whole reading: the canonical dcid and every alias dcid filed under it
@@ -843,17 +843,17 @@ def _measure_texts(measure_values: Sequence[dict]) -> TokenLookup[_MeasureNames]
 
 
 def _measure_names(
-    span: Sequence[Token] | None, measure_texts: TokenLookup[_MeasureNames]
-) -> _MeasureNames:
+    span: Sequence[Token] | None, measure_texts: TokenLookup[MeasureNames]
+) -> MeasureNames:
     """The `(axis, dcid)` pairs every measure text matching `span` reads."""
     if span is None:
         return frozenset()
     return frozenset(pair for names in measure_texts.get(span) for pair in names)
 
 
-def _measure_runs(
-    text: str, measure_texts: TokenLookup[_MeasureNames]
-) -> list[tuple[int, int, _MeasureNames]]:
+def measure_runs(
+    text: str, measure_texts: TokenLookup[MeasureNames]
+) -> list[tuple[int, int, MeasureNames]]:
     """The runs of `text`'s words a query with `text` would lose to it, as `(start, end,
     names)` word ranges, left to right and longest first at each start.
 
@@ -868,7 +868,7 @@ def _measure_runs(
     word_at = [position for position, token in enumerate(tokens) if token.kind == "word"]
     if not word_at or _measure_names(tokens, measure_texts):
         return []
-    runs: list[tuple[int, int, _MeasureNames]] = []
+    runs: list[tuple[int, int, MeasureNames]] = []
     start = 0
     while start < len(word_at):
         for end in range(len(word_at), start, -1):
@@ -885,7 +885,7 @@ def _measure_runs(
     return runs
 
 
-def _reject_cross_system_parents(
+def reject_cross_system_parents(
     config: CodeSystemConfig, enumerated: set[str], rows: Sequence[dict]
 ) -> None:
     """Reject parents outside this code system's enumeration with `ExportRefused`.
@@ -903,7 +903,7 @@ def _reject_cross_system_parents(
             )
 
 
-def _shape_slot_default_to_dict(default: ShapeSlotDefault) -> dict:
+def shape_slot_default_to_dict(default: ShapeSlotDefault) -> dict:
     return {
         "population_type": default.population_type,
         "property": default.property_dcid,
@@ -911,7 +911,7 @@ def _shape_slot_default_to_dict(default: ShapeSlotDefault) -> dict:
     }
 
 
-def _broad_reading_to_dict(reading: BroadReading) -> dict:
+def broad_reading_to_dict(reading: BroadReading) -> dict:
     return {
         "property": reading.property_dcid,
         "value": reading.value_dcid,
@@ -922,9 +922,7 @@ def _broad_reading_to_dict(reading: BroadReading) -> dict:
     }
 
 
-def _verify_broad_readings(
-    statvars: Sequence[dict], broad_readings: Sequence[BroadReading]
-) -> None:
+def verify_broad_readings(statvars: Sequence[dict], broad_readings: Sequence[BroadReading]) -> None:
     """Require every row with a broad reading's narrow value to have its `held_with`
     value on `unless_bound`. A row that does not raises `ExportRefused`, since a question could
     then name the narrow category without naming a value on `unless_bound`, and the reading
@@ -942,7 +940,7 @@ def _verify_broad_readings(
                 )
 
 
-def _partly_stated_value_to_dict(declared: PartlyStatedValue) -> dict:
+def partly_stated_value_to_dict(declared: PartlyStatedValue) -> dict:
     return {
         "provenance": declared.provenance,
         "property": declared.property_dcid,
@@ -950,7 +948,7 @@ def _partly_stated_value_to_dict(declared: PartlyStatedValue) -> dict:
     }
 
 
-def _implied_value_to_dict(declared: ImpliedValue) -> dict:
+def implied_value_to_dict(declared: ImpliedValue) -> dict:
     return {
         "population_type": declared.population_type,
         "measured_property": declared.measured_property,
@@ -959,7 +957,7 @@ def _implied_value_to_dict(declared: ImpliedValue) -> dict:
     }
 
 
-def _measure_class_to_dict(declaration: MeasureClassDeclaration) -> dict:
+def measure_class_to_dict(declaration: MeasureClassDeclaration) -> dict:
     return {
         "class": declaration.measure_class,
         "pattern": declaration.pattern.pattern,
@@ -967,7 +965,7 @@ def _measure_class_to_dict(declaration: MeasureClassDeclaration) -> dict:
     }
 
 
-def _stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
+def stat_type_word_to_dict(declaration: StatTypeWordDeclaration) -> dict:
     return {"pattern": declaration.pattern.pattern, "stat_type": declaration.stat_type}
 
 
@@ -977,7 +975,7 @@ once the graph holds a node of its dcid with other children or a parent of one o
 children."""
 
 
-def _declared_parent_row(
+def declared_parent_row(
     config: CodeSystemConfig, parent: DeclaredParent, rows_by_dcid: Mapping[str, dict]
 ) -> dict | None:
     """The code row of `parent`, a parent code DFO declares in `config`'s system, which sets
@@ -987,7 +985,7 @@ def _declared_parent_row(
     exactly the declared ones. The graph then has the same parent, so its row is the
     parent: the graph's name and definition replace `parent.name` and `parent.definition`,
     and the row adds the authored synonyms and keeps the authored short name unless the
-    graph gives a `shortName` (`_build_code_row`). Raises `ExportRefused` with code
+    graph gives a `shortName` (`build_code_row`). Raises `ExportRefused` with code
     `DECLARED_PARENT_IN_GRAPH` where the graph enumerates a node of `parent.dcid` with other
     children, or already gives one of the children a parent. A child the system does not
     enumerate raises `ExportRefused`."""
@@ -1018,7 +1016,7 @@ def _declared_parent_row(
     if held:
         raise ExportRefused(
             f"{config.code_system} declares the parent {parent.dcid!r}, but the graph gives "
-            f"its children parents of their own: {_capped(held)} -- drop it from "
+            f"its children parents of their own: {capped(held)} -- drop it from "
             "CodeSystemConfig.declared_parents",
             code=DECLARED_PARENT_IN_GRAPH,
             rows=held,

@@ -21,7 +21,7 @@ from dfo_data_tools.materialise.frames.statistics import SeriesStatisticsFile
 from dfo_data_tools.materialise.output.profile import MeasuredProfile
 from dfo_data_tools.materialise.output.reshape import TableLike
 from dfo_data_tools.materialise.run.dependencies import Dependencies
-from dfo_data_tools.materialise.run.preview_generation import _PreparedPreview
+from dfo_data_tools.materialise.run.preview_generation import PreparedPreviewState
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, ManifestTrace, StatedFamily
@@ -263,7 +263,7 @@ class PreviewResult:
 class PreparedPreview:
     """An opaque preview ready for optional exact-period finalisation."""
 
-    _prepared: _PreparedPreview
+    _prepared: PreparedPreviewState
 
     @property
     def latest_period(self) -> str | None:

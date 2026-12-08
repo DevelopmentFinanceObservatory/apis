@@ -1681,7 +1681,7 @@ def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> Non
     its window for that read once, taking its countries thereafter."""
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.05)
     release = threading.Event()
-    every_place = default_presence._every_place
+    every_place = default_presence.every_place
 
     def slow(stat_var, reader, *, deadline):
         if stat_var == _MORT_EST:
@@ -1689,15 +1689,15 @@ def test_a_slow_consulted_scope_costs_the_request_one_window(monkeypatch) -> Non
         return every_place(stat_var, reader, deadline=deadline)
 
     windows: list[str] = []
-    wait_for = default_presence._await
+    wait_for = default_presence.await_outcomes
 
     def counting(waiting, **kwargs):
         outcomes = wait_for(waiting, **kwargs)
         windows.extend(sv for sv, flight in waiting.items() if not flight.done())
         return outcomes
 
-    monkeypatch.setattr(default_presence, "_every_place", slow)
-    monkeypatch.setattr(default_presence, "_await", counting)
+    monkeypatch.setattr(default_presence, "every_place", slow)
+    monkeypatch.setattr(default_presence, "await_outcomes", counting)
     try:
         result = _resolve(_SCENARIOS["placeless-reelect-one-of-two-siblings"])
     finally:

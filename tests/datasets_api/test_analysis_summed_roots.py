@@ -1067,10 +1067,10 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
 def _reclassified(monkeypatch: pytest.MonkeyPatch) -> None:
     """Class one more measurement method as estimated, a change the sum's fold reads
     (`method_status.method_status_classes`)."""
-    status = method_status._method_status()
+    status = method_status.method_status()
     monkeypatch.setattr(
         method_status,
-        "_method_status",
+        "method_status",
         lambda: replace(status, classes={**status.classes, "Imputed": "estimated"}),
     )
 

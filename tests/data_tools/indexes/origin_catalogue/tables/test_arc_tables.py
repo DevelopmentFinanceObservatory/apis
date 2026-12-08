@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import _encode_arc_tables
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import encode_arc_tables
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
     ArcTables,
     ArcTablesBuilder,
@@ -235,7 +235,7 @@ def test_tables_built_a_node_at_a_time_are_the_same_in_any_order() -> None:
     tables = build_labelled(forward)
 
     assert tables == build_labelled(backward)
-    assert _encode_arc_tables(tables) == _encode_arc_tables(build_labelled(backward))
+    assert encode_arc_tables(tables) == encode_arc_tables(build_labelled(backward))
     assert list(tables.base) == ["a", "b", "c"]
     # A target another provenance repeats is held once.
     assert held_wire_arcs(tables, "b") == {"typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]}}

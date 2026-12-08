@@ -361,7 +361,7 @@ class NonFiniteAggregateResultError(Exception):
         super().__init__(f"non-finite {aggregation} for group {group_key!r}")
 
 
-def _reduce[Period: (str, int)](
+def reduce[Period: (str, int)](
     values: Sequence[float], periods: Sequence[Period], *, aggregation: str
 ) -> tuple[float, Period | None]:
     """The reduction `run_aggregate` and `run_rank` both apply: `sum`
@@ -724,16 +724,16 @@ def reduce_aggregate(
     for group in range(groups.count):
         start, end = offsets[group], offsets[group + 1]
         if end - start == 1 and math.isfinite(values[start]):
-            # One finite member reduces to itself, as `_reduce` reduces it. Its sum is
+            # One finite member reduces to itself, as `reduce` reduces it. Its sum is
             # `summed_total([value])`, Python's `sum` from `0`, which is `0.0 + value`: the
             # same double, `-0.0` turning to `0.0`. A member that is not finite goes through
-            # `_reduce`, so it meets the same refusals.
+            # `reduce`, so it meets the same refusals.
             result_value = values[start] if picks else values[start] + 0.0
             first_code = last_code = codes[start]
             value_code = first_code if picks else None
         else:
             group_values, period_codes = values[start:end], codes[start:end]
-            result_value, value_code = _reduce(group_values, period_codes, aggregation=aggregation)
+            result_value, value_code = reduce(group_values, period_codes, aggregation=aggregation)
             first_code, last_code = min(period_codes), max(period_codes)
         if not math.isfinite(result_value):
             raise NonFiniteAggregateResultError(

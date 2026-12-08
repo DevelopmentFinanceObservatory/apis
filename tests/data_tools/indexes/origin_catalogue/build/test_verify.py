@@ -52,8 +52,8 @@ def test_verify_prints_the_un_table_counts_from_one_read_of_each_file(
     uri = _uri(tmp_path)
     build = publish_sample(uri, un_mirror=sample_un_mirror())
     reads: list[str] = []
-    read = artifact._read
-    monkeypatch.setattr(artifact, "_read", lambda uri: reads.append(uri) or read(uri))
+    read = artifact.read_artifact_bytes
+    monkeypatch.setattr(artifact, "read_artifact_bytes", lambda uri: reads.append(uri) or read(uri))
 
     assert main([uri]) == 0
 

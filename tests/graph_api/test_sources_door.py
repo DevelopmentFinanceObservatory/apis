@@ -19,10 +19,10 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN
 from dfo_data_tools.indexes.series_coverage.index import ProvenanceShape
 from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.provenance_doc import (
-    _DATASET_PROPERTIES,
-    _NODE_PROPERTIES,
-    _ROLLUP_PROPERTIES,
-    _SOLE_CHILD_PROPERTIES,
+    DATASET_PROPERTIES,
+    NODE_PROPERTIES,
+    ROLLUP_PROPERTIES,
+    SOLE_CHILD_PROPERTIES,
     UNCONDITIONAL_GAPS,
     NotASourceNode,
     SourceDocumentNotFound,
@@ -716,13 +716,13 @@ class TestLiveFixtures:
         dataset_arcs = _wire_arcs(
             "dataset_world_bank_wdi.json",
             "dc/d/WorldBank_WorldDevelopmentIndicators",
-            _NODE_PROPERTIES,
+            NODE_PROPERTIES,
         )
         publisher_arcs = _wire_arcs("source_world_bank_name.json", "dc/s/WorldBank", ("name",))
         child_arcs = _wire_arcs(
             "node_world_development_indicators.json",
             "dc/base/WorldDevelopmentIndicators",
-            (*_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         graph = FakeGraphNodeReader(
             nodes={
@@ -760,7 +760,7 @@ class TestLiveFixtures:
         dataset_arcs = _wire_arcs(
             "dataset_us_census_acs.json",
             "dc/d/UsCensusBureau_AmericanCommunitySurveyAcs",
-            (*_DATASET_PROPERTIES, "typeOf"),
+            (*DATASET_PROPERTIES, "typeOf"),
         )
         child_dcids = _wire_subject_dcids(
             "dataset_us_census_acs_children.json",
@@ -806,7 +806,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance.json",
             "provenance/OECDCreditorReportingSystem",
-            (*_NODE_PROPERTIES, *_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         graph = FakeGraphNodeReader(nodes={"provenance/OECDCreditorReportingSystem": arcs})
         client = make_client(graph=graph)
@@ -830,7 +830,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance_documents.json",
             dcid,
-            (*_NODE_PROPERTIES, *_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         graph = FakeGraphNodeReader(nodes={dcid: arcs})
         client = make_client(graph=graph)

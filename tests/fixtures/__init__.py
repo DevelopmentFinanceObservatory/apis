@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 import dfo_data_tools.indexes.entity_resolution.shared as shared_module
 from dfo_data_tools.datacommons.graph.wire.arcs import (
-    _dedup_wire_arcs,
+    dedup_wire_arcs,
     parse_arcs,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import (
@@ -89,7 +89,7 @@ def declare_regions(
     here."""
     held = shared_memberships()
     policy = with_regions(held.policy, regions, omitted=omitted)
-    monkeypatch.setattr(shared_module, "_memberships", replace(held, policy=policy))
+    monkeypatch.setattr(shared_module, "memberships", replace(held, policy=policy))
 
 
 def with_regions(
@@ -641,7 +641,7 @@ class FakeGraph:
         if node is None:
             return None
         arcs = node.get("arcs")
-        return _dedup_wire_arcs(arcs) if arcs else None
+        return dedup_wire_arcs(arcs) if arcs else None
 
     def node_type(self, dcid: str) -> str | None:
         if self._impl is not None:
@@ -919,7 +919,7 @@ class FakeGraph:
                 result[dcid] = None
                 continue
             arcs = node.get("arcs")
-            result[dcid] = _dedup_wire_arcs(arcs) if arcs else None
+            result[dcid] = dedup_wire_arcs(arcs) if arcs else None
         return result
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:

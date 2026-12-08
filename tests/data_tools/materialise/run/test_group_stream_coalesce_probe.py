@@ -124,7 +124,7 @@ def _run(
     *, sdmx: SdmxClient, member_concurrency: int, target_rows: int | None, monkeypatch
 ) -> tuple[str, tuple]:
     if target_rows is not None:
-        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     result = materialise_group(
         _requests_in_shuffled_order(),
         sdmx=sdmx,

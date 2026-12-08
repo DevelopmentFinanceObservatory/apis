@@ -379,9 +379,9 @@ def test_the_authority_version_moves_with_the_policy_file(
 ) -> None:
     resolver = _shared_resolvekit_pack.resolver
     before = authority(resolver, "x").version
-    raw = json.loads(membership_module._policy_bytes())
+    raw = json.loads(membership_module.policy_bytes())
     raw["other_states"]["members"].append("country/ZZZ")
-    monkeypatch.setattr(membership_module, "_policy_bytes", lambda: json.dumps(raw).encode("utf-8"))
+    monkeypatch.setattr(membership_module, "policy_bytes", lambda: json.dumps(raw).encode("utf-8"))
     assert authority(resolver, "x").version != before
 
 

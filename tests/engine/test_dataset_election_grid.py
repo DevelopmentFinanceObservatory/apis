@@ -1615,7 +1615,7 @@ def test_treating_every_dataset_as_not_opt_in_turns_the_unnamed_cells_red(monkey
 def test_dropping_the_exact_role_set_preference_turns_the_donor_only_cells_red(monkeypatch):
     """Without it a donor-only question reads `_BROAD`, which ranks first."""
     _use_index(monkeypatch, _index())
-    monkeypatch.setattr(members_module, "_places_exactly", lambda facts, rows, role_keys: True)
+    monkeypatch.setattr(members_module, "places_exactly", lambda facts, rows, role_keys: True)
 
     red = _red_cells()
 

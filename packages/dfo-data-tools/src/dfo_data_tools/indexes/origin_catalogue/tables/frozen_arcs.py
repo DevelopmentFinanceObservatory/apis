@@ -1,6 +1,6 @@
 """Arc answers the catalogue's tables give, built once per snapshot and kept read-only.
 
-A `->*` answer the tables have (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads._table_arcs`) is a pure function
+A `->*` answer the tables have (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.table_arcs`) is a pure function
 of the arc rows that answer it, and those rows are fixed for the life of the catalogue
 build and the graph release that have them. `ArcAnswers` builds each dcid's answer once
 from its rows and serves the same `FrozenArcs` to every later read of those rows while the

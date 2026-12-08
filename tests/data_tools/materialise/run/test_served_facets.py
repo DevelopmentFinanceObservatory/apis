@@ -1,5 +1,5 @@
 """`group_served` names the facets materialise dispatches for an unbound member alone: the
-ids `joint_dispatch_facet_ids` takes over the selections `_select_member_facets` makes, so
+ids `joint_dispatch_facet_ids` takes over the selections `select_member_facets` makes, so
 search coverage dates and counts the same group the preview reads."""
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._group_support import served_alone
@@ -79,7 +79,7 @@ def test_a_lone_members_served_facets_are_its_joint_dispatch_group(
         facet_bindings={},
         window=window,
     )
-    election = _select_member_facets(request, candidates, graph=FakeGraphReader())
+    election = select_member_facets(request, candidates, graph=FakeGraphReader())
 
     served = served_alone(candidates, stat_var=f"dcid:{_VARIABLE}", window=window)
 
@@ -108,7 +108,7 @@ def test_a_candidate_filter_narrows_the_pool_before_election() -> None:
     )
     candidates = admitted_candidates([_LONG, _OTHER_METHOD], request.candidate_filter)
 
-    election = _select_member_facets(request, candidates, graph=FakeGraphReader())
+    election = select_member_facets(request, candidates, graph=FakeGraphReader())
 
     assert joint_dispatch_facet_ids(candidates, election, member=0) == ("f-est",)
 
@@ -231,7 +231,7 @@ def test_a_window_past_the_elected_series_takes_its_imports_estimates(
         window=window,
     )
 
-    election = _select_member_facets(request, candidates, graph=FakeGraphReader())
+    election = select_member_facets(request, candidates, graph=FakeGraphReader())
 
     assert election.selections["measurementMethod"].continued_by == continued_by
     assert joint_dispatch_facet_ids(candidates, election, member=0) == dispatched

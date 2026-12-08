@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from threading import Lock
 
-_current: contextvars.ContextVar[PhaseTimings | None] = contextvars.ContextVar(
+current: contextvars.ContextVar[PhaseTimings | None] = contextvars.ContextVar(
     "dfo_phase_timings", default=None
 )
 
@@ -88,7 +88,7 @@ def phase(name: str) -> Generator[None]:
     """Accumulate this block's duration under `name` on the current call's
     collector. If none is bound, yield without recording.
     """
-    timings = _current.get()
+    timings = current.get()
     if timings is None:
         yield
         return
@@ -104,7 +104,7 @@ def record_elapsed(name: str, seconds: float) -> None:
     Return without recording when none is bound. Use this for a span measured before
     this call, such as the profile time returned by `materialise`.
     """
-    timings = _current.get()
+    timings = current.get()
     if timings is None:
         return
     timings.record(name, seconds * 1000)
@@ -112,7 +112,7 @@ def record_elapsed(name: str, seconds: float) -> None:
 
 def label(name: str, value: str) -> None:
     """Set a label on the current collector. Return without recording when none is bound."""
-    timings = _current.get()
+    timings = current.get()
     if timings is None:
         return
     timings.label(name, value)
@@ -121,7 +121,7 @@ def label(name: str, value: str) -> None:
 def count(name: str, n: int = 1) -> None:
     """Add `n` to a count on the current collector. Return without recording when none is
     bound."""
-    timings = _current.get()
+    timings = current.get()
     if timings is None:
         return
     timings.count(name, n)
@@ -130,7 +130,7 @@ def count(name: str, n: int = 1) -> None:
 def carrying_timings[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
     """`fn`, run with the calling thread's collector bound, for a pool that does not include the
     caller's context. `fn` itself when none is bound."""
-    timings = _current.get()
+    timings = current.get()
     if timings is None:
         return fn
 
@@ -146,11 +146,11 @@ def collecting(timings: PhaseTimings) -> Generator[None]:
     """Bind `timings` inside the executor worker. Reset it on exit before the pooled
     thread takes another task.
     """
-    token = _current.set(timings)
+    token = current.set(timings)
     try:
         yield
     finally:
-        _current.reset(token)
+        current.reset(token)
 
 
 def run_with_timings[T](fn: Callable[..., T], timings: PhaseTimings, /, **kwargs: object) -> T:

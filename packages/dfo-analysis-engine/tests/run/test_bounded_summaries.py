@@ -553,7 +553,7 @@ def test_a_rank_totals_only_the_blocks_its_summary_shows(
     their values, as Arrow slices summed once for the block and once for its partitions."""
     runs_read: list[int] = []
     summed: list[pa.Array] = []
-    real_runs, real_sum = summary._runs, summary._finite_sum
+    real_runs, real_sum = summary.equal_value_runs, summary.finite_sum
 
     def counted_runs(column: pa.Array) -> list[tuple[Any, int, int]]:
         runs_read.append(len(column))
@@ -563,8 +563,8 @@ def test_a_rank_totals_only_the_blocks_its_summary_shows(
         summed.append(values)
         return real_sum(values)
 
-    monkeypatch.setattr(summary, "_runs", counted_runs)
-    monkeypatch.setattr(summary, "_finite_sum", counted_sum)
+    monkeypatch.setattr(summary, "equal_value_runs", counted_runs)
+    monkeypatch.setattr(summary, "finite_sum", counted_sum)
     years = [str(1900 + year) for year in range(PERIOD_CAP + 3)]
     rows: list[dict[str, object]] = [
         {
@@ -708,13 +708,13 @@ def test_a_list_of_more_keys_than_its_cap_holds_no_point_state_past_its_cap(
     state its reader holds stops growing at the key past the cap."""
     frames, parameters = case(random.Random(0))
     held: list[int] = []
-    read = summary._SeriesPoints.read
+    read = summary.SeriesPoints.read
 
-    def recording(self: summary._SeriesPoints, *args: Any) -> None:
+    def recording(self: summary.SeriesPoints, *args: Any) -> None:
         read(self, *args)
         held.append(-1 if self.held is None else len(self.held))
 
-    monkeypatch.setattr(summary._SeriesPoints, "read", recording)
+    monkeypatch.setattr(summary.SeriesPoints, "read", recording)
     stated = _call(verb, frames, parameters).summary()[BOUNDED_MEMBER]
 
     assert SERIES_POINTS_MEMBER not in stated
@@ -738,7 +738,7 @@ def test_a_group_past_the_cap_naming_two_periods_is_refused() -> None:
     bound = FieldBound(name="groups", rule="largest", measure="value", series="group_key")
 
     with pytest.raises(ValueError, match="time_period"):
-        summary._rule_largest({"groups": groups}, bound, None)
+        summary.rule_largest({"groups": groups}, bound, None)
 
 
 def test_a_named_list_holds_its_head() -> None:

@@ -14,9 +14,9 @@ from datasets_api import manifest, serve
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.reads.provenance_doc import (
-    _CITATION_LINKED_PROPERTIES,
-    _CITATION_NODE_PROPERTIES,
-    _NODE_PROPERTIES,
+    CITATION_LINKED_PROPERTIES,
+    CITATION_NODE_PROPERTIES,
+    NODE_PROPERTIES,
     CoverageFacts,
 )
 from spec_registry import LiveSpecRegistry
@@ -96,7 +96,7 @@ def _graph_for(
     return graph_type(arcs=arcs, facets=facets, labels={_RECIPIENT: "Kenya"})
 
 
-_CITATION_PROPERTIES = {_CITATION_NODE_PROPERTIES, _CITATION_LINKED_PROPERTIES}
+_CITATION_PROPERTIES = {CITATION_NODE_PROPERTIES, CITATION_LINKED_PROPERTIES}
 
 
 def _citation_reads(graph: _RecordingGraphReader) -> list[tuple[str, ...]]:
@@ -107,7 +107,7 @@ def _citation_reads(graph: _RecordingGraphReader) -> list[tuple[str, ...]]:
 
 def _documentation_reads(graph: _RecordingGraphReader) -> list[tuple[str, ...]]:
     """Returns the dcids of each documentation read's first read, the documented node."""
-    return [dcids for dcids, properties in graph.arc_reads if properties == _NODE_PROPERTIES]
+    return [dcids for dcids, properties in graph.arc_reads if properties == NODE_PROPERTIES]
 
 
 class _DocumentationFailingGraphReader(_RecordingGraphReader):

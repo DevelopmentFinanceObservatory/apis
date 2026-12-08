@@ -9,7 +9,7 @@ from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 
 
 @dataclass
-class _CacheCounters:
+class CacheCounters:
     """Process-lifetime hit and miss counters for one cache. `clear()` leaves them unchanged."""
 
     hits: int = 0

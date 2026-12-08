@@ -44,7 +44,7 @@ from dfo_data_tools.platform.runtime.singleton import RefCountedSingleton
 
 logger = logging.getLogger(__name__)
 
-_ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
+ARTIFACT_URI_ENV_VAR = "ORIGIN_CATALOGUE_URI"
 DEFAULT_RECHECK_SECONDS = 300.0
 # Logs the first reload failure and each tenth consecutive failure.
 _FAILURE_LOG_EVERY_N = 10
@@ -57,7 +57,7 @@ class CatalogueSettings(BaseSettings):
 
     model_config = SettingsConfigDict()
 
-    artifact_uri: str | None = Field(default=None, alias=_ARTIFACT_URI_ENV_VAR)
+    artifact_uri: str | None = Field(default=None, alias=ARTIFACT_URI_ENV_VAR)
     recheck_seconds: float = Field(
         default=DEFAULT_RECHECK_SECONDS, alias="ORIGIN_CATALOGUE_RECHECK_SECONDS"
     )
@@ -252,7 +252,7 @@ def _build() -> CatalogueService:
     env = CatalogueSettings()
     if env.artifact_uri is None:
         raise CatalogueUriMissingError(
-            f"{_ARTIFACT_URI_ENV_VAR} is not set; a surface that admits upstream data requires "
+            f"{ARTIFACT_URI_ENV_VAR} is not set; a surface that admits upstream data requires "
             "it at startup"
         )
     return CatalogueService(
@@ -263,7 +263,7 @@ def _build() -> CatalogueService:
     )
 
 
-_singleton: RefCountedSingleton[CatalogueService] = RefCountedSingleton(
+singleton: RefCountedSingleton[CatalogueService] = RefCountedSingleton(
     build=_build, label="origin catalogue service"
 )
 
@@ -277,18 +277,18 @@ def get_catalogue_service() -> CatalogueService:
     `CatalogueUriMissingError` when the URI is unset. `load_catalogue`'s
     errors propagate for an unloadable build.
     """
-    return _singleton.acquire()
+    return singleton.acquire()
 
 
 def release_catalogue_service(service: CatalogueService) -> None:
     """Gives back one have `get_catalogue_service()` took. Raises `RuntimeError` for a service
     it never returned or one released more often than acquired."""
-    _singleton.release(service)
+    singleton.release(service)
 
 
 def reset_catalogue_service() -> None:
     """Test-only: clears the singleton so the next access rebuilds it."""
-    _singleton.force_reset()
+    singleton.force_reset()
 
 
 __all__ = [

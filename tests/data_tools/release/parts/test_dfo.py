@@ -65,15 +65,15 @@ from dfo_data_tools.release.parts.dfo import (
     MEMBER_SERIES_WITNESSES,
     MissingBaseParties,
     ReleaseGraphReader,
-    _member_series,
-    _parties,
-    _variable_facets,
     base_party_ids,
     build_dfo_parts,
+    dataset_parties,
     dfo_inputs,
+    member_series,
     read_base_parties,
     read_national_currency_blob,
     stage_dfo_parts,
+    variable_facets,
 )
 from dfo_data_tools.release.parts.platform import PlatformParts, PlatformRefusal
 from tests.data_tools.release.recorded import (
@@ -419,7 +419,7 @@ def test_variable_facets_group_each_variable_s_facet_units_by_provenance() -> No
         }
     )
 
-    provenances, units, place_units = _variable_facets(
+    provenances, units, place_units = variable_facets(
         series, facets, {"f1": "d/X", "f2": "d/X", "f3": "d/Y"}
     )
     assert provenances == {"A": ("d/X",), "B": ("d/Y",)}
@@ -458,7 +458,7 @@ def test_variable_facets_read_series_chunks_with_their_own_dictionaries() -> Non
     facets = pa.table(
         {"facet_id": ["f1", "f2"], "provenance": ["d/X", "d/Y"], "unit": [None, None]}
     )
-    provenances, _units, places = _variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
+    provenances, _units, places = variable_facets(series, facets, {"f1": "d/X", "f2": "d/Y"})
     assert provenances == {
         "A": ("d/X",),
         "B": ("d/X", "d/Y"),
@@ -488,7 +488,7 @@ def test_parties_publish_each_dataset_between_its_first_and_last_year() -> None:
         facet_provenances={"f1": "d/A", "f2": "d/A", "f3": "d/B", "f4": "d/C"},
     )
 
-    parties = _parties(inputs, {"d/A", "d/B"})
+    parties = dataset_parties(inputs, {"d/A", "d/B"})
 
     assert set(parties) == {"Donor", "Recipient"}
     assert parties["Donor"].years == {"d/A": (1995, 2005), "d/B": (2010, 2020)}
@@ -791,7 +791,7 @@ _KEYS = 50_000
 )
 def test_member_series_reads_back_at_most_the_witness_cap(shared: bool, conflicts: int) -> None:
     """A fault filing every series under two members of one dataset gives a refusal that counts
-    every conflict and lists at most `MEMBER_SERIES_WITNESSES` of them, and `_member_series`
+    every conflict and lists at most `MEMBER_SERIES_WITNESSES` of them, and `member_series`
     returns no more keys than that, so the rest never become Python values."""
     key = pa.array([f"Amount_{at:05d}" for at in range(_KEYS)]).cast(
         pa.dictionary(pa.int32(), pa.string())
@@ -819,7 +819,7 @@ def test_member_series_reads_back_at_most_the_witness_cap(shared: bool, conflict
         members={_LEDGER: (_NORTH, _SOUTH)}, dataset_of={_NORTH: _LEDGER, _SOUTH: _LEDGER}
     )
 
-    witnesses, total = _member_series(series, {"north": _NORTH, "south": _SOUTH}, datasets)
+    witnesses, total = member_series(series, {"north": _NORTH, "south": _SOUTH}, datasets)
 
     assert total == conflicts
     assert len({key for key, _ in witnesses}) <= MEMBER_SERIES_WITNESSES
@@ -890,7 +890,7 @@ def _codes(
 def test_member_series_reads_any_series_table_as_strings(
     variables: pa.Array, entity2: pa.Array, facets: list[str | None], conflicts: int
 ) -> None:
-    """`_member_series` finds the conflicts the string path finds for a table whose dictionary
+    """`member_series` finds the conflicts the string path finds for a table whose dictionary
     repeats or nulls a value, whose indices are unsigned, or whose facet id is null."""
     absent = pa.array([""] * len(variables)).cast(_STRINGS)
     series = pa.table(
@@ -906,7 +906,7 @@ def test_member_series_reads_any_series_table_as_strings(
         members={_LEDGER: (_NORTH, _SOUTH)}, dataset_of={_NORTH: _LEDGER, _SOUTH: _LEDGER}
     )
 
-    _, total = _member_series(series, {"north": _NORTH, "south": _SOUTH}, datasets)
+    _, total = member_series(series, {"north": _NORTH, "south": _SOUTH}, datasets)
 
     assert total == conflicts
 

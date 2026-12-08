@@ -66,8 +66,8 @@ def release_from_request_scope() -> Iterator[None]:
     """Bind no release in the test's context, which a test client's app thread copies, so a
     request sees only the release its surface's request scope binds, as in production, and
     surface middleware, which runs before that scope, sees none."""
-    token = release_context._BOUND.set(None)
+    token = release_context.BOUND.set(None)
     try:
         yield
     finally:
-        release_context._BOUND.reset(token)
+        release_context.BOUND.reset(token)

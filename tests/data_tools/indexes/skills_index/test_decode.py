@@ -350,7 +350,7 @@ def test_corpus_budget_counts_decoded_bytes(monkeypatch):
     # The budget equals one skill's decoded text, which stores in more characters.
     # Stored counting would spend it on the first skill; decoded counting spends
     # it only after the second.
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     skill_ids = ("skill-a", "skill-b", "skill-c")
     texts = {skill_id: skill_markdown(skill_id, body="\n" * 40) for skill_id in skill_ids}
     decoded_bytes = len(texts["skill-a"].encode("utf-8"))
@@ -371,7 +371,7 @@ def test_corpus_budget_counts_decoded_bytes(monkeypatch):
 
 
 def test_undecodable_text_spends_no_corpus_budget(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-bad", "skill-ok"),
@@ -388,7 +388,7 @@ def test_undecodable_text_spends_no_corpus_budget(monkeypatch):
 
 
 def test_undecodable_text_is_named_for_its_own_rule_even_past_the_budget(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 2)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"),

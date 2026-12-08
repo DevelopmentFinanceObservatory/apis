@@ -37,7 +37,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import (
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import FAMILIES_FILE, WalkRequest
 from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import wire_arcs
-from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP, _reverse_query
+from dfo_data_tools.indexes.statvar_members.member_groups import CANDIDATE_CAP, reverse_query
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.origin_catalogue.support import (
     BUILT_AT,
@@ -229,7 +229,7 @@ def test_the_stored_request_is_the_one_the_walk_sends() -> None:
         population_type="Person", measured_property="count", stat_type="measuredValue"
     )
 
-    _reverse_query(mixer, five_tuple, slots={}, max_results=CANDIDATE_CAP)
+    reverse_query(mixer, five_tuple, slots={}, max_results=CANDIDATE_CAP)
 
     assert mixer.reverse == [stored]
     dcid, property, filters, _ = stored

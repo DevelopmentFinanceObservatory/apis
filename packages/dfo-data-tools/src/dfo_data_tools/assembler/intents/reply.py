@@ -589,11 +589,11 @@ def _table_series_entry(
 
 
 def _table_row_label(*, dimensions: Mapping[str, object], role_keys: Sequence[str]) -> str:
-    """`bind._label`'s rule, replayed over a stored table row's
+    """`bind.label`'s rule, replayed over a stored table row's
     `dimensions` map: the label-mapped value of every entity-role
     dimension the row includes (`role_keys`, already excluding `stat_var`
     and the facet-identity columns and already sorted into the same order
-    `bind._label` joins in), joined with `" / "`. Falls back to the row's
+    `bind.label` joins in), joined with `" / "`. Falls back to the row's
     `stat_var` value when it has no entity-role dimension.
     `dfo_data_tools.assembler.mint.builders`'s table `dimensions` values are already
     label-mapped, so no further lookup against `ResolvedFrame.labels` is

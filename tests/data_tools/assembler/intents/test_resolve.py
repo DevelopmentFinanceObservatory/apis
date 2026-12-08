@@ -13,7 +13,7 @@ from dfo_data_tools.assembler.core.frame_view import compute_structural_view
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.core.series_id import mint_series_id
 from dfo_data_tools.assembler.intents.resolve import (
-    _group_by_coordinate,
+    group_by_coordinate,
     resolve_selectors,
 )
 from dfo_data_tools.assembler.testing.frames import (
@@ -594,7 +594,7 @@ def test_a_select_past_the_limit_that_binds_a_value_the_frame_lacks_refuses_that
 def test_resolve_by_id_finds_a_batch_extended_id_for_a_collision(monkeypatch):
     """An id selector finds a collision-extended id minted for the full batch."""
     # 20 recipients fit the 24-series cap but must collide across 16 tail values.
-    monkeypatch.setattr(series_id_module, "_BASE_TAIL_LENGTH", 1)
+    monkeypatch.setattr(series_id_module, "BASE_TAIL_LENGTH", 1)
     rows = [_row(recipient=f"country/{i:03d}", period="2020") for i in range(20)]
     rf = _resolved_frame(rows)
 
@@ -687,7 +687,7 @@ def test_duplicate_resolution_across_selectors_is_deduped():
 # (already hashable), not the plain JSON dict a real frame1 document
 # actually carries once `UnitRequest.as_json()` has run -- the shape
 # `LiveFrameStore.load`'s `json.loads` always yields, and the shape that
-# used to crash `_group_by_coordinate` with `TypeError: unhashable type:
+# used to crash `group_by_coordinate` with `TypeError: unhashable type:
 # 'dict'` the moment a coordinate tuple carrying it was used as a dict key
 # (see `tests/data_tools/assembler/core/test_frame_view.py`'s identical note).
 _UNIT_COLUMNS = ("stat_var", "recipient", "unit", "time_period", "value")
@@ -708,9 +708,9 @@ def _unit_resolved_frame(rows):
 def test_group_by_coordinate_normalises_a_converted_unit_cell_for_hashing():
     """The exact shape that used to raise `TypeError: unhashable type:
     'dict'`: a converted unit's resolved unit-request object, grouped
-    directly through `_group_by_coordinate` rather than the full
+    directly through `group_by_coordinate` rather than the full
     `resolve_selectors` path."""
-    groups = _group_by_coordinate(
+    groups = group_by_coordinate(
         columns=["stat_var", "recipient", "unit", "time_period", "value"],
         rows=[["dcid:X", "country/FRA", {"currency": "USD", "prices": "current"}, "2020", 1.0]],
         continuation=None,
@@ -721,7 +721,7 @@ def test_group_by_coordinate_normalises_a_converted_unit_cell_for_hashing():
 
 
 def test_group_by_coordinate_mixing_converted_and_unconverted_unit_does_not_collide():
-    groups = _group_by_coordinate(
+    groups = group_by_coordinate(
         columns=["stat_var", "recipient", "unit", "time_period", "value"],
         rows=[
             ["dcid:X", "country/ETH", "USDollar", "2020", 1.0],
@@ -735,7 +735,7 @@ def test_group_by_coordinate_mixing_converted_and_unconverted_unit_does_not_coll
 
 
 def test_group_by_coordinate_two_rows_differing_only_by_base_year_are_distinct():
-    groups = _group_by_coordinate(
+    groups = group_by_coordinate(
         columns=["stat_var", "recipient", "unit", "time_period", "value"],
         rows=[
             [

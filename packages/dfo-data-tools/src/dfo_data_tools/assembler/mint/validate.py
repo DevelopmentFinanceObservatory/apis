@@ -41,7 +41,7 @@ def component_registry(release: CatalogueRelease):
     )
 
 
-def _validate(
+def validate(
     *,
     schema: Mapping[str, object],
     instance: Mapping[str, object],

@@ -166,7 +166,7 @@ def normalize_key(text: str) -> str:
     return re.sub(r"\s+", " ", text.casefold()).strip()
 
 
-def _listed_ids(
+def listed_ids(
     resolver: Resolver, alias_index: AliasIndex, text: str, context: ResolutionContext
 ) -> list[str]:
     """The entity ids that list `text`, ordered as the resolver ranks its survivors."""
@@ -179,7 +179,7 @@ def _listed_ids(
     ]
 
 
-def _names(resolver: Resolver, entity_id: str) -> Iterable[str]:
+def entity_names(resolver: Resolver, entity_id: str) -> Iterable[str]:
     record = resolver.entity(entity_id)
     if record is None:
         return ()
@@ -219,7 +219,7 @@ def _group_reading(
             row = curated.get(key)
             if row is None or key in rows:
                 continue
-            listed = _listed_ids(resolver, alias_index, row.name, context)
+            listed = listed_ids(resolver, alias_index, row.name, context)
             if listed and listed[0] == group:
                 rows[key] = row
     readings = {row.members for row in rows.values()}
@@ -244,12 +244,12 @@ def build_group_wordings(
     unnamed: list[Unnamed] = []
     conflicts: dict[str, tuple[str, ...]] = {}
     for group in groups:
-        names = tuple(_names(resolver, group.entity_id))
+        names = tuple(entity_names(resolver, group.entity_id))
         worded: list[str] = []
         for name in names:
             reason = _unworded_reason(name)
             if reason is None:
-                listed = _listed_ids(resolver, alias_index, name, context)
+                listed = listed_ids(resolver, alias_index, name, context)
                 if not listed or listed[0] != group.entity_id:
                     reason = "gate"
             if reason is None:
@@ -295,7 +295,7 @@ def build_group_wordings(
             skipped.append(Skipped(text=text, group=group, reason="curated"))
             continue
         try:
-            listed = _listed_ids(resolver, alias_index, text, context)
+            listed = listed_ids(resolver, alias_index, text, context)
         except EntityResolutionError:
             logger.warning("resolvekit reported an error on generated text %r; skipped", text)
             skipped.append(Skipped(text=text, group=group, reason="error"))

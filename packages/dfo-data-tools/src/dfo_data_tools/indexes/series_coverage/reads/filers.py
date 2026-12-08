@@ -12,14 +12,14 @@ import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _ROLE_COLUMNS,
-    _codes,
-    _dense_keys,
-    _distinct,
-    _found_codes,
-    _runs_of,
+    ROLE_COLUMNS,
+    dense_keys,
+    dictionary_codes,
+    distinct_sorted,
+    found_codes,
+    runs_of,
 )
-from dfo_data_tools.indexes.series_coverage.kernels.year_masks import _years_of
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import years_of
 from dfo_data_tools.indexes.series_coverage.reads.rows import CoverageRows
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
@@ -69,12 +69,12 @@ def _filer_counts(
         f"{width_key} keys, {width_variable} variables and {width_filer} filers overflow an "
         "int64 series code"
     )
-    series = _distinct(np.sort((keys * width_variable + variables) * width_filer + filers))
+    series = distinct_sorted(np.sort((keys * width_variable + variables) * width_filer + filers))
     pairs = series // width_filer
     filer = series % width_filer
     del series
-    key_ids, key_counts = _runs_of(_distinct(pairs) // width_variable)
-    per_filer, counts = _runs_of(np.sort((pairs // width_variable) * width_filer + filer))
+    key_ids, key_counts = runs_of(distinct_sorted(pairs) // width_variable)
+    per_filer, counts = runs_of(np.sort((pairs // width_variable) * width_filer + filer))
     per_key = per_filer // width_filer
     wanted = query_keys * width_variable + query_variables
     starts = np.searchsorted(pairs, wanted, side="left")
@@ -162,7 +162,7 @@ class FilerReads:
         names = list(facet_provenances)
         return MappingProxyType(
             {
-                names[int(provenance_codes[start])]: _years_of(words.tolist(), self._rows.horizon)
+                names[int(provenance_codes[start])]: years_of(words.tolist(), self._rows.horizon)
                 for start, words in zip(starts.tolist(), held, strict=True)
             }
         )
@@ -170,7 +170,9 @@ class FilerReads:
     def series_provenances(self, *, variables: Collection[str], bound: BoundRoles) -> pa.Table:
         """See `CoverageIndex.series_provenances`."""
         rows = self._rows.table.take(self._rows.positions(variables, bound)).combine_chunks()
-        facet_codes = _codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
+        facet_codes = (
+            dictionary_codes(rows[FACET_COLUMN]) if rows.num_rows else np.zeros(0, np.int64)
+        )
         return (
             pa.table(
                 {
@@ -202,7 +204,9 @@ class FilerReads:
         names = pa.array([*filers, None], pa.string())
         queries = observed if observed is not None else _OBSERVED_SERIES.empty_table()
         positions = self._rows.positions(variables, bound)
-        filer = self._facet_filers(tuple(filers))[_codes(self._rows.table[FACET_COLUMN])[positions]]
+        filer = self._facet_filers(tuple(filers))[
+            dictionary_codes(self._rows.table[FACET_COLUMN])[positions]
+        ]
         positions, filer = positions[filer >= 0], filer[filer >= 0]
         if positions.size == 0:
             return SeriesFilers(
@@ -214,11 +218,11 @@ class FilerReads:
             if (code := self._rows.variable_codes.get(variable)) is not None:
                 group_of[code] = group
         variable_codes = self._rows.variable_code_column[positions].astype(np.int64)
-        query_variables = _found_codes(queries[VARIABLE_COLUMN], self._rows.table[VARIABLE_COLUMN])
+        query_variables = found_codes(queries[VARIABLE_COLUMN], self._rows.table[VARIABLE_COLUMN])
         columns = [group_of[variable_codes]]
         query_columns = [group_of[query_variables]]
         dictionaries: list[pa.Array] = []
-        for role, column in _ROLE_COLUMNS.items():
+        for role, column in ROLE_COLUMNS.items():
             dictionaries.append(
                 cast("pa.DictionaryArray", self._rows.table[column].chunk(0)).dictionary
             )
@@ -226,8 +230,10 @@ class FilerReads:
                 columns.append(np.zeros(positions.size, dtype=np.int64))
                 query_columns.append(np.zeros(queries.num_rows, dtype=np.int64))
             else:
-                columns.append(_codes(self._rows.table[column])[positions].astype(np.int64))
-                query_columns.append(_found_codes(queries[column], self._rows.table[column]))
+                columns.append(
+                    dictionary_codes(self._rows.table[column])[positions].astype(np.int64)
+                )
+                query_columns.append(found_codes(queries[column], self._rows.table[column]))
         valid = np.logical_and.reduce([code >= 0 for code in query_columns]) & (
             query_variables >= 0
         )
@@ -238,7 +244,7 @@ class FilerReads:
         keyed: list[np.ndarray] = []
         while columns:
             keyed.append(np.concatenate([columns.pop(0), query_columns.pop(0)[valid]]))
-        dense, key_rows = _dense_keys(
+        dense, key_rows = dense_keys(
             keyed, (max(variables.values(), default=0) + 1, *(len(d) for d in dictionaries))
         )
         del keyed
@@ -253,7 +259,7 @@ class FilerReads:
             query_variables=np.where(valid, query_variables, 0),
         )
         roles: dict[str, pa.Array] = {}
-        for position, (role, column) in enumerate(_ROLE_COLUMNS.items(), start=1):
+        for position, (role, column) in enumerate(ROLE_COLUMNS.items(), start=1):
             roles[column] = (
                 pa.nulls(found.keys.size, pa.string())
                 if role in open_roles
@@ -286,7 +292,7 @@ class FilerReads:
         """See `CoverageIndex.filers`."""
         positions = self._rows.positions(variables, bound)
         filed = np.zeros(len(self._rows.facet_ids), dtype=np.bool_)
-        filed[_codes(self._rows.table[FACET_COLUMN])[positions]] = True
+        filed[dictionary_codes(self._rows.table[FACET_COLUMN])[positions]] = True
         named = self._named_provenances
         codes = np.unique(self._facet_filers(named)[filed]).tolist()
         return frozenset(named[code] if code < len(named) else None for code in codes)

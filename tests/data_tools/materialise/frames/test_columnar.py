@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.vocabulary.window import (
     AppliedWindow,
     Coverage,
     RequestedWindow,
-    _leading_year,
+    leading_year,
 )
 from tests.data_tools.materialise import _row_oracle
 from tests.data_tools.materialise._table_support import table_from_cells, table_from_observations
@@ -199,10 +199,10 @@ def _reference_served_entities_by_role(rows: Sequence[SdmxObservation]) -> dict[
 
 
 def _reference_served_year_bounds(rows: Sequence[SdmxObservation]) -> tuple[int, int] | None:
-    """The min and max of `_leading_year(row.time_period)` over `rows`,
+    """The min and max of `leading_year(row.time_period)` over `rows`,
     nulls skipped, `None` when no row carries a parseable leading year.
     """
-    years = [year for row in rows if (year := _leading_year(row.time_period)) is not None]
+    years = [year for row in rows if (year := leading_year(row.time_period)) is not None]
     if not years:
         return None
     return min(years), max(years)
@@ -269,7 +269,7 @@ def test_observed_mask_matches_the_observed_value_rule():
 
 
 # ---------------------------------------------------------------------------
-# leading_years against window._leading_year, over odd strings.
+# leading_years against window.leading_year, over odd strings.
 # ---------------------------------------------------------------------------
 
 
@@ -283,7 +283,7 @@ def test_leading_years_matches_leading_year_on_odd_strings():
     )
 
     years = columnar.leading_years(table).to_pylist()
-    expected = [_leading_year(p) for p in periods]
+    expected = [leading_year(p) for p in periods]
 
     assert years == expected
 

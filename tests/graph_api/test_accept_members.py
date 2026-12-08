@@ -18,7 +18,7 @@ from resolvekit.core.model.result import CandidateSummary
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
-from dfo_data_tools.indexes.entity_resolution.resolver import _near_matches
+from dfo_data_tools.indexes.entity_resolution.resolver import near_matches
 from graph_api import cursor
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
 from tests.data_tools.release.support import serving_index
@@ -508,7 +508,7 @@ def test_every_policy_region_and_group_reads_alike_on_resolve_the_node_and_its_w
             hint = CandidateSummary(
                 entity_id=m.entity_id, canonical_name=m.label, entity_type=m.region_class
             )
-            (near,) = _near_matches([hint], [], policy, get_index())
+            (near,) = near_matches([hint], [], policy, get_index())
             if (near.dcid, near.kind) != (m.ref, node_kind):
                 mismatches[m.ref] = {"near match": (near.dcid, near.kind), "node": node_kind}
 

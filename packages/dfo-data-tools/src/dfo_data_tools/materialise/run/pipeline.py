@@ -41,24 +41,24 @@ from dfo_data_tools.materialise.reads.default_presence import read_default_prese
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.dependencies import build_dependencies
 from dfo_data_tools.materialise.run.finish import (
-    _build_warnings,
-    _finish_group,
-    _finish_member,
+    build_warnings,
+    finish_group,
+    finish_member,
 )
 from dfo_data_tools.materialise.run.generation import (
     AbsentRule,
-    _generate_member,
     absent_zero_members,
     dispatched_provenances,
+    generate_member,
 )
 from dfo_data_tools.materialise.run.group_generation import (
-    _generate_group,
+    generate_group,
 )
 from dfo_data_tools.materialise.run.preview_generation import (
+    PreviewOutcome,
     SpanRead,
-    _finish_preview_member,
-    _prepare_preview_member,
-    _PreviewOutcome,
+    finish_preview_member,
+    prepare_preview_member,
 )
 from dfo_data_tools.materialise.run.request import (
     DEFAULT_MEMBER_CONCURRENCY,
@@ -68,9 +68,9 @@ from dfo_data_tools.materialise.run.request import (
     PreviewResult,
 )
 from dfo_data_tools.materialise.run.served_rows import (
-    _flatten_bound_entities,
-    _select_member_facets,
     bare_stat_var_ref,
+    flatten_bound_entities,
+    select_member_facets,
 )
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -153,7 +153,7 @@ def materialise_group(
     `dfo_data_tools.indexes.code_index.views.members.absent_reads_zero_in`), the rule a sum over the frame reads. A group
     served from one dataset does not raise any warning for a member with no observation in the
     requested years that it reads as zero in each of them (`generation.absent_zero_members`,
-    `finish._build_warnings`). Without it every dataset reads unknown.
+    `finish.build_warnings`). Without it every dataset reads unknown.
     """
     if not requests:
         raise MaterialisationUsageError("materialise_group requires at least one member")
@@ -168,7 +168,7 @@ def materialise_group(
     graph_revision = graph.generation_stamp().token
 
     if len(requests) == 1:
-        outcome = _generate_member(
+        outcome = generate_member(
             requests[0],
             sdmx=sdmx,
             graph=graph,
@@ -182,7 +182,7 @@ def materialise_group(
         refuse_if_every_row_omitted(
             served_rows=outcome.coverage.rows, records=(outcome.conversion_record,)
         )
-        return _finish_member(
+        return finish_member(
             requests[0],
             outcome,
             graph_revision=graph_revision,
@@ -200,7 +200,7 @@ def materialise_group(
             ),
         )
 
-    outcome = _generate_group(
+    outcome = generate_group(
         requests,
         sdmx=sdmx,
         graph=graph,
@@ -216,7 +216,7 @@ def materialise_group(
         served_rows=outcome.coverage.rows, records=outcome.member_conversion_records.values()
     )
     served = dispatched_provenances(outcome.selections)
-    return _finish_group(
+    return finish_group(
         requests,
         outcome,
         graph_revision=graph_revision,
@@ -364,7 +364,7 @@ def decide_group_unit(
         if probe is not None
         else probe_facets(
             stat_var=bare_stat_var_ref(request.stat_var),
-            bound_entities=_flatten_bound_entities(request.role_bindings),
+            bound_entities=flatten_bound_entities(request.role_bindings),
             graph=graph,
             availability=sdmx,
             settle=settle,
@@ -389,7 +389,7 @@ def decide_group_unit(
     window = requests[0].window
     if len(requests) == 1:
         served: tuple[int, ...] = (0,)
-        selections = _select_member_facets(
+        selections = select_member_facets(
             requests[0],
             candidates[0],
             graph=graph,
@@ -461,7 +461,7 @@ def prepare_materialise_preview(
             raise MaterialisationUsageError(
                 f"allowed_series_keys must match the number of series_roles, got {key_length} roles"
             )
-    prepared = _prepare_preview_member(
+    prepared = prepare_preview_member(
         request,
         sdmx=sdmx,
         graph=graph,
@@ -484,7 +484,7 @@ def finish_materialise_preview(
 ) -> PreviewResult:
     """Convert and render a prepared preview at one exact period, or with none given at
     its elected period when it has a row there, else at every available period."""
-    outcome = _finish_preview_member(prepared._prepared, time_period=time_period)
+    outcome = finish_preview_member(prepared._prepared, time_period=time_period)
     return _preview_result(outcome, prepared._prepared.request)
 
 
@@ -558,8 +558,8 @@ def materialise_preview(
     if span is not None:
         span.check(request.window)
 
-    def _generate() -> _PreviewOutcome:
-        prepared = _prepare_preview_member(
+    def _generate() -> PreviewOutcome:
+        prepared = prepare_preview_member(
             request,
             sdmx=sdmx,
             graph=graph,
@@ -574,7 +574,7 @@ def materialise_preview(
             series_limit=series_limit,
             span=span,
         )
-        return _finish_preview_member(prepared, span=span)
+        return finish_preview_member(prepared, span=span)
 
     outcome = _generate()
     if refuse_when_every_row_omitted:
@@ -584,7 +584,7 @@ def materialise_preview(
     return _preview_result(outcome, request)
 
 
-def _preview_result(outcome: _PreviewOutcome, request: MaterialisationRequest) -> PreviewResult:
+def _preview_result(outcome: PreviewOutcome, request: MaterialisationRequest) -> PreviewResult:
     """Build a preview result from one generation. With `outcome.full_frame`, mint
     `content_version` over the full survivor frame, including rows beyond the delivered limit.
     Without it, `content_version` is `None`.
@@ -597,7 +597,7 @@ def _preview_result(outcome: _PreviewOutcome, request: MaterialisationRequest) -
         total_rows=outcome.total_rows,
         truncated=outcome.truncated,
         selections=outcome.selections,
-        warnings=_build_warnings(request, outcome),
+        warnings=build_warnings(request, outcome),
         conversion_record=outcome.conversion_record,
         conversion_recipe_id=outcome.conversion_recipe_id,
         content_version=content_version,

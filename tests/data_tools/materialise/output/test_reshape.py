@@ -26,8 +26,8 @@ from dfo_data_tools.materialise.output.pivot import (
 )
 from dfo_data_tools.materialise.output.projection import long_kind_cell
 from dfo_data_tools.materialise.output.reshape import (
-    _MAX_HOMOGENEITY_VALUES_PER_GROUP,
-    _MAX_NAMED_DUPLICATE_KEYS,
+    MAX_HOMOGENEITY_VALUES_PER_GROUP,
+    MAX_NAMED_DUPLICATE_KEYS,
     SUPPORTED_ENRICHMENTS,
     ColumnNotDroppableError,
     ColumnUnknownError,
@@ -1769,7 +1769,7 @@ class TestPivot:
         assert excinfo.value.truncated is False
 
     def test_more_distinct_duplicate_keys_than_the_cap_truncates_by_distinct_count(self):
-        distinct_key_count = _MAX_NAMED_DUPLICATE_KEYS + 3
+        distinct_key_count = MAX_NAMED_DUPLICATE_KEYS + 3
         rows = tuple(
             row
             for i in range(distinct_key_count)
@@ -1780,7 +1780,7 @@ class TestPivot:
         with pytest.raises(PivotNotUniqueError) as excinfo:
             self._pivot(table, index="entity", columns="time_period", column_cap=1000)
 
-        assert len(excinfo.value.duplicate_keys) == _MAX_NAMED_DUPLICATE_KEYS
+        assert len(excinfo.value.duplicate_keys) == MAX_NAMED_DUPLICATE_KEYS
         assert excinfo.value.truncated is True
 
     def test_refuses_over_the_injected_column_cap(self):
@@ -1965,7 +1965,7 @@ class TestPivotHomogeneity:
     def test_a_group_with_far_more_distinct_values_than_the_cap_is_bounded_and_truncated(self):
         # One entity has more unit values than the evidence cap; distinct periods keep pivot keys
         # unique, isolating the homogeneity check.
-        distinct_value_count = _MAX_HOMOGENEITY_VALUES_PER_GROUP + 50
+        distinct_value_count = MAX_HOMOGENEITY_VALUES_PER_GROUP + 50
         rows = tuple(
             ("country/KEN", f"period-{i}", float(i), f"UNIT{i}", "OECD_DAC")
             for i in range(distinct_value_count)
@@ -1985,17 +1985,17 @@ class TestPivotHomogeneity:
 
         assert len(excinfo.value.offenders) == 1
         _column, _index_value, values = excinfo.value.offenders[0]
-        assert len(values) == _MAX_HOMOGENEITY_VALUES_PER_GROUP
+        assert len(values) == MAX_HOMOGENEITY_VALUES_PER_GROUP
         assert excinfo.value.truncated is True
 
     def test_more_offenders_than_the_cap_truncates(self):
         rows = tuple(
             (f"country/E{i}", "2020", float(i), "USD" if i % 2 == 0 else "EUR", "OECD_DAC")
-            for i in range(_MAX_NAMED_DUPLICATE_KEYS + 3)
+            for i in range(MAX_NAMED_DUPLICATE_KEYS + 3)
         )
         rows += tuple(
             (f"country/E{i}", "2021", float(i), "EUR" if i % 2 == 0 else "USD", "OECD_DAC")
-            for i in range(_MAX_NAMED_DUPLICATE_KEYS + 3)
+            for i in range(MAX_NAMED_DUPLICATE_KEYS + 3)
         )
         table = Table(columns=self._COLUMNS, rows=rows)
         classification = classify_columns(table.columns)
@@ -2010,7 +2010,7 @@ class TestPivotHomogeneity:
                 classification=classification,
             )
 
-        assert len(excinfo.value.offenders) == _MAX_NAMED_DUPLICATE_KEYS
+        assert len(excinfo.value.offenders) == MAX_NAMED_DUPLICATE_KEYS
         assert excinfo.value.truncated is True
 
 

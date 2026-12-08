@@ -14,7 +14,7 @@ _UNSAFE_FILTER_CHARS = frozenset(",:{}<>")
 _UNSAFE_PROPERTY_CHARS = _UNSAFE_FILTER_CHARS | frozenset("[]")
 
 
-def _arc_spec(properties: Sequence[str]) -> str:
+def arc_spec(properties: Sequence[str]) -> str:
     """`"->[p1,p2,...]"`, bracketed for one property too. The dev mixer answers a one-node
     `->name` read with an empty entry for nodes that have a name (`country/NGA`), and answers
     `->[name]` with the name, alone and grouped."""
@@ -23,7 +23,7 @@ def _arc_spec(properties: Sequence[str]) -> str:
     return f"->[{','.join(properties)}]"
 
 
-def _reverse_arc_spec(property: str, filters: Mapping[str, str] | None) -> str:
+def reverse_arc_spec(property: str, filters: Mapping[str, str] | None) -> str:
     """`"<-prop"` bare, or `"<-prop{k:v,...}"` with `filters` applied,
     sorted by key for a deterministic request."""
     reject_unsafe_property_token(property)

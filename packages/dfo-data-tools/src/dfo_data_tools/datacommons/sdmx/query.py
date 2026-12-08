@@ -17,7 +17,7 @@ _TIME_PERIOD_OPERATOR_PREFIXES = ("ge:", "le:", "gt:", "lt:", "ne:")
 # 126 characters fit at 7,980 query characters. 61 fail. The 7,800-byte budget
 # covers encoded query parameters only, below the measured 8,192-byte ceiling.
 # It excludes the endpoint path and host. Override with `url_budget_bytes`.
-_DEFAULT_URL_BUDGET_BYTES = 7_800
+DEFAULT_URL_BUDGET_BYTES = 7_800
 
 
 DEFAULT_PLANNING_LANES = 1
@@ -61,7 +61,7 @@ def plan_request_chunks(
     entities: Mapping[str, EntityFilter],
     facet_ids: Sequence[str] | None = None,
     time_period: Literal["LATEST"] | Sequence[str] | None = None,
-    url_budget_bytes: int = _DEFAULT_URL_BUDGET_BYTES,
+    url_budget_bytes: int = DEFAULT_URL_BUDGET_BYTES,
     lanes: int = DEFAULT_PLANNING_LANES,
 ) -> list[tuple[str, ...]]:
     """Split variables in order into lane-sized groups, then pack by URL byte budget.
@@ -75,19 +75,19 @@ def plan_request_chunks(
     grouped: list[tuple[str, ...]] = [
         tuple(variables[i : i + target]) for i in range(0, len(variables), target)
     ]
-    fixed_params = _entity_params(entities)
+    fixed_params = entity_params(entities)
     if facet_ids:
-        fixed_params["c[facetId]"] = _or_list("facetId", facet_ids)
+        fixed_params["c[facetId]"] = or_list("facetId", facet_ids)
     if time_period is not None:
-        fixed_params["c[TIME_PERIOD]"] = _time_period_param(time_period)
+        fixed_params["c[TIME_PERIOD]"] = time_period_param(time_period)
 
     def _query_len(chunk: Sequence[str]) -> int:
-        params = {"c[variableMeasured]": _or_list("variableMeasured", chunk), **fixed_params}
+        params = {"c[variableMeasured]": or_list("variableMeasured", chunk), **fixed_params}
         return len(str(httpx.QueryParams(params)))
 
     chunks: list[tuple[str, ...]] = []
     for group in grouped:
-        chunks.extend(_pack_variable_chunks(group, budget=url_budget_bytes, query_len=_query_len))
+        chunks.extend(pack_variable_chunks(group, budget=url_budget_bytes, query_len=_query_len))
     return chunks
 
 
@@ -98,7 +98,7 @@ def place_slices(
     places: Sequence[str],
     facet_ids: Sequence[str] | None = None,
     time_period: Literal["LATEST"] | Sequence[str] | None = None,
-    url_budget_bytes: int = _DEFAULT_URL_BUDGET_BYTES,
+    url_budget_bytes: int = DEFAULT_URL_BUDGET_BYTES,
 ) -> list[tuple[str, ...]]:
     """Split `places` in order so a `/data` request naming one slice on `role`, the longest of
     `variables`, `facet_ids` and `time_period` fits the URL budget. `data()` packs the
@@ -106,22 +106,22 @@ def place_slices(
     slice. A list that fits returns as one slice. A place that cannot fit beside one variable
     raises `SdmxQueryError`."""
     longest = max(variables, key=len)
-    fixed_params = {"c[variableMeasured]": _or_list("variableMeasured", [longest])}
+    fixed_params = {"c[variableMeasured]": or_list("variableMeasured", [longest])}
     if facet_ids:
-        fixed_params["c[facetId]"] = _or_list("facetId", facet_ids)
+        fixed_params["c[facetId]"] = or_list("facetId", facet_ids)
     if time_period is not None:
-        fixed_params["c[TIME_PERIOD]"] = _time_period_param(time_period)
+        fixed_params["c[TIME_PERIOD]"] = time_period_param(time_period)
 
     def _query_len(chunk: Sequence[str]) -> int:
-        params = {**fixed_params, **_entity_params({role: chunk})}
+        params = {**fixed_params, **entity_params({role: chunk})}
         return len(str(httpx.QueryParams(params)))
 
-    return _pack_variable_chunks(
+    return pack_variable_chunks(
         places, budget=url_budget_bytes, query_len=_query_len, label="place"
     )
 
 
-def _pack_variable_chunks(
+def pack_variable_chunks(
     variables: Sequence[str],
     *,
     budget: int,
@@ -211,24 +211,24 @@ def plan_availability_chunks(
     _reject_duplicate_variables(variables)
     fixed_params: dict[str, str] = {}
     if filters:
-        fixed_params.update(_entity_params(filters))
+        fixed_params.update(entity_params(filters))
     if time_period is not None:
-        fixed_params["c[TIME_PERIOD]"] = _availability_time_period_param(time_period)
+        fixed_params["c[TIME_PERIOD]"] = availability_time_period_param(time_period)
 
     def _query_len(chunk: Sequence[str]) -> int:
         params = {
-            "c[variableMeasured]": _or_list("variableMeasured", chunk),
+            "c[variableMeasured]": or_list("variableMeasured", chunk),
             **fixed_params,
         }
         return len(str(httpx.QueryParams(params)))
 
-    return _pack_variable_chunks(variables, budget=url_budget_bytes, query_len=_query_len)
+    return pack_variable_chunks(variables, budget=url_budget_bytes, query_len=_query_len)
 
 
-def _entity_params(entities: Mapping[str, EntityFilter]) -> dict[str, str]:
+def entity_params(entities: Mapping[str, EntityFilter]) -> dict[str, str]:
     params: dict[str, str] = {}
     for role, filt in entities.items():
-        _validate_component_id(role, what="entity role")
+        validate_component_id(role, what="entity role")
         if isinstance(filt, ContainedIn):
             _check_filter_value(role, filt.parent)
             _check_filter_value(role, filt.child_type)
@@ -238,18 +238,18 @@ def _entity_params(entities: Mapping[str, EntityFilter]) -> dict[str, str]:
             refs = filt.members if isinstance(filt, Among) else filt
             if not refs:
                 raise SdmxQueryError(f"entity role {role!r} has no values")
-            params[f"c[{role}]"] = _or_list(role, refs)
+            params[f"c[{role}]"] = or_list(role, refs)
     return params
 
 
-def _or_list(label: str, values: Sequence[str]) -> str:
+def or_list(label: str, values: Sequence[str]) -> str:
     _reject_bare_string(values, label=label)
     for value in values:
         _check_filter_value(label, value)
     return ",".join(values)
 
 
-def _time_period_param(time_period: Literal["LATEST"] | Sequence[str]) -> str:
+def time_period_param(time_period: Literal["LATEST"] | Sequence[str]) -> str:
     """Render `LATEST` or a period OR-list as `c[TIME_PERIOD]`.
 
     Raises `SdmxQueryError` for other bare strings, empty lists, `LATEST`
@@ -275,7 +275,7 @@ def _time_period_param(time_period: Literal["LATEST"] | Sequence[str]) -> str:
     return ",".join(time_period)
 
 
-def _availability_time_period_param(time_period: str | Sequence[str]) -> str:
+def availability_time_period_param(time_period: str | Sequence[str]) -> str:
     """Render exact periods as `c[TIME_PERIOD]`. Sequences become deduplicated OR-lists.
 
     Raises `SdmxUnsupportedFilterError` for `LATEST`, range operators, empty
@@ -381,6 +381,6 @@ def _check_filter_value(label: str, value: str) -> None:
         )
 
 
-def _validate_component_id(component_id: str, *, what: str) -> None:
+def validate_component_id(component_id: str, *, what: str) -> None:
     if not component_id or not all(ch.isalnum() or ch == "_" for ch in component_id):
         raise SdmxQueryError(f"invalid SDMX {what}: {component_id!r}")

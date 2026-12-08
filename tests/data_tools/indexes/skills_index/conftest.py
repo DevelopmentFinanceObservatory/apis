@@ -15,7 +15,7 @@ from dfo_data_tools.indexes.skills_index.graph import SubjectsCoverage, Subjects
 @pytest.fixture(autouse=True)
 def _no_read_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tries a failed graph read again at once, so a fake that always fails costs no wait."""
-    monkeypatch.setattr(build_module, "_pause", lambda _seconds: None)
+    monkeypatch.setattr(build_module, "pause", lambda _seconds: None)
 
 
 def stored(markdown: str) -> str:

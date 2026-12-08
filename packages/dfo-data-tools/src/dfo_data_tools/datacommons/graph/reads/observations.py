@@ -7,9 +7,9 @@ from collections.abc import Callable, Sequence
 import cachetools
 import httpx
 
-from dfo_data_tools.datacommons.graph.reads.caches import _CacheCounters, stamped_cache
+from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.transport import FrontDoorRefused, GraphTransport
-from dfo_data_tools.datacommons.graph.wire.facets import Facet, _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.facets import Facet, parse_ordered_facets
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
@@ -43,7 +43,7 @@ class ObservationReads:
             cachetools.TLRUCache[tuple[str, str, str, bool, tuple[str, ...] | None], list[Facet]]
             | None
         ) = stamped_cache(obs_cache_size, timer)
-        self._obs_counters = _CacheCounters()
+        self._obs_counters = CacheCounters()
         self._blocked_observation_entities: tuple[str, frozenset[str]] = ("", frozenset())
 
     def observation_facets(
@@ -198,7 +198,7 @@ class ObservationReads:
         by_variable = body.get("byVariable", {})
         return {
             stat_var: {
-                entity: _parse_ordered_facets(
+                entity: parse_ordered_facets(
                     by_variable.get(stat_var, {})
                     .get("byEntity", {})
                     .get(entity, {})

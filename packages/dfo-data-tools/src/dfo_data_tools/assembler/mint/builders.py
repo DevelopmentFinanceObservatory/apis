@@ -59,7 +59,7 @@ def complete_window(
     return {**default_window(resolved_frame=resolved_frame), **(window or {})}
 
 
-def _build_line_chart(
+def build_line_chart(
     *,
     merged_intent: Mapping[str, object],
     resolved_frame: ResolvedFrame,
@@ -118,7 +118,7 @@ def _build_line_chart(
     return component, observed_periods
 
 
-def _build_bar_chart(
+def build_bar_chart(
     *,
     merged_intent: Mapping[str, object],
     resolved_frame: ResolvedFrame,
@@ -523,7 +523,7 @@ def _unit_dimension_label(
     return joined_label(*words, joiner=" per ")
 
 
-def _build_table(
+def build_table(
     *,
     merged_intent: Mapping[str, object],
     resolved_frame: ResolvedFrame,
@@ -608,7 +608,7 @@ def _build_table(
     return component, observed_periods
 
 
-def _build_stat_card(
+def build_stat_card(
     *,
     merged_intent: Mapping[str, object],
     resolved_frame: ResolvedFrame,
@@ -692,7 +692,7 @@ def _stat_card_change(
     return {"derivation": derivation, "basis": [from_period, to_period], "value": value}, None
 
 
-def _build_note_narration(
+def build_note_narration(
     *, merged_intent: Mapping[str, object]
 ) -> tuple[dict[str, object], frozenset[str]]:
     text = cast(str, merged_intent["text"])
@@ -704,7 +704,7 @@ def _build_note_narration(
     return component, frozenset()
 
 
-def _build_source_card(
+def build_source_card(
     *, sources: Sequence[Mapping[str, object]]
 ) -> tuple[dict[str, object], frozenset[str]]:
     component: dict[str, object] = {

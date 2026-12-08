@@ -22,7 +22,7 @@ import search.engine.retrieval.role_resolve as role_resolve
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
@@ -417,7 +417,7 @@ def test_a_windowed_discovered_pair_dates_and_cites_the_facet_materialise_serves
         window=RequestedWindow(kind="range", start_year=2020, end_year=2022),
         candidate_filter=lambda f: f.facet_id in series.group_ids,
     )
-    selection = _select_member_facets(
+    selection = select_member_facets(
         request,
         [f for f in series.candidates if request.candidate_filter(f)],
         graph=FakeGraphReader(),

@@ -14,11 +14,11 @@ from dfo_frame_grammar import array_kernel
 
 from dfo_data_tools.materialise.frames.frame_build import (
     # Reuse `frame_build`'s canonicaliser so grain keys match `Frame.build`.
-    _canonicalize_stat_var_ref,
+    canonicalize_stat_var_ref,
 )
 from dfo_data_tools.materialise.vocabulary.window import (
     # Reuse `window`'s year parser so facet ranking matches the window rules.
-    _leading_year,
+    leading_year,
 )
 from dfo_data_tools.platform.telemetry import timings
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -149,7 +149,7 @@ def _columnar_keep_mask(
 
     group = _combined_codes([*series, facet_codes.raw])
     leading_years = pa.array(
-        [_leading_year(value) for value in time_codes.distinct], type=pa.int64()
+        [leading_year(value) for value in time_codes.distinct], type=pa.int64()
     )
     group_stats = (
         pa.table(
@@ -287,7 +287,7 @@ def _combined_codes(columns: Sequence[_Codes]) -> _Codes:
 
 def _grain_variable(value: str | None) -> str | None:
     """The grain field of a `variableMeasured` value, as `_grain_key` reads it."""
-    return _nfc(_canonicalize_stat_var_ref(_non_null_variable(value)))
+    return _nfc(canonicalize_stat_var_ref(_non_null_variable(value)))
 
 
 def _duplicate_facet_keep_mask(
@@ -342,7 +342,7 @@ def _grain_key(cell: CollapseCell) -> tuple[object, ...]:
     """`Frame.build` grain key uses canonical variable, role values, period, unit, method, and
     provenance. Strings are NFC-normalised."""
     return (
-        _nfc(_canonicalize_stat_var_ref(cell.variable)),
+        _nfc(canonicalize_stat_var_ref(cell.variable)),
         tuple(_nfc(value) for value in cell.role_values),
         _nfc(cell.time_period),
         _nfc(cell.unit),
@@ -375,20 +375,20 @@ type FacetRank = tuple[int, int, int, int, tuple[int, int, str] | tuple[int, str
 def facet_rank(stats: FacetRankStats) -> FacetRank:
     """Sort key for competing facets. The smallest wins: a facet with an id, then one
     stating an observation period, then the most rows, then the widest span, then the id
-    (`_facet_id_sort_key`)."""
+    (`facet_id_sort_key`)."""
     return (
         0 if stats.facet_id is not None else 1,
         0 if stats.has_period else 1,
         -stats.rows,
         -stats.span_years,
-        _facet_id_sort_key(stats.facet_id),
+        facet_id_sort_key(stats.facet_id),
     )
 
 
 def _facet_selection_rank(facet_cells: Sequence[CollapseCell]) -> FacetRank:
     """`facet_rank` over a facet's full cell set."""
     served_years = [
-        year for cell in facet_cells if (year := _leading_year(cell.time_period)) is not None
+        year for cell in facet_cells if (year := leading_year(cell.time_period)) is not None
     ]
     return facet_rank(
         FacetRankStats(
@@ -400,7 +400,7 @@ def _facet_selection_rank(facet_cells: Sequence[CollapseCell]) -> FacetRank:
     )
 
 
-def _facet_id_sort_key(facet_id: str | None) -> tuple[int, int, str] | tuple[int, str]:
+def facet_id_sort_key(facet_id: str | None) -> tuple[int, int, str] | tuple[int, str]:
     """Sorts decimal ids numerically up to 32 digits (Data Commons ids are about 19 digits),
     then by raw string to distinguish `"1"` and `"01"`. Longer, non-decimal, and missing ids
     sort after decimals by text. The cap bounds `int()` conversion below Python's 4,300-digit

@@ -12,7 +12,7 @@ from dfo_data_tools.datacommons.graph.wire.records import (
 )
 
 
-def _pick_arc_values[T](
+def pick_arc_values[T](
     node_data: dict,
     *,
     arc_name: str,
@@ -27,7 +27,7 @@ def _pick_arc_values[T](
     return pick(values, dcid)
 
 
-def _pick_types(values: list[str], dcid: str) -> tuple[str, ...] | None:
+def pick_types(values: list[str], dcid: str) -> tuple[str, ...] | None:
     """The distinct non-empty `values` in first-occurrence order, `None` for none."""
     return tuple(dict.fromkeys(value for value in values if value)) or None
 
@@ -38,7 +38,7 @@ def _arc_entries(arcs: dict, prop: str) -> list[dict]:
     return [e for e in arcs.get(prop, {}).get("nodes", []) if dfo_visible(prop, e.get("dcid"))]
 
 
-def _dedup_wire_arcs(arcs: dict) -> dict:
+def dedup_wire_arcs(arcs: dict) -> dict:
     """Keep the first arc node for each `dcid` or `value`, preserving order. Keep one unresolved
     entry per property, keyed by `None`. Entries are read through `_arc_entries`.
     """
@@ -56,7 +56,7 @@ def _dedup_wire_arcs(arcs: dict) -> dict:
     return deduped
 
 
-def _merge_node_arcs_page(merged: dict[str, dict], page_data: dict) -> None:
+def merge_node_arcs_page(merged: dict[str, dict], page_data: dict) -> None:
     """Append each page's nodes to the existing `(dcid, property)` entry in page order."""
     for dcid, node_data in page_data.items():
         node_entry = merged.setdefault(dcid, {"arcs": {}})
@@ -128,7 +128,7 @@ def parse_arc_targets(
     return parsed
 
 
-class _ArcSubjectFold:
+class ArcSubjectFold:
     """Each subject's facts, folded from the wire entries of a reverse-arc walk as they
     arrive: every distinct name and every `provenanceId`."""
 
@@ -154,7 +154,7 @@ class _ArcSubjectFold:
         )
 
 
-class _InArcFold:
+class InArcFold:
     """One `(node, property)` listing of a bracket in-arc read: its distinct subjects in
     first-occurrence order, each with the names, types and provenances of every entry read for it."""
 

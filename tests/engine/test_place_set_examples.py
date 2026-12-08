@@ -435,7 +435,7 @@ def test_an_option_posted_back_keeps_the_reading_of_each_set(
         monkeypatch.setitem(world._NODES, dcid, {"label": dcid, "type": "Country", "arcs": {}})
     doors = Doors(monkeypatch)
     monkeypatch.setitem(
-        entity_resolver._QUERY_ALIASES,
+        entity_resolver.QUERY_ALIASES,
         "african nations",
         QueryAlias(name="Africa", members=True),
     )

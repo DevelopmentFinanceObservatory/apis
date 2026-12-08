@@ -34,7 +34,7 @@ def _build(
     return instance
 
 
-_singleton: RefCountedSingleton[GraphGeneration] = RefCountedSingleton(
+singleton: RefCountedSingleton[GraphGeneration] = RefCountedSingleton(
     build=_build, label="provider"
 )
 
@@ -53,7 +53,7 @@ def acquire_shared(
     registered cache. Only the first caller's injected arguments apply.
     Reference counting closes it after the last release. Build `GraphGeneration` directly for
     test-specific inputs."""
-    return _singleton.acquire(
+    return singleton.acquire(
         catalogue=catalogue,
         expected_graph_base=expected_graph_base,
         transport=transport,
@@ -65,4 +65,4 @@ def release_shared(shared: GraphGeneration) -> None:
     """Release a reference and discard the instance at zero.
 
     Raise `RuntimeError` for stale or extra releases."""
-    _singleton.release(shared)
+    singleton.release(shared)

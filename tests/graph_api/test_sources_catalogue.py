@@ -15,7 +15,7 @@ from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
     Refusal,
 )
 from dfo_data_tools.indexes.origin_catalogue.build.job_stages import (
-    _un_rows,
+    un_provenance_rows,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CardFacts, DatasetRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
@@ -417,7 +417,7 @@ class TestCardFacts:
         )
         assert stage.refusals == ()
         refusals: list[Refusal] = []
-        un_rows, un_facts, _ = _un_rows(_CARD_REGISTRY, un_graph=graph, refusals=refusals)
+        un_rows, un_facts, _ = un_provenance_rows(_CARD_REGISTRY, un_graph=graph, refusals=refusals)
         assert refusals == []
         catalogue = restrictive_catalogue(
             provenances=[*stage.rows.values(), *un_rows.values()],

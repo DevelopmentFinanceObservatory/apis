@@ -26,7 +26,7 @@ origin view and each `before_serve` callback took), the views it took from the r
 release (`reused_views`), the views it built because they have no key (`unkeyed_views`), and
 the process's memory after the build. The first load logs `graph_release_opened` with the
 same build times and memory. A guard that takes longer than
-`_DRAIN_WARNING_SECONDS` to enter logs `graph_release_drain_slow` at each multiple of it.
+`DRAIN_WARNING_SECONDS` to enter logs `graph_release_drain_slow` at each multiple of it.
 
 Parts live in one `local_dir` by content hash, so consecutive releases share
 the files they have in common. A release has the files its loader read
@@ -51,7 +51,7 @@ blocks match. After each swap and its `on_swap` callbacks, that thread collects 
 release's cycles and refreezes the heap (`dfo_data_tools.platform.runtime.heap.refreeze_heap`), and each recheck
 runs a refreeze that is due (`dfo_data_tools.platform.runtime.heap.refreeze_if_due`). After the first load and
 after each swap, that thread hands the memory the load freed back to the OS
-(`_return_freed_memory`). A cache whose values a request computes from the
+(`return_freed_memory`). A cache whose values a request computes from the
 release's views keys on the release's content key (`Release.content_key`), which a swap whose
 every view the new release takes over leaves equal. The process's member enumerator drops the
 member groups of every other content key once the service swaps
@@ -125,7 +125,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_RECHECK_SECONDS = 60.0
 
 # A ledger drain longer than this already turns waiting mints into `MintBackpressure`.
-_DRAIN_WARNING_SECONDS = 30.0
+DRAIN_WARNING_SECONDS = 30.0
 
 # Failures the same release raises on every load, so a recheck does not load it again.
 _DETERMINISTIC = (ReleaseFormatError, ViewRefused)
@@ -144,7 +144,7 @@ def _resolve_malloc_trim() -> Callable[[int], int] | None:
 _malloc_trim = _resolve_malloc_trim()
 
 
-def _return_freed_memory() -> None:
+def return_freed_memory() -> None:
     """Hands the memory a view build freed back to the OS."""
     # Freed view memory stays in glibc arenas and the Arrow pool: ~1.6-2.4 GB vs ~1.2-1.4 GB
     # cgroup memory across six swaps in the deployed image.
@@ -189,7 +189,7 @@ def _timed(name: str, into: dict[str, float] | None = None) -> Generator[None]:
             target[name] = round(target.get(name, 0.0) + elapsed_ms, 1)
 
 
-def _callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]:
+def callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]:
     """One key per callback: `module.qualname`, with `#2`, `#3` after a key that repeats."""
     seen: dict[str, int] = {}
     names: list[str] = []
@@ -203,8 +203,8 @@ def _callback_names(callbacks: Sequence[Callable[[Release], None]]) -> list[str]
 
 @contextmanager
 def _warn_while_draining(*, served: str, pointer: str) -> Generator[None]:
-    """Logs `graph_release_drain_slow` each `_DRAIN_WARNING_SECONDS` the block runs."""
-    interval = _DRAIN_WARNING_SECONDS
+    """Logs `graph_release_drain_slow` each `DRAIN_WARNING_SECONDS` the block runs."""
+    interval = DRAIN_WARNING_SECONDS
     started = time.monotonic()
     done = threading.Event()
 
@@ -411,7 +411,7 @@ class Release:
         return imported_data_digest(self.loaded)
 
 
-class _LocalFiles:
+class LocalFiles:
     """Counts the live releases naming each part file in `local_dir` and unlinks
     a file once none does."""
 
@@ -509,7 +509,7 @@ class ReleaseService:
         self._recheck_seconds = recheck_seconds
         self._clock = clock
         self._loader = loader
-        self._files = _LocalFiles(local_dir)
+        self._files = LocalFiles(local_dir)
         self._refresh_lock = threading.Lock()
         # Serialises pointer reads and loads, so two rechecks never open one release twice.
         self._load_lock = threading.Lock()
@@ -530,7 +530,7 @@ class ReleaseService:
         build_cpu_seconds = time.process_time() - cpu_started
         build_thread_cpu_seconds = time.thread_time() - thread_cpu_started
         self._served = _Served(release=release, checked_at=clock())
-        _return_freed_memory()
+        return_freed_memory()
         log_event(
             logger,
             logging.INFO,
@@ -717,7 +717,7 @@ class ReleaseService:
                     # frame.
                     release, reuse = self._release(loaded, build_ms=build_ms, served=served)
                     del served
-                    for prepare, name in zip(preparers, _callback_names(preparers), strict=True):
+                    for prepare, name in zip(preparers, callback_names(preparers), strict=True):
                         with _timed(f"before_serve:{name}", build_ms):
                             prepare(release)
                     build_seconds = time.monotonic() - build_started
@@ -738,7 +738,7 @@ class ReleaseService:
                 # callbacks have dropped what they kept for it, so the cycles of both are
                 # collectable.
                 refreeze_heap()
-                _return_freed_memory()
+                return_freed_memory()
                 log_event(
                     logger,
                     logging.INFO,
@@ -807,7 +807,7 @@ class ReleaseService:
         )
 
 
-def _build() -> ReleaseService:
+def build() -> ReleaseService:
     uri = release_uri()
     if uri is None:
         raise ReleaseUriMissingError(f"{URI_ENV_VAR} is not set")
@@ -821,15 +821,15 @@ def _build() -> ReleaseService:
 
 
 def _close(service: ReleaseService) -> None:
-    """Ends the subscription `_build` took out, so the last lease's release leaves nothing
+    """Ends the subscription `build` took out, so the last lease's release leaves nothing
     with `service`."""
     from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
 
     shared_enumerator().unfollow(service)
 
 
-_singleton: RefCountedSingleton[ReleaseService] = RefCountedSingleton(
-    build=_build, close=_close, label="graph release service"
+singleton: RefCountedSingleton[ReleaseService] = RefCountedSingleton(
+    build=build, close=_close, label="graph release service"
 )
 
 
@@ -841,7 +841,7 @@ def get_release_service() -> ReleaseService:
     `dfo_data_tools.release.serving.views.ViewRefused` when the release's views do not build, so a surface that
     asks for it fails at startup.
     """
-    return _singleton.acquire()
+    return singleton.acquire()
 
 
 def release_release_service(service: ReleaseService) -> None:
@@ -849,12 +849,12 @@ def release_release_service(service: ReleaseService) -> None:
     member enumerator following the service's swaps, so nothing the process keeps has it.
     Raises `RuntimeError` for a service it never returned or one released more often than
     acquired."""
-    _singleton.release(service)
+    singleton.release(service)
 
 
 def reset_release_service() -> None:
     """Test-only: clears the singleton so the next access rebuilds it."""
-    _singleton.force_reset()
+    singleton.force_reset()
 
 
 __all__ = [

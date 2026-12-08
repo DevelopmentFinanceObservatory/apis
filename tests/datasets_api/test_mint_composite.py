@@ -31,7 +31,7 @@ from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
 from dfo_data_tools.assembler.core.ports import FrameRef
-from dfo_data_tools.assembler.mint.provenance import _partial_period
+from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,
@@ -826,7 +826,7 @@ def test_a_default_composite_mint_holds_back_a_component_s_partial_year():
     2025 row of it, neither its own rows nor zero rows filling its cells, and the stacked
     composite, which serves the years every component's table covers, ends in 2024."""
     catalogue, _bilateral, imputed, populated = _imputed_partial_2025()
-    with catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
+    with catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
         artifacts, client = _composite_client(populated=populated)
         minted = _mint(client)
 
@@ -850,7 +850,7 @@ def test_a_composite_records_only_the_component_its_source_marks_partial():
     identity = _identity()
     identity["requested_window"] = {"kind": "all", "include": ["partial"]}
     store = FakeVersionRecordDatasetStore()
-    with catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
+    with catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service(catalogue)):
         _artifacts, client = _composite_client(store, populated=populated)
         minted = _mint(client, identity=identity)
 
@@ -887,7 +887,7 @@ def test_a_composite_records_only_the_component_its_source_marks_partial():
             ],
             manifest=document,
         )
-        return _partial_period(resolved_frame=frame, rows=None)
+        return partial_period(resolved_frame=frame, rows=None)
 
     assert drawn(imputed)
     assert not drawn(bilateral)

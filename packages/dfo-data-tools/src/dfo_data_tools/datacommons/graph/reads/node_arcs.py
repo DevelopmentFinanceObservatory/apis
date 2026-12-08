@@ -18,21 +18,21 @@ from dfo_data_tools.datacommons.graph.errors import (
 )
 from dfo_data_tools.datacommons.graph.presence import presence_is_checked
 from dfo_data_tools.datacommons.graph.read_tally import note_probe, note_unread
-from dfo_data_tools.datacommons.graph.reads.caches import _CacheCounters, stamped_cache
+from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters, stamped_cache
 from dfo_data_tools.datacommons.graph.transport import (
-    _DEADLINE_EXCEEDED_DETAIL,
+    DEADLINE_EXCEEDED_DETAIL,
     NODE_PATH,
     GraphTransport,
 )
-from dfo_data_tools.datacommons.graph.wire.arc_spec import _arc_spec
+from dfo_data_tools.datacommons.graph.wire.arc_spec import arc_spec
 from dfo_data_tools.datacommons.graph.wire.arcs import (
-    _dedup_wire_arcs,
-    _merge_node_arcs_page,
-    _pick_arc_values,
-    _pick_types,
+    dedup_wire_arcs,
     label_or_self_name,
+    merge_node_arcs_page,
     parse_arc_targets,
     parse_arcs,
+    pick_arc_values,
+    pick_types,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import (
     DEFAULT_FACET_ARCS,
@@ -59,7 +59,7 @@ _NAME_PROPERTIES: Final[tuple[str, str]] = ("name", "alternateName")
 
 
 # Paging limits raise on exhaustion, preserving complete reads.
-_NODE_ARCS_MANY_MAX_PAGES = 200
+NODE_ARCS_MANY_MAX_PAGES = 200
 
 
 _OBSERVATION_PROPERTIES_FLIGHT_WORKERS: Final[int] = 32
@@ -86,7 +86,7 @@ _PROBES: Final = ThreadPoolExecutor(max_workers=_PROBE_WORKERS, thread_name_pref
 paged read and submits nothing to this pool, so its workers cannot wait on each other."""
 
 
-_declared_role_refresh_deadline: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+declared_role_refresh_deadline_var: contextvars.ContextVar[float | None] = contextvars.ContextVar(
     "dc_graph_declared_role_refresh_deadline", default=None
 )
 
@@ -97,11 +97,11 @@ def declared_role_refresh_deadline(deadline: float | None):
     deadline. Expiry raises `TimeoutError` in this caller only. The shared read runs on under its
     deadline and publishes. `None` means no deadline beyond the bound request deadline.
     """
-    token = _declared_role_refresh_deadline.set(deadline)
+    token = declared_role_refresh_deadline_var.set(deadline)
     try:
         yield
     finally:
-        _declared_role_refresh_deadline.reset(token)
+        declared_role_refresh_deadline_var.reset(token)
 
 
 class _ChunkDeadlineExpired(Exception):
@@ -153,21 +153,21 @@ class NodeArcReads:
         self._label_cache: cachetools.TLRUCache[tuple[str, str], str | None] | None = stamped_cache(
             label_cache_size, timer
         )
-        self._label_counters = _CacheCounters()
+        self._label_counters = CacheCounters()
         # `node_arc_targets_many` answers, sized as the label cache, since they name nodes.
         self._arc_targets_cache: (
             cachetools.TLRUCache[tuple[str, str, tuple[str, ...]], dict[str, tuple[ArcTarget, ...]]]
             | None
         ) = stamped_cache(label_cache_size, timer)
-        self._arc_targets_counters = _CacheCounters()
+        self._arc_targets_counters = CacheCounters()
         self._type_cache: cachetools.TLRUCache[tuple[str, str], tuple[str, ...] | None] | None = (
             stamped_cache(type_cache_size, timer)
         )
-        self._type_counters = _CacheCounters()
+        self._type_counters = CacheCounters()
         self._arcs_cache: cachetools.TLRUCache[tuple[str, str], dict | None] | None = stamped_cache(
             arcs_cache_size, timer
         )
-        self._arcs_counters = _CacheCounters()
+        self._arcs_counters = CacheCounters()
         # Keep single-flight coalescing active at cache size 0 with a one-entry store.
         self._observation_properties_flight: SingleFlightCache[str, tuple[str, ...]] = (
             SingleFlightCache(
@@ -227,7 +227,7 @@ class NodeArcReads:
             field="dcid",
             cache=self._type_cache,
             counters=self._type_counters,
-            pick=_pick_types,
+            pick=pick_types,
         )
 
     def _single_arc_batch[T](
@@ -237,13 +237,13 @@ class NodeArcReads:
         arc_name: str,
         field: str,
         cache: cachetools.TLRUCache | None,
-        counters: _CacheCounters,
+        counters: CacheCounters,
         pick: Callable[[list[str], str], T | None],
     ) -> dict[str, T]:
         """Fetch uncached dcids' `arc_name` arc in chunks and merge hits with results in
         first-occurrence input order. `cache=None` treats every dcid as a miss.
 
-        The read sends the bracketed `->[arc_name]` (`_arc_spec`). An empty entry is an absent
+        The read sends the bracketed `->[arc_name]` (`arc_spec`). An empty entry is an absent
         node and caches as `None`, alone or in a group. Omitted dcids follow `node_labels_batch`.
         """
         if not dcids:
@@ -266,7 +266,7 @@ class NodeArcReads:
             misses = unique_dcids
             counters.misses += len(misses)
 
-        arc_property = _arc_spec([arc_name])
+        arc_property = arc_spec([arc_name])
 
         def read(part: list[str]) -> dict:
             return self._fetch_arc_chunks(
@@ -281,7 +281,7 @@ class NodeArcReads:
         if left_out:
             data = {**data, **read(left_out)}
         fetched = {
-            dcid: _pick_arc_values(data[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid)
+            dcid: pick_arc_values(data[dcid], arc_name=arc_name, field=field, pick=pick, dcid=dcid)
             for dcid in misses
             if dcid in data
         }
@@ -427,7 +427,7 @@ class NodeArcReads:
             if not acquired:
                 if deadline is not None and time.monotonic() >= deadline:
                     raise _ChunkDeadlineExpired(detail)
-                raise self._deadline_error_cls(f"{_DEADLINE_EXCEEDED_DETAIL}: {detail}")
+                raise self._deadline_error_cls(f"{DEADLINE_EXCEEDED_DETAIL}: {detail}")
         try:
             if deadline is not None and time.monotonic() >= deadline:
                 raise _ChunkDeadlineExpired(detail)
@@ -452,7 +452,7 @@ class NodeArcReads:
         """Follow the continuation of `first`, the answer for `dcid` read alone, page by page,
         and merge every page's arcs in page order. The pages share one `max_bytes` cap,
         `first_bytes` of it spent on `first`, so the read raises the cap error once their sum
-        passes it. A repeated token or a continuation on page `_NODE_ARCS_MANY_MAX_PAGES` raises
+        passes it. A repeated token or a continuation on page `NODE_ARCS_MANY_MAX_PAGES` raises
         the read error from `GraphNotAdvancingError` without sending another page. A refused or
         malformed page raises the read error. Each page has a `semaphore` slot."""
         merged: dict[str, dict] = {}
@@ -462,16 +462,16 @@ class NodeArcReads:
         pages = 1
         while True:
             data = self._checked_node_page(body, [dcid])
-            _merge_node_arcs_page(merged, {dcid: data[dcid]} if dcid in data else {})
+            merge_node_arcs_page(merged, {dcid: data[dcid]} if dcid in data else {})
             next_token = body.get("nextToken")
             if next_token is None:
                 return merged
             if next_token == token:
                 detail = f"graph /v2/node repeated the continuation token reading {property_arc}"
-            elif pages >= _NODE_ARCS_MANY_MAX_PAGES:
+            elif pages >= NODE_ARCS_MANY_MAX_PAGES:
                 detail = (
                     f"graph /v2/node still reported a continuation after "
-                    f"{_NODE_ARCS_MANY_MAX_PAGES} pages reading {property_arc}"
+                    f"{NODE_ARCS_MANY_MAX_PAGES} pages reading {property_arc}"
                 )
             else:
                 detail = None
@@ -594,7 +594,7 @@ class NodeArcReads:
         single_batch = len(misses) == 1
         for dcid in misses:
             present = data.get(dcid) is not None
-            arcs = _dedup_wire_arcs(data[dcid].get("arcs", {})) if present else {}
+            arcs = dedup_wire_arcs(data[dcid].get("arcs", {})) if present else {}
             if not arcs and not (present and single_batch):
                 suspects.append(dcid)
                 continue
@@ -614,7 +614,7 @@ class NodeArcReads:
             read_alone = len(suspects) == 1
             for dcid in suspects:
                 arcs = (
-                    _dedup_wire_arcs(retry_data[dcid].get("arcs", {}))
+                    dedup_wire_arcs(retry_data[dcid].get("arcs", {}))
                     if retry_data[dcid] is not None
                     else {}
                 )
@@ -645,7 +645,7 @@ class NodeArcReads:
                 max_bytes=max_bytes,
             )
         except _ChunkDeadlineExpired as exc:
-            raise self._deadline_error_cls(f"{_DEADLINE_EXCEEDED_DETAIL}: {exc}") from exc
+            raise self._deadline_error_cls(f"{DEADLINE_EXCEEDED_DETAIL}: {exc}") from exc
 
     def exists(self, dcid: str) -> bool:
         """`True` if the node has any arcs. Duck-types `search.eval.graph.
@@ -674,7 +674,7 @@ class NodeArcReads:
         """
         if not properties:
             return {}
-        body = self._transport.post(NODE_PATH, {"nodes": [dcid], "property": _arc_spec(properties)})
+        body = self._transport.post(NODE_PATH, {"nodes": [dcid], "property": arc_spec(properties)})
         node_data = body.get("data", {}).get(dcid) or {}
         arcs = node_data.get("arcs", {})
         return parse_arcs(arcs, properties)
@@ -691,7 +691,7 @@ class NodeArcReads:
         property to distinct values in first-occurrence order, using `()` for an absent arc.
 
         The mixer caps rows globally and paginates with top-level `nextToken`. Pages merge by dcid
-        and property. Repeated tokens or a token beyond `_NODE_ARCS_MANY_MAX_PAGES` raise the read
+        and property. Repeated tokens or a token beyond `NODE_ARCS_MANY_MAX_PAGES` raise the read
         error. Initial reads use `node_arc_chunk_size`, `node_arc_call_concurrency` and
         `node_arc_many_total_concurrency`.
 
@@ -1014,7 +1014,7 @@ class NodeArcReads:
                 except StopIteration:
                     break
                 except TimeoutError as exc:
-                    raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL) from exc
+                    raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL) from exc
                 found[futures[future]] = future.result()
         except BaseException:
             for future in futures:
@@ -1069,8 +1069,8 @@ class NodeArcReads:
         (`read_refused_halves`)."""
         merged: dict[str, dict] = {}
         token: str | None = None
-        for _ in range(_NODE_ARCS_MANY_MAX_PAGES):
-            payload: dict = {"nodes": list(dcids), "property": _arc_spec(properties)}
+        for _ in range(NODE_ARCS_MANY_MAX_PAGES):
+            payload: dict = {"nodes": list(dcids), "property": arc_spec(properties)}
             if token is not None:
                 payload["nextToken"] = token
             self._acquire_node_arc_slot(deadline)
@@ -1085,7 +1085,7 @@ class NodeArcReads:
                         part, properties=properties, deadline=deadline, max_bytes=max_bytes
                     ),
                 )
-            _merge_node_arcs_page(merged, body.get("data", {}))
+            merge_node_arcs_page(merged, body.get("data", {}))
             next_token = body.get("nextToken")
             if next_token is not None and next_token == token:
                 stuck = GraphNotAdvancingError(
@@ -1099,10 +1099,10 @@ class NodeArcReads:
             if token is None:
                 return merged
         capped = GraphNotAdvancingError(
-            f"graph still reported a nextToken after {_NODE_ARCS_MANY_MAX_PAGES} pages "
+            f"graph still reported a nextToken after {NODE_ARCS_MANY_MAX_PAGES} pages "
             f"reading arcs for {list(dcids)!r}",
             dcid=", ".join(dcids),
-            property=_arc_spec(properties),
+            property=arc_spec(properties),
         )
         raise self._read_error_cls(str(capped)) from capped
 
@@ -1115,7 +1115,7 @@ class NodeArcReads:
             return
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not self._node_arc_many_semaphore.acquire(timeout=remaining):
-            raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
+            raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL)
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
         """Fetch `->observationProperties` in chunks of `node_arc_batch_chunk_size`, halving on
@@ -1136,7 +1136,7 @@ class NodeArcReads:
         """
         if not dcids:
             return {}
-        refresh_deadline = _declared_role_refresh_deadline.get()
+        refresh_deadline = declared_role_refresh_deadline_var.get()
         try:
             return self._observation_properties_flight.get_or_fetch_many(
                 dcids, self._fetch_observation_properties_many, deadline=refresh_deadline
@@ -1145,7 +1145,7 @@ class NodeArcReads:
             if refresh_deadline is not None and time.monotonic() >= refresh_deadline:
                 raise
             raise self._deadline_error_cls(
-                f"{_DEADLINE_EXCEEDED_DETAIL}: waiting on the shared observation-property read"
+                f"{DEADLINE_EXCEEDED_DETAIL}: waiting on the shared observation-property read"
             ) from exc
 
     def _fetch_observation_properties_many(
@@ -1171,7 +1171,7 @@ class NodeArcReads:
         for dcid in dcids:
             node_data = data.get(dcid)
             arcs = node_data.get("arcs", {}) if node_data is not None else {}
-            prop_nodes = _dedup_wire_arcs(arcs).get("observationProperties", {}).get("nodes", [])
+            prop_nodes = dedup_wire_arcs(arcs).get("observationProperties", {}).get("nodes", [])
             result[dcid] = tuple(n["dcid"] for n in prop_nodes if n.get("dcid"))
         return result
 
@@ -1186,7 +1186,7 @@ class NodeArcReads:
         def _read_chunk(chunk: list[str]) -> dict:
             return self._fetch_single_arc_chunk(
                 chunk,
-                property_arc=_arc_spec(["observationProperties"]),
+                property_arc=arc_spec(["observationProperties"]),
                 semaphore=self._node_arc_semaphore,
                 deadline=deadline,
             )

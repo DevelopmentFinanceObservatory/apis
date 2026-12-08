@@ -76,7 +76,7 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     projection_methods,
 )
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
-from dfo_data_tools.materialise.facets.candidates import _probe_provenance_refresh
+from dfo_data_tools.materialise.facets.candidates import probe_provenance_refresh
 from dfo_data_tools.materialise.frames.content_version import recipe_dependency_fingerprint
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.served_rows import (
@@ -611,7 +611,7 @@ def refreshed_dependencies(
     refs = sorted(
         {ref for ref, _ in stored.sources} | {ref for ref, _ in stored.conversion_sources}
     )
-    refresh = _probe_provenance_refresh(refs, graph=graph)
+    refresh = probe_provenance_refresh(refs, graph=graph)
 
     def _token(ref: str) -> str | None:
         return refresh[ref].last_data_refresh_date

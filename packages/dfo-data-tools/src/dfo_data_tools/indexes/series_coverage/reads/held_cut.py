@@ -14,10 +14,10 @@ import pyarrow.compute as pc
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.kernels.year_masks import (
-    _holds_any,
-    _mask_matrix,
-    _window_words,
-    _with_masks,
+    holds_any,
+    mask_matrix,
+    window_words,
+    with_masks,
 )
 from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, FacetMetadata, YearHorizon
 from dfo_data_tools.indexes.source_facts.held_back import (
@@ -33,7 +33,7 @@ _log = logging.getLogger(__name__)
 
 
 @cache
-def _warn_unjudged(facet_id: str) -> None:
+def warn_unjudged(facet_id: str) -> None:
     """Logs, once per process, that the coverage index serves `facet_id`'s years whole: it
     lacks the facet metadata that would let it exclude years."""
     _log.warning(
@@ -140,7 +140,7 @@ class HeldBackCut:
             masks,
             include,
         )
-        kept = _holds_any(cut)
+        kept = holds_any(cut)
         if kept.all():
             return rows, cut
         return rows.filter(pa.array(kept)).combine_chunks(), cut[kept]
@@ -152,8 +152,8 @@ class HeldBackCut:
         if include >= HELD_KINDS:
             return rows
         rows = rows.combine_chunks()
-        rows, masks = self.cut(rows, _mask_matrix(rows, self._horizon), include)
-        return _with_masks(rows, masks, self._horizon) if rows.num_rows else rows
+        rows, masks = self.cut(rows, mask_matrix(rows, self._horizon), include)
+        return with_masks(rows, masks, self._horizon) if rows.num_rows else rows
 
     def _index_facet_codes(self, facets: pa.DictionaryArray) -> np.ndarray:
         """Each row's facet code in the index's facet dictionary (`_facet_ids`). Rows taken
@@ -231,8 +231,8 @@ class HeldBackCut:
         present = np.flatnonzero(seen)
         unjudged = facets.unjudged[present]
         for code in present[unjudged].tolist():
-            _warn_unjudged(cast(str, self._facet_ids[code].as_py()))
-        if unjudged.all() or not (_holds_any(masks) & ~facets.unjudged[codes]).any():
+            warn_unjudged(cast(str, self._facet_ids[code].as_py()))
+        if unjudged.all() or not (holds_any(masks) & ~facets.unjudged[codes]).any():
             return masks
         # One limit row per provenance, and a last one, all years, that code -1 (no
         # provenance) reads.
@@ -256,7 +256,7 @@ class HeldBackCut:
                     include=include | {"projected"},
                 )
                 if through is not None and through < newest:
-                    limits[code] = _window_words(self._horizon, first_year=None, last_year=through)
+                    limits[code] = window_words(self._horizon, first_year=None, last_year=through)
         present_limits = limits[present_provenances]
         if "projected" not in include:
             present_limits[projected] = 0

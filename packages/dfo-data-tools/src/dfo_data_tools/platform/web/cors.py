@@ -115,13 +115,13 @@ class PlatformCORSMiddleware(CORSMiddleware):
                 seen = {name.lower() for name in names}
                 names += [name for name in _names(own) if name.lower() not in seen]
                 headers[_EXPOSE] = ", ".join(names)
-            _fold_vary(headers)
+            fold_vary(headers)
             await send(start)
 
         await super().send(message, merged, request_headers)
 
 
-def _fold_vary(headers: MutableHeaders) -> None:
+def fold_vary(headers: MutableHeaders) -> None:
     """Fold the `Vary` lines into one naming each header once. `CORSMiddleware` appends
     `Origin` to every reply, so a route that names `Origin` itself would list it twice."""
     names: list[str] = []

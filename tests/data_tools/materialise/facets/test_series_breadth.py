@@ -24,7 +24,7 @@ from dfo_data_tools.materialise.facets.candidates import (
     merge_facets_by_series,
     summed_counts,
 )
-from dfo_data_tools.materialise.facets.facet_profile import ProfileBreadth, _profile
+from dfo_data_tools.materialise.facets.facet_profile import ProfileBreadth, stat_var_profile
 from dfo_data_tools.materialise.facets.facets import (
     probe_facets,
     rank_candidates,
@@ -33,7 +33,7 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.facets.group_facets import group_breadth, select_group_facets
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -126,7 +126,7 @@ def test_a_mint_serves_the_facet_covering_the_most_places_in_its_window(
     covered = _places_covered(held, requested)
 
     assert probe.breadth_in(requested) == covered
-    selections = _select_member_facets(
+    selections = select_member_facets(
         _request(requested),
         probe.candidates,
         graph=graph,
@@ -170,7 +170,7 @@ def test_a_unit_request_ranks_its_currency_candidates_by_the_places_they_cover(
         if _FACETS[facet_id][1] == "CurrencyUSD"
     }
 
-    selections = _select_member_facets(
+    selections = select_member_facets(
         _request(
             requested,
             unit=FacetBinding(
@@ -251,7 +251,7 @@ def test_a_role_bearing_mint_counts_and_elects_by_role_pairs(
     )
     assert direct.candidates == probe.candidates
     assert direct.breadth_in(requested) == covered
-    selections = _select_member_facets(
+    selections = select_member_facets(
         request, probe.candidates, graph=FakeGraphReader(), breadth=probe.breadth_in(requested)
     ).selections
     elected = selections["provenance"].dispatch_facet_id
@@ -452,7 +452,7 @@ class _Profiles:
 
 
 def _profile_of(stat_var: str, by_place: dict[str, list[Facet]]):
-    profile = _profile(stat_var, subject_probe(by_place, list(by_place)), policies={})
+    profile = stat_var_profile(stat_var, subject_probe(by_place, list(by_place)), policies={})
     return replace(profile, places_by_facet=_CountingPlaces(profile.places_by_facet))
 
 
@@ -506,7 +506,7 @@ def _kenya_profile(path: str):
             "country/GHA": _KENYA[:1],
             "country/TGO": _KENYA[1:],
         }
-        return _profile(_SV, subject_probe(by_place, list(by_place)), policies={}), None
+        return stat_var_profile(_SV, subject_probe(by_place, list(by_place)), policies={}), None
     coverage = build_coverage_index(
         [
             (_SV, "fRec", "country/NOR", "country/KEN", list(range(2010, 2025))),
@@ -523,7 +523,9 @@ def _kenya_profile(path: str):
         },
     )
     return (
-        _profile(_SV, coverage_probe(stat_var=_SV, bound={}, coverage=coverage), policies={}),
+        stat_var_profile(
+            _SV, coverage_probe(stat_var=_SV, bound={}, coverage=coverage), policies={}
+        ),
         coverage,
     )
 

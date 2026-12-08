@@ -12,7 +12,7 @@ import re
 import uuid
 from collections.abc import Mapping
 
-_current: contextvars.ContextVar[str | None] = contextvars.ContextVar("dfo_trace_id", default=None)
+current: contextvars.ContextVar[str | None] = contextvars.ContextVar("dfo_trace_id", default=None)
 _cloud_trace: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "dfo_cloud_trace_id", default=None
 )
@@ -39,19 +39,19 @@ def new_trace_id() -> str:
 
 def set_trace_id(trace_id: str) -> contextvars.Token[str | None]:
     """Bind `trace_id` and return a token for `reset_trace_id`."""
-    return _current.set(trace_id)
+    return current.set(trace_id)
 
 
 def reset_trace_id(token: contextvars.Token[str | None]) -> None:
-    _current.reset(token)
+    current.reset(token)
 
 
 def get_trace_id() -> str:
     """Return the current trace ID, minting and binding one outside a request context."""
-    trace_id = _current.get()
+    trace_id = current.get()
     if trace_id is None:
         trace_id = new_trace_id()
-        _current.set(trace_id)
+        current.set(trace_id)
     return trace_id
 
 

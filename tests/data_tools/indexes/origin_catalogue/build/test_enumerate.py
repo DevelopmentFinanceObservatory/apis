@@ -481,7 +481,7 @@ def test_node_read_failure_fails_the_build() -> None:
 
 
 def test_truncated_listing_fails_the_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("dfo_data_tools.indexes.origin_catalogue.build.enumerate._MAX_SUBJECTS", 1)
+    monkeypatch.setattr("dfo_data_tools.indexes.origin_catalogue.build.enumerate.MAX_SUBJECTS", 1)
     graph = _graph(instances={"Continent": ["africa", "asia"]})
 
     with pytest.raises(EnumerationError, match="more than 1"):

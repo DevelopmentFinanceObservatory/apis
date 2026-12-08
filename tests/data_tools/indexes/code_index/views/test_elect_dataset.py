@@ -1103,7 +1103,7 @@ def test_the_slot_options_memo_holds_at_most_its_reference_budget(
     at most two at any time, counted from what the memo holds. A menu read before each of
     the others stays, and an evicted menu elects the same families again."""
     budget = 6_000
-    monkeypatch.setattr(members_module, "_SLOT_OPTIONS_REFS", budget)
+    monkeypatch.setattr(members_module, "SLOT_OPTIONS_REFS", budget)
     sectors = [f"S{n:02d}" for n in range(20)]
     finances = [f"F{n:02d}" for n in range(50)]
     index = _index(
@@ -1124,7 +1124,7 @@ def test_the_slot_options_memo_holds_at_most_its_reference_budget(
 
     hot = menu(0)
     option_families(index, hot, "sector", sectors)
-    memo = members_module._slot_options_cache[id(index)]
+    memo = members_module.slot_options_cache[id(index)]
     (hot_options,) = memo.entries.values()
     first = option_families(index, menu(1), "sector", sectors)
 
@@ -1644,14 +1644,14 @@ def test_canonicalising_identities_on_five_tuples_the_index_does_not_carry_store
     size as it was."""
     index = load_index(INDEX_FIXTURE)
     canonical_identity(index, imputed_education_aid_identity(source=IMPUTED_PROVENANCE))
-    size = len(members_module._five_tuple_facts_cache.get(id(index), {}))
+    size = len(members_module.five_tuple_facts_cache.get(id(index), {}))
 
     for i in range(50):
         posted = education_aid_identity(source=CRS_PROVENANCE)
         posted["shape"]["measured_property"] = f"postedAmount{i}"
         assert canonical_identity(index, posted) is posted
 
-    assert len(members_module._five_tuple_facts_cache.get(id(index), {})) == size
+    assert len(members_module.five_tuple_facts_cache.get(id(index), {})) == size
 
 
 # ---------------------------------------------------------------------------

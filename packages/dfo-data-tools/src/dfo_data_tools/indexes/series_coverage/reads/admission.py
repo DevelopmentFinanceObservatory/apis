@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 import pyarrow as pa
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_source_scope
-from dfo_data_tools.indexes.series_coverage.kernels.key_codes import _key_is_in
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import key_is_in
 from dfo_data_tools.indexes.series_coverage.schema import FACET_COLUMN, FacetMetadata
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 
@@ -73,4 +73,4 @@ class ScopeAdmission:
         if rows.num_rows == 0 or current_source_scope() is None:
             return rows
         admitted = self.admitted_facets(current_catalogue().admits_in_scope, unattributed=False)
-        return rows.filter(_key_is_in(rows[FACET_COLUMN], admitted))
+        return rows.filter(key_is_in(rows[FACET_COLUMN], admitted))

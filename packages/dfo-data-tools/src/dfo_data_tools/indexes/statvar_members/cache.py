@@ -48,7 +48,7 @@ and 80 arc chunks for `Count_Person`). Neither read depends on the query's recal
 readings or role keys, so a page keys on the read identity, the release's content key, the
 five-tuple, the `value` slot filters, the properties read and the candidate cap (`_page_key`),
 and serves every query of the family whatever it recalled. Readers of one stamp that read
-different backends do not share any page. A miss on the group cache runs `_enumerate_resolved` over a reader that serves a stored page in place of
+different backends do not share any page. A miss on the group cache runs `enumerate_resolved` over a reader that serves a stored page in place of
 those two reads (`_PageReads`), so seeds, probe budgets, elections and refusals act as they
 do on a live read of the same page. A page is stored only after the walk that read it ended
 in an outcome the group cache stores (`_settles`), and dropped when a later walk over it
@@ -87,7 +87,7 @@ from typing import TYPE_CHECKING, Literal
 
 import cachetools
 
-from dfo_data_tools.indexes.statvar_members.enumerate import _enumerate_resolved
+from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_resolved
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
@@ -98,8 +98,8 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
     MultiValuedConstraint,
     NotAStatisticalVariable,
-    _candidate_properties,
-    _node_subjects,
+    candidate_properties,
+    node_subjects,
 )
 from dfo_data_tools.indexes.statvar_members.reverse import SlotBinding
 from dfo_data_tools.indexes.statvar_members.reverse import safe_slot_filters as _safe_slot_filters
@@ -264,7 +264,7 @@ class _Page:
 class _PageReads:
     """Read through `graph`, recording the walk's page read, or serving `page` in its place.
 
-    A walk's first reverse read is its page (`_enumerate_resolved` reads it before anything
+    A walk's first reverse read is its page (`enumerate_resolved` reads it before anything
     else), and the page read is the first batch read of exactly those subjects with no probe
     budget (`_confirm_group` reads them so on the first page, `_read_whole_set` before either
     confirmation). Served, each returns what `page` recorded when asked exactly as it was;
@@ -311,7 +311,7 @@ class _PageReads:
             self._subjects = (request, self._page.subjects)
             self.served = True
             return self._page.subjects
-        subjects = _node_subjects(
+        subjects = node_subjects(
             self._graph,
             dcid,
             property=property,
@@ -368,12 +368,12 @@ def _page_key(
         content_key,
         five_tuple,
         frozenset(_safe_slot_filters(slots).items()),
-        _candidate_properties(slots),
+        candidate_properties(slots),
         CANDIDATE_CAP,
     )
 
 
-def _weight(group: MemberGroup | _Refusal) -> int:
+def weight(group: MemberGroup | _Refusal) -> int:
     if isinstance(group, _Refusal):
         return 1
     return 1 + len(group.family) + len(group.multi_valued_candidates) + len(group.stub_candidates)
@@ -437,7 +437,7 @@ class MemberEnumerator:
         self.member_cap = member_cap
         self._lock = threading.Lock()
         self._groups: cachetools.TLRUCache[_CacheKey, MemberGroup | _Refusal] = (
-            cachetools.TLRUCache(maxsize=max_weight, ttu=_ttu, timer=timer, getsizeof=_weight)
+            cachetools.TLRUCache(maxsize=max_weight, ttu=_ttu, timer=timer, getsizeof=weight)
         )
         self._pages: cachetools.TLRUCache[_PageKey, _Page] = cachetools.TLRUCache(
             maxsize=max_page_weight, ttu=_ttu, timer=timer, getsizeof=_page_weight
@@ -546,7 +546,7 @@ class MemberEnumerator:
         window = subject_ceiling if subject_ceiling is not None else CANDIDATE_CAP
         wait_until = _later(deadline, full_read_deadline)
         run = partial(
-            _enumerate_resolved,
+            enumerate_resolved,
             five_tuple,
             slots=slots,
             readings=readings,
@@ -605,7 +605,7 @@ class MemberEnumerator:
 
     def _store(self, key: _CacheKey, entry: MemberGroup | _Refusal) -> None:
         with self._lock:
-            if _weight(entry) <= self._groups.maxsize and self._storable(key):
+            if weight(entry) <= self._groups.maxsize and self._storable(key):
                 self._groups[key] = entry
 
     def _walk_page(

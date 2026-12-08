@@ -83,7 +83,7 @@ class CatalogueRelease:
         object.__setattr__(
             self,
             "line_chart_max_series",
-            _line_chart_max_series(tolerant=self.intent_schemas_tolerant["line_chart"]),
+            line_chart_max_series(tolerant=self.intent_schemas_tolerant["line_chart"]),
         )
         object.__setattr__(
             self,
@@ -211,7 +211,7 @@ def _select_value_branches(schema: Mapping[str, object]) -> Sequence[Mapping[str
     return cast("Sequence[Mapping[str, object]]", values.get("anyOf", ()))
 
 
-def _line_chart_max_series(*, tolerant: Mapping[str, object]) -> int:
+def line_chart_max_series(*, tolerant: Mapping[str, object]) -> int:
     """The `maxItems` of the array a `line_chart` select may bind one dimension to."""
     caps = [
         branch["maxItems"]

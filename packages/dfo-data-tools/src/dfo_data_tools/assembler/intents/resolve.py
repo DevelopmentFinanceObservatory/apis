@@ -131,11 +131,11 @@ def resolve_selectors(
     }
 
     continuation = resolved_frame.continuation
-    groups = _group_by_coordinate(columns=columns, rows=raw_rows, continuation=continuation)
+    groups = group_by_coordinate(columns=columns, rows=raw_rows, continuation=continuation)
     cell_groups = (
         groups
         if continuation is None
-        else _group_by_coordinate(columns=columns, rows=raw_rows, continuation=None)
+        else group_by_coordinate(columns=columns, rows=raw_rows, continuation=None)
     )
     # Full legal-value sets support membership checks. Display listings expose
     # only the capped subset.
@@ -191,14 +191,14 @@ def resolve_selectors(
             return ""
         series = _minted(order=order, rows=unique)
         try:
-            _check_window(resolved_frame=resolved_frame, series=series, window=window)
+            check_window(resolved_frame=resolved_frame, series=series, window=window)
         except BindingInvalid:
             return ""
         return offer(series)
 
     check_resolved_series(coordinates=order, selectors=selectors, limit=limit, offer=offered)
     series = _minted(order=order, rows=unique)
-    _check_window(resolved_frame=resolved_frame, series=series, window=window)
+    check_window(resolved_frame=resolved_frame, series=series, window=window)
     return series
 
 
@@ -256,7 +256,7 @@ def check_resolved_series(
     )
 
 
-def _group_by_coordinate(
+def group_by_coordinate(
     *,
     columns: Sequence[str],
     rows: Sequence[Sequence[object]],
@@ -516,7 +516,7 @@ def _check_facet_splits(
         )
 
 
-def _check_window(
+def check_window(
     *,
     resolved_frame: ResolvedFrame,
     series: Sequence[ResolvedSeries],

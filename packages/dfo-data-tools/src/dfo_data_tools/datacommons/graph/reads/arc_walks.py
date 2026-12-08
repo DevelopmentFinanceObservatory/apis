@@ -8,18 +8,18 @@ from types import MappingProxyType
 from typing import Final
 
 from dfo_data_tools.datacommons.graph.errors import GraphNotAdvancingError, ReadErrorFactory
-from dfo_data_tools.datacommons.graph.reads.caches import _CacheCounters
+from dfo_data_tools.datacommons.graph.reads.caches import CacheCounters
 from dfo_data_tools.datacommons.graph.transport import NODE_PATH, GraphTransport
 from dfo_data_tools.datacommons.graph.wire.arc_spec import (
-    _arc_spec,
-    _reverse_arc_spec,
+    arc_spec,
     reject_unsafe_filter_token,
     reject_unsafe_property_token,
+    reverse_arc_spec,
 )
 from dfo_data_tools.datacommons.graph.wire.arcs import (
-    _ArcSubjectFold,
-    _InArcFold,
-    _merge_node_arcs_page,
+    ArcSubjectFold,
+    InArcFold,
+    merge_node_arcs_page,
     parse_arc_targets,
 )
 from dfo_data_tools.datacommons.graph.wire.records import (
@@ -56,19 +56,19 @@ _ISO_4217_SHAPE: Final = re.compile(r"[A-Z]{3}")
 (`MYAD`), which no ISO code has."""
 
 
-_ARC_SPEC_MAX_PAGES = 200
+ARC_SPEC_MAX_PAGES = 200
 
 
-_NODE_SUBJECTS_MAX_PAGES = 200
+NODE_SUBJECTS_MAX_PAGES = 200
 
 
-_NODE_SUBJECTS_STUCK_PAGE_LIMIT: Final[int] = 3
+NODE_SUBJECTS_STUCK_PAGE_LIMIT: Final[int] = 3
 
 
-_NODE_SUBJECTS_MANY_MAX_PAGES = 200
+NODE_SUBJECTS_MANY_MAX_PAGES = 200
 
 
-_ENUM_MEMBERS_TYPEOF_MAX_PAGES = 200
+ENUM_MEMBERS_TYPEOF_MAX_PAGES = 200
 
 
 class ArcWalks:
@@ -93,9 +93,9 @@ class ArcWalks:
         self._read_error_cls = read_error_cls
         self._single_value_cache_enabled = single_value_cache_enabled
         self._earth_countries_cache: tuple[GenerationStamp, float, list[str]] | None = None
-        self._earth_countries_counters = _CacheCounters()
+        self._earth_countries_counters = CacheCounters()
         self._currency_units_cache: tuple[GenerationStamp, float, dict[str, str]] | None = None
-        self._currency_units_counters = _CacheCounters()
+        self._currency_units_counters = CacheCounters()
 
     def child_places_batch(
         self,
@@ -109,7 +109,7 @@ class ArcWalks:
         and in order. `child_type` accepts positional or keyword form.
 
         Empty results map to `[]`. Pages follow top-level `nextToken` up to
-        `_ARC_SPEC_MAX_PAGES`. A non-empty `Earth`/`Country` result is memoised when
+        `ARC_SPEC_MAX_PAGES`. A non-empty `Earth`/`Country` result is memoised when
         `single_value_cache_enabled` is true. An empty one is read again on the next call: Earth
         has every country, so a listing naming none is a failed read. Other calls are uncached.
         """
@@ -149,7 +149,7 @@ class ArcWalks:
         children: list[str] = []
         seen: set[str] = set()
         token: str | None = None
-        for _ in range(_ARC_SPEC_MAX_PAGES):
+        for _ in range(ARC_SPEC_MAX_PAGES):
             payload: dict = {"nodes": [parent], "property": prop}
             if token is not None:
                 payload["nextToken"] = token
@@ -174,7 +174,7 @@ class ArcWalks:
             if token is None:
                 return children
         capped = GraphNotAdvancingError(
-            f"graph still reported a nextToken after {_ARC_SPEC_MAX_PAGES} pages "
+            f"graph still reported a nextToken after {ARC_SPEC_MAX_PAGES} pages "
             f"paging child places for {parent!r} via {child_type!r}",
             dcid=parent,
             property=prop,
@@ -193,8 +193,8 @@ class ArcWalks:
         """Return distinct subjects pointing to `dcid` via `property`, in first-occurrence order.
         Follow `nextToken` until exhaustion or the `(max_results + 1)`th subject confirms
         truncation.
-        More than `_NODE_SUBJECTS_MAX_PAGES` pages raises the read error. A token the walk has
-        already followed, or `_NODE_SUBJECTS_STUCK_PAGE_LIMIT` consecutive fresh-token pages with
+        More than `NODE_SUBJECTS_MAX_PAGES` pages raises the read error. A token the walk has
+        already followed, or `NODE_SUBJECTS_STUCK_PAGE_LIMIT` consecutive fresh-token pages with
         no entry, raises `GraphNotAdvancingError`. A page of entries advances the walk even when
         every entry repeats a subject read before, as a listing that names a subject once per
         declaring provenance does. `filters` narrows subjects by value-bound arcs. One absolute
@@ -222,7 +222,7 @@ class ArcWalks:
         """`node_subjects` with each subject's names and declaring provenances
         (`ArcSubject`), folded over every entry for the subject on the pages read. Paging,
         cap, truncation, guards and `deadline` are `node_subjects`'s."""
-        facts = _ArcSubjectFold()
+        facts = ArcSubjectFold()
         dcids, truncated = self._walk_subjects(
             dcid,
             property=property,
@@ -247,13 +247,13 @@ class ArcWalks:
         first-occurrence order, capped at `max_results`, and whether the walk proved
         truncation. `fold`, where given, receives each subject's dcid and wire entry as the
         page arrives. The walk itself does not keep any entry."""
-        spec = _reverse_arc_spec(property, filters)
+        spec = reverse_arc_spec(property, filters)
         dcids: list[str] = []
         seen: set[str] = set()
         tokens: set[str] = set()
         token: str | None = None
         empty_pages = 0
-        for _ in range(_NODE_SUBJECTS_MAX_PAGES):
+        for _ in range(NODE_SUBJECTS_MAX_PAGES):
             payload: dict = {"nodes": [dcid], "property": spec}
             if token is not None:
                 payload["nextToken"] = token
@@ -281,7 +281,7 @@ class ArcWalks:
                 )
             if next_token is not None and not entries:
                 empty_pages += 1
-                if empty_pages >= _NODE_SUBJECTS_STUCK_PAGE_LIMIT:
+                if empty_pages >= NODE_SUBJECTS_STUCK_PAGE_LIMIT:
                     raise GraphNotAdvancingError(
                         f"graph reported a fresh nextToken paging subjects for {dcid!r} via "
                         f"{property!r} without an entry across {empty_pages} consecutive pages",
@@ -297,7 +297,7 @@ class ArcWalks:
                 break
         else:
             capped = GraphNotAdvancingError(
-                f"graph still reported a nextToken after {_NODE_SUBJECTS_MAX_PAGES} pages "
+                f"graph still reported a nextToken after {NODE_SUBJECTS_MAX_PAGES} pages "
                 f"paging subjects for {dcid!r} via {property!r}",
                 dcid=dcid,
                 property=property,
@@ -321,7 +321,7 @@ class ArcWalks:
         returns `((), "complete")`. An extra confirmed subject gives `"capped"`.
 
         Pages share one `nextToken` walk. Capped leads leave later page requests while the rest
-        continue. A repeated token raises the read error. After `_NODE_SUBJECTS_MANY_MAX_PAGES`,
+        continue. A repeated token raises the read error. After `NODE_SUBJECTS_MANY_MAX_PAGES`,
         uncapped leads return `"budget_exhausted"`. Capped leads retain `"capped"`.
 
         Empty reverse arcs are ordinary leaf results. One absolute `deadline` bounds every page.
@@ -343,12 +343,12 @@ class ArcWalks:
         (`ArcSubject`), folded over every entry for the subject on the pages read for its
         lead. Paging, per-lead cap, coverage flags, guards and `deadline` are
         `node_subjects_many`'s."""
-        facts: dict[str, _ArcSubjectFold] = {}
+        facts: dict[str, ArcSubjectFold] = {}
 
         def fold(lead: str, subject: str, entry: dict) -> None:
             lead_facts = facts.get(lead)
             if lead_facts is None:
-                lead_facts = facts[lead] = _ArcSubjectFold()
+                lead_facts = facts[lead] = ArcSubjectFold()
             lead_facts(subject, entry)
 
         walked = self._walk_subjects_many(
@@ -394,7 +394,7 @@ class ArcWalks:
                 for dcid in unique_dcids
             }
 
-        for _ in range(_NODE_SUBJECTS_MANY_MAX_PAGES):
+        for _ in range(NODE_SUBJECTS_MANY_MAX_PAGES):
             pending = [dcid for dcid in unique_dcids if dcid not in capped]
             payload: dict = {"nodes": pending, "property": arc_spec}
             if token is not None:
@@ -452,7 +452,7 @@ class ArcWalks:
         every node is capped under that property, and a capped node leaves the walk's later
         requests. So one property with many subjects pages no further than its cap, whatever
         values the other properties contain. A repeated token or more than
-        `_NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
+        `NODE_SUBJECTS_MANY_MAX_PAGES` pages in one walk raises the read error. A front-door
         refusal walks the property again over two halves of the dcids. `max_bytes` caps each
         decoded response, and one absolute `deadline` bounds every page.
         """
@@ -464,7 +464,7 @@ class ArcWalks:
         unique_properties = list(dict.fromkeys(properties))
         for prop in unique_properties:
             reject_unsafe_property_token(prop)
-        folds: dict[tuple[str, str], _InArcFold] = {}
+        folds: dict[tuple[str, str], InArcFold] = {}
         capped: set[tuple[str, str]] = set()
         for prop in unique_properties:
             walked = self._walk_in_arcs(
@@ -500,18 +500,18 @@ class ArcWalks:
         max_total: int | None,
         max_bytes: int | None,
         deadline: float | None,
-    ) -> dict[str, tuple[_InArcFold, bool]]:
+    ) -> dict[str, tuple[InArcFold, bool]]:
         """One `<-[property]` walk of `node_in_arcs`: each dcid's fold and whether its listing
         stopped at `max_results`, or may not have finished when the walk stopped at
         `max_total` subjects. A front-door refusal of any page walks the dcids again as two
         halves (`read_refused_halves`)."""
         spec = f"<-[{property}]"
-        folds = {dcid: _InArcFold() for dcid in dcids}
+        folds = {dcid: InArcFold() for dcid in dcids}
         capped: set[str] = set()
         token: str | None = None
         total = 0
         full = False
-        for _ in range(_NODE_SUBJECTS_MANY_MAX_PAGES):
+        for _ in range(NODE_SUBJECTS_MANY_MAX_PAGES):
             pending = [dcid for dcid in dcids if dcid not in capped]
             payload: dict = {"nodes": pending, "property": spec}
             if token is not None:
@@ -560,7 +560,7 @@ class ArcWalks:
             if token is None or len(capped) == len(folds):
                 return {dcid: (fold, dcid in capped) for dcid, fold in folds.items()}
         exhausted = GraphNotAdvancingError(
-            f"graph still reported a nextToken after {_NODE_SUBJECTS_MANY_MAX_PAGES} pages "
+            f"graph still reported a nextToken after {NODE_SUBJECTS_MANY_MAX_PAGES} pages "
             f"reading {spec!r} for {list(dcids)!r}",
             dcid=", ".join(dcids),
             property=spec,
@@ -606,14 +606,14 @@ class ArcWalks:
 
     def typeof_members_paged(self, class_dcids: list[str]) -> dict[str, list[str]]:
         """Page `<-typeOf` members to exhaustion. Repeated tokens or more than
-        `_ENUM_MEMBERS_TYPEOF_MAX_PAGES` pages raise the read error. Reverse-arc fan-out requires
+        `ENUM_MEMBERS_TYPEOF_MAX_PAGES` pages raise the read error. Reverse-arc fan-out requires
         paging.
         """
         seen_per_class: dict[str, set[str]] = {dcid: set() for dcid in class_dcids}
         members: dict[str, list[str]] = {dcid: [] for dcid in class_dcids}
         tokens_seen: set[str] = set()
         token: str | None = None
-        for _ in range(_ENUM_MEMBERS_TYPEOF_MAX_PAGES):
+        for _ in range(ENUM_MEMBERS_TYPEOF_MAX_PAGES):
             payload: dict = {"nodes": class_dcids, "property": "<-typeOf"}
             if token is not None:
                 payload["nextToken"] = token
@@ -642,7 +642,7 @@ class ArcWalks:
             tokens_seen.add(next_token)
             token = next_token
         capped = GraphNotAdvancingError(
-            f"graph still reported a nextToken after {_ENUM_MEMBERS_TYPEOF_MAX_PAGES} pages "
+            f"graph still reported a nextToken after {ENUM_MEMBERS_TYPEOF_MAX_PAGES} pages "
             f"reading <-typeOf members for {class_dcids!r}",
             dcid=", ".join(class_dcids),
             property="<-typeOf",
@@ -694,7 +694,7 @@ class ArcWalks:
             )
 
         hop2 = self._post_arc_spec_paged(
-            member_dcids, _arc_spec(["iso4217AlphaCode"]), deadline=deadline
+            member_dcids, arc_spec(["iso4217AlphaCode"]), deadline=deadline
         )
         result: dict[str, str] = {**CURRENCY_UNIT_OF_MEASURE_ISO_CODES, **named_by_code}
         for dcid in member_dcids:
@@ -732,20 +732,20 @@ class ArcWalks:
         deadline: float | None = None,
     ) -> dict:
         """Page a composed arc expression until exhaustion, merging nodes by dcid and property in
-        page order. Repeated tokens or more than `_ARC_SPEC_MAX_PAGES` pages raise the read
+        page order. Repeated tokens or more than `ARC_SPEC_MAX_PAGES` pages raise the read
         error. Every page's POST takes the absolute monotonic `deadline`, and `max_bytes` caps
         each page (`post_capped_bytes`).
         """
         merged: dict[str, dict] = {}
         token: str | None = None
-        for _ in range(_ARC_SPEC_MAX_PAGES):
+        for _ in range(ARC_SPEC_MAX_PAGES):
             payload: dict = {"nodes": list(dcids), "property": arc_spec}
             if token is not None:
                 payload["nextToken"] = token
             body = self._transport.post_capped_bytes(
                 NODE_PATH, payload, max_bytes=max_bytes, deadline=deadline
             )
-            _merge_node_arcs_page(merged, body.get("data", {}))
+            merge_node_arcs_page(merged, body.get("data", {}))
             next_token = body.get("nextToken")
             if next_token is not None and next_token == token:
                 stuck = GraphNotAdvancingError(
@@ -759,7 +759,7 @@ class ArcWalks:
             if token is None:
                 return merged
         capped = GraphNotAdvancingError(
-            f"graph still reported a nextToken after {_ARC_SPEC_MAX_PAGES} pages "
+            f"graph still reported a nextToken after {ARC_SPEC_MAX_PAGES} pages "
             f"reading {arc_spec!r} for {list(dcids)!r}",
             dcid=", ".join(dcids),
             property=arc_spec,

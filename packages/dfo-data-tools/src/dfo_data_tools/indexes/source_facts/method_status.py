@@ -38,7 +38,7 @@ class _MethodStatus:
 
 
 @cache
-def _method_status() -> _MethodStatus:
+def method_status() -> _MethodStatus:
     """The packaged `data/method_status.json`, checked.
 
     Raises:
@@ -73,7 +73,7 @@ def method_status_classes() -> Mapping[str, StatusClass]:
     Each entry classes a method by its node's name and description in the graph. A
     method the file leaves out is unclassed.
     """
-    return _method_status().classes
+    return method_status().classes
 
 
 def method_status_classes_digest() -> str:
@@ -97,7 +97,7 @@ def reported_provenances() -> frozenset[str]:
     keys each entry by a graph provenance, so a reader with a dataset id reads it through
     `dfo_data_tools.indexes.source_facts.member_folds.reported_sources`.
     """
-    return _method_status().reported_provenances
+    return method_status().reported_provenances
 
 
 def declared_projection_methods(provenance: str) -> frozenset[str]:
@@ -112,4 +112,4 @@ def declared_projection_methods(provenance: str) -> frozenset[str]:
     with both on the dev graph, and World Bank IDS marks `Estimated` exactly the years
     after its last reported debt-stock year.
     """
-    return _method_status().projection_methods.get(provenance, frozenset())
+    return method_status().projection_methods.get(provenance, frozenset())

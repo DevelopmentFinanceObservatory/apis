@@ -17,10 +17,10 @@ import pytest
 from dfo_data_tools.datacommons.graph.wire.facets import (
     Facet,
     FacetDefaultPolicy,
-    _build_facet,
-    _parse_ordered_facets,
+    build_facet,
     earliest_date,
     latest_date,
+    parse_ordered_facets,
 )
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 from dfo_data_tools.datacommons.sdmx.query import Among
@@ -28,16 +28,16 @@ from dfo_data_tools.indexes.series_coverage.facets import facet_candidates
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.materialise.facets import facets as facets_facets
 from dfo_data_tools.materialise.facets.candidates import (
-    _MAX_ALTERNATIVES_PER_ISSUE,
     DEPLOYMENT_FACET_POLICY,
     DEPLOYMENT_FACET_POLICY_VERSION,
+    MAX_ALTERNATIVES_PER_ISSUE,
     CoverageAdmission,
     FacetBinding,
     MemberProbe,
     PlaceAdmission,
     UnitRequest,
-    _facet_from_coverage_candidate,
     default_scope_of,
+    facet_from_coverage_candidate,
     fetch_role_bindings,
     merge_facets,
     nominal_currency,
@@ -293,7 +293,7 @@ def test_probe_facets_with_no_bound_entity_reads_no_facet_when_no_place_holds_da
 
 def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypatch):
     # The pair cap stays the backstop for many StatVars at a full scope: 40 at 5,000 places.
-    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 5)
+    monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 5)
     graph = FakeGraphReader(
         facets={
             (stat_var, place): [_FACET_KEN]
@@ -317,7 +317,7 @@ def test_a_group_past_the_probe_pair_cap_refuses_before_any_facet_read(monkeypat
 def test_the_pair_cap_counts_each_member_at_its_own_scope(monkeypatch):
     """Three members over disjoint places: 1 + 1 + 2 = 4 pairs at their own scopes, where
     every member at the union of four places would count 12."""
-    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 4)
+    monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 4)
     graph = FakeGraphReader(
         facets={
             ("A", "country/KEN"): [_FACET_KEN],
@@ -337,7 +337,7 @@ def test_the_pair_cap_counts_each_member_at_its_own_scope(monkeypatch):
         ("country/TGO",),
         ("country/UGA", "Earth"),
     ]
-    monkeypatch.setattr(facets_facets, "_MAX_COLLECTION_PROBE_PAIRS", 3)
+    monkeypatch.setattr(facets_facets, "MAX_COLLECTION_PROBE_PAIRS", 3)
     with pytest.raises(CollectionProbeCeilingExceededError, match="4 stat_var"):
         probe_collection_candidates(
             requests, settle=True, graph=graph, availability=graph.scope_availability()
@@ -841,7 +841,7 @@ def _unit_facet(facet_id: str | None, unit: str) -> Facet:
 
 def test_alternatives_caps_node_label_lookups_at_first_seen_distinct_values():
     candidates = [
-        _unit_facet(f"facet{i}", f"UNIT{i}") for i in range(_MAX_ALTERNATIVES_PER_ISSUE + 5)
+        _unit_facet(f"facet{i}", f"UNIT{i}") for i in range(MAX_ALTERNATIVES_PER_ISSUE + 5)
     ]
     graph = FakeGraphReader()
 
@@ -862,18 +862,16 @@ def test_alternatives_caps_node_label_lookups_at_first_seen_distinct_values():
 
     assert isinstance(excinfo.value, FacetNotAvailableError)
     assert excinfo.value.alternatives is not None
-    assert graph.calls["node_label"] == _MAX_ALTERNATIVES_PER_ISSUE
+    assert graph.calls["node_label"] == MAX_ALTERNATIVES_PER_ISSUE
     assert [alt.ref for alt in excinfo.value.alternatives] == [
-        f"UNIT{i}" for i in range(_MAX_ALTERNATIVES_PER_ISSUE)
+        f"UNIT{i}" for i in range(MAX_ALTERNATIVES_PER_ISSUE)
     ]
     assert excinfo.value.alternatives_truncated is True
 
 
 def test_alternatives_excludes_a_facet_id_none_candidate_which_does_not_count_toward_the_cap():
     # If `facet_id=None` entered alternatives, it would displace the last dispatchable value.
-    dispatchable = [
-        _unit_facet(f"facet{i}", f"UNIT{i}") for i in range(_MAX_ALTERNATIVES_PER_ISSUE)
-    ]
+    dispatchable = [_unit_facet(f"facet{i}", f"UNIT{i}") for i in range(MAX_ALTERNATIVES_PER_ISSUE)]
     candidates = [_unit_facet(None, "UNDISPATCHABLE"), *dispatchable]
     graph = FakeGraphReader()
 
@@ -896,9 +894,9 @@ def test_alternatives_excludes_a_facet_id_none_candidate_which_does_not_count_to
     assert excinfo.value.alternatives is not None
     alt_refs = [alt.ref for alt in excinfo.value.alternatives]
     assert "UNDISPATCHABLE" not in alt_refs
-    assert alt_refs == [f"UNIT{i}" for i in range(_MAX_ALTERNATIVES_PER_ISSUE)]
-    assert graph.calls["node_label"] == _MAX_ALTERNATIVES_PER_ISSUE
-    # Exactly `_MAX_ALTERNATIVES_PER_ISSUE` values are present.
+    assert alt_refs == [f"UNIT{i}" for i in range(MAX_ALTERNATIVES_PER_ISSUE)]
+    assert graph.calls["node_label"] == MAX_ALTERNATIVES_PER_ISSUE
+    # Exactly `MAX_ALTERNATIVES_PER_ISSUE` values are present.
     # The alternatives list is untruncated.
     assert excinfo.value.alternatives_truncated is False
 
@@ -1537,7 +1535,7 @@ def test_a_coverage_candidate_carries_its_years_with_data_as_dates():
     )
     (variable,) = index.filter_candidates(variables=["V"], bound={})
     (candidate,) = facet_candidates(variable.facets, metadata={})
-    facet = _facet_from_coverage_candidate(candidate)
+    facet = facet_from_coverage_candidate(candidate)
 
     assert facet.dates == tuple(str(y) for y in (*range(2010, 2016), *range(2027, 2031)))
     assert not overlaps_window(facet, window=_range(2018, 2026))
@@ -2403,7 +2401,7 @@ def test_joint_dispatch_facet_ids_reads_coverage_years_as_no_cadence_evidence():
 @pytest.mark.parametrize("latest", [None, "2022-10"])
 def test_joint_dispatch_facet_ids_takes_no_incomplete_date_list_as_annual(latest):
     # A short dated graph read keeps the dates it returned and marks them
-    # incomplete (`_build_facet`), so a lone "2019" from a quarterly facet with no stated
+    # incomplete (`build_facet`), so a lone "2019" from a quarterly facet with no stated
     # period, or one whose known last date is "2022-10", is no evidence that it is annual.
     raw = {
         "facetId": "fN",
@@ -2411,7 +2409,7 @@ def test_joint_dispatch_facet_ids_takes_no_incomplete_date_list_as_annual(latest
         "latestDate": latest,
         "observations": [{"date": "2019", "value": 1}],
     }
-    unstated = _build_facet(
+    unstated = build_facet(
         raw, {"fN": {"provenanceId": "undata/p/ILO", "unit": "Percent"}}, with_dates=True
     )
     annual = _ilo_facet("fA", "P1Y", 3)
@@ -2521,7 +2519,7 @@ def test_a_read_merging_blocks_of_one_facet_keeps_annual_evidence_only_from_ever
         {"facetId": "fN", "obsCount": 3, "earliestDate": second[0], "latestDate": second[1]},
     ]
 
-    (merged,) = _parse_ordered_facets(blocks, {"fN": {}}, with_dates=False)
+    (merged,) = parse_ordered_facets(blocks, {"fN": {}}, with_dates=False)
 
     assert (merged.earliest_date, merged.latest_date) == ("2018", "2023")
     assert merged.reads_annual is annual
@@ -2545,7 +2543,7 @@ def test_a_complete_date_list_reads_as_annual_only_when_every_date_is_a_year(dat
         "observations": [{"date": date, "value": 1} for date in dates],
     }
 
-    facet = _build_facet(raw, {"fN": {}}, with_dates=True)
+    facet = build_facet(raw, {"fN": {}}, with_dates=True)
 
     assert facet.dates_complete is True
     assert facet.reads_annual is annual

@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.datacommons.sdmx.concurrency import _TotalSlot
+from dfo_data_tools.datacommons.sdmx.concurrency import TotalSlot
 from dfo_data_tools.datacommons.sdmx.slots import (
     ClaimedSlots,
     ClaimRefusedError,
@@ -219,7 +219,7 @@ def test_get_waiting_for_a_slot_past_the_deadline_raises_the_deadline_error(
 def test_a_lease_released_twice_keeps_the_slot_another_holder_uses():
     semaphore = threading.BoundedSemaphore(1)
     assert semaphore.acquire(blocking=False)
-    read = _TotalSlot(semaphore).lease()
+    read = TotalSlot(semaphore).lease()
     send = read.retain()
 
     read.release()
@@ -270,7 +270,7 @@ def test_a_claimed_slot_released_on_another_thread_frees_its_own_claim():
     claim = GetClaim()
     with claiming(claim):
         assert slots.acquire(blocking=False)
-        lease = _TotalSlot(slots).lease()
+        lease = TotalSlot(slots).lease()
     freeing = threading.Thread(target=lease.release)
     freeing.start()
     freeing.join(timeout=5)

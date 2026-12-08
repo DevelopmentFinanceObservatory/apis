@@ -94,7 +94,7 @@ from dfo_data_tools.assembler.intents.bind import (
 from dfo_data_tools.assembler.intents.order import order_series
 from dfo_data_tools.assembler.intents.resolve import (
     ResolvedSeries,
-    _check_window,
+    check_window,
     resolve_selectors,
     series_limit_exhausted,
 )
@@ -103,11 +103,11 @@ from dfo_data_tools.assembler.intents.rolling import (
     ResolvedRolling,
     RollingPeriodInvalid,
     StoredSelect,
-    _without_absent_values,
     admitted_left_out,
     check_change_basis,
     check_window_order,
     resolve_rolling,
+    without_absent_values,
 )
 from dfo_data_tools.assembler.mint.builders import (
     complete_window,
@@ -123,8 +123,8 @@ from dfo_data_tools.assembler.mint.dispatch import (
 )
 from dfo_data_tools.assembler.mint.provenance import (
     LeftOut,
-    _with_left_out_warning,
     with_change_left_out_warning,
+    with_left_out_warning,
 )
 
 # The component types that show a span frame's one period, with the label each offers.
@@ -148,7 +148,7 @@ class _Candidate:
     minted: MintedComponent
 
 
-def _build_candidate(
+def build_candidate(
     *,
     patch: Mapping[str, object],
     current: RevisionRecord | None,
@@ -281,7 +281,7 @@ def _build_candidate(
         try:
             # The other type's write refuses a window with no observation for any of
             # the observation group, so it is offered only where its window has one.
-            _check_window(resolved_frame=resolved_frame, series=resolved, window=other_window)
+            check_window(resolved_frame=resolved_frame, series=resolved, window=other_window)
         except BindingInvalid:
             return ""
 
@@ -328,7 +328,7 @@ def _build_candidate(
     if rolling is not None:
         drawn, selectors = rolling.intent, list(rolling.selectors)
     elif stored_select is not None:
-        selectors, absent = _without_absent_values(
+        selectors, absent = without_absent_values(
             resolved_frame=resolved_frame,
             selectors=selectors,
             select=select,
@@ -429,7 +429,7 @@ def _draw(
             basis=cast("Sequence[str]", change["basis"]), resolved_frame=resolved_frame
         )
 
-    effective_window, period_count = _window_periods(resolved_frame=resolved_frame, window=window)
+    effective_window, period_count = window_periods(resolved_frame=resolved_frame, window=window)
     _check_points(period_count=period_count, limit=points_per_series_limit(release))
     # A table over a frame keeping a selection in each period lists only the points the
     # selection kept (`without_unselected_points`), counted before a single row is built.
@@ -641,7 +641,7 @@ def _check_period_bar_chart(
         )
 
 
-def _window_periods(
+def window_periods(
     *, resolved_frame: ResolvedFrame, window: Mapping[str, object] | None
 ) -> tuple[Mapping[str, object], int]:
     """The window a component draws (the frame's default when `window` is `None`) and the
@@ -886,7 +886,7 @@ def _finish_candidate(
     if left_out is not None:
         minted = dataclasses.replace(
             minted,
-            provenance=_with_left_out_warning(
+            provenance=with_left_out_warning(
                 provenance=minted.provenance, period=left_out.period, names=left_out.names
             ),
         )
@@ -907,7 +907,7 @@ def _finish_candidate(
         release=release,
         series=series,
     )
-    _check_envelope_size(minted=minted)
+    check_envelope_size(minted=minted)
 
     return _Candidate(
         stored_intent=merged_intent if stored_intent is None else stored_intent,
@@ -919,7 +919,7 @@ def _finish_candidate(
     )
 
 
-def _check_envelope_size(*, minted: MintedComponent) -> None:
+def check_envelope_size(*, minted: MintedComponent) -> None:
     """Measures `component`, `provenance` and any `description` in the encoding Starlette's
     `JSONResponse` sends them in (UTF-8, compact separators, `ensure_ascii`
     off)."""
@@ -1034,7 +1034,7 @@ def _refuse_line_chart_list_past_cap(*, select: Mapping[str, object], limit: Lim
         )
 
 
-def _translate_pointer(*, component_pointer: str) -> str:
+def translate_pointer(*, component_pointer: str) -> str:
     """Maps component-relative constraint pointers to intent fields.
 
     Axis fields become `/scale` or `/range`, and observation group-wide unit failures map to `/select`."""
@@ -1066,7 +1066,7 @@ def _run_constraints(
             continue
         raise ConstraintViolation(
             constraint_id=spec.constraint_id,
-            pointer=_translate_pointer(component_pointer=failure.pointer),
+            pointer=translate_pointer(component_pointer=failure.pointer),
             detail=failure.detail,
             fix=failure.fix,
         )

@@ -24,10 +24,10 @@ from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
 from dfo_data_tools.datacommons.sdmx.concurrency import (
-    _ConcurrentChunkRead,
+    ConcurrentChunkRead,
 )
 from dfo_data_tools.datacommons.sdmx.deadline import (
-    _DeadlineGuard,
+    DeadlineGuard,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
@@ -63,8 +63,8 @@ def test_controller_result_returns_a_future_that_completes_at_the_poll_boundary(
         base_url=_BASE_URL,
         transport=httpx.MockTransport(lambda _request: httpx.Response(200)),
     )
-    controller = _ConcurrentChunkRead(
-        client._requests, client._total_semaphore, _DeadlineGuard(), max_workers=1
+    controller = ConcurrentChunkRead(
+        client._requests, client._total_semaphore, DeadlineGuard(), max_workers=1
     )
     try:
         assert controller.result(_PollBoundaryFuture()) == "completed"

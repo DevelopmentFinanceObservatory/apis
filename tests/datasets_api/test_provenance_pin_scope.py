@@ -26,7 +26,7 @@ from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -121,7 +121,7 @@ def test_the_materialisation_probe_reads_under_the_pinned_provenances(
             (request,), graph=client, availability=_sdmx_never_read(), settle=True
         )
         (member,) = probe.members
-        election = _select_member_facets(
+        election = select_member_facets(
             request, member.candidates, graph=client, breadth=member.breadth_in(request.window)
         )
 

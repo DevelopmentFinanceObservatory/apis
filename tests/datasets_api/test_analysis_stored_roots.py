@@ -1095,7 +1095,7 @@ def test_every_door_states_the_record_the_last_computing_run_stored(
             ),
         )
     if case == "no-facts":
-        monkeypatch.setattr(checked_calls, "_result_facts", lambda *a, **k: None)
+        monkeypatch.setattr(checked_calls, "result_facts", lambda *a, **k: None)
     if case == "unchecked":
         monkeypatch.setattr(checked_calls, "RESULT_FACTS_MAX_CELLS", 0)
     root = _root_link(rig)

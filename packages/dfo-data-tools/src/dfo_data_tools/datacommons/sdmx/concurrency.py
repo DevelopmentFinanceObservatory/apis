@@ -7,21 +7,21 @@ from contextlib import contextmanager
 from functools import partial
 from typing import Any
 
-from dfo_data_tools.datacommons.sdmx.deadline import _DeadlineGuard, _ReadStoppedError
+from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard, ReadStoppedError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
-from dfo_data_tools.datacommons.sdmx.response import _rescale_worker_byte_cap_error
+from dfo_data_tools.datacommons.sdmx.response import rescale_worker_byte_cap_error
 from dfo_data_tools.datacommons.sdmx.slots import claiming, current_claim
 from dfo_data_tools.platform.telemetry.timings import carrying_timings
 
 # Poll every 20 ms so coordinators notice completed siblings while waiting
 # for a contended slot, including when `total_concurrency < chunk_concurrency`.
-_SLOT_POLL_INTERVAL = 0.02
+SLOT_POLL_INTERVAL = 0.02
 
 
-def _on_chunk_future_done(future: Future[Any], *, plan_index: int, guard: _DeadlineGuard) -> None:
+def _on_chunk_future_done(future: Future[Any], *, plan_index: int, guard: DeadlineGuard) -> None:
     """Record a genuine future failure and abort immediately, even if an earlier chunk is blocked.
 
-    Successes, cancellations, and `_ReadStoppedError` markers leave the
+    Successes, cancellations, and `ReadStoppedError` markers leave the
     registry unchanged. Retrieving each exception also prevents unobserved-
     future warnings after an aborted read returns.
     """
@@ -30,7 +30,7 @@ def _on_chunk_future_done(future: Future[Any], *, plan_index: int, guard: _Deadl
         exc = future.exception()
     except CancelledError:
         return
-    if exc is None or isinstance(exc, _ReadStoppedError):
+    if exc is None or isinstance(exc, ReadStoppedError):
         return
     # Make failure registration atomic with slot-backed worker admission.
     with guard._admission_lock:
@@ -86,7 +86,7 @@ class ActiveRequests:
             self._close_client()
 
 
-class _TotalSlot:
+class TotalSlot:
     """One acquired total-concurrency slot, shared by the read that acquired it and each send
     that read launches on its thread. Each holder takes a lease, and the slot is freed when
     the last lease is released. It is built in the context that acquired the slot, and frees
@@ -99,12 +99,12 @@ class _TotalSlot:
         self._leases = 0
         self._lock = threading.Lock()
 
-    def lease(self) -> _TotalSlotLease:
+    def lease(self) -> TotalSlotLease:
         with self._lock:
             self._leases += 1
-        return _TotalSlotLease(self)
+        return TotalSlotLease(self)
 
-    def _release(self, lease: _TotalSlotLease) -> None:
+    def _release(self, lease: TotalSlotLease) -> None:
         with self._lock:
             if lease.released:
                 return
@@ -116,15 +116,15 @@ class _TotalSlot:
                 self._semaphore.release()
 
 
-class _TotalSlotLease:
-    """One holder's lease on a `_TotalSlot`. Releasing it a second time does nothing, so a
+class TotalSlotLease:
+    """One holder's lease on a `TotalSlot`. Releasing it a second time does nothing, so a
     holder cannot free a slot another holder still uses."""
 
-    def __init__(self, slot: _TotalSlot) -> None:
+    def __init__(self, slot: TotalSlot) -> None:
         self._slot = slot
         self.released = False
 
-    def retain(self) -> _TotalSlotLease:
+    def retain(self) -> TotalSlotLease:
         """A new lease on the same slot, for a holder such as a send that may outlast its read."""
         return self._slot.lease()
 
@@ -134,7 +134,7 @@ class _TotalSlotLease:
 
 def acquire_total_slot(
     semaphore: threading.BoundedSemaphore,
-    guard: _DeadlineGuard | None,
+    guard: DeadlineGuard | None,
     *,
     wake_when: Callable[[], bool] | None = None,
 ) -> bool:
@@ -157,7 +157,7 @@ def acquire_total_slot(
             return False
         if wake_when is not None and wake_when():
             return False
-        if semaphore.acquire(timeout=min(_SLOT_POLL_INTERVAL, guard.remaining())):
+        if semaphore.acquire(timeout=min(SLOT_POLL_INTERVAL, guard.remaining())):
             # Recheck expiry and abort after acquisition, releasing the slot on either.
             try:
                 guard.check()
@@ -176,25 +176,25 @@ def acquire_total_slot(
 @contextmanager
 def slot_lease(
     semaphore: threading.BoundedSemaphore,
-    guard: _DeadlineGuard | None,
-    slot: _TotalSlotLease | None,
-) -> Generator[_TotalSlotLease]:
+    guard: DeadlineGuard | None,
+    slot: TotalSlotLease | None,
+) -> Generator[TotalSlotLease]:
     """`slot`, a coordinator's lease released when its worker settles, or else a lease on a
     slot acquired here (`acquire_total_slot`) and released on exit. A read stopped while
-    waiting for the slot raises `_ReadStoppedError`."""
+    waiting for the slot raises `ReadStoppedError`."""
     if slot is not None:
         yield slot
         return
     if not acquire_total_slot(semaphore, guard):
-        raise _ReadStoppedError()
-    lease = _TotalSlot(semaphore).lease()
+        raise ReadStoppedError()
+    lease = TotalSlot(semaphore).lease()
     try:
         yield lease
     finally:
         lease.release()
 
 
-class _ConcurrentChunkRead:
+class ConcurrentChunkRead:
     """Shared worker/slot lifecycle and coordinator loop (`run`) for the two concurrent chunked
     reads."""
 
@@ -202,7 +202,7 @@ class _ConcurrentChunkRead:
         self,
         requests: ActiveRequests,
         semaphore: threading.BoundedSemaphore,
-        guard: _DeadlineGuard,
+        guard: DeadlineGuard,
         *,
         max_workers: int,
     ) -> None:
@@ -221,7 +221,7 @@ class _ConcurrentChunkRead:
 
     def submit(
         self,
-        worker: Callable[[_TotalSlotLease], Any],
+        worker: Callable[[TotalSlotLease], Any],
         *,
         plan_index: int,
         wake_when: Callable[[], bool] | None,
@@ -229,7 +229,7 @@ class _ConcurrentChunkRead:
         """Submit an already-slot-backed worker while the read is active. The worker receives
         the slot's lease, so a send it launches can have the slot past the worker until the
         send settles or loses a decided race (`HedgedSender.send`)."""
-        lease = _TotalSlot(self._semaphore).lease()
+        lease = TotalSlot(self._semaphore).lease()
         with self.guard._admission_lock:
             if self.guard.stopped.is_set() or (wake_when is not None and wake_when()):
                 lease.release()
@@ -249,7 +249,7 @@ class _ConcurrentChunkRead:
         self.guard.preflight()
         return worker()
 
-    def _settle(self, future: Future[Any], lease: _TotalSlotLease) -> None:
+    def _settle(self, future: Future[Any], lease: TotalSlotLease) -> None:
         lease.release()
         # Publish the released lease before `result()` reports a sibling failure.
         if self.guard.failure_landed.is_set():
@@ -272,7 +272,7 @@ class _ConcurrentChunkRead:
         """
         while True:
             try:
-                return future.result(timeout=_SLOT_POLL_INTERVAL)
+                return future.result(timeout=SLOT_POLL_INTERVAL)
             except TimeoutError:
                 if future.done():
                     # Return the result or worker error from the completed future.
@@ -286,7 +286,7 @@ class _ConcurrentChunkRead:
         self,
         chunks: Sequence[tuple[str, ...]],
         *,
-        fetch: Callable[[tuple[str, ...], _TotalSlotLease], T],
+        fetch: Callable[[tuple[str, ...], TotalSlotLease], T],
         land: Callable[[T, int], int],
     ) -> None:
         """Read `chunks` on the pool and land each result in plan order.
@@ -325,8 +325,8 @@ class _ConcurrentChunkRead:
                 result = self.result(future)
             except SdmxCapExceededError as exc:
                 # Add bytes from earlier chunks to this worker's byte-cap count.
-                raise _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
-            except _ReadStoppedError:
+                raise rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far) from exc
+            except ReadStoppedError:
                 # This worker stopped after a sibling failed. Report the earliest
                 # genuine failure recorded by chunk-plan index.
                 with guard._failures_lock:
@@ -334,7 +334,7 @@ class _ConcurrentChunkRead:
                 if idx is not None:
                     exc = guard.failures[idx]
                     if isinstance(exc, SdmxCapExceededError) and exc.cap_kind == "bytes":
-                        exc = _rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
+                        exc = rescale_worker_byte_cap_error(exc, bytes_so_far=bytes_so_far)
                     raise exc from None
                 raise
             # Check each landed chunk before submitting another to bound over-read.

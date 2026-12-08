@@ -433,7 +433,7 @@ def test_a_composite_binding_destinations_a_party_cannot_read_refuses(
     ],
 )
 def test_clipping_a_window_to_a_components_periods_keeps_its_include(window):
-    clipped = composites_module._clipped_window(window, YearPeriod(first=2010, last=2020))
+    clipped = composites_module.clipped_window(window, YearPeriod(first=2010, last=2020))
 
     assert clipped is not None
     assert clipped["include"] == window["include"]

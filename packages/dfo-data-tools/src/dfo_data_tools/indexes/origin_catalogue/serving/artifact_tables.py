@@ -102,10 +102,10 @@ and a graph release swap."""
 _PARQUET_COMPRESSION = "zstd"
 
 
-_VARIABLE_SCHEMA: Final = pa.schema([pa.field("variable", pa.string(), nullable=False)])
+VARIABLE_SCHEMA: Final = pa.schema([pa.field("variable", pa.string(), nullable=False)])
 
 
-_BASE_VARIABLES_SCHEMA: Final = pa.schema(
+BASE_VARIABLES_SCHEMA: Final = pa.schema(
     [
         pa.field("variable", pa.string(), nullable=False),
         pa.field("provenances", pa.list_(pa.string()), nullable=False),
@@ -114,7 +114,7 @@ _BASE_VARIABLES_SCHEMA: Final = pa.schema(
 )
 
 
-_PROVENANCE_PLACES_SCHEMA: Final = pa.schema(
+PROVENANCE_PLACES_SCHEMA: Final = pa.schema(
     [
         pa.field("provenance", pa.string(), nullable=False),
         pa.field("places", pa.binary(), nullable=False),
@@ -122,7 +122,7 @@ _PROVENANCE_PLACES_SCHEMA: Final = pa.schema(
 )
 
 
-_TOPICS_SCHEMA: Final = pa.schema(
+TOPICS_SCHEMA: Final = pa.schema(
     [
         pa.field("topic", pa.string(), nullable=False),
         pa.field("leaves", pa.list_(pa.string()), nullable=False),
@@ -130,7 +130,7 @@ _TOPICS_SCHEMA: Final = pa.schema(
 )
 
 
-_UN_VARIABLES_SCHEMA: Final = pa.schema(
+UN_VARIABLES_SCHEMA: Final = pa.schema(
     [
         pa.field("variable", pa.string(), nullable=False),
         pa.field("series", pa.string(), nullable=False),
@@ -139,7 +139,7 @@ _UN_VARIABLES_SCHEMA: Final = pa.schema(
 )
 
 
-_ARC_ROWS_SCHEMA: Final = pa.schema(
+ARC_ROWS_SCHEMA: Final = pa.schema(
     [
         pa.field("node", pa.string(), nullable=False),
         pa.field("arcs", pa.list_(pa.int32()), nullable=False),
@@ -147,7 +147,7 @@ _ARC_ROWS_SCHEMA: Final = pa.schema(
 )
 
 
-_ARC_TARGETS_SCHEMA: Final = pa.schema(
+ARC_TARGETS_SCHEMA: Final = pa.schema(
     [
         pa.field("property", pa.string(), nullable=False),
         pa.field("dcid", pa.string()),
@@ -158,10 +158,10 @@ _ARC_TARGETS_SCHEMA: Final = pa.schema(
 )
 
 
-_ARC_TABLE_TARGETS_SCHEMA: Final = _ARC_TARGETS_SCHEMA.append(pa.field("label", pa.string()))
+ARC_TABLE_TARGETS_SCHEMA: Final = ARC_TARGETS_SCHEMA.append(pa.field("label", pa.string()))
 
 
-_UN_EXCLUDED_VARIABLES_SCHEMA: Final = pa.schema(
+UN_EXCLUDED_VARIABLES_SCHEMA: Final = pa.schema(
     [
         pa.field("variable", pa.string(), nullable=False),
         pa.field("series", pa.string(), nullable=False),
@@ -169,7 +169,7 @@ _UN_EXCLUDED_VARIABLES_SCHEMA: Final = pa.schema(
 )
 
 
-_SUPERSEDED_VARIABLES_SCHEMA: Final = pa.schema(
+SUPERSEDED_VARIABLES_SCHEMA: Final = pa.schema(
     [
         pa.field("variable", pa.string(), nullable=False),
         pa.field("successor", pa.string()),
@@ -217,13 +217,13 @@ _FAMILIES_SCHEMA: Final = pa.schema(
 )
 
 
-_UN_DECODE_ROWS: Final[int] = 4_096
+UN_DECODE_ROWS: Final[int] = 4_096
 """Rows of a UN or arc table file converted to Python objects at a time. A whole
 column converted at once holds a Python object per arc reference and per
 topic leaf, several times the size of the tables they decode to."""
 
 
-_FILES: Final[dict[str, str]] = {
+FILES: Final[dict[str, str]] = {
     "provenances": PROVENANCES_FILE,
     "dfo_variables": DFO_VARIABLES_FILE,
     "base_variables": BASE_VARIABLES_FILE,
@@ -238,7 +238,7 @@ _FILES: Final[dict[str, str]] = {
 }
 
 
-_UN_MIRROR_FILES: Final[dict[str, str]] = {
+UN_MIRROR_FILES: Final[dict[str, str]] = {
     "un_variables": UN_VARIABLES_FILE,
     "un_arcs": UN_ARCS_FILE,
     "un_excluded_variables": UN_EXCLUDED_VARIABLES_FILE,
@@ -247,7 +247,7 @@ _UN_MIRROR_FILES: Final[dict[str, str]] = {
 }
 
 
-_ARC_TABLES_FILES: Final[dict[str, str]] = {
+ARC_TABLES_FILES: Final[dict[str, str]] = {
     "dfo_arcs": DFO_ARCS_FILE,
     "base_arcs": BASE_ARCS_FILE,
     "schema_arcs": SCHEMA_ARCS_FILE,
@@ -256,18 +256,18 @@ _ARC_TABLES_FILES: Final[dict[str, str]] = {
 }
 
 
-_FAMILY_FILES: Final[dict[str, str]] = {"families": FAMILIES_FILE}
+FAMILY_FILES: Final[dict[str, str]] = {"families": FAMILIES_FILE}
 
 
-_WALK_FILES: Final[dict[str, str]] = {"walk_pages": WALK_PAGES_FILE}
+WALK_FILES: Final[dict[str, str]] = {"walk_pages": WALK_PAGES_FILE}
 
 
-_ALL_FILES: Final[dict[str, str]] = {
-    **_FILES,
-    **_UN_MIRROR_FILES,
-    **_ARC_TABLES_FILES,
-    **_FAMILY_FILES,
-    **_WALK_FILES,
+ALL_FILES: Final[dict[str, str]] = {
+    **FILES,
+    **UN_MIRROR_FILES,
+    **ARC_TABLES_FILES,
+    **FAMILY_FILES,
+    **WALK_FILES,
 }
 """Every file `load_catalogue` reads, so it reads them in one concurrent batch."""
 
@@ -294,7 +294,7 @@ def format_root(base_uri: str) -> str:
     return join_uri(base_uri, FORMAT_ROOT)
 
 
-def _checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: str) -> int:
+def checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: str) -> int:
     """The size in memory of the walk pages `files` decode to, refusing a file that does not
     decode to `pages`."""
     decoded = decode_walk_pages(files, label=label)
@@ -303,11 +303,11 @@ def _checked_walk_bytes(files: Mapping[str, bytes], pages: WalkPages, *, label: 
     return resident_bytes(decoded)
 
 
-def _check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
+def check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
     """Refuses walk pages naming a subject no arc table has, a UN dcid aside, which would
     read live where the build promises the tables have it, and a `walk` table node that is
     neither a page's subject nor a walk subject's denominator. The `walk` table may have
-    withheld variables, which `_check_arc_scope` refuses in `dfo` and `base`, since it stays
+    withheld variables, which `check_arc_scope` refuses in `dfo` and `base`, since it stays
     out of the family summaries."""
     named: set[str] = set()
     unheld: set[str] = set()
@@ -337,7 +337,7 @@ def _check_walk_pages(arcs: ArcTables, pages: WalkPages, *, label: str) -> None:
         )
 
 
-def _check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> None:
+def check_arc_scope(tables: CatalogueTables, arcs: ArcTables, *, label: str) -> None:
     """Refuses arc tables that disagree with the variables the build lists.
 
     A `dfo` node with arcs must be a listed DFO variable, and an empty one a node the
@@ -398,17 +398,17 @@ def publish_build(base_uri: str, build: EncodedBuild, *, expected_generation: st
     )
 
 
-def _encode_parquet(table: pa.Table) -> bytes:
+def encode_parquet(table: pa.Table) -> bytes:
     sink = io.BytesIO()
     pq.write_table(table, sink, compression=_PARQUET_COMPRESSION)
     return sink.getvalue()
 
 
-def _encode_variables(variables: frozenset[str]) -> bytes:
-    return _encode_parquet(pa.table({"variable": sorted(variables)}, schema=_VARIABLE_SCHEMA))
+def encode_variables(variables: frozenset[str]) -> bytes:
+    return encode_parquet(pa.table({"variable": sorted(variables)}, schema=VARIABLE_SCHEMA))
 
 
-def _encode_provenances(provenances: Mapping[str, ProvenanceRow]) -> bytes:
+def encode_provenances(provenances: Mapping[str, ProvenanceRow]) -> bytes:
     rows = [
         {
             "id": row.id,
@@ -433,7 +433,7 @@ def _encode_provenances(provenances: Mapping[str, ProvenanceRow]) -> bytes:
     return json.dumps(rows, sort_keys=True).encode("utf-8")
 
 
-def _encode_dataset_facts(dataset_facts: Mapping[str, CardFacts]) -> bytes:
+def encode_dataset_facts(dataset_facts: Mapping[str, CardFacts]) -> bytes:
     rows = [
         {
             "ref": ref,
@@ -448,7 +448,7 @@ def _encode_dataset_facts(dataset_facts: Mapping[str, CardFacts]) -> bytes:
     return json.dumps(rows, sort_keys=True).encode("utf-8")
 
 
-def _encode_source_documentation(documentation: Mapping[str, SourceDocumentation]) -> bytes:
+def encode_source_documentation(documentation: Mapping[str, SourceDocumentation]) -> bytes:
     rows = [
         {
             "ref": ref,
@@ -467,10 +467,10 @@ def _encode_source_documentation(documentation: Mapping[str, SourceDocumentation
     return json.dumps(rows, sort_keys=True).encode("utf-8")
 
 
-def _encode_base_variables(tables: CatalogueTables) -> bytes:
-    width = _bitset_width(len(tables.scan_places))
+def encode_base_variables(tables: CatalogueTables) -> bytes:
+    width = bitset_width(len(tables.scan_places))
     variables = sorted(tables.base_variables)
-    return _encode_parquet(
+    return encode_parquet(
         pa.table(
             {
                 "variable": variables,
@@ -479,15 +479,15 @@ def _encode_base_variables(tables: CatalogueTables) -> bytes:
                     tables.base_variables[v].places.to_bytes(width, "little") for v in variables
                 ],
             },
-            schema=_BASE_VARIABLES_SCHEMA,
+            schema=BASE_VARIABLES_SCHEMA,
         )
     )
 
 
-def _encode_provenance_places(tables: CatalogueTables) -> bytes:
-    width = _bitset_width(len(tables.scan_places))
+def encode_provenance_places(tables: CatalogueTables) -> bytes:
+    width = bitset_width(len(tables.scan_places))
     provenances = sorted(tables.provenance_places)
-    return _encode_parquet(
+    return encode_parquet(
         pa.table(
             {
                 "provenance": provenances,
@@ -495,12 +495,12 @@ def _encode_provenance_places(tables: CatalogueTables) -> bytes:
                     tables.provenance_places[pid].to_bytes(width, "little") for pid in provenances
                 ],
             },
-            schema=_PROVENANCE_PLACES_SCHEMA,
+            schema=PROVENANCE_PLACES_SCHEMA,
         )
     )
 
 
-def _encode_scan(tables: CatalogueTables) -> bytes:
+def encode_scan(tables: CatalogueTables) -> bytes:
     payload = {
         "places": list(tables.scan_places),
         "levels": {
@@ -511,7 +511,7 @@ def _encode_scan(tables: CatalogueTables) -> bytes:
     return json.dumps(payload, sort_keys=True).encode("utf-8")
 
 
-def _encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
+def encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
     """The UN tables' five files. Arc rows are numbered in first-use order
     over the variables sorted by dcid, so equal tables encode to equal bytes."""
     variables = sorted(mirror.variables)
@@ -523,30 +523,30 @@ def _encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
     excluded = sorted(mirror.excluded_variables)
     topics = sorted(mirror.topics)
     return {
-        UN_VARIABLES_FILE: _encode_parquet(
+        UN_VARIABLES_FILE: encode_parquet(
             pa.table(
                 {
                     "variable": variables,
                     "series": [mirror.variables[dcid].series for dcid in variables],
                     "arcs": arc_lists,
                 },
-                schema=_UN_VARIABLES_SCHEMA,
+                schema=UN_VARIABLES_SCHEMA,
             )
         ),
         UN_ARCS_FILE: _encode_arc_targets(list(rows)),
-        UN_EXCLUDED_VARIABLES_FILE: _encode_parquet(
+        UN_EXCLUDED_VARIABLES_FILE: encode_parquet(
             pa.table(
                 {
                     "variable": excluded,
                     "series": [mirror.excluded_variables[dcid] for dcid in excluded],
                 },
-                schema=_UN_EXCLUDED_VARIABLES_SCHEMA,
+                schema=UN_EXCLUDED_VARIABLES_SCHEMA,
             )
         ),
-        UN_TOPICS_FILE: _encode_parquet(
+        UN_TOPICS_FILE: encode_parquet(
             pa.table(
                 {"topic": topics, "leaves": [list(mirror.topics[topic]) for topic in topics]},
-                schema=_TOPICS_SCHEMA,
+                schema=TOPICS_SCHEMA,
             )
         ),
         UN_MIRROR_FILE: json.dumps(
@@ -568,7 +568,7 @@ def _encode_un_mirror(mirror: UnMirror) -> dict[str, bytes]:
     }
 
 
-def _encode_arc_tables(arcs: ArcTables) -> dict[str, bytes]:
+def encode_arc_tables(arcs: ArcTables) -> dict[str, bytes]:
     """The arc tables' five files. Target rows are numbered in first-use
     order over the DFO, base, schema and walk nodes, each table sorted by
     dcid, so equal tables encode to equal bytes."""
@@ -582,8 +582,8 @@ def _encode_arc_tables(arcs: ArcTables) -> dict[str, bytes]:
     ):
         nodes = sorted(table)
         arc_lists = [[rows.setdefault(arc, len(rows)) for arc in table[node]] for node in nodes]
-        encoded[name] = _encode_parquet(
-            pa.table({"node": nodes, "arcs": arc_lists}, schema=_ARC_ROWS_SCHEMA)
+        encoded[name] = encode_parquet(
+            pa.table({"node": nodes, "arcs": arc_lists}, schema=ARC_ROWS_SCHEMA)
         )
     encoded[ARC_TARGETS_FILE] = _encode_arc_targets(list(rows), labels=arcs.labels)
     return encoded
@@ -601,16 +601,16 @@ def _encode_arc_targets(
         "types": [list(arc.types) for arc in rows],
     }
     if labels is None:
-        return _encode_parquet(pa.table(columns, schema=_ARC_TARGETS_SCHEMA))
+        return encode_parquet(pa.table(columns, schema=ARC_TARGETS_SCHEMA))
     columns["label"] = [None if arc.dcid is None else labels[arc.dcid] for arc in rows]
-    return _encode_parquet(pa.table(columns, schema=_ARC_TABLE_TARGETS_SCHEMA))
+    return encode_parquet(pa.table(columns, schema=ARC_TABLE_TARGETS_SCHEMA))
 
 
-def _encode_walk_pages(pages: WalkPages) -> bytes:
+def encode_walk_pages(pages: WalkPages) -> bytes:
     """The walk page file, one row per request in request order, so equal pages encode to
     equal bytes."""
     requests = sorted(pages.pages)
-    return _encode_parquet(
+    return encode_parquet(
         pa.table(
             {
                 "dcid": [request.dcid for request in requests],
@@ -628,7 +628,7 @@ def _encode_walk_pages(pages: WalkPages) -> bytes:
     )
 
 
-def _encode_families(families: FamilyTables) -> bytes:
+def encode_families(families: FamilyTables) -> bytes:
     """The family table file: the arc tables' rows, then the UN tables', each in key
     order, so equal tables encode to equal bytes."""
     rows = [
@@ -636,7 +636,7 @@ def _encode_families(families: FamilyTables) -> bytes:
         for un, table in ((False, families.arcs), (True, families.un))
         for key, summary in sorted(table.items(), key=lambda item: _key_order(item[0]))
     ]
-    return _encode_parquet(
+    return encode_parquet(
         pa.table(
             {
                 "un": [un for un, _, _ in rows],
@@ -663,18 +663,18 @@ def _key_order(key: FamilyKey) -> tuple[tuple[bool, str], ...]:
     return tuple((field is not None, str(field or "")) for field in key)
 
 
-def _family_row_counts(families: FamilyTables) -> dict[str, int]:
+def family_row_counts(families: FamilyTables) -> dict[str, int]:
     return {"families": len(families.arcs), "un_families": len(families.un)}
 
 
-def _walk_row_counts(pages: WalkPages) -> dict[str, int]:
+def walk_row_counts(pages: WalkPages) -> dict[str, int]:
     return {
         "walk_pages": len(pages.pages),
         "walk_page_subjects": sum(len(page.subjects) for page in pages.pages.values()),
     }
 
 
-def _arc_row_counts(arcs: ArcTables) -> dict[str, int]:
+def arc_row_counts(arcs: ArcTables) -> dict[str, int]:
     tables = {
         "dfo_arcs": arcs.dfo,
         "base_arcs": arcs.base,
@@ -693,7 +693,7 @@ def _arc_row_counts(arcs: ArcTables) -> dict[str, int]:
     }
 
 
-def _un_row_counts(mirror: UnMirror) -> dict[str, int]:
+def un_row_counts(mirror: UnMirror) -> dict[str, int]:
     return {
         "un_variables": len(mirror.variables),
         "un_arcs": len({arc for variable in mirror.variables.values() for arc in variable.arcs}),
@@ -704,7 +704,7 @@ def _un_row_counts(mirror: UnMirror) -> dict[str, int]:
     }
 
 
-def _row_counts(tables: CatalogueTables) -> dict[str, int]:
+def row_counts(tables: CatalogueTables) -> dict[str, int]:
     by_origin = {origin.id: 0 for origin in ORIGINS.values()}
     for row in tables.provenances.values():
         by_origin[row.data_commons.id] += 1
@@ -727,7 +727,7 @@ def _row_counts(tables: CatalogueTables) -> dict[str, int]:
     }
 
 
-def _bitset_width(places: int) -> int:
+def bitset_width(places: int) -> int:
     return (places + 7) // 8
 
 
@@ -776,7 +776,7 @@ def budget_bytes(manifest: CatalogueManifest) -> int:
     )
 
 
-_UN_FACTS_FORMAT: Final[int] = 7
+UN_FACTS_FORMAT: Final[int] = 7
 """The first format whose builds write card facts and documentation facts
 for UN entries."""
 
@@ -797,7 +797,7 @@ class BuildUnTables:
     mirror: UnMirror
 
 
-def _un_entries(
+def un_entries(
     read: Callable[[str], bytes],
     logical: str,
     files: Mapping[str, str],
@@ -821,12 +821,12 @@ def _un_entries(
     return entries
 
 
-def _walk_pages_from(
+def walk_pages_from(
     prefix: str, manifest: CatalogueManifest, files: Mapping[str, bytes]
 ) -> WalkPages:
     label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
     pages = decode_walk_pages(files, label=label, ingestion=manifest.ingestion)
-    counts = _walk_row_counts(pages)
+    counts = walk_row_counts(pages)
     if counts != dict(manifest.walk_pages.row_counts):
         raise CatalogueArtifactError(
             f"{label} has walk page row counts {counts!r}, but its manifest records "
@@ -844,7 +844,7 @@ def decode_walk_pages(
     try:
         strings: dict[str, str] = {}
         pages: dict[WalkRequest, WalkPage] = {}
-        for dcid, property, filters, subjects, truncated, cap in _rows(
+        for dcid, property, filters, subjects, truncated, cap in parquet_rows(
             files[WALK_PAGES_FILE], _WALK_PAGES_SCHEMA
         ):
             pairs = [(pair["property"], pair["value"]) for pair in filters]
@@ -890,7 +890,7 @@ def decode_family_tables(files: Mapping[str, bytes], *, label: str) -> FamilyTab
             shared,
             total,
             total_name,
-        ) in _rows(files[FAMILIES_FILE], _FAMILIES_SCHEMA):
+        ) in parquet_rows(files[FAMILIES_FILE], _FAMILIES_SCHEMA):
             key = FamilyKey(
                 population_type=strings.setdefault(population_type, population_type),
                 measured_property=strings.setdefault(measured_property, measured_property),
@@ -932,13 +932,13 @@ def decode_family_tables(files: Mapping[str, bytes], *, label: str) -> FamilyTab
         raise CatalogueArtifactError(f"{label}: {exc!r}") from exc
 
 
-def _rows(raw: bytes, schema: pa.Schema) -> Iterator[tuple[Any, ...]]:
+def parquet_rows(raw: bytes, schema: pa.Schema) -> Iterator[tuple[Any, ...]]:
     """The rows of a Parquet file cast to `schema`, one tuple of the
-    schema's fields per row, read and converted `_UN_DECODE_ROWS` rows at a
+    schema's fields per row, read and converted `UN_DECODE_ROWS` rows at a
     time. Refuses a null in a field the schema does not mark nullable and in
     any list's items."""
     batches = pq.ParquetFile(io.BytesIO(raw)).iter_batches(
-        batch_size=_UN_DECODE_ROWS, columns=schema.names, use_threads=False
+        batch_size=UN_DECODE_ROWS, columns=schema.names, use_threads=False
     )
     for read in batches:
         batch = read.select(schema.names).cast(schema)

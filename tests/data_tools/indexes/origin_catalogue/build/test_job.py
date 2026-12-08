@@ -1115,7 +1115,7 @@ def test_a_carried_stage_holds_facts_for_the_rows_it_keeps_alone(tmp_path, capsy
     run(tmp_path)
     capsys.readouterr()
     uri = f"file://{tmp_path}"
-    carried = catalogue_job._carried_un(uri, *artifact.load_tables(uri))
+    carried = catalogue_job.read_carried_un(uri, *artifact.load_tables(uri))
     assert WHO in carried.dataset_facts
     refusals: list[job_identity.Refusal] = []
 
@@ -1187,10 +1187,10 @@ def test_an_ingestion_copies_the_un_tables_without_enumerating_them(tmp_path, ca
     requests = len(un_graph.un.requests)
     capsys.readouterr()
     reads: list[str] = []
-    read = artifact._read_un_mirror
+    read = artifact.read_un_mirror_files
     monkeypatch.setattr(
         artifact,
-        "_read_un_mirror",
+        "read_un_mirror_files",
         lambda prefix, manifest: reads.append(prefix) or read(prefix, manifest),
     )
 
@@ -2484,7 +2484,7 @@ def test_read_dfo_holdings_aggregates_outside_the_external_query():
 
 
 def test_a_truncated_source_listing_fails_the_build(monkeypatch):
-    monkeypatch.setattr(catalogue_job, "_MAX_SOURCE_SUBJECTS", 3)
+    monkeypatch.setattr(catalogue_job, "MAX_SOURCE_SUBJECTS", 3)
 
     with pytest.raises(job_identity.CatalogueBuildError, match="WorldBank"):
         catalogue_job.build_provenance_table(

@@ -22,10 +22,10 @@ import pytest
 
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact import load_catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
-    _table_arcs,
-    _table_label,
-    _table_type,
-    _Unmirrored,
+    Unmirrored,
+    table_arcs,
+    table_label,
+    table_type,
 )
 from scripts.stage_origin_catalogue_fixture import stage_fixture
 from tests.data_tools.indexes.origin_catalogue.support import JobTables
@@ -56,7 +56,7 @@ def _value_sets(arcs: Mapping[str, dict] | None) -> dict[str, list[str]] | None:
 
 def _answer(found: object) -> object:
     """A table read's answer as the live read gives it: an omitted fact is `None`."""
-    return None if found is _Unmirrored.OMITTED else found
+    return None if found is Unmirrored.OMITTED else found
 
 
 def test_the_recording_holds_250_dfo_and_250_base_variables_the_build_lists(catalogue) -> None:
@@ -72,11 +72,11 @@ def test_the_recording_holds_250_dfo_and_250_base_variables_the_build_lists(cata
 
 def test_the_tables_answer_every_recorded_variable_as_the_mixer_does(catalogue) -> None:
     for dcid, entry in _RECORDED["variables"].items():
-        arcs = _table_arcs(catalogue, dcid)
-        assert not isinstance(arcs, _Unmirrored), dcid
+        arcs = table_arcs(catalogue, dcid)
+        assert not isinstance(arcs, Unmirrored), dcid
         assert _value_sets(arcs) == entry["arcs"], dcid
-        assert _answer(_table_label(catalogue, dcid)) == entry["label"], dcid
-        assert _answer(_table_type(catalogue, dcid)) == entry["type"], dcid
+        assert _answer(table_label(catalogue, dcid)) == entry["label"], dcid
+        assert _answer(table_type(catalogue, dcid)) == entry["type"], dcid
 
 
 def test_the_tables_label_and_type_the_nodes_recorded_arcs_name_as_the_mixer_does(
@@ -84,10 +84,10 @@ def test_the_tables_label_and_type_the_nodes_recorded_arcs_name_as_the_mixer_doe
 ) -> None:
     mislabelled = set()
     for dcid, entry in _RECORDED["targets"].items():
-        found_type = _table_type(catalogue, dcid)
-        assert found_type is _Unmirrored.LIVE or _answer(found_type) == entry["type"], dcid
-        label = _table_label(catalogue, dcid)
-        if label is not _Unmirrored.LIVE and _answer(label) != entry["label"]:
+        found_type = table_type(catalogue, dcid)
+        assert found_type is Unmirrored.LIVE or _answer(found_type) == entry["type"], dcid
+        label = table_label(catalogue, dcid)
+        if label is not Unmirrored.LIVE and _answer(label) != entry["label"]:
             mislabelled.add(dcid)
 
     assert len(_RECORDED["targets"]) == 623
@@ -98,7 +98,7 @@ def test_the_tables_arcs_name_each_node_as_the_mixer_s_arcs_do(catalogue) -> Non
     targets = _RECORDED["targets"]
     names: dict[str, set[str]] = {}
     for dcid in _RECORDED["variables"]:
-        arcs = _table_arcs(catalogue, dcid)
+        arcs = table_arcs(catalogue, dcid)
         assert isinstance(arcs, dict), dcid
         for entry in arcs.values():
             for node in entry["nodes"]:

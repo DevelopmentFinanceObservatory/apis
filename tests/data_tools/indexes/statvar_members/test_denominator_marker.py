@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _REPROBE_BUDGET,
+    REPROBE_BUDGET,
     enumerate_members,
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
@@ -212,7 +212,7 @@ def test_a_target_type_dropped_from_a_batch_read_is_read_again_alone():
 
 def _per_capita_family(no_denominator_siblings: int) -> dict[str, dict[str, tuple[str, ...]]]:
     """A root per-capita member beside siblings whose denominator arc reads empty. Each
-    sibling is an absence suspect, and those past the `_REPROBE_BUDGET` re-probe budget stay
+    sibling is an absence suspect, and those past the `REPROBE_BUDGET` re-probe budget stay
     unread."""
     arcs: dict[str, dict[str, tuple[str, ...]]] = {
         "Amount_GDP_PerCapita": _arcs(
@@ -232,7 +232,7 @@ def _per_capita_family(no_denominator_siblings: int) -> dict[str, dict[str, tupl
 
 
 def test_a_confirmed_root_leaves_unread_candidates_unable_to_change_members():
-    reader = FakeMemberArcReader(arcs=_per_capita_family(_REPROBE_BUDGET + 8))
+    reader = FakeMemberArcReader(arcs=_per_capita_family(REPROBE_BUDGET + 8))
 
     group = enumerate_members(
         five_tuple=_UNRESOLVED_ASK,
@@ -247,7 +247,7 @@ def test_a_confirmed_root_leaves_unread_candidates_unable_to_change_members():
 
 
 def test_without_a_root_unread_candidates_leave_the_group_unconfirmed():
-    arcs = _per_capita_family(_REPROBE_BUDGET + 8)
+    arcs = _per_capita_family(REPROBE_BUDGET + 8)
     del arcs["Amount_GDP_PerCapita"]
     reader = FakeMemberArcReader(arcs=arcs)
 
@@ -265,7 +265,7 @@ def test_without_a_root_unread_candidates_leave_the_group_unconfirmed():
 
 
 def test_a_confirmed_root_still_checks_role_agreement_beside_unread_candidates():
-    arcs = _per_capita_family(_REPROBE_BUDGET + 8)
+    arcs = _per_capita_family(REPROBE_BUDGET + 8)
     arcs["Amount_GDP_PerCapita"] = {
         **arcs["Amount_GDP_PerCapita"],
         "observationProperties": ("recipient",),

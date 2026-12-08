@@ -34,12 +34,12 @@ from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import DatasetRef, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, UN_SYSTEM
 from dfo_data_tools.materialise.reads.provenance_doc import (
-    _DATASET_PROPERTIES,
-    _NODE_PROPERTIES,
-    _PUBLISHER_PROPERTIES,
-    _ROLLUP_PROPERTIES,
-    _SOLE_CHILD_PROPERTIES,
     CONFLICTING_VALUES,
+    DATASET_PROPERTIES,
+    NODE_PROPERTIES,
+    PUBLISHER_PROPERTIES,
+    ROLLUP_PROPERTIES,
+    SOLE_CHILD_PROPERTIES,
     UNCONDITIONAL_GAPS,
     CoverageFacts,
     DocumentIssue,
@@ -47,9 +47,9 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
     ProvenanceDoc,
     SourceDocumentNotFound,
     TooManyChildProvenances,
-    _compute_gaps,
-    _read_document,
+    compute_gaps,
     provenance_names,
+    read_document,
     read_provenance_doc,
     read_source_citations,
 )
@@ -142,8 +142,8 @@ class TestOrphanProvenance:
         # sole child, then the licence node's name. No isPartOf, so no dataset
         # climb and no children read.
         assert graph.node_arcs_many_calls == [
-            (("provenance/Orphan",), _NODE_PROPERTIES),
-            (("provenance/Orphan",), (*_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES)),
+            (("provenance/Orphan",), NODE_PROPERTIES),
+            (("provenance/Orphan",), (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES)),
             (("PublicDomain",), LICENCE_PROPERTIES),
         ]
         assert graph.calls["node_subjects"] == 0
@@ -476,7 +476,7 @@ class TestCoverageFacts:
 
         doc = read_provenance_doc(graph, "provenance/Orphan")
 
-        assert "dataGranularity" not in {*_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES}
+        assert "dataGranularity" not in {*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES}
         assert doc.granularity is None
         assert "scope_and_units.granularity" in doc.gaps
 
@@ -1020,7 +1020,7 @@ class TestRefusals:
 
 class TestGaps:
     def test_every_field_present_leaves_only_the_unconditional_gaps(self):
-        gaps = _compute_gaps(
+        gaps = compute_gaps(
             name_of_source="x",
             publisher="x",
             has_source=True,
@@ -1052,7 +1052,7 @@ class TestGaps:
         )
 
     def test_every_field_absent_gaps_every_path_in_spec_order(self):
-        gaps = _compute_gaps(
+        gaps = compute_gaps(
             name_of_source=None,
             publisher=None,
             has_source=False,
@@ -1233,7 +1233,7 @@ class TestDocuments:
 
         assert graph.node_arcs_many_calls[-1] == (
             ("dc/base/Child1",),
-            (*_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         assert len(doc.transformation_log) == 2
         assert len(doc.version_history) == 2
@@ -1295,10 +1295,10 @@ class TestDocuments:
         doc = read_provenance_doc(graph, "dc/d/Dataset1")
 
         assert graph.node_arcs_many_calls == [
-            (("dc/d/Dataset1",), _NODE_PROPERTIES),
+            (("dc/d/Dataset1",), NODE_PROPERTIES),
             (
                 ("dc/s/Publisher", "dc/base/ChildA", "dc/base/ChildB"),
-                (*_PUBLISHER_PROPERTIES, *_ROLLUP_PROPERTIES),
+                (*PUBLISHER_PROPERTIES, *ROLLUP_PROPERTIES),
             ),
             (("PublicDomain",), LICENCE_PROPERTIES),
         ]
@@ -1369,7 +1369,7 @@ class TestDocuments:
         issues: list[DocumentIssue] = []
         value = _escape("- One.\n")
 
-        notes = _read_document(
+        notes = read_document(
             {"dataNotes": (value, value)}, "dataNotes", parse_notes, dcid="x", issues=issues
         )
 
@@ -1399,7 +1399,7 @@ class TestDocuments:
         assert len(self._AT_CEILING) == 6 * MAX_DOCUMENT_BYTES
         issues: list[DocumentIssue] = []
 
-        notes = _read_document(
+        notes = read_document(
             {"dataNotes": (self._AT_CEILING,)}, "dataNotes", parse_notes, dcid="x", issues=issues
         )
 
@@ -1559,7 +1559,7 @@ class TestLiveFixtures:
         dataset_arcs = _wire_arcs(
             "dataset_world_bank_wdi.json",
             "dc/d/WorldBank_WorldDevelopmentIndicators",
-            _NODE_PROPERTIES,
+            NODE_PROPERTIES,
         )
         assert dataset_arcs["isPartOf"] == ("dc/s/WorldBank",)
         assert "source" not in dataset_arcs or dataset_arcs.get("source") == ()
@@ -1568,7 +1568,7 @@ class TestLiveFixtures:
         child_arcs = _wire_arcs(
             "node_world_development_indicators.json",
             "dc/base/WorldDevelopmentIndicators",
-            (*_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
 
         graph = FakeGraphReader(
@@ -1610,7 +1610,7 @@ class TestLiveFixtures:
         arcs = _wire_arcs(
             "node_oecd_crs_provenance.json",
             "provenance/OECDCreditorReportingSystem",
-            (*_NODE_PROPERTIES, *_ROLLUP_PROPERTIES, *_SOLE_CHILD_PROPERTIES),
+            (*NODE_PROPERTIES, *ROLLUP_PROPERTIES, *SOLE_CHILD_PROPERTIES),
         )
         assert arcs["isPartOf"] == ()
 
@@ -1632,7 +1632,7 @@ class TestLiveFixtures:
         dataset_arcs = _wire_arcs(
             "dataset_us_census_acs.json",
             "dc/d/UsCensusBureau_AmericanCommunitySurveyAcs",
-            (*_DATASET_PROPERTIES, "typeOf"),
+            (*DATASET_PROPERTIES, "typeOf"),
         )
         child_dcids = _wire_subject_dcids(
             "dataset_us_census_acs_children.json",

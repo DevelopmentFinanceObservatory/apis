@@ -64,11 +64,11 @@ from dfo_data_tools.release.format import (
 )
 from dfo_data_tools.release.serving.origin import ReleaseOrigin, release_origin
 from dfo_data_tools.release.serving.service import (
+    LocalFiles,
     Release,
     ReleaseLoader,
     ReleaseService,
     ReleaseUriMissingError,
-    _LocalFiles,
     get_release_service,
 )
 from dfo_data_tools.release.serving.views import ViewBuild, ViewRefused
@@ -148,7 +148,7 @@ def _prepare_pack(release: object) -> None:
 def test_repeated_before_serve_callback_names_get_an_index_suffix():
     first, second = (lambda release: None), (lambda release: None)
 
-    names = service_module._callback_names([first, second, _prepare_pack])
+    names = service_module.callback_names([first, second, _prepare_pack])
 
     assert names[1] == f"{names[0]}#2"
     assert names[2] == f"{_prepare_pack.__module__}.{_prepare_pack.__qualname__}"
@@ -387,7 +387,7 @@ class TestService:
         handed_back: list[str] = []
         monkeypatch.setattr(
             service_module,
-            "_return_freed_memory",
+            "return_freed_memory",
             lambda: handed_back.append(threading.current_thread().name),
         )
         build_test_release(root, tables=sample_tables())
@@ -414,7 +414,7 @@ class TestService:
         alive_at_trim: list[bool] = []
         monkeypatch.setattr(
             service_module,
-            "_return_freed_memory",
+            "return_freed_memory",
             lambda: alive_at_trim.append(replaced() is not None),
         )
         build_test_release(root, tables=_other_tables())
@@ -553,7 +553,7 @@ class TestService:
         assert {path.name for path in local_dir.iterdir()} == _files(first)
 
     def test_a_drop_during_a_load_unlinks_only_what_the_load_did_not_take_up(self, tmp_path: Path):
-        files = _LocalFiles(tmp_path)
+        files = LocalFiles(tmp_path)
         for name in ("shared", "old"):
             (tmp_path / name).write_bytes(b"part")
         files.hold(["shared", "old"])
@@ -683,7 +683,7 @@ class TestRefusal:
         first = build_test_release(root, tables=sample_tables())
         clock = _Clock()
         service = _service(root, local_dir, clock=clock)
-        monkeypatch.setattr(service_module, "_DRAIN_WARNING_SECONDS", 0.05)
+        monkeypatch.setattr(service_module, "DRAIN_WARNING_SECONDS", 0.05)
 
         @contextmanager
         def slow_drain() -> Iterator[None]:
@@ -1131,7 +1131,7 @@ class TestProcessService:
         # each test's service and stop caching the session's member groups; a test that
         # records the follow replaces this stub.
         monkeypatch.setattr(shared_enumerator(), "follow_swaps", lambda service: None)
-        with service_module._singleton.isolated():
+        with service_module.singleton.isolated():
             yield
 
     @pytest.mark.parametrize("value", [None, "", "  "])
@@ -1248,7 +1248,7 @@ class TestDatasetsSurface:
                 assert service.snapshot().release_id == second.release_id, "the flip never ended"
                 await asyncio.to_thread(service.close)
 
-        with service_module._singleton.poisoned_for_test(service):
+        with service_module.singleton.poisoned_for_test(service):
             asyncio.run(swap_while_a_permit_is_held())
 
 

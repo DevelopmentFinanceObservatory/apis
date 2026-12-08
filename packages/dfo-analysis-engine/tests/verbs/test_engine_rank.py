@@ -846,7 +846,7 @@ def test_a_period_is_in_a_year_window_when_every_year_it_covers_is(
     so a growth result labelled `2018/2022` survives a 2018-2022 rank
     window and a window that cuts it drops it."""
     assert (
-        rank_module._year_in_window(time_period, start_year=start_year, end_year=end_year) is inside
+        rank_module.year_in_window(time_period, start_year=start_year, end_year=end_year) is inside
     )
 
 
@@ -1342,7 +1342,7 @@ def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) 
         ),
         role_keys=["reporter"],
     )
-    account = rank_module._beyond_limit_exclusion
+    account = rank_module.beyond_limit_exclusion
     proxy = pa.proxy_memory_pool(pa.default_memory_pool())
     peaks: dict[str, int] = {}
 
@@ -1357,7 +1357,7 @@ def test_beyond_limit_accounting_copies_no_row(monkeypatch: pytest.MonkeyPatch) 
             tracemalloc.stop()
             pa.set_memory_pool(default)
 
-    monkeypatch.setattr(rank_module, "_beyond_limit_exclusion", measured)
+    monkeypatch.setattr(rank_module, "beyond_limit_exclusion", measured)
     result = run_rank(
         frame,
         rank_by=("reporter",),
@@ -1845,13 +1845,13 @@ def test_a_rank_judges_each_partition_on_one_gather_of_the_columns_it_reads(
     ]
     table = pa.Table.from_pylist(rows)
     seen: list[tuple[pa.Table, str]] = []
-    values_apart = rank_module._values_apart
+    values_apart = rank_module.values_apart
 
     def spy(gathered: pa.Table, column: str) -> bool:
         seen.append((gathered, column))
         return values_apart(gathered, column)
 
-    monkeypatch.setattr(rank_module, "_values_apart", spy)
+    monkeypatch.setattr(rank_module, "values_apart", spy)
 
     summable = rank_module.entities_summable(
         table,

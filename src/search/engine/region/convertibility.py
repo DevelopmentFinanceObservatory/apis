@@ -899,7 +899,7 @@ def unit_coverage(
     A bulk plan and a pair plan under `latest` omit first, as a read does. The read
     leaves out the rows of every entity no currency names among the rows it fetched, and
     only then converts them and, under `latest`, takes each `StatVar`'s latest period
-    (`dfo_data_tools.materialise.run.generation._servable_rows`), so an omitted group cannot set it. Their
+    (`dfo_data_tools.materialise.run.generation.servable_rows`), so an omitted group cannot set it. Their
     omissions are therefore found over the rows the read fetches (`_plan_omissions`), the
     plan drops them (`ReadPlan.omitting`, which moves a `latest` period to the newest one a
     remaining observation group or pair reaches), and the check runs over that plan (`_omit_then_check`),

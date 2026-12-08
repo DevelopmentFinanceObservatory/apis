@@ -7,14 +7,14 @@ import inspect
 import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _REPROBE_BUDGET,
-    _Confirmer,
+    REPROBE_BUDGET,
+    Confirmer,
     enumerate_members,
     group_of_arcs,
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
-    _EXTRA_CANDIDATE_PROBE_BUDGET,
     CANDIDATE_CAP,
+    EXTRA_CANDIDATE_PROBE_BUDGET,
     Member,
     MemberEnumerationTooLarge,
     MemberRoleDisagreement,
@@ -455,7 +455,7 @@ def test_a_root_keyed_conflict_the_election_may_read_still_blocks(
     for a later walk to read, and so it leaves a conflict a batch read showed but whose read
     alone finds no node."""
     monkeypatch.setattr(
-        "dfo_data_tools.indexes.statvar_members.enumerate._ROLE_PROBE_BUDGET", budget
+        "dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET", budget
     )
     arcs = {
         _DESTINATION_ROOT: {
@@ -610,7 +610,7 @@ def test_a_conflict_refuses_only_on_a_trusted_read(
     the walk leaves it undismissed for a later walk to read."""
     if budget is not None:
         monkeypatch.setattr(
-            "dfo_data_tools.indexes.statvar_members.enumerate._CONFLICT_PROBE_BUDGET", budget
+            "dfo_data_tools.indexes.statvar_members.enumerate.CONFLICT_PROBE_BUDGET", budget
         )
     arcs = {
         _DESTINATION_ROOT: {
@@ -667,7 +667,7 @@ def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(
     unread on a batch read, so the walk leaves it for a later walk. The walk goes on past it:
     the second, also batch-read, counts among the conflicts that needed a read alone, and
     the third, held complete, needed none and is the settled refusal."""
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET", 0)
     unread, later, held = (
         "Count_Person_GenderConflict_A",
         "Count_Person_GenderConflict_B",
@@ -695,7 +695,7 @@ def test_a_conflict_past_the_role_budget_leaves_later_ones_to_their_held_reads(
 
 
 def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value():
-    confirmer = _Confirmer(
+    confirmer = Confirmer(
         five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": ("value", "Female"), "race": _UNBOUND}
     )
 
@@ -708,7 +708,7 @@ def test_a_firm_read_of_a_conflict_replaces_one_resting_on_an_unresolved_value()
 def test_a_conflict_keeps_the_keys_of_its_fullest_read():
     """A read naming fewer constraint keys than another read of the same node would make the
     candidate look root-keyed, so the keys of every conflicted read are joined."""
-    confirmer = _Confirmer(
+    confirmer = Confirmer(
         five_tuple=_COUNT_FIVE_TUPLE, slots={"gender": ("value", "Female"), "race": _UNBOUND}
     )
     full = _count_arcs(gender=("Female", "Male"), race=("RaceA",))
@@ -1304,7 +1304,7 @@ def test_member_cap_raises_after_the_antichain_reduction_when_nothing_dominates(
 
 def test_stable_antichain_larger_than_reprobe_budget_raises_at_its_full_size():
     """Every stable winner counts toward the post-verification cap, even
-    when the batch contains more members than `_REPROBE_BUDGET`."""
+    when the batch contains more members than `REPROBE_BUDGET`."""
     arcs = {
         f"Count_Person_Bucket{i:03d}": {
             "typeOf": ("StatisticalVariable",),
@@ -1586,7 +1586,7 @@ def test_reverification_keeps_stable_winners_beyond_the_fallback_budget():
 
 def test_reverification_reports_only_suspicious_winners_beyond_fallback_budget():
     """A batch degradation makes every winner suspicious, one more than the fallback budget.
-    The first `_REPROBE_BUDGET` recover through their single-dcid fallbacks; the unprobed
+    The first `REPROBE_BUDGET` recover through their single-dcid fallbacks; the unprobed
     remainder is still reported inconsistent, resting on its batch reads, so a later walk
     can settle it."""
     arcs = {
@@ -1601,7 +1601,7 @@ def test_reverification_reports_only_suspicious_winners_beyond_fallback_budget()
             "observationProperties": (),
             "bucket": (f"Bucket{i:03d}",),
         }
-        for i in range(_REPROBE_BUDGET + 1)
+        for i in range(REPROBE_BUDGET + 1)
     }
     reader = FlakyMemberArcReader(
         arcs=arcs,
@@ -1612,13 +1612,13 @@ def test_reverification_reports_only_suspicious_winners_beyond_fallback_budget()
         five_tuple=_COUNT_FIVE_TUPLE,
         slots={"bucket": _UNBOUND},
         graph=reader,
-        member_cap=_REPROBE_BUDGET + 8,
+        member_cap=REPROBE_BUDGET + 8,
     )
 
-    assert len(group.members) == _REPROBE_BUDGET
-    assert group.inconsistent_candidates == (f"Count_Person_Bucket{_REPROBE_BUDGET:03d}",)
+    assert len(group.members) == REPROBE_BUDGET
+    assert group.inconsistent_candidates == (f"Count_Person_Bucket{REPROBE_BUDGET:03d}",)
     assert group.undismissed_rereadable
-    assert reader.calls["node_arcs_many"] == _REPROBE_BUDGET + 2
+    assert reader.calls["node_arcs_many"] == REPROBE_BUDGET + 2
 
 
 def test_candidate_missing_statistical_variable_raises_not_a_statistical_variable():
@@ -2064,14 +2064,14 @@ class _ProbeBudgetTrackingReader(FakeMemberArcReader):
 
 
 def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed():
-    # 40 nonexistent extras, 8 more than `_EXTRA_CANDIDATE_PROBE_BUDGET`
+    # 40 nonexistent extras, 8 more than `EXTRA_CANDIDATE_PROBE_BUDGET`
     # (32). The walked-candidate call carries no budget at all (`None`), and
     # the extras call's own probing stops at the budget rather than paying
     # for one sequential single-dcid read per nonexistent dcid -- the real
     # members the walk finds are unaffected either way, since a nonexistent
     # extra was never going to match `slots`.
     reader = _ProbeBudgetTrackingReader(arcs=_male_female_arcs())
-    fake_extras = tuple(f"NoSuchStatVar{i}" for i in range(_EXTRA_CANDIDATE_PROBE_BUDGET + 8))
+    fake_extras = tuple(f"NoSuchStatVar{i}" for i in range(EXTRA_CANDIDATE_PROBE_BUDGET + 8))
 
     group = enumerate_members(
         five_tuple=_COUNT_FIVE_TUPLE,
@@ -2084,9 +2084,9 @@ def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed():
     # candidates unbudgeted, then extras budgeted. Later calls (e.g.
     # `_reverify_antichain`'s own re-verification round) never carry this
     # budget, so only the first two are pinned by position.
-    assert reader.probe_budgets[:2] == [None, _EXTRA_CANDIDATE_PROBE_BUDGET]
-    assert reader.probe_budgets.count(_EXTRA_CANDIDATE_PROBE_BUDGET) == 1
-    assert reader.individual_probes == _EXTRA_CANDIDATE_PROBE_BUDGET
+    assert reader.probe_budgets[:2] == [None, EXTRA_CANDIDATE_PROBE_BUDGET]
+    assert reader.probe_budgets.count(EXTRA_CANDIDATE_PROBE_BUDGET) == 1
+    assert reader.individual_probes == EXTRA_CANDIDATE_PROBE_BUDGET
     assert {member.stat_var for member in group.members} == {
         "Count_Person_Male",
         "Count_Person_Female",
@@ -2097,8 +2097,8 @@ def test_extra_candidates_beyond_the_probe_budget_are_not_individually_probed():
     ("missing", "budget", "too_large"),
     [
         ({"drop_always": {"LifeExpectancy_Person": "statType"}}, 0, False),
-        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, _REPROBE_BUDGET, True),
-        ({"empty_always": ["LifeExpectancy_Person"]}, _REPROBE_BUDGET, True),
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, REPROBE_BUDGET, True),
+        ({"empty_always": ["LifeExpectancy_Person"]}, REPROBE_BUDGET, True),
     ],
     ids=["root-past-the-reprobe-budget", "root-read-alone-contradicts", "root-read-as-no-node"],
 )
@@ -2111,7 +2111,7 @@ def test_a_root_a_later_read_may_confirm_holds_back_the_member_cap(
     returns its group with the root undismissed in place of the cap refusal. A read alone
     that drops the arc too contradicts the reverse index, and a read with no probe budget
     that finds no node settles the root's absence, so the cap refuses."""
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", budget)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
     reader = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
 
     def walk():

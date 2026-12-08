@@ -35,9 +35,9 @@ from dfo_data_tools.materialise.output.formats import (
     ExcelLimitError,
     ParquetSizeBoundError,
     Rendering,
-    _sanitize_csv_cell,
     frame_entity_columns,
     read_frame1,
+    sanitize_csv_cell,
     table_schema_for,
 )
 from dfo_data_tools.materialise.output.formats import write_csv as _real_write_csv
@@ -262,14 +262,14 @@ def test_write_csv_neutralises_formula_trigger_cells():
     ],
 )
 def test_sanitize_csv_cell(value, expected):
-    assert _sanitize_csv_cell(value) == expected
+    assert sanitize_csv_cell(value) == expected
 
 
 def test_sanitize_csv_cell_collision_pair_round_trips_to_distinct_originals():
     # Counting leading apostrophes keeps sanitised `=foo` and `'=foo`
     # distinct and reversible.
-    bare_written = _sanitize_csv_cell("=foo")
-    quoted_written = _sanitize_csv_cell("'=foo")
+    bare_written = sanitize_csv_cell("=foo")
+    quoted_written = sanitize_csv_cell("'=foo")
     assert bare_written == "'=foo"
     assert quoted_written == "''=foo"
     assert bare_written != quoted_written
@@ -287,7 +287,7 @@ def test_sanitize_csv_cell_is_reversible_for_neutralised_cells():
         "'=cmd",
         "''=cmd",
     ):
-        neutralised = _sanitize_csv_cell(original)
+        neutralised = sanitize_csv_cell(original)
         assert neutralised.startswith("'")
         stripped = neutralised[1:]
         assert stripped == original
@@ -361,7 +361,7 @@ def test_a_frame_writes_what_its_rows_write_and_never_builds_them(unit, monkeypa
         excel = write_excel((frame,), rendering=_PLAIN_RENDERING).data
         write_parquet((frame,), rendering=_PLAIN_RENDERING)
         patch.setattr(materialise_formats, "iter_rows", barred)
-        patch.setattr(materialise_formats, "_column_cells", barred)
+        patch.setattr(materialise_formats, "shared_column_cells", barred)
         schema = table_schema_for(frame, rendering=_PLAIN_RENDERING)
 
     assert (csv_bytes, schema) == expected
@@ -881,7 +881,7 @@ def _parquet_row_path_and_arrow_path(chunks: list[Frame], *, rendering: Renderin
         raise AssertionError("a frame chunk took the row path")
 
     with monkeypatch.context() as patch:
-        patch.setattr(materialise_formats, "_rows_to_arrow_table", barred)
+        patch.setattr(materialise_formats, "rows_to_arrow_table", barred)
         patch.setattr(Frame, "rows", property(barred))
         arrow = write_parquet(chunks, rendering=rendering)
     return rows, arrow
@@ -903,7 +903,7 @@ def test_a_frame_writes_the_parquet_digest_of_its_rows(
 ):
     """A frame written in Arrow gives the file its rows give, over groups that split chunks:
     null against empty facets, `any` columns, composed and converted units, empty chunks."""
-    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 50)
+    monkeypatch.setattr(materialise_formats, "PARQUET_ROW_GROUP_ROWS", 50)
     frame = _oracle_frame(seed, 400, units=units, null_head=null_head)
     # The first chunk alone holds the null facets, so they type `any` from it.
     head = (
@@ -923,16 +923,16 @@ def test_a_frame_writes_the_parquet_digest_of_its_rows(
 def test_a_frame_chunk_converts_one_group_window_at_a_time(monkeypatch):
     """A single 400-row frame chunk written in 50-row groups hands the Arrow conversion at most
     one group's rows per call, so buffered memory is one group whatever the chunk's size."""
-    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 50)
+    monkeypatch.setattr(materialise_formats, "PARQUET_ROW_GROUP_ROWS", 50)
     frame = _oracle_frame(0, 400, units=_ORACLE_UNITS)
     converted: list[int] = []
-    convert = materialise_formats._frame_to_arrow_table
+    convert = materialise_formats.frame_to_arrow_table
 
     def counted(table: pa.Table, **kwargs: object) -> pa.Table:
         converted.append(table.num_rows)
         return convert(table, **kwargs)
 
-    monkeypatch.setattr(materialise_formats, "_frame_to_arrow_table", counted)
+    monkeypatch.setattr(materialise_formats, "frame_to_arrow_table", counted)
     write_parquet((frame,), rendering=_PLAIN_RENDERING)
 
     assert converted == [50] * 8
@@ -1039,7 +1039,7 @@ def test_write_frame1_streams_a_multi_chunk_frame_in_bounded_writes(
 ):
     # Each 64-row chunk is sixteen 4-row encoder slices, so a write holds the
     # write buffer plus at most one slice, never a whole chunk.
-    monkeypatch.setattr(materialise_formats, "_FRAME1_WRITE_BYTES", 512)
+    monkeypatch.setattr(materialise_formats, "FRAME1_WRITE_BYTES", 512)
     monkeypatch.setattr(frame_grammar_frame, "CANONICAL_SLICE_ROWS", 4)
     frame = _many_row_frame(200)
     whole = canonical_frame_bytes(frame)
@@ -1428,7 +1428,7 @@ def test_write_parquet_coalesces_many_small_chunks_into_row_groups_of_the_target
     monkeypatch,
 ):
     # Twenty-five rows with a 10-row target form groups of 10, 10, and 5.
-    monkeypatch.setattr(materialise_formats, "_PARQUET_ROW_GROUP_ROWS", 10)
+    monkeypatch.setattr(materialise_formats, "PARQUET_ROW_GROUP_ROWS", 10)
     chunks = tuple(_Table(columns=("value",), rows=((f"row-{i}",),)) for i in range(25))
     artifact = write_parquet(chunks, rendering=_PLAIN_RENDERING, size_bound=10_000_000)
     parquet_file = pq.ParquetFile(io.BytesIO(artifact.data))

@@ -386,8 +386,8 @@ def fresh_release_service(monkeypatch) -> None:
     `GRAPH_RELEASE_URI` names rather than reading the session's service."""
     monkeypatch.setattr(
         release_service,
-        "_singleton",
-        RefCountedSingleton(build=release_service._build, label="graph release service"),
+        "singleton",
+        RefCountedSingleton(build=release_service.build, label="graph release service"),
     )
 
 

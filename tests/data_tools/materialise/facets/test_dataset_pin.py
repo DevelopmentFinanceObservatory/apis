@@ -33,7 +33,7 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.run.pipeline import materialise_group
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -164,7 +164,7 @@ def test_a_member_selects_the_elected_provenance_over_a_larger_facet_of_another_
     request = _member(_STAT_VAR_A, recorded=(_ELECTED, _OTHER))
     candidates = [_facet(_OTHER, obs_count=9), _facet(_ELECTED)]
 
-    selections = _select_member_facets(request, candidates, graph=FakeGraphReader()).selections
+    selections = select_member_facets(request, candidates, graph=FakeGraphReader()).selections
 
     assert selections["provenance"].ref == _ELECTED
     assert selections["provenance"].dispatch_facet_id == f"facet-{_ELECTED}"
@@ -176,7 +176,7 @@ def test_a_member_ranks_only_the_elected_dataset_however_many_places_another_cov
     request = _member(_STAT_VAR_A, recorded=(_ELECTED, _OTHER))
     candidates = [_facet(_OTHER, obs_count=9), _facet(_ELECTED)]
 
-    selections = _select_member_facets(
+    selections = select_member_facets(
         request,
         candidates,
         graph=FakeGraphReader(),
@@ -222,7 +222,7 @@ def test_a_member_found_only_under_an_unrecorded_provenance_is_a_fault_naming_th
     assert _UNRECORDED in str(excinfo.value)
 
     with pytest.raises(DatasetDisagreementError):
-        _select_member_facets(requests[1], candidates[1], graph=FakeGraphReader())
+        select_member_facets(requests[1], candidates[1], graph=FakeGraphReader())
 
 
 def test_an_unrecorded_provenance_beside_the_elected_one_is_left_out():
@@ -272,7 +272,7 @@ def test_excluding_crs_on_a_role_bearing_member_serves_no_crs_facet():
             graph=FakeGraphReader(),
             coverage=coverage,
         )
-        selections = _select_member_facets(request, probe.candidates, graph=FakeGraphReader())
+        selections = select_member_facets(request, probe.candidates, graph=FakeGraphReader())
 
     assert probe.admission == CoverageAdmission(
         pairs_by_facet={"f-dac": frozenset({("country/DONOR", _ENTITY)})},

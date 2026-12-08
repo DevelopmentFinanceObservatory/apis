@@ -460,7 +460,7 @@ def authority(resolver: Resolver, name: str) -> Authority:
     )
 
 
-def _policy_bytes() -> bytes:
+def policy_bytes() -> bytes:
     return (
         importlib.resources.files("dfo_data_tools.indexes.entity_resolution")
         / "data"
@@ -469,7 +469,7 @@ def _policy_bytes() -> bytes:
 
 
 def _policy_digest() -> str:
-    return hashlib.sha256(_policy_bytes()).hexdigest()[:8]
+    return hashlib.sha256(policy_bytes()).hexdigest()[:8]
 
 
 def to_dcid(entity_id: str) -> str:

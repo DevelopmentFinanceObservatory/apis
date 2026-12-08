@@ -46,7 +46,7 @@ from dfo_frame_grammar import (
 from dfo_data_tools.indexes.source_facts.held_back import source_of
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection, reported_sources
 from dfo_data_tools.indexes.source_facts.method_status import StatusClass, method_status_classes
-from dfo_data_tools.materialise.frames.columnar import _as_dictionary_array, row_positions
+from dfo_data_tools.materialise.frames.columnar import as_dictionary_array, row_positions
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
     continuation_leads,
@@ -65,7 +65,7 @@ _MEASUREMENT_METHOD_COLUMN = "measurementMethod"
 
 # `derive_columns` reserves these fixed columns. Remaining columns are
 # alphabetically sorted role-property dcids.
-_FIXED_COLUMNS: frozenset[str] = frozenset(
+FIXED_COLUMNS: frozenset[str] = frozenset(
     {
         _STAT_VAR_COLUMN,
         _TIME_PERIOD_COLUMN,
@@ -83,7 +83,7 @@ _CHANGE_DECIMAL_PRECISION = 60
 
 # A null grain cell keys as this string, outside grain values. Output values come
 # from the source frame.
-_NULL_SENTINEL = "\x00"
+NULL_SENTINEL = "\x00"
 
 # The largest observation group-key code `_series_ids` builds before it re-codes the key densely.
 _SERIES_KEY_LIMIT = 2**62
@@ -126,14 +126,12 @@ SERIES_STATISTICS_SCHEMA = pa.schema(
 )
 
 
-def _normalise_zero(value: float) -> float:
+def normalise_zero(value: float) -> float:
     """Folds `-0.0` to `0.0`. Other floats pass through unchanged."""
     return value + 0.0
 
 
-def _compute_change(
-    *, first_value: float, latest_value: float
-) -> tuple[float | None, float | None]:
+def compute_change(*, first_value: float, latest_value: float) -> tuple[float | None, float | None]:
     """Returns absolute and percentage change from first to latest value.
 
     Absolute change subtracts `Decimal(str(value))` operands at
@@ -143,7 +141,7 @@ def _compute_change(
     """
     with decimal.localcontext() as ctx:
         ctx.prec = _CHANGE_DECIMAL_PRECISION
-        absolute = _normalise_zero(float(Decimal(str(latest_value)) - Decimal(str(first_value))))
+        absolute = normalise_zero(float(Decimal(str(latest_value)) - Decimal(str(first_value))))
     if not math.isfinite(absolute):
         return None, None
     percent = None if first_value <= 0 else absolute / abs(first_value) * 100
@@ -165,7 +163,7 @@ def _int64(value: int) -> pa.Int64Scalar:
 
 def _dense_codes(array: pa.Array) -> tuple[pa.Array, int]:
     """Int64 codes of `array`'s values, numbered from 0, and how many there are."""
-    encoded = _as_dictionary_array(pc.dictionary_encode(array))
+    encoded = as_dictionary_array(pc.dictionary_encode(array))
     return pc.cast(encoded.indices, pa.int64()), len(encoded.dictionary)
 
 
@@ -173,14 +171,14 @@ def _key_codes(array: pa.Array | pa.ChunkedArray) -> tuple[pa.Array, int]:
     """Dense codes of one grain column, and how many there are.
 
     Two cells share a code exactly when their string casts are equal, a null cell
-    counting as `_NULL_SENTINEL`. Only the column's distinct values are cast and filled.
+    counting as `NULL_SENTINEL`. Only the column's distinct values are cast and filled.
     """
     if array.type != pa.string():
         array = pc.cast(array, pa.string())
-    encoded = _as_dictionary_array(pc.dictionary_encode(_contiguous(array), null_encoding="encode"))
+    encoded = as_dictionary_array(pc.dictionary_encode(_contiguous(array), null_encoding="encode"))
     filled = cast(
         "pa.Array",
-        pc.fill_null(encoded.dictionary, pa.scalar(_NULL_SENTINEL, type=pa.string())),
+        pc.fill_null(encoded.dictionary, pa.scalar(NULL_SENTINEL, type=pa.string())),
     )
     remap, count = _dense_codes(filled)
     return pc.take(remap, encoded.indices), count
@@ -205,7 +203,7 @@ def _series_ids(keys: Sequence[tuple[pa.Array, int]]) -> pa.Array:
 def _period_ranks(time_period: pa.Array) -> tuple[pa.Array, pa.Array]:
     """Each row's period as its rank among the frame's distinct periods in ascending
     order, null for a null period, and the distinct periods in that order."""
-    encoded = _as_dictionary_array(pc.dictionary_encode(time_period))
+    encoded = as_dictionary_array(pc.dictionary_encode(time_period))
     periods = encoded.dictionary
     order = pc.sort_indices(periods)
     ranks = cast(
@@ -240,7 +238,7 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
     """Return one `SERIES_STATISTICS_SCHEMA` row per distinct `series` key.
 
     The key excludes `time_period`, `value`, and `status`. `_key_codes` encodes its columns
-    as dense integers, using `_NULL_SENTINEL` for nulls. `_series_ids` combines those codes.
+    as dense integers, using `NULL_SENTINEL` for nulls. `_series_ids` combines those codes.
     `_period_ranks` ranks the distinct periods. Stable sorting by key, period, and original
     row position preserves frame order for ties. Min/max ties use the earliest period, then
     frame order. First/latest/min/max skip null cells, as Arrow's corresponding aggregates do.
@@ -257,7 +255,7 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
     if row_count == 0:
         return SERIES_STATISTICS_SCHEMA.empty_table()
 
-    role_columns = tuple(c for c in columns if c not in _FIXED_COLUMNS)
+    role_columns = tuple(c for c in columns if c not in FIXED_COLUMNS)
 
     unit_column = table.column(_UNIT_COLUMN)
     codes = unit_codes(unit_column)
@@ -308,7 +306,7 @@ def compute_series_statistics_table(frame: Frame) -> pa.Table:
         return _contiguous(pc.take(table.column(name), representatives))
 
     def _values(aggregated: pa.Table, column: str) -> pa.Array:
-        # Adding 0.0 folds `-0.0` to `0.0`, as `_normalise_zero` does.
+        # Adding 0.0 folds `-0.0` to `0.0`, as `normalise_zero` does.
         return pc.add(_contiguous(aggregated.column(column)), 0.0)
 
     def _periods(aggregated: pa.Table, column: str) -> pa.Array:
@@ -407,7 +405,7 @@ def _facet_text(*, unit: UnitCell | None, method: str | None, provenance: str | 
 def _changes(
     *, first_values: list[float], latest_values: list[float], observations: list[int]
 ) -> tuple[list[float | None], list[float | None]]:
-    """Each observation group's absolute and percentage change (`_compute_change`), both `None` when the
+    """Each observation group's absolute and percentage change (`compute_change`), both `None` when the
     group contains one observation."""
     change_absolute: list[float | None] = []
     change_percent: list[float | None] = []
@@ -416,7 +414,7 @@ def _changes(
             change_absolute.append(None)
             change_percent.append(None)
             continue
-        absolute, percent = _compute_change(first_value=first, latest_value=latest)
+        absolute, percent = compute_change(first_value=first, latest_value=latest)
         change_absolute.append(absolute)
         change_percent.append(percent)
     return change_absolute, change_percent
@@ -522,7 +520,7 @@ class SeriesFigures:
     projected_by_source: Mapping[tuple[str | None, str], str] = field(default_factory=dict)
 
 
-def _series_identity(
+def series_identity(
     stat_var: str, entities: list[dict[str, str]], facet: Mapping[str, object]
 ) -> str:
     """A statistics row's observation group apart from its method: its variable, entities and facet
@@ -532,7 +530,7 @@ def _series_identity(
 
 
 @dataclass
-class _FiguresFold:
+class FiguresFold:
     """Running state for `SeriesFigures` across a version's statistics tables.
 
     A `series` key never spans tables, so its counts add. Variables and entities can recur
@@ -674,7 +672,7 @@ class _FiguresFold:
         """Each row's observation group end, the end of its latest period, null for a row
         `continuing` folds into another row's observation group, whose end is the later of the two.
         """
-        latest = _as_dictionary_array(
+        latest = as_dictionary_array(
             pc.dictionary_encode(_contiguous(table.column("latest_period")))
         )
         latest_ends = pc.take(
@@ -696,7 +694,7 @@ class _FiguresFold:
         leads = continuation_leads(
             self.continuing,
             identities=[
-                _series_identity(stat_vars[i], entities[i], facet) for i, facet in enumerate(facets)
+                series_identity(stat_vars[i], entities[i], facet) for i, facet in enumerate(facets)
             ],
             methods=[facet.get("measurementMethod") for facet in facets],
             provenances=[facet.get("provenance") for facet in facets],
@@ -768,7 +766,7 @@ def fold_series_figures(
     """The `SeriesFigures` of consecutive statistics tables, folded without the Parquet file
     `SeriesStatisticsSink` writes; the numbers equal those of a sink given the same tables.
     `continuing` and `component_of` are the sink's."""
-    fold = _FiguresFold(continuing=continuing, component_of=component_of or {})
+    fold = FiguresFold(continuing=continuing, component_of=component_of or {})
     for table in tables:
         fold.add(table)
         # The loop name would keep this table alive while the next slice computes.
@@ -891,7 +889,7 @@ class _SummaryFold:
     """Running state for `SeriesSummary`. The latest end is known only once every table is
     folded, so each pending signature keys on its rows' ends and `finish` collapses them to
     whether each reaches the latest end. Identities are grouped within a table, as
-    `continuation_leads` groups them in `_FiguresFold`."""
+    `continuation_leads` groups them in `FiguresFold`."""
 
     rows_seen: int = 0
     grains: set[str] = field(default_factory=set)
@@ -933,7 +931,7 @@ class _SummaryFold:
                 self.entities.setdefault(entity["role"], set()).add(entity["ref"])
             method = cast("str | None", facet.get("measurementMethod"))
             self.values_by_facet[(method, cast("str | None", facet.get("provenance")))] += values
-            identity = _series_identity(stat_var, refs, facet)
+            identity = series_identity(stat_var, refs, facet)
             identities.setdefault(identity, []).append((self.rows_seen + i, method, latest.end))
 
         for identity_rows in identities.values():
@@ -1024,7 +1022,7 @@ class SeriesStatisticsSink:
     ) -> None:
         self._sink = io.BytesIO()
         self._writer: pq.ParquetWriter | None = None
-        self._figures = _FiguresFold(continuing=continuing, component_of=component_of or {})
+        self._figures = FiguresFold(continuing=continuing, component_of=component_of or {})
 
     def write(self, table: pa.Table) -> None:
         if self._writer is None:

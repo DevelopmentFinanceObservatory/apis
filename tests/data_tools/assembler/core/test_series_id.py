@@ -51,7 +51,7 @@ def test_mint_series_ids_resolves_collisions_deterministically(monkeypatch):
     # 30-item batch a near-certainty by pigeonhole; the batch mint must
     # still return 30 unique ids, and the same set of coordinate lists must
     # resolve to the same ids regardless of the order they arrive in.
-    monkeypatch.setattr(series_id_module, "_BASE_TAIL_LENGTH", 1)
+    monkeypatch.setattr(series_id_module, "BASE_TAIL_LENGTH", 1)
     coordinates_list = [
         (("recipient", f"country/{i:03d}"), ("stat_var", "dcid:X")) for i in range(30)
     ]
@@ -91,7 +91,7 @@ def test_extended_collision_ids_stay_within_the_schema_pattern(monkeypatch):
         tail = hashlib.sha256(repr(coordinates).encode()).hexdigest()[:48]
         return "ab" * 8 + tail
 
-    monkeypatch.setattr(series_id_module, "_digest", colliding_digest)
+    monkeypatch.setattr(series_id_module, "coordinates_digest", colliding_digest)
     coordinates_list = [(("recipient", f"country/{i:03d}"),) for i in range(30)]
     ids = mint_series_ids(coordinates_list=coordinates_list)
     assert len(set(ids)) == len(coordinates_list)

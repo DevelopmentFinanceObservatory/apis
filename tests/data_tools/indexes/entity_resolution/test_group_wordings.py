@@ -79,9 +79,11 @@ def _registry(*entity_ids: str) -> Any:
 def _patch(monkeypatch, *, listed, names, wordings=("{} countries", "{} members")):
     monkeypatch.setattr(group_wordings, "WORDINGS", wordings)
     monkeypatch.setattr(
-        group_wordings, "_listed_ids", lambda resolver, index, text, context: listed.get(text, [])
+        group_wordings, "listed_ids", lambda resolver, index, text, context: listed.get(text, [])
     )
-    monkeypatch.setattr(group_wordings, "_names", lambda resolver, entity_id: names[entity_id])
+    monkeypatch.setattr(
+        group_wordings, "entity_names", lambda resolver, entity_id: names[entity_id]
+    )
 
 
 def test_a_text_two_groups_or_another_entity_name_is_left_out(monkeypatch):
@@ -176,7 +178,7 @@ def test_a_resolvekit_error_on_a_listed_check_raises(monkeypatch):
             return SimpleNamespace(status=ResolutionStatus.ERROR, candidates=[])
 
     with pytest.raises(group_wordings.EntityResolutionError):
-        group_wordings._listed_ids(cast(Any, _Resolver()), cast(Any, None), "X", cast(Any, None))
+        group_wordings.listed_ids(cast(Any, _Resolver()), cast(Any, None), "X", cast(Any, None))
 
 
 def test_a_groups_wordings_share_one_reading_across_its_names(monkeypatch):
@@ -246,7 +248,7 @@ def test_a_resolvekit_error_on_a_generated_text_is_skipped(monkeypatch, caplog):
     _patch(
         monkeypatch, listed={}, names={"groups/A": ["odd"]}, wordings=("{} countries", "{} members")
     )
-    monkeypatch.setattr(group_wordings, "_listed_ids", _erroring_on("odd countries", name="odd"))
+    monkeypatch.setattr(group_wordings, "listed_ids", _erroring_on("odd countries", name="odd"))
 
     result = build_group_wordings(
         cast(Any, None), cast(Any, None), _registry("groups/A"), curated={}
@@ -259,7 +261,7 @@ def test_a_resolvekit_error_on_a_generated_text_is_skipped(monkeypatch, caplog):
 
 def test_a_resolvekit_error_on_a_curated_row_raises(monkeypatch):
     _patch(monkeypatch, listed={}, names={"groups/A": ["odd"]}, wordings=("{} members",))
-    monkeypatch.setattr(group_wordings, "_listed_ids", _erroring_on("Row", name="odd"))
+    monkeypatch.setattr(group_wordings, "listed_ids", _erroring_on("Row", name="odd"))
 
     with pytest.raises(group_wordings.EntityResolutionError):
         build_group_wordings(

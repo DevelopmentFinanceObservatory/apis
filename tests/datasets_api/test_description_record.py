@@ -70,7 +70,7 @@ from dfo_data_tools.description.records.steps import (
     VariableSide,
 )
 from dfo_data_tools.description.text.compose import describe_version, version_title
-from dfo_data_tools.description.text.steps_text import _ranked_totals
+from dfo_data_tools.description.text.steps_text import ranked_party_totals
 from dfo_data_tools.description.words.vocabulary import Vocabulary, build_vocabulary
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -2438,4 +2438,4 @@ def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
         description_record._left_out_gap(step, counted[1, 0])
     )
 
-    assert decides is (_ranked_totals(step, [gap]) == [gap])
+    assert decides is (ranked_party_totals(step, [gap]) == [gap])

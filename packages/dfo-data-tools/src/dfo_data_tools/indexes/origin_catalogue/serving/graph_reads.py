@@ -51,7 +51,7 @@ a query string of 8,151 bytes passes and one of 8,153 bytes fails."""
 _UN_PROPERTY_PREFIX: Final[str] = "undata"
 
 
-_RESOLVE_PATH: Final[str] = "/v2/resolve"
+RESOLVE_PATH: Final[str] = "/v2/resolve"
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,7 +167,7 @@ def is_un_dcid(dcid: str) -> bool:
     )
 
 
-class _Unmirrored(Enum):
+class Unmirrored(Enum):
     """Why the catalogue tables cannot answer a fact for a dcid."""
 
     LIVE = "live"
@@ -176,13 +176,13 @@ class _Unmirrored(Enum):
     """The tables hold the dcid and it has no such fact, so the result leaves it out."""
 
 
-_LIVE: Final = _Unmirrored.LIVE
+LIVE: Final = Unmirrored.LIVE
 
 
-_OMITTED: Final = _Unmirrored.OMITTED
+OMITTED: Final = Unmirrored.OMITTED
 
 
-_SERIES_ARC: Final[str] = "populationType"
+SERIES_ARC: Final[str] = "populationType"
 
 
 _NAME_PROPERTIES: Final[tuple[str, str]] = ("name", "alternateName")
@@ -222,10 +222,10 @@ class _HeldRows:
 
 def _table_entry(
     catalogue: Catalogue, dcid: str
-) -> _HeldRows | Callable[[], dict] | _Unmirrored | None:
+) -> _HeldRows | Callable[[], dict] | Unmirrored | None:
     """What the catalogue's tables have for a dcid's `->*` arcs, read without building its
     answer: the rows that answer it, a topic's answer to build, `None` for a dcid the tables
-    record as absent, or `_LIVE` for a node without an entry (`_table_arcs`)."""
+    record as absent, or `LIVE` for a node without an entry (`table_arcs`)."""
     if is_un_dcid(dcid):
         variable = catalogue.un_variable(dcid)
         if variable is not None:
@@ -237,7 +237,7 @@ def _table_entry(
                 for leaf in un_leaves
                 if (member := catalogue.un_variable(leaf)) is not None
             )
-        return None if catalogue.superseded_by(dcid) is not None else _LIVE
+        return None if catalogue.superseded_by(dcid) is not None else LIVE
     held = catalogue.held_arcs(dcid)
     if held is not None:
         return _HeldRows(held, absent_when_empty=True)
@@ -249,10 +249,10 @@ def _table_entry(
         return lambda: _topic_arcs(
             (leaf, _types(catalogue.held_arcs(leaf) or ())) for leaf in leaves
         )
-    return _LIVE
+    return LIVE
 
 
-def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | _Unmirrored | None:
+def table_arcs(catalogue: Catalogue, dcid: str) -> dict | Unmirrored | None:
     """A dcid's `->*` arcs from the catalogue's tables, as `GraphClient.node_arcs_batch`
     returns them, read-only.
 
@@ -266,7 +266,7 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | _Unmirrored | None:
     alone adds about 3,800 answers, enough to evict from the memo's 8,192
     (`frozen_arcs.ARC_ANSWERS_HELD`) the cached family members a bind decodes next. A topic, UN
     or ours, has its type and its leaves as `relevantVariable` targets, and nothing else: a UN
-    topic its admitted leaves, ours every leaf of the topic table. `_LIVE` for a dcid the
+    topic its admitted leaves, ours every leaf of the topic table. `LIVE` for a dcid the
     tables do not have."""
     entry = _table_entry(catalogue, dcid)
     if isinstance(entry, _HeldRows):
@@ -278,41 +278,41 @@ def _table_arcs(catalogue: Catalogue, dcid: str) -> dict | _Unmirrored | None:
 def arcs_mirrored(dcid: str, *, catalogue: Catalogue) -> bool:
     """Whether `catalogue`'s tables answer `dcid`'s `->*` arcs, so
     `OriginGraphClient.node_arcs_batch` reads it from neither backend. Builds no answer."""
-    return _table_entry(catalogue, dcid) is not _LIVE
+    return _table_entry(catalogue, dcid) is not LIVE
 
 
 def mirrored_arcs(dcid: str, *, catalogue: Catalogue) -> dict | None:
     """`dcid`'s `->*` arcs as `catalogue`'s tables answer them, in the shape
     `GraphClient.node_arcs_batch` returns, or None when the tables record the dcid
     as absent or do not cover it. Reads no backend."""
-    arcs = _table_arcs(catalogue, dcid)
-    return None if isinstance(arcs, _Unmirrored) else arcs
+    arcs = table_arcs(catalogue, dcid)
+    return None if isinstance(arcs, Unmirrored) else arcs
 
 
-def _table_exists(catalogue: Catalogue, dcid: str) -> bool | _Unmirrored:
-    """Whether the tables have `dcid` present (`_table_arcs` is not `None`), read without
+def table_exists(catalogue: Catalogue, dcid: str) -> bool | Unmirrored:
+    """Whether the tables have `dcid` present (`table_arcs` is not `None`), read without
     building its answer, so an existence check does not keep any answer in `Catalogue.arc_answer`."""
     entry = _table_entry(catalogue, dcid)
     if isinstance(entry, _HeldRows):
         return not entry.absent_when_empty or serves_arcs(entry.rows)
-    if isinstance(entry, _Unmirrored):
+    if isinstance(entry, Unmirrored):
         return entry
     return entry is not None
 
 
-def _table_arc_values(
+def table_arc_values(
     catalogue: Catalogue, dcid: str, properties: Sequence[str]
-) -> dict[str, tuple[str, ...]] | _Unmirrored | None:
+) -> dict[str, tuple[str, ...]] | Unmirrored | None:
     """The named arcs of a dcid, as `GraphClient.node_arcs_many` returns them."""
-    arcs = _table_arcs(catalogue, dcid)
-    if arcs is None or isinstance(arcs, _Unmirrored):
+    arcs = table_arcs(catalogue, dcid)
+    if arcs is None or isinstance(arcs, Unmirrored):
         return arcs
     return parse_arcs(arcs, properties, mark_unresolved=True)
 
 
-def _table_observation_properties(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | _Unmirrored:
-    arcs = _table_arc_values(catalogue, dcid, ("observationProperties",))
-    if isinstance(arcs, _Unmirrored):
+def table_observation_properties(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | Unmirrored:
+    arcs = table_arc_values(catalogue, dcid, ("observationProperties",))
+    if isinstance(arcs, Unmirrored):
         return arcs
     if arcs is None:
         return ()
@@ -334,17 +334,17 @@ def _absent(catalogue: Catalogue, dcid: str) -> bool:
     return is_un_dcid(dcid) and catalogue.superseded_by(dcid) is not None
 
 
-def _table_names(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | _Unmirrored:
+def table_names(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | Unmirrored:
     """A stored node's `name` then `alternateName` values. The tables have one name of
     a node an arc names, so its names are read live."""
     arcs = _node_arcs(catalogue, dcid)
     if arcs is None:
-        return () if _absent(catalogue, dcid) else _LIVE
+        return () if _absent(catalogue, dcid) else LIVE
     names = parse_arcs(wire_arcs(arcs), _NAME_PROPERTIES)
     return tuple(dict.fromkeys(name for prop in _NAME_PROPERTIES for name in names[prop]))
 
 
-def _table_label(catalogue: Catalogue, dcid: str) -> str | _Unmirrored:
+def table_label(catalogue: Catalogue, dcid: str) -> str | Unmirrored:
     """A dcid's label as `GraphClient.node_label` picks it: a stored node's
     `label_or_self_name`, the label the arc tables read for a node an arc of theirs names, or
     the name a UN arc naming the node includes."""
@@ -352,47 +352,47 @@ def _table_label(catalogue: Catalogue, dcid: str) -> str | _Unmirrored:
     if arcs is not None:
         names = [arc.value for arc in arcs if arc.property == "name" and arc.value]
         label = label_or_self_name(names, dcid)
-        return _OMITTED if label is None else label
+        return OMITTED if label is None else label
     if _absent(catalogue, dcid):
-        return _OMITTED
+        return OMITTED
     if is_un_dcid(dcid):
         node = catalogue.un_node(dcid)
-        return node.name if node is not None and node.name else _LIVE
+        return node.name if node is not None and node.name else LIVE
     if catalogue.arc_target(dcid) is None:
-        return _LIVE
-    return catalogue.arc_label(dcid) or _OMITTED
+        return LIVE
+    return catalogue.arc_label(dcid) or OMITTED
 
 
-def _table_types(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | _Unmirrored:
+def table_types(catalogue: Catalogue, dcid: str) -> tuple[str, ...] | Unmirrored:
     """A dcid's distinct types in the graph's order, as `GraphClient.node_types_batch` reads
     them: a stored node's `typeOf` targets, `Topic` for a topic, or the type an arc naming the
     node includes. An arc of ours naming a node of several types includes them in no order the
     graph's `typeOf` read is known to share, so that node's types are read live."""
     arcs = _node_arcs(catalogue, dcid)
     if arcs is not None:
-        return tuple(dict.fromkeys(_types(arcs))) or _OMITTED
+        return tuple(dict.fromkeys(_types(arcs))) or OMITTED
     if is_un_dcid(dcid):
         if catalogue.un_topic_leaves(dcid) is not None:
             return (_TOPIC_TYPE,)
         if catalogue.superseded_by(dcid) is not None:
-            return _OMITTED
+            return OMITTED
         node = catalogue.un_node(dcid)
-        return tuple(dict.fromkeys(node.types)) if node is not None and node.types else _LIVE
+        return tuple(dict.fromkeys(node.types)) if node is not None and node.types else LIVE
     if catalogue.mixer_topic_leaves(dcid) is not None:
         return (_TOPIC_TYPE,)
     target = catalogue.arc_target(dcid)
-    return tuple(target.types) if target is not None and len(target.types) == 1 else _LIVE
+    return tuple(target.types) if target is not None and len(target.types) == 1 else LIVE
 
 
-def _table_type(catalogue: Catalogue, dcid: str) -> str | _Unmirrored:
-    """A dcid's first type (`_table_types`), as `GraphClient.node_type` picks it."""
-    types = _table_types(catalogue, dcid)
-    return types if isinstance(types, _Unmirrored) else types[0]
+def table_type(catalogue: Catalogue, dcid: str) -> str | Unmirrored:
+    """A dcid's first type (`table_types`), as `GraphClient.node_type` picks it."""
+    types = table_types(catalogue, dcid)
+    return types if isinstance(types, Unmirrored) else types[0]
 
 
-def _table_subjects(
+def table_subjects(
     catalogue: Catalogue, arcs: Sequence[tuple[str, str]], *, max_results: int
-) -> SubjectPage | _Unmirrored:
+) -> SubjectPage | Unmirrored:
     """The variables with every arc in `arcs`, pairs of property and target dcid, from
     the catalogue's UN tables, as `GraphClient.node_subjects` pages them.
 
@@ -400,10 +400,10 @@ def _table_subjects(
     variable of that indicator is in the tables with all its arcs, so the subjects are the
     indicator's members with the other arcs too, in the tables' sorted order. More than
     `max_results` of them is a truncated page, at any indicator size. an indicator the registry
-    excludes has no subjects. `_LIVE` when no arc names an indicator the tables know."""
+    excludes has no subjects. `LIVE` when no arc names an indicator the tables know."""
     members: tuple[str, ...] = ()
     for prop, target in arcs:
-        if prop != _SERIES_ARC:
+        if prop != SERIES_ARC:
             continue
         members = catalogue.un_series_members(target)
         if members:
@@ -411,7 +411,7 @@ def _table_subjects(
         if catalogue.un_excluded_series_name(target) is not None:
             return SubjectPage(dcids=(), truncated=False)
     if not members:
-        return _LIVE
+        return LIVE
     wanted = set(arcs)
     held = [
         member
@@ -474,7 +474,7 @@ class UnAvailabilityClient(Protocol):
     def close(self) -> None: ...
 
 
-def _subject_arcs(
+def subject_arcs(
     dcid: str, property: str, filters: Mapping[str, str] | None
 ) -> list[tuple[str, str]]:
     """Every `(property, value)` arc a reverse read includes: the lead under `property`, then
@@ -490,14 +490,14 @@ def _reads_live(catalogue: Catalogue, variable: str) -> bool:
     return catalogue.scope is not None or (hold is not None and variable in hold.stat_vars)
 
 
-def _split_live(catalogue: Catalogue, variables: Sequence[str]) -> tuple[list[str], list[str]]:
+def split_live(catalogue: Catalogue, variables: Sequence[str]) -> tuple[list[str], list[str]]:
     """`variables` split into those read live at every place (`_reads_live`) and those whose
     presence at a scan place the variable table answers, in input order."""
     live = [variable for variable in variables if _reads_live(catalogue, variable)]
     return live, [variable for variable in variables if variable not in live]
 
 
-def _scan_places(catalogue: Catalogue, variable: str) -> tuple[str, ...]:
+def scan_places(catalogue: Catalogue, variable: str) -> tuple[str, ...]:
     """The scan places the variable table has `variable` at, none for a variable read live
     (`_reads_live`)."""
     return () if _reads_live(catalogue, variable) else (catalogue.base_places(variable) or ())
@@ -524,12 +524,12 @@ def admit_facets(
 
 
 def stated_unit_of_variable(catalogue: Catalogue, stat_var: str) -> str | None:
-    """The unit `stat_var`'s `statType`, as `catalogue`'s arc tables state it (`_table_arcs`),
+    """The unit `stat_var`'s `statType`, as `catalogue`'s arc tables state it (`table_arcs`),
     fixes for a facet stating none (`stat_type_units.unit_for_stat_type`). `None` for a
     variable the tables do not list, which is read live and so has no `statType` in hand, and
     for one whose `statType` fixes no unit."""
-    arcs = _table_arcs(catalogue, stat_var)
-    if arcs is None or isinstance(arcs, _Unmirrored):
+    arcs = table_arcs(catalogue, stat_var)
+    if arcs is None or isinstance(arcs, Unmirrored):
         return None
     stat_types = parse_arcs(arcs, ("statType",)).get("statType", ())
     return unit_for_stat_type(stat_types[0] if stat_types else None)

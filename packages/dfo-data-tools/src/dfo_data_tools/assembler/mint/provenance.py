@@ -38,7 +38,7 @@ _WARNING_DETAIL_MAX = 500
 _WARNINGS_MAX = 50  # the envelope's `warnings` maximum
 _SOURCE_ID_RE = re.compile(r"^src_[a-z0-9_]{1,60}$")
 _UNATTRIBUTED_SOURCE_ID = "src_unattributed"
-_UNATTRIBUTED_SOURCE_NAME = "Unattributed source"
+UNATTRIBUTED_SOURCE_NAME = "Unattributed source"
 _DERIVED_SPEC_PREFIX = "ops_"  # a derived frame's spec id, its recipe's roots cited on it
 # The envelope requires a non-empty `licence`. This states that the graph
 # declares no licence for the source. It names no licence belonging to it.
@@ -46,7 +46,7 @@ _LICENCE_NOT_STATED = "Not stated"
 
 # Maps materialiser warning codes to the envelope vocabulary.
 # Unknown codes raise. Parity tests cover both catalogues.
-_WARNING_KIND_BY_CODE: Mapping[str, str] = {
+WARNING_KIND_BY_CODE: Mapping[str, str] = {
     # No live revision endpoint confirms the frame's upstream state.
     "revision_unavailable": "provisional",
     # The deployment selected one of several graph facet values.
@@ -96,7 +96,7 @@ def _derive_source_id(*, raw_ref: str) -> str:
     return f"src_{slug}_{digest}"[:60]
 
 
-def _citation_sources_by_ref(manifest: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
+def citation_sources_by_ref(manifest: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
     """Keys the manifest's `citation.sources[]` by `ref`.
 
     The manifest keeps one entry per `(ref, processing_level)` pair. The fields read here do not
@@ -115,7 +115,7 @@ def _build_sources_for_refs(
     """Builds `sources[]` and maps each raw ref to its minted source id.
 
     `name`, `url` and `licence` come from the manifest's citation entry for
-    the ref (`_citation_sources_by_ref`). Without one, `name` falls back to
+    the ref (`citation_sources_by_ref`). Without one, `name` falls back to
     the raw ref, `url` to `""` and `licence` to `_LICENCE_NOT_STATED`, since
     the envelope requires all three. `retrieved` is the frame's `retrieved_on`.
     A `None` ref, a row that names no provenance, on a derived (`ops_`) frame
@@ -130,7 +130,7 @@ def _build_sources_for_refs(
     same names as `{id, name}`, and are left out where the entry has none, as
     on a dataset version minted before the origin catalogue.
     """
-    citation_by_ref = _citation_sources_by_ref(resolved_frame.manifest)
+    citation_by_ref = citation_sources_by_ref(resolved_frame.manifest)
     retrieved = resolved_frame.retrieved_on.isoformat()
     derived = resolved_frame.frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX)
     cited_refs: list[str | None] = [*citation_by_ref] if derived and citation_by_ref else [None]
@@ -149,7 +149,7 @@ def _build_sources_for_refs(
         cited = citation_by_ref.get(raw_ref, {}) if raw_ref is not None else {}
         source: dict[str, object] = {
             "id": source_id,
-            "name": str(cited.get("label") or raw_ref or _UNATTRIBUTED_SOURCE_NAME)[:LABEL_MAX],
+            "name": str(cited.get("label") or raw_ref or UNATTRIBUTED_SOURCE_NAME)[:LABEL_MAX],
             "url": str(cited.get("url") or ""),
             "licence": str(cited.get("license") or _LICENCE_NOT_STATED)[:_LICENCE_MAX],
             "retrieved": retrieved,
@@ -169,7 +169,7 @@ def _build_sources_for_refs(
     return tuple(sources), id_by_raw_ref
 
 
-def _build_sources(
+def build_sources(
     *, bound_series: Sequence[BoundSeries], resolved_frame: ResolvedFrame
 ) -> tuple[tuple[dict[str, object], ...], dict[str | None, str]]:
     """`sources[]` for the raw refs a data component's bound observation group
@@ -178,7 +178,7 @@ def _build_sources(
     return _build_sources_for_refs(raw_refs=raw_refs, resolved_frame=resolved_frame)
 
 
-def _build_all_sources(
+def build_all_sources(
     *, resolved_frame: ResolvedFrame
 ) -> tuple[tuple[dict[str, object], ...], dict[str | None, str]]:
     """Builds `source_card` sources from distinct row refs in first-seen order.
@@ -219,7 +219,7 @@ class _RefField:
     provenance: bool = False
 
 
-_REF_FIELDS = (
+REF_FIELDS = (
     _RefField("unserved_entities", "Not served", "entity", "entities"),
     _RefField("off_cadence_members", "At a different frequency", "series", "series"),
     _RefField(
@@ -252,7 +252,7 @@ def _warned(manifest: Mapping[str, object], *, provenance: bool) -> list[str]:
     return [
         ref
         for warning in warnings
-        for field in _REF_FIELDS
+        for field in REF_FIELDS
         if field.provenance is provenance
         for ref, _years in _named_items(_counted(warning, field), field)
     ]
@@ -289,14 +289,14 @@ def _translate_warnings(
     translated: list[dict[str, object]] = []
     for warning in warnings:
         code = cast(str, warning["code"])
-        if code not in _WARNING_KIND_BY_CODE:
+        if code not in WARNING_KIND_BY_CODE:
             raise AssertionError(
                 f"manifest warning code {code!r} has no entry in mint's own "
                 "envelope-kind translation table (_WARNING_KIND_BY_CODE)"
             )
         detail = str(warning["message"])
         present = [
-            (field, counted) for field in _REF_FIELDS if (counted := _counted(warning, field))
+            (field, counted) for field in REF_FIELDS if (counted := _counted(warning, field))
         ]
         for index, (field, counted) in enumerate(present):
             names = [
@@ -307,7 +307,7 @@ def _translate_warnings(
             detail += _named_refs(field, names, count=cast(int, counted["count"]), budget=room)
         translated.append(
             {
-                "kind": _WARNING_KIND_BY_CODE[code],
+                "kind": WARNING_KIND_BY_CODE[code],
                 "code": code,
                 "detail": detail[:_WARNING_DETAIL_MAX],
             }
@@ -374,7 +374,7 @@ def _left_out_warning(*, period: str, names: Sequence[str]) -> dict[str, object]
     return {"kind": "coverage_gap", "detail": detail[:_WARNING_DETAIL_MAX]}
 
 
-def _with_left_out_warning(
+def with_left_out_warning(
     *, provenance: Mapping[str, object], period: str, names: Sequence[str]
 ) -> dict[str, object]:
     """`provenance` with the left-out observation group warning first in `warnings`, ahead of the
@@ -420,7 +420,7 @@ def with_change_left_out_warning(
 ) -> dict[str, object]:
     """`provenance` with the left-out change warning first in `warnings`, ahead of the frame
     manifest's in their order, and the list limited to `_WARNINGS_MAX` entries. A rolling
-    card's left-out observation group warning goes ahead of it (`_with_left_out_warning`)."""
+    card's left-out observation group warning goes ahead of it (`with_left_out_warning`)."""
     warnings = cast("Sequence[Mapping[str, object]]", provenance["warnings"])
     return {
         **provenance,
@@ -509,7 +509,7 @@ def _drawn_reaches(
     return any(cell in cells and reaches(period, mark) for period, cell in drawn)
 
 
-def _partial_period(
+def partial_period(
     *, resolved_frame: ResolvedFrame, rows: Sequence[Mapping[str, object]] | None
 ) -> bool:
     """Whether a row the card draws reaches a partial period its version recorded for the row's
@@ -536,7 +536,7 @@ def card_derivation_steps(component: Mapping[str, object]) -> list[Step]:
     ]
 
 
-def _build_provenance(
+def build_provenance(
     *,
     resolved_frame: ResolvedFrame,
     sources: tuple[dict[str, object], ...],
@@ -566,7 +566,7 @@ def _build_provenance(
             "data_through": data_through,
             "last_refreshed": None,
             "next_expected": None,
-            "partial_period": _partial_period(resolved_frame=resolved_frame, rows=drawn),
+            "partial_period": partial_period(resolved_frame=resolved_frame, rows=drawn),
         },
         "warnings": _translate_warnings(warnings, labels=resolved_frame.labels),
         "generated_at": clock().astimezone(datetime.UTC).isoformat().replace("+00:00", "Z"),
@@ -582,7 +582,7 @@ def _build_provenance(
     }
 
 
-def _refreshed_provenance(
+def refreshed_provenance(
     *, provenance: Mapping[str, object], refreshed_from: int
 ) -> dict[str, object]:
     """`provenance` with `refreshed_from` naming the stored revision whose intent was rendered
@@ -599,7 +599,7 @@ def lineage_only(provenance: Mapping[str, object]) -> dict[str, object]:
     }
 
 
-def _build_frameless_provenance(*, clock: Callable[[], datetime.datetime]) -> dict[str, object]:
+def build_frameless_provenance(*, clock: Callable[[], datetime.datetime]) -> dict[str, object]:
     """Builds `note_narration` provenance: lineage alone, with no inputs, and the timestamp."""
     return {
         "inputs": [],

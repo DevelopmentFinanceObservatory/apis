@@ -7,10 +7,10 @@ from typing import Final, Literal, cast
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet, FacetDefaultPolicy
 from dfo_data_tools.materialise.facets.candidates import (
-    _MAX_ALTERNATIVES_PER_ISSUE,
     DEPLOYMENT_FACET_POLICY,
     DEPLOYMENT_FACET_POLICY_VERSION,
     FACET_AXES,
+    MAX_ALTERNATIVES_PER_ISSUE,
     BreadthUnread,
     FacetBinding,
     NationalCurrency,
@@ -23,28 +23,28 @@ from dfo_data_tools.materialise.facets.candidates import (
 from dfo_data_tools.materialise.facets.facets import (
     Cadence,
     RankedPool,
-    _act_on_unread,
-    _cadence_breadth_decides,
-    _decided_by_precedence,
-    _is_iso_currency,
-    _joined_counts,
-    _leading_keys,
-    _rank_groups,
-    _ranked_facets,
-    _ranking_groups,
-    _read_breadth,
-    _require_currency_native_unit,
-    _unit_request_ref,
+    act_on_unread,
     at_cadence,
     binds_national_currency,
+    cadence_breadth_decides,
     continuation,
     currency_native_matches,
+    decided_by_precedence,
     dfo_precedence,
     facet_axis_value,
     fallback_pool,
+    is_iso_currency,
+    joined_counts,
+    leading_keys,
     logger,
     overlaps_window,
     rank_candidates,
+    rank_groups,
+    ranked_facets,
+    ranking_groups,
+    read_breadth,
+    require_currency_native_unit,
+    unit_request_ref,
     years_in_window,
 )
 from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -105,7 +105,7 @@ class FacetSelection:
         tracks the requested conversion.
         """
         if self.request is not None:
-            return {"axis": self.axis, "ref": _unit_request_ref(self.request), "basis": "bound"}
+            return {"axis": self.axis, "ref": unit_request_ref(self.request), "basis": "bound"}
         if self.national_currency is not None:
             return {
                 "axis": self.axis,
@@ -178,11 +178,11 @@ def _declared_refs(
             continue
         state = all_bindings.get(axis, FacetBinding(state="unbound")).state
         pool = (
-            _narrow_by_bound_axes_only(dispatchable, all_bindings)
+            narrow_by_bound_axes_only(dispatchable, all_bindings)
             if state == "unbound"
             else _narrow_by_bound_axes(dispatchable, all_bindings)
         )
-        if _match_policy(policy, pool, axis) is not None:
+        if match_policy(policy, pool, axis) is not None:
             refs[axis] = policy.resolved_ref
     return refs
 
@@ -213,11 +213,11 @@ def rank_pool(
     and a mint or datasets read of its Spec under the same window therefore serve the same
     facet."""
     pool = tuple(fallback_pool(candidates, declared or {}, window=window))
-    groups = _ranking_groups(
+    groups = ranking_groups(
         pool, window=window, breadth=breadth, national_currency=national_currency
     )
     precedence = dfo_precedence(stat_vars, pool, groups=groups, breadth=breadth)
-    ranked = _rank_groups(
+    ranked = rank_groups(
         groups,
         window=window,
         precedence=precedence,
@@ -226,7 +226,7 @@ def rank_pool(
         national_currency=national_currency,
     )
     return RankedPool(
-        pool=pool, precedence=precedence, ranked=_ranked_facets(ranked), groups=tuple(groups)
+        pool=pool, precedence=precedence, ranked=ranked_facets(ranked), groups=tuple(groups)
     )
 
 
@@ -364,15 +364,15 @@ def select_facet(
 
     if binding.state == "national_currency":
         assert binding.national_currency is not None  # `FacetBinding.__post_init__`.
-        return _select_national_currency(
+        return select_national_currency(
             axis, binding.national_currency, dispatchable=dispatchable, all_bindings=all_bindings
         )
 
     policy = policies.get(axis)
     if policy is not None:
-        match = _match_policy(policy, _narrow_by_bound_axes_only(dispatchable, all_bindings), axis)
+        match = match_policy(policy, narrow_by_bound_axes_only(dispatchable, all_bindings), axis)
         if match is not None:
-            return _selection(
+            return selection(
                 axis,
                 policy.resolved_ref,
                 basis="declared_default",
@@ -410,7 +410,7 @@ def select_facet(
                 "the winning candidate carries no provenance",
                 facet_pointer="/facets/provenance",
             )
-        return _selection(
+        return selection(
             axis,
             None,
             basis="deployment_fallback",
@@ -423,11 +423,11 @@ def select_facet(
         reason = "sole_candidate"
     elif all(facet_axis_value(c, axis) == value for c in viable):
         reason = "most_observations"
-    elif _decided_by_precedence(top, viable, precedence):
+    elif decided_by_precedence(top, viable, precedence):
         reason = "dfo_precedence"
     else:
         reason = "most_observations_over_disagreement"
-    return _selection(
+    return selection(
         axis,
         value,
         basis="deployment_fallback",
@@ -441,7 +441,7 @@ def select_facet(
     )
 
 
-def _select_national_currency(
+def select_national_currency(
     axis: str,
     national_currency: NationalCurrency,
     *,
@@ -459,7 +459,7 @@ def _select_national_currency(
         raise MaterialisationUsageError(
             f"a national_currency facet binding only applies to the unit axis, not {axis!r}"
         )
-    viable = _narrow_by_bound_axes_only(dispatchable, all_bindings)
+    viable = narrow_by_bound_axes_only(dispatchable, all_bindings)
     if not viable:
         raise FacetNotAvailableError(
             "facet axis 'unit' binds each place's national currency, and no candidate the "
@@ -467,7 +467,7 @@ def _select_national_currency(
             facet_pointer="/facets/unit",
         )
     return replace(
-        _selection(
+        selection(
             axis,
             None,
             basis="bound",
@@ -484,13 +484,13 @@ def select_bound_facet(
     """Resolves an axis bound to `ref` (`None` for the facets that declare no value) to a
     candidate including it, with `basis="bound"`. A bound ref reads no declared default and
     ignores the window. An unavailable ref raises `FacetNotAvailableError` with distinct
-    alternatives capped at `_MAX_ALTERNATIVES_PER_ISSUE`. Only candidates with `facet_id`
+    alternatives capped at `MAX_ALTERNATIVES_PER_ISSUE`. Only candidates with `facet_id`
     dispatch."""
     dispatchable = [c for c in candidates if c.facet_id is not None]
     match = next((c for c in dispatchable if facet_axis_value(c, axis) == ref), None)
     if match is not None:
-        return _selection(axis, ref, basis="bound", dispatch_facet_id=match.facet_id)
-    alternatives, alternatives_truncated = _alternatives(dispatchable, axis, graph)
+        return selection(axis, ref, basis="bound", dispatch_facet_id=match.facet_id)
+    alternatives, alternatives_truncated = capped_alternatives(dispatchable, axis, graph)
     bound_to = repr(cut(ref)) if ref is not None else "no declared value"
     raise FacetNotAvailableError(
         f"facet axis {axis!r} bound to {bound_to}, which has no observations",
@@ -532,7 +532,7 @@ def _select_unit_request(
     assert request is not None  # `FacetBinding.__post_init__` guarantees this.
     viable = _narrow_by_bound_axes(dispatchable, all_bindings)
     if not viable:
-        alternatives, alternatives_truncated = _alternatives(dispatchable, axis, graph)
+        alternatives, alternatives_truncated = capped_alternatives(dispatchable, axis, graph)
         raise FacetNotAvailableError(
             f"facet axis {axis!r} requests a unit conversion, but narrowing by the "
             "request's other bound axes leaves no probed candidate",
@@ -550,7 +550,7 @@ def _select_unit_request(
         variable_breadth=variable_breadth,
     )
     in_window, precedence = ranked_pool.pool, ranked_pool.precedence
-    selection = _preferred_native_unit_selection(
+    selection = preferred_native_unit_selection(
         axis,
         request,
         in_window,
@@ -569,11 +569,11 @@ def _select_unit_request(
             window=window,
             breadth=breadth,
         )
-    _require_currency_native_unit(selection.ref)
+    require_currency_native_unit(selection.ref)
     return selection
 
 
-def _preferred_native_unit_selection(
+def preferred_native_unit_selection(
     axis: str,
     request: UnitRequest,
     candidates: Sequence[Facet],
@@ -587,7 +587,7 @@ def _preferred_native_unit_selection(
     `T`, preferring `Currency<T>` over a `CurrencyUnitOfMeasure` unit such as `USDollar`.
     Returns `None` for role currencies, constant prices, or no match, so the caller uses the
     default. Shared by member and group selection."""
-    if request.prices != "current" or not _is_iso_currency(request.currency):
+    if request.prices != "current" or not is_iso_currency(request.currency):
         return None
     matching = currency_native_matches(candidates, axis, request.currency)
     if not matching:
@@ -599,7 +599,7 @@ def _preferred_native_unit_selection(
         breadth=breadth,
         variable_breadth=variable_breadth,
     )[0]
-    return _selection(
+    return selection(
         axis,
         facet_axis_value(top, axis),
         basis="deployment_fallback",
@@ -625,9 +625,9 @@ def _select_unit_request_default(
     top of `ranked_pool`, `viable`'s fallback pool ranked with its precedence. Every result
     includes the `UnitRequest`."""
     if policy is not None:
-        match = _match_policy(policy, viable, axis)
+        match = match_policy(policy, viable, axis)
         if match is not None:
-            return _selection(
+            return selection(
                 axis,
                 policy.resolved_ref,
                 basis="declared_default",
@@ -646,11 +646,11 @@ def _select_unit_request_default(
         reason = "sole_candidate"
     elif all(facet_axis_value(c, axis) == value for c in in_window):
         reason = "most_observations"
-    elif _decided_by_precedence(top, in_window, precedence):
+    elif decided_by_precedence(top, in_window, precedence):
         reason = "dfo_precedence"
     else:
         reason = "most_observations_over_disagreement"
-    return _selection(
+    return selection(
         axis,
         value,
         basis="deployment_fallback",
@@ -665,7 +665,7 @@ def _select_unit_request_default(
     )
 
 
-def _narrow_by_bound_axes_only(
+def narrow_by_bound_axes_only(
     dispatchable: Sequence[Facet], all_bindings: Mapping[str, FacetBinding]
 ) -> list[Facet]:
     """Filters by bound-axis refs only. Group selection intersects member candidates before
@@ -678,7 +678,7 @@ def _narrow_by_bound_axes_only(
     return viable
 
 
-def _narrow_by_currency_native_request(
+def narrow_by_currency_native_request(
     viable: Sequence[Facet], all_bindings: Mapping[str, FacetBinding]
 ) -> list[Facet]:
     """For a current-price ISO unit request, keeps the candidates denominated in that
@@ -688,7 +688,7 @@ def _narrow_by_currency_native_request(
     if unit_binding.state == "request":
         request = unit_binding.request
         assert request is not None  # `FacetBinding.__post_init__` guarantees this.
-        if request.prices == "current" and _is_iso_currency(request.currency):
+        if request.prices == "current" and is_iso_currency(request.currency):
             currency_matched = currency_native_matches(viable, "unit", request.currency)
             if currency_matched:
                 return currency_matched
@@ -702,8 +702,8 @@ def _narrow_by_bound_axes(
     deployment-fallback axes use this pool, so they choose a facet compatible with the unit
     request. Group selection splits the steps and applies currency preference after member
     pools intersect."""
-    viable = _narrow_by_bound_axes_only(dispatchable, all_bindings)
-    return _narrow_by_currency_native_request(viable, all_bindings)
+    viable = narrow_by_bound_axes_only(dispatchable, all_bindings)
+    return narrow_by_currency_native_request(viable, all_bindings)
 
 
 def joint_matches(
@@ -866,16 +866,16 @@ def dispatch_cadence(
     if not members_at:
         return None
     if isinstance(variable_breadth, PendingBreadth | BreadthUnread) and (
-        decided := _cadence_breadth_decides(
+        decided := cadence_breadth_decides(
             ranked,
             members_at=members_at,
             cadences_by_facet_id=cadences_by_facet_id,
             leading_keys=partial(
-                _leading_keys, window=window, precedence=pool.precedence, breadth=breadth
+                leading_keys, window=window, precedence=pool.precedence, breadth=breadth
             ),
         )
     ):
-        read = _read_breadth(variable_breadth)
+        read = read_breadth(variable_breadth)
         if isinstance(read, Mapping):
             ranked = rank_candidates(
                 pool.pool,
@@ -886,7 +886,7 @@ def dispatch_cadence(
                 national_currency=national_currency,
             )
         else:
-            _act_on_unread(read, decided)
+            act_on_unread(read, decided)
     rank_of: dict[Cadence, int] = {}
     top_by_cadence: dict[Cadence, Facet] = {}
     for position, facet in enumerate(ranked):
@@ -915,7 +915,7 @@ def facet_election(
     selection's `dispatch_facet_id` re-pointed to the ranking's top facet at that cadence
     when it names no facet of `matching` at it. A bound axis's or a declared default's
     witness is only the first candidate with its value (`select_bound_facet`,
-    `_match_policy`), which can sit at another cadence or include another axis's value apart;
+    `match_policy`), which can sit at another cadence or include another axis's value apart;
     the top includes every selected ref at the cadence, so the trace cites a facet the
     dispatch serves whatever the candidate order."""
     cadence_of = tuple(cadence_of)
@@ -959,14 +959,14 @@ def _matches_refs(candidate: Facet, refs: Mapping[str, str | None]) -> bool:
     return all(facet_axis_value(candidate, axis) == ref for axis, ref in refs.items())
 
 
-def _match_policy(
+def match_policy(
     policy: FacetDefaultPolicy, candidates: Sequence[Facet], axis: str
 ) -> Facet | None:
     """Returns the first candidate matching `policy.resolved_ref`, or `None`."""
     return next((c for c in candidates if facet_axis_value(c, axis) == policy.resolved_ref), None)
 
 
-_DECLARED_MISSES_LOGGED: Final[LruMemo[tuple[str, str, str], bool]] = LruMemo(16_384)
+DECLARED_MISSES_LOGGED: Final[LruMemo[tuple[str, str, str], bool]] = LruMemo(16_384)
 """The `(stat_var, axis, ref)` misses `log_declared_miss` has logged, the most recent kept, so a
 miss logs once per StatVar however often its plans re-elect."""
 
@@ -978,15 +978,15 @@ _DECLARED_MISS_NAMED: Final[int] = 3
 def log_declared_miss(policy: FacetDefaultPolicy, *, axis: str, stat_vars: Sequence[str]) -> None:
     """Logs a declared default no candidate of `stat_vars` includes, the one record besides the
     selection's `deployment_fallback` basis that the declaration did not serve. Each `StatVar` is
-    logged once per process (`_DECLARED_MISSES_LOGGED`), and the line names the first
+    logged once per process (`DECLARED_MISSES_LOGGED`), and the line names the first
     `_DECLARED_MISS_NAMED` of the statistical variables not logged before and counts them all. The pipeline
     that publishes the declaration checks the `StatVar` has observations under it, but a
     request narrower than the `StatVar` can still find none."""
     unlogged = []
     for stat_var in stat_vars:
         key = (stat_var, axis, policy.resolved_ref)
-        if _DECLARED_MISSES_LOGGED.get(key) is None:
-            _DECLARED_MISSES_LOGGED.put(key, True)
+        if DECLARED_MISSES_LOGGED.get(key) is None:
+            DECLARED_MISSES_LOGGED.put(key, True)
             unlogged.append(stat_var)
     if not unlogged:
         return
@@ -1001,7 +1001,7 @@ def log_declared_miss(policy: FacetDefaultPolicy, *, axis: str, stat_vars: Seque
     )
 
 
-def _selection(
+def selection(
     axis: str,
     ref: str | None,
     *,
@@ -1043,12 +1043,12 @@ def ranked_values(
 
     A joined candidate (`RankedPool.groups`, as the ranking formed it) reports its joined
     facet's years and count and its places across all its counted facets
-    (`_joined_counts`), under its lead's value; the estimated facets continuing it rank
+    (`joined_counts`), under its lead's value; the estimated facets continuing it rank
     only within it, so have no separate value."""
     if reason != "most_observations_over_disagreement":
         return ()
     groups = {id(group.lead): group for group in ranked_pool.groups}
-    places = _joined_counts(ranked_pool.groups, breadth)
+    places = joined_counts(ranked_pool.groups, breadth)
     by_value: dict[str | None, RankedValue] = {}
     for facet in ranked_pool.ranked:
         group = groups.get(id(facet))
@@ -1068,7 +1068,7 @@ def ranked_values(
     return tuple(by_value.values())
 
 
-def _alternatives(
+def capped_alternatives(
     candidates: Sequence[Facet], axis: str, graph: GraphReader
 ) -> tuple[list[Alternative], bool]:
     """Returns capped alternatives and whether the cap cut the distinct value list. Dedupes
@@ -1076,9 +1076,9 @@ def _alternatives(
     values = list(
         dict.fromkeys(v for c in candidates if (v := facet_axis_value(c, axis)) is not None)
     )
-    truncated = len(values) > _MAX_ALTERNATIVES_PER_ISSUE
+    truncated = len(values) > MAX_ALTERNATIVES_PER_ISSUE
     # Capped before the label lookups below: candidates are only
     # deduplicated by axis value in the line above, so capping any earlier
     # could drop distinct values a later duplicate would have reintroduced.
-    values = values[:_MAX_ALTERNATIVES_PER_ISSUE]
+    values = values[:MAX_ALTERNATIVES_PER_ISSUE]
     return [Alternative(ref=v, label=graph.node_label(v) or v) for v in values], truncated

@@ -17,15 +17,15 @@ from dfo_data_tools.datacommons.sdmx.client import (
     SdmxClient,
 )
 from dfo_data_tools.datacommons.sdmx.deadline import (
-    _DeadlineGuard,
-    _ReadStoppedError,
+    DeadlineGuard,
+    ReadStoppedError,
 )
 from dfo_data_tools.datacommons.sdmx.errors import SdmxHttpError
 from dfo_data_tools.datacommons.sdmx.hedge import (
-    _HEDGE_LOSER_CAP,
-    _HEDGE_SLOTS,
-    _close_sent_response,
-    _race,
+    HEDGE_LOSER_CAP,
+    HEDGE_SLOTS,
+    close_sent_response,
+    race_sends,
 )
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 
@@ -120,7 +120,7 @@ def test_a_hedge_delay_that_is_not_positive_is_refused(hedge_after):
 
 def test_a_stalled_request_is_answered_by_its_duplicate_and_the_loser_frees_its_slot_at_once():
     transport = _StalledFirstRequest()
-    hedged = [f"V{i}" for i in range(_HEDGE_SLOTS + 1)]
+    hedged = [f"V{i}" for i in range(HEDGE_SLOTS + 1)]
     client = SdmxClient(
         base_url=_BASE_URL,
         transport=transport,
@@ -149,11 +149,11 @@ def test_a_stalled_request_is_answered_by_its_duplicate_and_the_loser_frees_its_
 
 
 def test_a_read_waits_for_its_own_answer_while_every_hedge_slot_is_taken():
-    holders = [f"H{i}" for i in range(_HEDGE_SLOTS)]
+    holders = [f"H{i}" for i in range(HEDGE_SLOTS)]
     transport = _StalledFirstRequest(stall_every=frozenset(holders))
     client = SdmxClient(base_url=_BASE_URL, transport=transport, hedge_after=_HEDGE_AFTER)
 
-    with ThreadPoolExecutor(max_workers=_HEDGE_SLOTS + 1) as pool:
+    with ThreadPoolExecutor(max_workers=HEDGE_SLOTS + 1) as pool:
         # Both sends of each holder stall, so the holders keep every slot.
         held = [pool.submit(_value, client, variable) for variable in holders]
         _wait_until(lambda: all(transport.requests[variable] == 2 for variable in holders))
@@ -168,7 +168,7 @@ def test_a_read_waits_for_its_own_answer_while_every_hedge_slot_is_taken():
 
 def test_hedging_pauses_while_the_losers_still_running_reach_the_cap_and_resumes_after_one_ends():
     transport = _StalledFirstRequest()
-    losers = [f"L{i}" for i in range(_HEDGE_LOSER_CAP)]
+    losers = [f"L{i}" for i in range(HEDGE_LOSER_CAP)]
     transport.gates = {variable: threading.Event() for variable in [*losers, "V_unhedged"]}
     client = SdmxClient(base_url=_BASE_URL, transport=transport, hedge_after=_HEDGE_AFTER)
 
@@ -222,7 +222,7 @@ def test_a_chunked_read_sends_each_slow_chunk_at_most_twice():
     assert [row.variable for row in rows] == variables
     assert set(requests) == set(variables)
     assert max(requests.values()) == 2
-    assert sum(requests.values()) <= len(variables) + _HEDGE_SLOTS
+    assert sum(requests.values()) <= len(variables) + HEDGE_SLOTS
 
 
 def _reset(request: httpx.Request) -> httpx.Response:
@@ -520,7 +520,7 @@ def test_concurrent_reads_never_run_more_losers_than_the_cap():
     """With one loser place left, two slow reads reach the hedge decision together and only
     one of them sends a duplicate."""
     transport = _StalledFirstRequest()
-    losers = [f"L{i}" for i in range(_HEDGE_LOSER_CAP - 1)]
+    losers = [f"L{i}" for i in range(HEDGE_LOSER_CAP - 1)]
     racers = ["R0", "R1"]
     transport.gates = {variable: threading.Event() for variable in losers}
     transport.stall_every = frozenset(racers)
@@ -585,7 +585,7 @@ def test_a_wait_on_an_unhedged_request_ends_when_a_sibling_chunk_fails():
         total_concurrency=len(variables),
         hedge_after=_HEDGE_AFTER,
     )
-    client._sender._undecided_races = _HEDGE_SLOTS
+    client._sender._undecided_races = HEDGE_SLOTS
 
     started = time.monotonic()
     with pytest.raises(SdmxHttpError) as excinfo:
@@ -607,7 +607,7 @@ def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates)
     read is abandoned and each send keeps its total slot or loser place until it settles. When
     duplicates answer at once, each decided race's request runs on in the winner's place and
     the reads that find no place left are abandoned. Either way the sends running together
-    never exceed `total_concurrency` plus `_HEDGE_LOSER_CAP`."""
+    never exceed `total_concurrency` plus `HEDGE_LOSER_CAP`."""
     total = 2
     release = threading.Event()
     lock = threading.Lock()
@@ -639,7 +639,7 @@ def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates)
         total_concurrency=total,
         hedge_after=_HEDGE_AFTER,
     )
-    reads = 3 * (total + _HEDGE_LOSER_CAP)
+    reads = 3 * (total + HEDGE_LOSER_CAP)
 
     def read(i: int) -> bool:
         try:
@@ -649,9 +649,9 @@ def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates)
         return True
 
     try:
-        with ThreadPoolExecutor(max_workers=total + _HEDGE_LOSER_CAP) as pool:
+        with ThreadPoolExecutor(max_workers=total + HEDGE_LOSER_CAP) as pool:
             answered = list(pool.map(read, range(reads), timeout=10))
-        assert total < peak <= total + _HEDGE_LOSER_CAP
+        assert total < peak <= total + HEDGE_LOSER_CAP
         assert (sum(answered) > 0) == (duplicates == "answer")
     finally:
         release.set()
@@ -661,17 +661,17 @@ def test_reads_never_run_more_sends_than_the_slots_and_the_loser_cap(duplicates)
 def test_a_guarded_race_wakes_when_its_read_ends_without_polling(monkeypatch, ending):
     """With the slot poll interval far beyond the test, the race still ends at once when the
     read is stopped or its deadline passes."""
-    monkeypatch.setattr(concurrency, "_SLOT_POLL_INTERVAL", 30)
-    guard = _DeadlineGuard(time.monotonic() + 0.1 if ending == "deadline" else None)
+    monkeypatch.setattr(concurrency, "SLOT_POLL_INTERVAL", 30)
+    guard = DeadlineGuard(time.monotonic() + 0.1 if ending == "deadline" else None)
     unanswered: Future[httpx.Response] = Future()
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        race = pool.submit(_race, (unanswered,), guard=guard)
+        race = pool.submit(race_sends, (unanswered,), guard=guard)
         if ending == "stopped":
             time.sleep(_HEDGE_AFTER)
             guard.abort()
         error = race.exception(timeout=1)
-    assert isinstance(error, _ReadStoppedError if ending == "stopped" else TimeoutError)
+    assert isinstance(error, ReadStoppedError if ending == "stopped" else TimeoutError)
     guard.cancel()
 
 
@@ -774,4 +774,4 @@ def test_closing_a_settled_send_whose_close_raises_leaves_no_error_for_the_callb
     sent: Future[httpx.Response] = Future()
     sent.set_result(httpx.Response(200, stream=_RaisingCloseStream(error)))
 
-    _close_sent_response(sent)
+    close_sent_response(sent)

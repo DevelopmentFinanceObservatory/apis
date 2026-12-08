@@ -7,17 +7,17 @@ from urllib.parse import urlsplit
 
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
-    _COUNTRY_PREFIX,
-    _PROVENANCE_PROPERTIES,
-    _UN_PROBE_VARIABLE,
+    COUNTRY_PREFIX,
+    PROVENANCE_PROPERTIES,
+    UN_PROBE_VARIABLE,
+    ArcsByDcid,
     CatalogueGraph,
     Refusal,
     UnGraph,
-    _ArcsByDcid,
-    _citation_facts,
-    _dataset,
-    _first,
-    _title,
+    citation_facts,
+    first,
+    provenance_dataset,
+    title,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.card_facts import (
     node_label,
@@ -65,7 +65,7 @@ def _hostname(url: str) -> str | None:
         return None
 
 
-def _row(
+def provenance_row(
     provenance: str,
     arcs: Mapping[str, tuple[str, ...]] | None,
     *,
@@ -79,7 +79,7 @@ def _row(
     """The provenance's row, or `None` with a refusal when it has no URL or
     its URL has no hostname, since the domain filter matches facets by
     their provenance URL's hostname."""
-    url = _first(arcs, "url")
+    url = first(arcs, "url")
     if url is None or _hostname(url) is None:
         refusals.append(
             Refusal(
@@ -104,12 +104,12 @@ def _row(
     )
 
 
-def _dfo_rows(
+def dfo_rows(
     registry: Registry,
     dfo_provenances: frozenset[str],
     *,
-    arcs: _ArcsByDcid,
-    parents: _ArcsByDcid,
+    arcs: ArcsByDcid,
+    parents: ArcsByDcid,
     graph: CatalogueGraph,
     refusals: list[Refusal],
 ) -> dict[str, ProvenanceRow]:
@@ -118,7 +118,7 @@ def _dfo_rows(
     provenance under a registered source whose entry states no exclusions
     is refused, since its overlap with that source was not reviewed."""
     entries: dict[str, BaseSource] = {entry.source: entry for entry in registry.base}
-    sources = {p: _first(arcs.get(p), "source") for p in sorted(dfo_provenances)}
+    sources = {p: first(arcs.get(p), "source") for p in sorted(dfo_provenances)}
     unregistered = sorted({s for s in sources.values() if s is not None and s not in entries})
     names = graph.node_arcs_many(unregistered, properties=("name",)) if unregistered else {}
     rows: dict[str, ProvenanceRow] = {}
@@ -147,13 +147,13 @@ def _dfo_rows(
         label = (
             entry.label if entry is not None else node_label(names.get(source), source) or source
         )
-        dataset = _dataset(arcs.get(provenance), parents)
-        row = _row(
+        dataset = provenance_dataset(arcs.get(provenance), parents)
+        row = provenance_row(
             provenance,
             arcs.get(provenance),
             origin=DFO,
             source=SourceRef(ref=source, label=label),
-            name=_title(provenance, arcs.get(provenance), dataset, parents),
+            name=title(provenance, arcs.get(provenance), dataset, parents),
             refusals=refusals,
             dataset=dataset,
         )
@@ -217,7 +217,7 @@ def read_un_stage(
     published_mirror: Callable[[], UnMirror | None] | None = None,
     deadline: float | None = None,
 ) -> UnStage:
-    """Reads the UN rows with their entries' facts (`_un_rows`), appending a
+    """Reads the UN rows with their entries' facts (`un_provenance_rows`), appending a
     refusal for each row the checks reject, then, when none is refused,
     probes the UN front door over the scan-set countries and reads the UN
     tables: `published_mirror`'s when it returns them, and
@@ -228,7 +228,7 @@ def read_un_stage(
     incomplete enumeration."""
     try:
         found: list[Refusal] = []
-        rows, dataset_facts, source_documentation = _un_rows(
+        rows, dataset_facts, source_documentation = un_provenance_rows(
             registry, un_graph=un_graph, refusals=found
         )
         refusals.extend(found)
@@ -339,14 +339,14 @@ def successor_refusals(successors: Successors, mirror: UnMirror) -> list[Refusal
     ]
 
 
-def _un_rows(
+def un_provenance_rows(
     registry: Registry, *, un_graph: CatalogueGraph, refusals: list[Refusal]
 ) -> tuple[dict[str, ProvenanceRow], dict[str, CardFacts], dict[str, SourceDocumentation]]:
     """UN rows, each agency provenance serving as its source and named
     by the registry's label, as the agency's parent Dataset on the UN
     deployment is the UN Statistics Division for every agency, with each
     row's licence and its entry's card facts and documentation facts read
-    from the UN deployment (`_citation_facts`). Each row has no `dataset`,
+    from the UN deployment (`citation_facts`). Each row has no `dataset`,
     so each agency is its entry and its publisher is the `name` of its
     `source` arc on the UN deployment (`undata/s/UN`). An agency whose
     root group `undata/g/<segment>` is absent is refused, and beside a
@@ -355,7 +355,7 @@ def _un_rows(
     refused_before = len(refusals)
     groups = {agency.provenance: un_root_group(agency) for agency in registry.un_system}
     arcs = without_unresolved(
-        un_graph.node_arcs_many([*groups, *groups.values()], properties=_PROVENANCE_PROPERTIES)
+        un_graph.node_arcs_many([*groups, *groups.values()], properties=PROVENANCE_PROPERTIES)
     )
     rows: dict[str, ProvenanceRow] = {}
     for agency in registry.un_system:
@@ -368,7 +368,7 @@ def _un_rows(
                     detail=f"{agency.provenance}'s root group {group} is absent on the UN deployment",
                 )
             )
-        row = _row(
+        row = provenance_row(
             agency.provenance,
             arcs.get(agency.provenance),
             origin=UN_SYSTEM,
@@ -381,28 +381,28 @@ def _un_rows(
             rows[agency.provenance] = row
     if len(refusals) > refused_before:
         return rows, {}, {}
-    return _citation_facts(un_graph, rows, arcs, parents={})
+    return citation_facts(un_graph, rows, arcs, parents={})
 
 
 def probe_un_blocked_places(un_graph: UnGraph, scan_places: Sequence[str]) -> frozenset[str]:
     """The scan-set countries the UN front door refuses to have named in an
     observation GET.
 
-    One read of `_UN_PROBE_VARIABLE` over the countries, through the GET
+    One read of `UN_PROBE_VARIABLE` over the countries, through the GET
     path the origin client uses, halves a refused request until each
     refused place stands alone. The client then forgets what it found, and
     each found place is read alone once more. A place counts as refused only
     when the front door refuses it both times, so one stray 403 does not keep
     a place's UN data out of a build.
     """
-    countries = [place for place in scan_places if place.startswith(_COUNTRY_PREFIX)]
+    countries = [place for place in scan_places if place.startswith(COUNTRY_PREFIX)]
     if not countries:
         return frozenset()
-    un_graph.observation_facets_batch([_UN_PROBE_VARIABLE], countries)
+    un_graph.observation_facets_batch([UN_PROBE_VARIABLE], countries)
     found = un_graph.blocked_observation_entities() & frozenset(countries)
     if not found:
         return frozenset()
     un_graph.clear()
     for place in sorted(found):
-        un_graph.observation_facets_batch([_UN_PROBE_VARIABLE], [place])
+        un_graph.observation_facets_batch([UN_PROBE_VARIABLE], [place])
     return un_graph.blocked_observation_entities() & found

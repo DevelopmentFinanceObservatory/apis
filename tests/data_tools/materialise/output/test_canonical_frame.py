@@ -169,7 +169,7 @@ def test_a_projected_read_yields_the_frame_rows_in_the_named_columns():
 
 
 def test_row_groups_hold_a_fixed_count_of_rows_whatever_the_chunks(monkeypatch):
-    monkeypatch.setattr(materialise_formats, "_CANONICAL_FRAME_ROW_GROUP_ROWS", 10)
+    monkeypatch.setattr(materialise_formats, "CANONICAL_FRAME_ROW_GROUP_ROWS", 10)
     frame = _frame(25)
 
     whole = _write((frame,))

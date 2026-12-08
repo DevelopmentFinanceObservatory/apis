@@ -148,7 +148,7 @@ def column_cells(table: Table, column: str) -> Iterable[object]:
     """`column`'s cells in row order, as `iter_rows` gives them. A `Frame` or `ArrowRows` builds
     that one column's Python objects, each distinct string and unit once, and no row."""
     if (arrow := _arrow_backed(table)) is not None:
-        return _column_cells(arrow.table, column, json_form=False)
+        return shared_column_cells(arrow.table, column, json_form=False)
     index = table.columns.index(column)
     return (row[index] for row in iter_rows(table))
 
@@ -312,7 +312,7 @@ FORMATS_CODE_CATALOGUE: CodeCatalogue = {
 }
 
 
-def _sanitize_csv_cell(value: object) -> object:
+def sanitize_csv_cell(value: object) -> object:
     """Adds one apostrophe when a string, after stripping leading apostrophes, starts with
     a formula trigger. The rule is reversible: remove one added apostrophe to recover the
     original value. Leading apostrophes without a following trigger stay unchanged."""
@@ -321,7 +321,7 @@ def _sanitize_csv_cell(value: object) -> object:
 
 def _check_unique_headers(headers: Sequence[str]) -> None:
     """Raises `MaterialisationUsageError` naming duplicate headers. Duplicates merge columns
-    in `_rows_to_arrow_table` and violate Table Schema's unique-field rule."""
+    in `rows_to_arrow_table` and violate Table Schema's unique-field rule."""
     seen: dict[str, int] = {}
     for name in headers:
         seen[name] = seen.get(name, 0) + 1
@@ -397,7 +397,7 @@ def write_csv(chunks: Iterable[Table], *, rendering: Rendering, sink: Sink) -> W
         for row in iter_rows(chunk):
             writer.writerow(
                 [
-                    _sanitize_csv_cell(_coerce_cell(value, kind))
+                    sanitize_csv_cell(_coerce_cell(value, kind))
                     for value, kind in zip(row, field_types, strict=True)
                 ]
             )
@@ -618,7 +618,7 @@ def _append_sheet(sheet: WriteOnlyWorksheet, *, headers: list[str], chunks: Iter
         for row in iter_rows(chunk):
             total_rows += 1
             check_excel_rows(total_rows)
-            sanitized_row = [_sanitize_csv_cell(_normalize_excel_cell(cell)) for cell in row]
+            sanitized_row = [sanitize_csv_cell(_normalize_excel_cell(cell)) for cell in row]
             for column_index, cell in enumerate(sanitized_row):
                 _check_excel_cell(cell, row_index=total_rows - 1, column_index=column_index)
             sheet.append(sanitized_row)
@@ -736,7 +736,7 @@ def _arrow_schema(headers: Sequence[str], field_types: Sequence[str]) -> pa.Sche
     )
 
 
-def _rows_to_arrow_table(
+def rows_to_arrow_table(
     headers: Sequence[str],
     field_types: Sequence[str],
     rows: Sequence[Sequence[object]],
@@ -750,7 +750,7 @@ def _rows_to_arrow_table(
 
 
 def _is_text_column(data_type: pa.DataType) -> bool:
-    """Whether a frame column of `data_type` contains text or only nulls, so `_column_cells`
+    """Whether a frame column of `data_type` contains text or only nulls, so `shared_column_cells`
     reads it as `str` and `None` cells."""
     if pa.types.is_dictionary(data_type):
         data_type = cast(pa.DictionaryType, data_type).value_type
@@ -764,7 +764,7 @@ def _is_text_column(data_type: pa.DataType) -> bool:
 def _frame_arrow_column(
     table: pa.Table, name: str, kind: str, field: pa.Field
 ) -> pa.Array | pa.ChunkedArray:
-    """Frame column `name` as `_rows_to_arrow_table` builds it from the column's cells, without
+    """Frame column `name` as `rows_to_arrow_table` builds it from the column's cells, without
     building a cell per row. A text column typed `string` or `any` and a double column typed
     `number` cast in Arrow, since `_coerce_cell` passes their cells through. A `unit` column
     coerces each distinct cell once and takes the results back to the rows. Any other column
@@ -779,15 +779,15 @@ def _frame_arrow_column(
         codes = unit_codes(column)
         distinct = [_coerce_cell(cell, kind) for cell in unit_cells(column, codes)]
         return pa.array(distinct, type=field.type).take(codes.codes)
-    cells = _column_cells(table, name, json_form=False)
+    cells = shared_column_cells(table, name, json_form=False)
     return pa.array([_coerce_cell(cell, kind) for cell in cells], type=field.type)
 
 
-def _frame_to_arrow_table(
+def frame_to_arrow_table(
     table: pa.Table, *, field_types: Sequence[str], schema: pa.Schema
 ) -> pa.Table:
     """The rows of `table`, a window of a `Frame` or `ArrowRows` table with its columns in
-    order, as `_rows_to_arrow_table` builds them from `iter_rows`, under `schema`, built column
+    order, as `rows_to_arrow_table` builds them from `iter_rows`, under `schema`, built column
     by column."""
     arrays = [
         _frame_arrow_column(table, name, kind, field)
@@ -796,7 +796,7 @@ def _frame_to_arrow_table(
     return pa.Table.from_arrays(arrays, schema=schema)
 
 
-_PARQUET_ROW_GROUP_ROWS = 100_000
+PARQUET_ROW_GROUP_ROWS = 100_000
 """Sets a 100,000-row group target and flush threshold. A 2.5-million-row file with 7,936
 groups of about 317 rows peaked at 1.36 GB on readback as PyArrow prefetched groups.
 Coalescing bounds memory to one row group. Streams of 462,720 and 2,517,909 rows flushed
@@ -810,12 +810,12 @@ def _row_groups(
     field_types: Sequence[str],
     schema: pa.Schema,
 ) -> Iterator[pa.Table]:
-    """The Arrow table of each `_PARQUET_ROW_GROUP_ROWS`-row group of `chunks`' rows, in
+    """The Arrow table of each `PARQUET_ROW_GROUP_ROWS`-row group of `chunks`' rows, in
     order, with one group's rows at a time. All-empty chunks do not give any group.
 
-    A `Frame` or `ArrowRows` chunk converts in Arrow (`_frame_to_arrow_table`), one group's
+    A `Frame` or `ArrowRows` chunk converts in Arrow (`frame_to_arrow_table`), one group's
     window of its rows at a time, so a chunk of any size has one group's converted rows. Any
-    other chunk, a pivot or select table, converts its rows (`_rows_to_arrow_table`). Each group is one contiguous
+    other chunk, a pivot or select table, converts its rows (`rows_to_arrow_table`). Each group is one contiguous
     Arrow chunk per column, with the cells the row conversion gives, so the Parquet bytes are
     the same either way."""
     pending: list[pa.Table] = []
@@ -825,7 +825,7 @@ def _row_groups(
     def flush_rows() -> None:
         nonlocal buffered_rows
         if buffered_rows:
-            pending.append(_rows_to_arrow_table(headers, field_types, buffered_rows, schema))
+            pending.append(rows_to_arrow_table(headers, field_types, buffered_rows, schema))
             buffered_rows = []
 
     def group() -> pa.Table:
@@ -841,21 +841,21 @@ def _row_groups(
             table = arrow.table.select(list(arrow.columns))
             start = 0
             while start < table.num_rows:
-                take = min(table.num_rows - start, _PARQUET_ROW_GROUP_ROWS - pending_rows)
+                take = min(table.num_rows - start, PARQUET_ROW_GROUP_ROWS - pending_rows)
                 pending.append(
-                    _frame_to_arrow_table(
+                    frame_to_arrow_table(
                         table.slice(start, take), field_types=field_types, schema=schema
                     )
                 )
                 pending_rows += take
                 start += take
-                if pending_rows >= _PARQUET_ROW_GROUP_ROWS:
+                if pending_rows >= PARQUET_ROW_GROUP_ROWS:
                     yield group()
             continue
         for row in iter_rows(chunk):
             buffered_rows.append(row)
             pending_rows += 1
-            if pending_rows >= _PARQUET_ROW_GROUP_ROWS:
+            if pending_rows >= PARQUET_ROW_GROUP_ROWS:
                 yield group()
     if pending_rows:
         yield group()
@@ -871,7 +871,7 @@ def _write_parquet_stream(
     sink: _HashingWriteWrapper,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> None:
-    """Coalesces validated rows into `_PARQUET_ROW_GROUP_ROWS` groups (`_row_groups`),
+    """Coalesces validated rows into `PARQUET_ROW_GROUP_ROWS` groups (`_row_groups`),
     bounding buffered memory to one group. Uses headers and types from the first chunk.
     Checks `size_bound` after each group and after `writer.close()` to include footer bytes.
     All-empty chunks produce zero row groups. `observe` is called with each group's Arrow
@@ -935,7 +935,7 @@ def _digest(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
-_FRAME1_WRITE_BYTES = 1 << 20
+FRAME1_WRITE_BYTES = 1 << 20
 """Frame1 bytes gathered before one `sink.write`. The encoder yields one piece per slice of at
 most `dfo_frame_grammar.frame.CANONICAL_SLICE_ROWS` rows, so gathering pieces cuts the
 per-write cost of hashing and storage while bounding the buffer."""
@@ -945,14 +945,14 @@ def write_frame1(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArtifact:
     """Streams the canonical frame1 document of the rows of `chunks`, in order, into `sink`
     and returns `FRAME1_MEDIA_TYPE` metadata. Requires grammar `Frame` chunks in increasing
     `row_sort_key` order. The bytes, digest, and size equal those of one frame with every
-    row. A write contains less than `_FRAME1_WRITE_BYTES` of output plus one encoder piece: the
+    row. A write contains less than `FRAME1_WRITE_BYTES` of output plus one encoder piece: the
     document prefix or one slice of at most `CANONICAL_SLICE_ROWS` rows, whatever the chunk
     sizes. Select/pivot results use tabular writers."""
     hashing = _HashingWriteWrapper(sink)
     pending = bytearray()
     for piece in stream_canonical_frame_bytes(chunks):
         pending += piece
-        if len(pending) >= _FRAME1_WRITE_BYTES:
+        if len(pending) >= FRAME1_WRITE_BYTES:
             hashing.write(pending)
             pending.clear()
     if pending:
@@ -1156,7 +1156,7 @@ def frame_entity_columns(columns: Sequence[str]) -> tuple[str, ...]:
     return columns[start:end]
 
 
-_CANONICAL_FRAME_ROW_GROUP_ROWS = 100_000
+CANONICAL_FRAME_ROW_GROUP_ROWS = 100_000
 """Rows in each canonical frame row group but the last. A fixed count keeps the bytes independent
 of how the rows arrive and bounds the writer's buffer to one group."""
 
@@ -1194,12 +1194,12 @@ def write_canonical_frame(chunks: Iterable[Frame], *, sink: Sink) -> WrittenArti
             )
         pending.append(table)
         pending_rows += table.num_rows
-        while pending_rows >= _CANONICAL_FRAME_ROW_GROUP_ROWS:
+        while pending_rows >= CANONICAL_FRAME_ROW_GROUP_ROWS:
             buffered = pa.concat_tables(pending)
-            group = buffered.slice(0, _CANONICAL_FRAME_ROW_GROUP_ROWS)
+            group = buffered.slice(0, CANONICAL_FRAME_ROW_GROUP_ROWS)
             writer.write_table(group.combine_chunks(), row_group_size=group.num_rows)
-            pending = [buffered.slice(_CANONICAL_FRAME_ROW_GROUP_ROWS)]
-            pending_rows -= _CANONICAL_FRAME_ROW_GROUP_ROWS
+            pending = [buffered.slice(CANONICAL_FRAME_ROW_GROUP_ROWS)]
+            pending_rows -= CANONICAL_FRAME_ROW_GROUP_ROWS
     if pending_rows:
         group = pa.concat_tables(pending)
         writer.write_table(group.combine_chunks(), row_group_size=group.num_rows)
@@ -1298,7 +1298,10 @@ def canonical_frame_rows(table: pa.Table) -> Iterator[tuple[object, ...]]:
     for start in range(0, table.num_rows, _ROWS_SLICE):
         row_slice = table.slice(start, _ROWS_SLICE)
         yield from zip(
-            *(_column_cells(row_slice, name, json_form=False) for name in row_slice.column_names),
+            *(
+                shared_column_cells(row_slice, name, json_form=False)
+                for name in row_slice.column_names
+            ),
             strict=True,
         )
 
@@ -1308,7 +1311,7 @@ def canonical_frame_document(table: pa.Table) -> dict[str, object]:
     bytes: a whole-number value as an `int`, a unit as its JSON form. Each distinct string and
     unit is one shared object, so the rows have little beyond their lists."""
     columns = table.column_names
-    cells = [_column_cells(table, name, json_form=True) for name in columns]
+    cells = [shared_column_cells(table, name, json_form=True) for name in columns]
     return {
         "columns": list(columns),
         "frame_version": FRAME_VERSION,
@@ -1316,7 +1319,7 @@ def canonical_frame_document(table: pa.Table) -> dict[str, object]:
     }
 
 
-def _column_cells(table: pa.Table, name: str, *, json_form: bool) -> list[object]:
+def shared_column_cells(table: pa.Table, name: str, *, json_form: bool) -> list[object]:
     """One column's cells, each distinct value one shared object. A `unit` cell is its grammar
     cell, or with `json_form` its JSON form as parsed JCS. With `json_form` a value cell is
     parsed JCS too (`_jcs_number`)."""

@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any, TypeVar
 from pydantic import BaseModel
 
 from dfo_data_tools.datacommons.graph.wire.arcs import (
-    _dedup_wire_arcs,
+    dedup_wire_arcs,
     display_name,
 )
 from dfo_data_tools.datacommons.graph.wire.facets import (
@@ -229,7 +229,7 @@ def _merge_arcs(existing: dict, new: dict) -> dict:
     merged = {prop: {"nodes": list(data.get("nodes", []))} for prop, data in existing.items()}
     for prop, data in new.items():
         merged.setdefault(prop, {"nodes": []})["nodes"].extend(data.get("nodes", []))
-    return _dedup_wire_arcs(merged)
+    return dedup_wire_arcs(merged)
 
 
 class _RecordingGraph:

@@ -312,7 +312,7 @@ def test_table_row_label_includes_a_constant_unselected_role_dimension(
     frame_store, revision_store, release_registry
 ):
     """A table row's label joins every entity-role dimension's value the
-    same way a line_chart series' label does (`bind._label`), including a
+    same way a line_chart series' label does (`bind.label`), including a
     role dimension `select` neither names nor sees vary. Over a frame with
     a constant `donor` role and a varying `recipient` role, the table's
     Ethiopia row and a line_chart selecting that same recipient both label

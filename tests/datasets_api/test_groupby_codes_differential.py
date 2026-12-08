@@ -814,9 +814,9 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
     """Two groups, the first in the later year and holding the smaller value. Sorted on the
     group key first, the years order them and `value` is never turned into a sort key; with
     `value` first, it orders them."""
-    codes = groupby_codes._Codes(
+    codes = groupby_codes.Codes(
         columns={
-            "time_period": groupby_codes._Column(
+            "time_period": groupby_codes.Column(
                 codes=pa.array([0, 1], pa.int32()), cells=pa.array(["2021", "2020"])
             )
         },
@@ -829,9 +829,9 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
         attribute_columns=(),
         facet_order={},
         methods=(None,),
-        rows=cast(groupby_codes._Rows, None),
+        rows=cast(groupby_codes.Rows, None),
     )
-    rows = groupby_codes._Rows(
+    rows = groupby_codes.Rows(
         origin=pa.array([0, 1], pa.int32()),
         stat_var=pa.array([0, 0], pa.int32()),
         value=pa.array([1.0, 9.0]),
@@ -840,15 +840,15 @@ def test_value_orders_output_rows_only_where_the_group_key_leaves_a_tie(
         attributes=(),
     )
     texts: list[pa.Array] = []
-    value_texts = groupby_codes._value_texts
+    value_texts = groupby_codes.value_texts
 
     def spy(array: pa.Array) -> pa.Array:
         texts.append(array)
         return value_texts(array)
 
-    monkeypatch.setattr(groupby_codes, "_value_texts", spy)
+    monkeypatch.setattr(groupby_codes, "value_texts", spy)
 
-    table = groupby_codes._output_table(codes, rows, columns=columns)
+    table = groupby_codes.output_table(codes, rows, columns=columns)
 
     assert table.column("value").to_pylist() == values
     assert bool(texts) is reads_value

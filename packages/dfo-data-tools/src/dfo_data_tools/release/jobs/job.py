@@ -378,7 +378,7 @@ class _Exit:
     failed: bool = False
 
 
-class _Unavailable(Exception):
+class Unavailable(Exception):
     """A dependency that could not answer. The tick records no finding, and the next tick
     retries. `phases` has the build phases run before it, when a build ran."""
 
@@ -390,11 +390,11 @@ class _Unavailable(Exception):
 
 @contextmanager
 def _needs(dependency: Dependency, *errors: type[BaseException]) -> Generator[None]:
-    """Turns `errors` raised inside the block into `_Unavailable` naming `dependency`."""
+    """Turns `errors` raised inside the block into `Unavailable` naming `dependency`."""
     try:
         yield
     except errors as exc:
-        raise _Unavailable(GateUnavailable(dependency, str(exc))) from exc
+        raise Unavailable(GateUnavailable(dependency, str(exc))) from exc
 
 
 class _Phases:
@@ -501,13 +501,13 @@ def _run(
                 clock=clock,
                 lease_until=lease_until,
             )
-    except _Unavailable as exc:
+    except Unavailable as exc:
         result = _unavailable(exc)
     if key is None:
         return result
     try:
-        _track_stale(settings.release_uri, key, now=clock())
-    except _Unavailable as exc:
+        track_stale(settings.release_uri, key, now=clock())
+    except Unavailable as exc:
         # Logged whatever the tick's outcome, so a stale check that cannot read stays visible.
         stale_check = _unavailable(exc)
         if not result.failed:
@@ -604,7 +604,7 @@ def _tick(
             _prune(root, now=clock())
         finally:
             _release(root, lease)
-    except _Unavailable as exc:
+    except Unavailable as exc:
         _note_unavailable(root, inputs, exc, now=clock())
         raise
     return result
@@ -695,7 +695,7 @@ def _build(
             declarations=declarations,
             clock=clock,
         )
-    except _Unavailable as exc:
+    except Unavailable as exc:
         exc.phases = phases.recorded
         raise
 
@@ -764,7 +764,7 @@ def _build_phases(
                         seed=key.stamp,
                         max_part_bytes=settings.max_part_bytes,
                     )
-        except _Unavailable as exc:
+        except Unavailable as exc:
             # The read that failed may have failed because the revision moved under it.
             if (moved := _serving_moved(admin, inputs, pending=exc)) is not None:
                 return moved
@@ -776,7 +776,7 @@ def _build_phases(
 
         if gate.findings:
             with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):
-                _update_state(root, last_failed=inputs.to_json())
+                update_state(root, last_failed=inputs.to_json())
             emit(
                 "graph_release_gate_failed",
                 **inputs.to_json(),
@@ -785,7 +785,7 @@ def _build_phases(
             )
             return _Exit("gate_failed", failed=True)
         if gate.unavailable:
-            raise _Unavailable(*gate.unavailable)
+            raise Unavailable(*gate.unavailable)
 
         return _publish(
             root,
@@ -800,7 +800,7 @@ def _build_phases(
 
 
 def _serving_moved(
-    admin: AdminApi, inputs: BuildInputs, *, pending: _Unavailable | None = None
+    admin: AdminApi, inputs: BuildInputs, *, pending: Unavailable | None = None
 ) -> _Exit | None:
     """Re-reads the serving revision and discards the build, logging
     `graph_release_discarded`, when it differs from the inputs' revision. With an unavailable
@@ -808,10 +808,10 @@ def _serving_moved(
     try:
         with _needs(Dependency.ADMIN_API, ServingRevisionError):
             serving = admin.serving()
-    except _Unavailable as exc:
+    except Unavailable as exc:
         if pending is None:
             raise
-        raise _Unavailable(*pending.entries, *exc.entries) from pending
+        raise Unavailable(*pending.entries, *exc.entries) from pending
     if serving.token == inputs.dc_serving_revision:
         return None
     emit(
@@ -864,7 +864,7 @@ def _publish(
     built = {"inputs": inputs.to_json(), "release_id": manifest.release_id}
     if pointer is not None and manifest.release_id == pointer.release_id:
         with _needs(Dependency.BUCKET, *_BUCKET_ERRORS):
-            _update_state(root, last_built=built)
+            update_state(root, last_built=built)
         emit(
             "graph_release_unchanged",
             release_id=manifest.release_id,
@@ -884,7 +884,7 @@ def _publish(
             emit("graph_release_discarded", reason="pointer_moved", release_id=outcome.release_id)
             return _Exit("pointer_moved")
     try:
-        _update_state(root, last_built=built)
+        update_state(root, last_built=built)
     except _BUCKET_ERRORS as exc:
         # The pointer has moved, so the release is published. The next tick builds the same
         # inputs again, finds the release unchanged and records them.
@@ -1004,24 +1004,24 @@ def _change_state(
     raise StateConflict(f"{uri} changed under {STATE_WRITE_ATTEMPTS} writes")
 
 
-def _update_state(root: str, **fields: object) -> None:
+def update_state(root: str, **fields: object) -> None:
     """Rewrites `fields` in the state file, keeping the other fields. Raises `StateConflict` as
     `_change_state` does."""
     _change_state(root, lambda state: state | fields)
 
 
-def _note_unavailable(root: str, inputs: BuildInputs, exc: _Unavailable, *, now: float) -> None:
+def _note_unavailable(root: str, inputs: BuildInputs, exc: Unavailable, *, now: float) -> None:
     """Records the inputs whose tick ended unavailable and what was unavailable, for the backoff.
     A bucket that cannot take the write is the outage itself, so the failure is logged and the
     backoff skipped."""
     recorded = {"inputs": inputs.to_json(), "at": now, "unavailable": _entries(exc)}
     try:
-        _update_state(root, last_unavailable=recorded)
+        update_state(root, last_unavailable=recorded)
     except _BUCKET_ERRORS:
         logger.warning("graph_release: could not record the unavailable inputs", exc_info=True)
 
 
-def _track_stale(root: str, key: ImportKey, *, now: float) -> None:
+def track_stale(root: str, key: ImportKey, *, now: float) -> None:
     """Logs `graph_release_stale` while the newest import, of any status, has completed more
     than `STALE_SECONDS` ago, and the serving release is not built from
     it. A failed import never gets a release, so it raises the line until the next success. A
@@ -1056,11 +1056,11 @@ def _skipped(reason: str, **fields: object) -> _Exit:
     return _Exit(reason)
 
 
-def _entries(exc: _Unavailable) -> list[dict[str, str]]:
+def _entries(exc: Unavailable) -> list[dict[str, str]]:
     return [{"dependency": str(e.dependency), "detail": e.detail} for e in exc.entries]
 
 
-def _unavailable(exc: _Unavailable) -> _Exit:
+def _unavailable(exc: Unavailable) -> _Exit:
     phases = {"phases": exc.phases} if exc.phases else {}
     emit("graph_release_unavailable", severity="WARNING", unavailable=_entries(exc), **phases)
     return _Exit("unavailable", failed=True)

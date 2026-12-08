@@ -6,7 +6,7 @@ The `statType` is the one the graph states for the `StatVar` (`stated_unit_of`'s
 mint reads it with the shape (`datasets_api.adapter`) and a Search preview with the member's
 facts. The code index states none but `measuredValue`. The stated unit is part of what every
 reader sees as the facet's and the row's unit: a facet stating none takes it as it is read
-(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`, and a mint's probe in `generation._admitted`), and so
+(`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`, and a mint's probe in `served_rows.admitted`), and so
 does each row's null `unit` cell as SDMX returns it (`fill_stated_units`), so an election, a
 bound unit, a filter and the frame all see it, while the read still names the upstream facet
 id. Only empty cells are filled: a `growthRate` indicator that states another unit, such as

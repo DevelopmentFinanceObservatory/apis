@@ -454,7 +454,7 @@ def _admit_standard_members(
     # remains the recall-sourced pool when index members back the result.
     member_facts, index_sourced = shape_member_facts(shape, shape_query(shape, bindings, role_keys))
     # A member asserting a slot the breakdown decision left out is no member of a mint of
-    # the identity (`dfo_data_tools.indexes.statvar_members.role_elections._confirm_member`).
+    # the identity (`dfo_data_tools.indexes.statvar_members.role_elections.confirm_member`).
     if shape.omitted_slots:
         member_facts = {
             sv: member

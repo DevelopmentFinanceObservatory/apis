@@ -9,7 +9,7 @@ import pytest
 from dfo_data_tools.assembler.catalogue import (
     BakedReleaseRegistry,
     CatalogueShapeError,
-    _line_chart_max_series,
+    line_chart_max_series,
     load_release,
 )
 from dfo_data_tools.assembler.catalogue.constraints import CONSTRAINT_REGISTRY
@@ -96,7 +96,7 @@ def _with_two_array_caps(schema):
 )
 def test_a_line_chart_select_without_an_array_cap_fails_the_load(release, reshape):
     with pytest.raises(CatalogueShapeError):
-        _line_chart_max_series(tolerant=reshape(release.intent_schemas_tolerant["line_chart"]))
+        line_chart_max_series(tolerant=reshape(release.intent_schemas_tolerant["line_chart"]))
 
 
 @pytest.mark.parametrize("schemas", ["intent_schemas", "intent_schemas_tolerant"])

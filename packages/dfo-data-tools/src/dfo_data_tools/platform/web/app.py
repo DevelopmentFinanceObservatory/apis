@@ -218,7 +218,7 @@ _unusable_body_model_paths: set[str] = set()
 _unusable_body_model_lock = threading.Lock()
 
 
-def _within_prefix(path: str, prefix: str) -> bool:
+def within_prefix(path: str, prefix: str) -> bool:
     """Match `prefix` on path-segment boundaries."""
     stripped = prefix.rstrip("/")
     return path == stripped or path.startswith(stripped + "/")
@@ -277,7 +277,7 @@ def _validate_surfaces(surfaces: Sequence[Surface]) -> None:
                     "surfaces sharing a prefix would make exception dispatch ambiguous "
                     "between them."
                 )
-            if _within_prefix(surface.prefix, other_prefix) or _within_prefix(
+            if within_prefix(surface.prefix, other_prefix) or within_prefix(
                 other_prefix, surface.prefix
             ):
                 raise SurfaceConfigurationError(
@@ -294,7 +294,7 @@ def _validate_surfaces(surfaces: Sequence[Surface]) -> None:
             path = getattr(route, "path", None)
             if path is None:
                 continue
-            if not _within_prefix(path, surface.prefix):
+            if not within_prefix(path, surface.prefix):
                 raise SurfaceConfigurationError(
                     f"surface {surface.name!r} declares prefix {surface.prefix!r}, but its "
                     f"router mounts {path!r}, which does not live under that prefix -- "
@@ -321,15 +321,15 @@ def _validate_surfaces(surfaces: Sequence[Surface]) -> None:
             )
 
 
-def _matching_surface(path: str, surfaces: Sequence[Surface]) -> Surface | None:
+def matching_surface(path: str, surfaces: Sequence[Surface]) -> Surface | None:
     """The surface whose `prefix` is the longest match for `path` (by
-    `_within_prefix`, on path-segment boundaries), or None when no surface's
+    `within_prefix`, on path-segment boundaries), or None when no surface's
     prefix matches at all.
     """
     best: Surface | None = None
     best_len = -1
     for surface in surfaces:
-        if _within_prefix(path, surface.prefix) and len(surface.prefix) > best_len:
+        if within_prefix(path, surface.prefix) and len(surface.prefix) > best_len:
             best = surface
             best_len = len(surface.prefix)
     return best
@@ -412,7 +412,7 @@ def _strip_stock_validation_error_schema(schema: dict[str, Any]) -> None:
         schemas.pop(name, None)
 
 
-def _problem_details_component_schemas() -> dict[str, Any]:
+def problem_details_component_schemas() -> dict[str, Any]:
     """Return the ProblemDetails and nested schemas with OpenAPI component references."""
     raw = ProblemDetails.model_json_schema(ref_template="#/components/schemas/{model}")
     nested = raw.pop("$defs", {})
@@ -428,7 +428,7 @@ def _problem_details_response(description: str) -> dict[str, Any]:
     }
 
 
-def _install_problem_details_openapi(app: FastAPI) -> None:
+def install_problem_details_openapi(app: FastAPI) -> None:
     """Document the responses this app emits in its OpenAPI schema.
 
     Every operation gets a default RFC 9457 `ProblemDetails` response.
@@ -460,7 +460,7 @@ def _install_problem_details_openapi(app: FastAPI) -> None:
         )
 
         _strip_stock_validation_error_schema(schema)
-        injected_schemas = _problem_details_component_schemas()
+        injected_schemas = problem_details_component_schemas()
         existing_schemas = schema.setdefault("components", {}).setdefault("schemas", {})
         mismatched = {
             name
@@ -525,7 +525,7 @@ def _install_trace_id_outermost_middleware_stack(
     FastAPI's middleware stack remains lazy.
     """
     base_build_middleware_stack = app.build_middleware_stack
-    dispatch = functools.partial(_trace_id_dispatch, commit=commit, caller=caller)
+    dispatch = functools.partial(trace_id_dispatch, commit=commit, caller=caller)
 
     def _build_middleware_stack() -> ASGIApp:
         return InFlightMiddleware(
@@ -582,13 +582,13 @@ start, so the elapsed time would be time-to-headers on a stream, not the
 whole response)."""
 
 
-_in_flight = 0
+in_flight = 0
 """HTTP requests in this process that `InFlightMiddleware` has taken and whose ASGI call
 has not returned. Only the event loop updates it, so it takes no lock."""
 
 
 class InFlightMiddleware:
-    """Count each HTTP request in `_in_flight` from the moment it enters the app until its
+    """Count each HTTP request in `in_flight` from the moment it enters the app until its
     ASGI call returns or raises, so the count covers a streamed body's terminal send and
     a send that fails when the client has gone. It wraps the trace-ID layer, which logs
     the count on arrival."""
@@ -600,15 +600,15 @@ class InFlightMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        global _in_flight  # a process-wide count of requests in flight
-        _in_flight += 1
+        global in_flight  # a process-wide count of requests in flight
+        in_flight += 1
         try:
             await self.app(scope, receive, send)
         finally:
-            _in_flight -= 1
+            in_flight -= 1
 
 
-async def _trace_id_dispatch(
+async def trace_id_dispatch(
     request: Request, call_next: RequestResponseEndpoint, *, commit: str, caller: CallerSettings
 ) -> Response:
     """Bind one trace ID to the request context and stamp response headers.
@@ -647,7 +647,7 @@ async def _trace_id_dispatch(
                 trace_id=trace_id,
                 method=request.method,
                 path=request.url.path,
-                in_flight=_in_flight,
+                in_flight=in_flight,
             )
         except Exception as exc:
             logger.warning("request_received log line failed: %s", type(exc).__name__)
@@ -894,7 +894,7 @@ class _AppContext:
 
 def _envelope_for(request: Request, ctx: _AppContext) -> Envelope:
     """Return the matched surface's envelope, or the platform envelope when no prefix matches."""
-    surface = _matching_surface(request.url.path, ctx.surfaces)
+    surface = matching_surface(request.url.path, ctx.surfaces)
     if surface is None:
         return ctx.envelope
     return ctx.surface_envelopes[surface.name]
@@ -927,7 +927,7 @@ async def _admission_dispatch(
     which runs inside the surface's `request_scope`. `call_next` starts the
     downstream app as a task, which copies the context the scope bound.
     """
-    surface = _matching_surface(request.url.path, ctx.surfaces)
+    surface = matching_surface(request.url.path, ctx.surfaces)
     if surface is not None:
         endpoint = _registry_endpoint(surface, request.scope) if surface.middleware else None
         for check in surface.middleware:
@@ -958,7 +958,7 @@ def _classify_and_envelope(
     `exception_types` render, then `ServerErrorMiddleware` re-raises
     the original exception.
     """
-    surface = _matching_surface(request.url.path, ctx.surfaces)
+    surface = matching_surface(request.url.path, ctx.surfaces)
     envelope = _envelope_for(request, ctx)
     if surface is not None:
         endpoint = _registry_endpoint(surface, request.scope)
@@ -1055,7 +1055,7 @@ async def _dispatch(request: Request, exc: Exception, *, ctx: _AppContext) -> JS
     model_token = set_request_body_model(_request_body_model(request))
     try:
         spec, surface_envelope, surface_name = _classify_and_envelope(request, exc, ctx)
-        # Supply an ID if this handler ran outside `_trace_id_dispatch`.
+        # Supply an ID if this handler ran outside `trace_id_dispatch`.
         header_trace_id = trace_id if trace_id is not None else get_trace_id()
         try:
             response = surface_envelope.render(spec)
@@ -1074,7 +1074,7 @@ async def _dispatch(request: Request, exc: Exception, *, ctx: _AppContext) -> JS
                 exc_info=exc,
             )
             unhandled = refusal.render_unhandled_refusal()
-            surface = _matching_surface(request.url.path, ctx.surfaces)
+            surface = matching_surface(request.url.path, ctx.surfaces)
             if surface is not None:
                 unhandled = _finished(
                     surface, unhandled, _registry_endpoint(surface, request.scope)
@@ -1187,7 +1187,7 @@ def create_app(
             _lifespan, surfaces=surfaces, executor_max_workers=executor_max_workers
         ),
     )
-    _install_problem_details_openapi(app)
+    install_problem_details_openapi(app)
 
     # Empty origins disable CORS outside the surfaces' public paths. `expose_headers`
     # controls which response headers browser scripts can read, beside each response.

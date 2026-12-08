@@ -20,7 +20,7 @@ __all__ = [
 ]
 
 
-_ROLE_COLUMNS: dict[Role, str] = {"donor": DONOR_COLUMN, "recipient": RECIPIENT_COLUMN}
+ROLE_COLUMNS: dict[Role, str] = {"donor": DONOR_COLUMN, "recipient": RECIPIENT_COLUMN}
 
 
 type SeriesKey = Literal["variable", "facet_id", "donor", "recipient"]
@@ -30,7 +30,7 @@ type SeriesKey = Literal["variable", "facet_id", "donor", "recipient"]
 # An observation group's key (`dfo_data_tools.indexes.series_coverage.schema`'s module docstring): the
 # dictionary-encoded columns `CoverageIndex` stores, and the grain at which
 # every row is unique.
-_SERIES_KEY_COLUMNS: tuple[str, ...] = (
+SERIES_KEY_COLUMNS: tuple[str, ...] = (
     VARIABLE_COLUMN,
     FACET_COLUMN,
     DONOR_COLUMN,
@@ -41,22 +41,22 @@ _SERIES_KEY_COLUMNS: tuple[str, ...] = (
 _SERIES_KEY_ORDER = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
 
 
-def _row_series(rows: pa.Table) -> tuple[np.ndarray, np.ndarray]:
+def row_series(rows: pa.Table) -> tuple[np.ndarray, np.ndarray]:
     """The distinct observation groups in `rows`, represented by one-chunk dictionary columns as
     `(series, 3)` codes of each `(variable, recipient, donor)` key in sorted order, plus each row's
     position among those groups."""
-    codes = np.stack([_codes(rows[column]) for column in _SERIES_KEY_ORDER], axis=1)
+    codes = np.stack([dictionary_codes(rows[column]) for column in _SERIES_KEY_ORDER], axis=1)
     series, inverse = np.unique(codes, axis=0, return_inverse=True)
     return series, inverse.reshape(-1)
 
 
-def _codes(column: pa.ChunkedArray) -> np.ndarray:
+def dictionary_codes(column: pa.ChunkedArray) -> np.ndarray:
     """A one-chunk dictionary column's codes, as a numpy view over the
     chunk's index buffer (no copy)."""
     return cast("pa.DictionaryArray", column.chunk(0)).indices.to_numpy()
 
 
-def _decode(dictionary: pa.Array, codes: np.ndarray) -> list[str]:
+def decode_codes(dictionary: pa.Array, codes: np.ndarray) -> list[str]:
     """Returns the strings selected by `codes`, converting only `codes.size` values."""
     return cast("list[str]", dictionary.take(codes).to_pylist())
 
@@ -71,10 +71,10 @@ def _sort_dictionary(column: pa.ChunkedArray) -> pa.DictionaryArray:
     return pa.DictionaryArray.from_arrays(pa.array(rank[encoded.indices.to_numpy()]), ordered)
 
 
-def _dictionary_encode_keys(table: pa.Table) -> pa.Table:
+def dictionary_encode_keys(table: pa.Table) -> pa.Table:
     """Dictionary-encodes key columns over sorted dictionaries of distinct
     values, unifying dictionaries first."""
-    for name in _SERIES_KEY_COLUMNS:
+    for name in SERIES_KEY_COLUMNS:
         column = table[name]
         if not pa.types.is_dictionary(column.type):
             column = pc.dictionary_encode(column)
@@ -82,28 +82,28 @@ def _dictionary_encode_keys(table: pa.Table) -> pa.Table:
         field = pa.field(name, column.type, nullable=table.schema.field(index).nullable)
         table = table.set_column(index, field, column)
     table = table.unify_dictionaries()
-    for name in _SERIES_KEY_COLUMNS:
+    for name in SERIES_KEY_COLUMNS:
         index = table.schema.get_field_index(name)
         table = table.set_column(index, table.schema.field(index), _sort_dictionary(table[name]))
     return table
 
 
-def _group_rows(table: pa.Table) -> pa.Table:
+def group_rows(table: pa.Table) -> pa.Table:
     """Combines chunks and stably sorts by `(variable, facet_id)` when
     needed, keeping each variable and pair group contiguous for binary search.
     """
     if table.num_rows == 0:
         return table.combine_chunks()
     facet_count = len(cast("pa.DictionaryArray", table[FACET_COLUMN].chunk(0)).dictionary)
-    keys = _codes(table[VARIABLE_COLUMN]).astype(np.int64) * facet_count + _codes(
-        table[FACET_COLUMN]
-    )
+    keys = dictionary_codes(table[VARIABLE_COLUMN]).astype(
+        np.int64
+    ) * facet_count + dictionary_codes(table[FACET_COLUMN])
     if bool(np.all(keys[:-1] <= keys[1:])):
         return table.combine_chunks()
     return table.take(np.argsort(keys, kind="stable"))
 
 
-def _run(codes: np.ndarray, code: int) -> tuple[int, int]:
+def code_run(codes: np.ndarray, code: int) -> tuple[int, int]:
     """Find the `[start, stop)` positions for `code` in sorted `codes` by binary search.
 
     Cast the needle to `codes`' dtype. A Python `int` needle makes `np.searchsorted`
@@ -116,9 +116,9 @@ def _run(codes: np.ndarray, code: int) -> tuple[int, int]:
     )
 
 
-def _runs(codes: np.ndarray, wanted: Collection[int]) -> np.ndarray:
+def code_runs(codes: np.ndarray, wanted: Collection[int]) -> np.ndarray:
     """The positions every code of `wanted` occupies in `codes`, a non-decreasing code
-    array, in code order: `_run` of each code, found by one binary search for all of them."""
+    array, in code order: `code_run` of each code, found by one binary search for all of them."""
     needles = np.fromiter(sorted(wanted), dtype=codes.dtype, count=len(wanted))
     starts = np.searchsorted(codes, needles, side="left")
     lengths = np.searchsorted(codes, needles, side="right") - starts
@@ -128,14 +128,14 @@ def _runs(codes: np.ndarray, wanted: Collection[int]) -> np.ndarray:
     return np.arange(int(lengths.sum()), dtype=np.int64) + np.repeat(starts - before, lengths)
 
 
-def _code_lookup(column: pa.ChunkedArray) -> dict[str, int]:
+def code_lookup(column: pa.ChunkedArray) -> dict[str, int]:
     """Each value of a one-chunk dictionary column's dictionary -> its
     code. O(distinct values)."""
     dictionary = cast("pa.DictionaryArray", column.chunk(0)).dictionary
     return {name: code for code, name in enumerate(cast("list[str]", dictionary.to_pylist()))}
 
 
-def _key_values(column: pa.ChunkedArray) -> list[str]:
+def key_values(column: pa.ChunkedArray) -> list[str]:
     """Converts each dictionary value the rows use once per chunk, then
     indexes by row code.
 
@@ -154,12 +154,12 @@ def _key_values(column: pa.ChunkedArray) -> list[str]:
         present[indices] = True
         used = np.flatnonzero(present)
         lookup = np.empty(len(encoded.dictionary), dtype=object)
-        lookup[used] = _decode(encoded.dictionary, used)
+        lookup[used] = decode_codes(encoded.dictionary, used)
         values.extend(lookup[indices].tolist())
     return values
 
 
-def _key_is_in(column: pa.ChunkedArray, values: Iterable[str] | pa.Array) -> pa.ChunkedArray:
+def key_is_in(column: pa.ChunkedArray, values: Iterable[str] | pa.Array) -> pa.ChunkedArray:
     """Returns a row mask for `values`, testing dictionary entries once per code.
 
     On 1.78M rows, this takes 3 ms without allocation. `pc.is_in` on the
@@ -178,15 +178,15 @@ def _key_is_in(column: pa.ChunkedArray, values: Iterable[str] | pa.Array) -> pa.
     return pa.chunked_array(chunks, type=pa.bool_())
 
 
-def _int_values(column: pa.ChunkedArray) -> list[int]:
+def int_values(column: pa.ChunkedArray) -> list[int]:
     """`column`'s non-null integer values as `int`, one per row."""
     return cast("list[int]", column.to_numpy().tolist())
 
 
-_SERIES_COLUMNS = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
+SERIES_COLUMNS = (VARIABLE_COLUMN, RECIPIENT_COLUMN, DONOR_COLUMN)
 
 
-def _keys_in(keys: pa.Table, among: pa.Table) -> np.ndarray:
+def keys_in(keys: pa.Table, among: pa.Table) -> np.ndarray:
     """Whether each row of `keys` is a row of `among`, both tables of the observation group key columns,
     each plain or dictionary-encoded. Each column's values are coded against `among`'s
     distinct values and the codes packed into one integer per row."""
@@ -197,14 +197,14 @@ def _keys_in(keys: pa.Table, among: pa.Table) -> np.ndarray:
     among_codes: list[np.ndarray] = []
     widths: list[int] = []
     valid = np.ones(keys.num_rows, dtype=bool)
-    for column in _SERIES_COLUMNS:
+    for column in SERIES_COLUMNS:
         values = _column_values(among[column])
         codes = _codes_in(keys[column], values)
         valid &= codes >= 0
         key_codes.append(np.maximum(codes, 0))
         among_codes.append(np.maximum(_codes_in(among[column], values), 0))
         widths.append(len(values))
-    if _fits(widths):
+    if fits(widths):
         packed = _pack(key_codes, widths)
         found = np.isin(packed, _pack(among_codes, widths))
     else:
@@ -257,9 +257,9 @@ def _positions(array: pa.Array, values: pa.Array) -> np.ndarray:
     )
 
 
-def _series_key_table(rows: pa.Table, series: np.ndarray) -> pa.Table:
+def series_key_table(rows: pa.Table, series: np.ndarray) -> pa.Table:
     """The `(variable, recipient, donor)` keys of `series`, codes into `rows`' one-chunk
-    dictionary columns (`_row_series`), as a table of dictionary columns over `rows`'
+    dictionary columns (`row_series`), as a table of dictionary columns over `rows`'
     dictionaries, decoding no key."""
     return pa.table(
         {
@@ -272,7 +272,7 @@ def _series_key_table(rows: pa.Table, series: np.ndarray) -> pa.Table:
     )
 
 
-def _fits(widths: Sequence[int]) -> bool:
+def fits(widths: Sequence[int]) -> bool:
     """Whether codes below `widths` pack into one non-negative int64 (`_pack`)."""
     product = 1
     for width in widths:
@@ -282,7 +282,7 @@ def _fits(widths: Sequence[int]) -> bool:
 
 def _pack(columns: Sequence[np.ndarray], widths: Sequence[int]) -> np.ndarray:
     """One int64 per row of `columns`, codes each below its width, ordered as the rows sort
-    lexicographically (`_fits`)."""
+    lexicographically (`fits`)."""
     keys = np.zeros(columns[0].shape[0], dtype=np.int64)
     for column, width in zip(columns, widths, strict=True):
         keys *= np.int64(max(width, 1))
@@ -290,14 +290,14 @@ def _pack(columns: Sequence[np.ndarray], widths: Sequence[int]) -> np.ndarray:
     return keys
 
 
-def _dense_keys(
+def dense_keys(
     columns: Sequence[np.ndarray], widths: Sequence[int]
 ) -> tuple[np.ndarray, np.ndarray]:
     """One dense code per row of `columns`, codes each below its width, equal exactly where
     the rows are and ordered as the rows sort, and the distinct rows by code as a
-    `(codes, len(columns))` matrix. One int64 sort where the codes pack (`_fits`), else a
+    `(codes, len(columns))` matrix. One int64 sort where the codes pack (`fits`), else a
     row-matrix sort."""
-    if not _fits(widths):
+    if not fits(widths):
         rows, inverse = np.unique(np.stack(columns, axis=1), axis=0, return_inverse=True)
         return inverse.reshape(-1), rows
     distinct, inverse = np.unique(_pack(columns, widths), return_inverse=True)
@@ -310,12 +310,12 @@ def _dense_keys(
     return inverse.reshape(-1), rows
 
 
-def _distinct(values: np.ndarray) -> np.ndarray:
+def distinct_sorted(values: np.ndarray) -> np.ndarray:
     """The distinct values of `values`, a sorted array."""
     return values[np.r_[True, values[1:] != values[:-1]]] if values.size else values
 
 
-def _runs_of(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def runs_of(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """The distinct values of `values`, a sorted array, and how many times each occurs.
     `np.unique` hashes before it sorts, several times slower on a million int64s."""
     if not values.size:
@@ -324,7 +324,7 @@ def _runs_of(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return values[starts], np.diff(np.r_[starts, values.size])
 
 
-def _found_codes(values: pa.ChunkedArray, column: pa.ChunkedArray) -> np.ndarray:
+def found_codes(values: pa.ChunkedArray, column: pa.ChunkedArray) -> np.ndarray:
     """The code for each value in the one-chunk dictionary column `column`. A null or absent value
     maps to -1."""
     dictionary = cast("pa.DictionaryArray", column.chunk(0)).dictionary

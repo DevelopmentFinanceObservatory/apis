@@ -34,13 +34,13 @@ from dfo_data_tools.platform.generation.stamp import (
 from dfo_data_tools.platform.runtime.executor import run_in_executor_with_context
 
 # Cache entries expire with their generation stamp.
-_RANGE_CACHE_MAXSIZE = 4096
-_PARENTS_CACHE_MAXSIZE = 4096
+RANGE_CACHE_MAXSIZE = 4096
+PARENTS_CACHE_MAXSIZE = 4096
 
 _CacheKey = tuple[str, str]
 
 # Derive expiry from the stamp key shared with `EntityResolver`.
-_ttu = ttu_from_stamp_key
+ttu = ttu_from_stamp_key
 
 
 class Admission:
@@ -63,10 +63,10 @@ class Admission:
         # Generation refresh clears caches on a background thread. Guard every cache access.
         self._cache_lock = threading.Lock()
         self._range_cache: TLRUCache[_CacheKey, frozenset[str]] = TLRUCache(
-            maxsize=_RANGE_CACHE_MAXSIZE, ttu=_ttu
+            maxsize=RANGE_CACHE_MAXSIZE, ttu=ttu
         )
         self._parents_cache: TLRUCache[_CacheKey, tuple[str, ...]] = TLRUCache(
-            maxsize=_PARENTS_CACHE_MAXSIZE, ttu=_ttu
+            maxsize=PARENTS_CACHE_MAXSIZE, ttu=ttu
         )
 
     def stats(self) -> Mapping[str, int]:

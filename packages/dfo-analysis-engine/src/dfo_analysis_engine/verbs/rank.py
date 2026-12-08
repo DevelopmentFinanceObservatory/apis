@@ -1,6 +1,6 @@
 """Rank entities by value, optionally after reducing values over a calendar window.
 
-The optional reduction uses `aggregate`'s `AGGREGATIONS`, `_reduce`, and
+The optional reduction uses `aggregate`'s `AGGREGATIONS`, `reduce`, and
 reduction errors. The ranking sorts the results and assigns rank numbers.
 
 An entity's coverage is the fraction of distinct `time_period` values in the
@@ -120,7 +120,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     AGGREGATIONS,
     NonFiniteAggregateResultError,
     UnsupportedAggregationError,
-    _reduce,
+    reduce,
     refuse_sum_over_composed_unit,
 )
 from dfo_analysis_engine.vocabulary.place_type import (
@@ -382,7 +382,7 @@ def entities_summable(
     is a partition and a `rank_by` value, so two entities overlap only when their partitions
     overlap, or when one partition ranks values that overlap. Each `partition_by` column must
     keep its values apart across `table`, and each `rank_by` column within every partition
-    (`_values_apart`). One partition may rank countries and another continents. A
+    (`values_apart`). One partition may rank countries and another continents. A
     partition's total sums one level and the block's sums disjoint partitions.
 
     The result states one fact for the block and every partition it shows, and the client
@@ -396,11 +396,11 @@ def entities_summable(
         return False
     partitions = tuple(dict.fromkeys(partition_by))
     ranked = [column for column in dict.fromkeys(rank_by) if column not in partitions]
-    if not all(_values_apart(table, column) for column in partitions):
+    if not all(values_apart(table, column) for column in partitions):
         return False
     if not ranked:
         return True
-    # Each partition gathers once, and only the columns `_values_apart` reads.
+    # Each partition gathers once, and only the columns `values_apart` reads.
     read = [
         name
         for column in ranked
@@ -412,7 +412,7 @@ def entities_summable(
     starts = [0, *cast("list[int]", groups.ends.to_pylist())]
     for start, end in itertools.pairwise(starts):
         partition = projected.take(groups.indices.slice(start, end - start))
-        if not all(_values_apart(partition, column) for column in ranked):
+        if not all(values_apart(partition, column) for column in ranked):
             return False
     return True
 
@@ -423,7 +423,7 @@ def _enrichment_column(column: str) -> str:
     return kind_column(column) if column in PARTY_ROLES else type_column(column)
 
 
-def _values_apart(table: pa.Table, column: str) -> bool:
+def values_apart(table: pa.Table, column: str) -> bool:
     """Whether `column`'s values in `table` contain none of one another. One value is
     checked first and does not need an enrichment column. A flow party role's values are
     apart when its `{role}_party_kind` cells name no `total`, since a party total such as
@@ -545,7 +545,7 @@ def _pooled_by_value(
     return tuple(pooled)
 
 
-def _beyond_limit_exclusion(
+def beyond_limit_exclusion(
     exclusions: Exclusions,
     *,
     frame: Frame,
@@ -616,7 +616,7 @@ def _tie_break_key(entity_key: tuple[str, ...]) -> tuple[object, ...]:
     return tuple(frame_grammar.cell_sort_key(value) for value in entity_key)
 
 
-def _year_in_window(time_period: str, *, start_year: int, end_year: int) -> bool:
+def year_in_window(time_period: str, *, start_year: int, end_year: int) -> bool:
     """Whether every calendar year `time_period` covers falls inside
     `[start_year, end_year]`, compared as numbers.
 
@@ -636,13 +636,13 @@ def _year_in_window(time_period: str, *, start_year: int, end_year: int) -> bool
 
 def _window_mask(table: pa.Table, *, start_year: int, end_year: int) -> pa.Array:
     """Whether each row of `table` falls inside the window, by
-    `_year_in_window` over each distinct `time_period`."""
+    `year_in_window` over each distinct `time_period`."""
     return in_periods(
         table,
         (
             period
             for period in distinct(table, TIME_PERIOD_COLUMN)
-            if _year_in_window(period, start_year=start_year, end_year=end_year)
+            if year_in_window(period, start_year=start_year, end_year=end_year)
         ),
     )
 
@@ -732,7 +732,7 @@ def _reduced_cell_value(
     aggregation: str | None,
 ) -> float:
     """One cell's ranked value: its one member's raw value when
-    `aggregation` is `None` and there's exactly one member, `_reduce`'s
+    `aggregation` is `None` and there's exactly one member, `reduce`'s
     output otherwise. Raises `RankAmbiguousEntityError` for more than one row with
     no `aggregation`, and `NonFiniteAggregateResultError` for a reduction
     that overflows or isn't finite. `run_rank` uses the same refusals for its
@@ -743,7 +743,7 @@ def _reduced_cell_value(
         if len(values) > 1:
             raise RankAmbiguousEntityError(rank_by=rank_by, available=available)
         return values[0]
-    reduced, _ = _reduce(values, period_codes, aggregation=aggregation)
+    reduced, _ = reduce(values, period_codes, aggregation=aggregation)
     if not math.isfinite(reduced):
         raise NonFiniteAggregateResultError(group_key=entity_key_map, aggregation=aggregation)
     return reduced
@@ -881,7 +881,7 @@ def _rank_per_period(
 
     # Each cell's value, in period then entity order: the order
     # `_reduced_cell_value` meets them. One finite row reduces to itself, as
-    # `_reduce` reduces it, and a signed zero is normalised; a cell of more rows, or
+    # `reduce` reduces it, and a signed zero is normalised; a cell of more rows, or
     # a row reduced by `aggregation` that is not finite, goes through
     # `_reduced_cell_value`, which reduces or refuses it.
     cell_values = array_kernel("add", first_values, pa.scalar(0.0))
@@ -1258,7 +1258,7 @@ def reduce_rank(
     kept = ranking.within(limit)
     if limit is not None:
         kept_entities = cast("list[int]", kept.entities.to_pylist())
-        exclusions = _beyond_limit_exclusion(
+        exclusions = beyond_limit_exclusion(
             exclusions,
             frame=frame,
             entities=entities,

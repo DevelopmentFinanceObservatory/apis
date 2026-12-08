@@ -90,7 +90,7 @@ def _drain() -> None:
     """Wait for every availability read in flight, including those a read queued. A flight
     leaves `_flights` before it resolves, so a finished flight still listed is a leak."""
     deadline = time.monotonic() + 10
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         pending = [flight for flight in flights if not flight.done()]
         assert pending, f"finished flights left in _flights: {flights}"
         assert time.monotonic() < deadline, "availability reads in flight never ended"
@@ -750,7 +750,7 @@ def test_a_probe_check_queued_past_its_window_fails_alone(monkeypatch):
     ends and cancels it: `C`, consulted, settles on its own batch, and `P` falls back."""
     monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", 0.2)
     held = _HeldExecutor()
-    monkeypatch.setattr(place_scope, "_check_pool", held)
+    monkeypatch.setattr(place_scope, "check_pool", held)
     availability = _Availability(data=[("C", _KEN), ("P", _AFRICA)])
     graph = _Graph(admitted=[("P", _KEN)])
     answer: list[DefaultPresence] = []
@@ -776,9 +776,9 @@ def test_a_probe_check_queued_past_its_window_fails_alone(monkeypatch):
 
 def test_a_node_check_starting_past_its_window_reads_nothing():
     graph = _Graph()
-    key = place_scope._ChecksKey(graph.generation_stamp().key, graph.source_key())
+    key = place_scope.ChecksKey(graph.generation_stamp().key, graph.source_key())
 
-    known = place_scope._graph_places(
+    known = place_scope.graph_places(
         {"P": [_AFRICA]},
         graph=graph,
         key=key,
@@ -797,8 +797,8 @@ def test_a_consulted_check_reads_a_place_another_calls_probe_check_is_reading(mo
     monkeypatch.setattr(place_scope, "PLACE_CHECK_SECONDS", 0.5)
     availability = _Availability(data=[("C", _KEN)])
     graph = _Graph()
-    key = place_scope._ChecksKey(graph.generation_stamp().key, graph.source_key())
-    _held, _waiting, unread = place_scope._claim_places(key, [_KEN], consulted=False)
+    key = place_scope.ChecksKey(graph.generation_stamp().key, graph.source_key())
+    _held, _waiting, unread = place_scope.claim_places(key, [_KEN], consulted=False)
     assert unread is not None
 
     presence = read_default_presence(
@@ -1193,7 +1193,7 @@ def test_a_read_past_its_settle_deadline_is_not_memoised():
 
 def _one_settle_thread(monkeypatch) -> ThreadPoolExecutor:
     pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="place-scope-test")
-    monkeypatch.setattr(default_presence, "_pool", pool)
+    monkeypatch.setattr(default_presence, "pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 1)
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 0)
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
@@ -1230,7 +1230,7 @@ def test_reads_no_call_waits_for_leave_threads_for_reads_a_call_waits_for(monkey
     one of the two settle threads. `U2` waits while `U1` runs, and a later call's `B` takes
     the free thread at once."""
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
-    monkeypatch.setattr(default_presence, "_pool", pool)
+    monkeypatch.setattr(default_presence, "pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 1)
     monkeypatch.setattr(default_presence, "MAX_COLD_READS_PER_REQUEST", 1)
@@ -1299,7 +1299,7 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     availability = _Availability(data=[("W1", _KEN)], blocked={"W0": release})
     graph = _Graph(admitted=_ADMITTED)
     ended, resolve = threading.Event(), threading.Event()
-    end_flight = default_presence._end_flight
+    end_flight = default_presence.end_flight
 
     def end_and_hold(key, flight, *, outcome=None):
         end_flight(key, flight, outcome=outcome)
@@ -1307,7 +1307,7 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
             ended.set()
             assert resolve.wait(timeout=5)
 
-    monkeypatch.setattr(default_presence, "_end_flight", end_and_hold)
+    monkeypatch.setattr(default_presence, "end_flight", end_and_hold)
     read_default_presence(
         graph=graph, availability=availability, stat_vars=["W0", "W1"], consulted=["W0", "W1"]
     )
@@ -1318,7 +1318,7 @@ def test_a_read_two_lanes_hold_runs_once(monkeypatch):
     assert ended.wait(timeout=5)
 
     # `W1` has ended its flight and not yet resolved it; a call arriving now dispatches.
-    default_presence._dispatch()
+    default_presence.dispatch()
     resolve.set()
     pool.shutdown(wait=True)
 
@@ -1334,7 +1334,7 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     and `U4` waits, so the later call's consulted `B` takes the free thread inside its
     window."""
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="place-scope-test")
-    monkeypatch.setattr(default_presence, "_pool", pool)
+    monkeypatch.setattr(default_presence, "pool", pool)
     monkeypatch.setattr(place_scope, "AVAILABILITY_WORKERS", 2)
     monkeypatch.setattr(place_scope, "AWAITED_RESERVE", 1)
     monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
@@ -1344,7 +1344,7 @@ def test_reads_a_call_stopped_waiting_for_leave_threads_for_a_later_consulted_re
     read_default_presence(
         graph=graph, availability=availability, stat_vars=list(released), consulted=list(released)
     )
-    flights = {key.stat_var: f for key, f in list(place_scope._flights.items())}
+    flights = {key.stat_var: f for key, f in list(place_scope.flights.items())}
     released["U1"].set()
     flights["U1"].result(timeout=5)
     assert "U3" not in availability.read_stat_vars()
@@ -1406,7 +1406,7 @@ def test_reads_every_caller_left_leave_a_thread_and_a_get_slot_for_a_later_consu
                 )
             assert all(presence.unsettled for presence in presences)
             assert sorted(sent) == sorted(held)
-            assert not place_scope._waiters
+            assert not place_scope.waiters
 
             later = read_default_presence(
                 graph=graph, availability=client, stat_vars=[], consulted=["B"]
@@ -1501,7 +1501,7 @@ def test_a_request_arriving_beside_a_queue_takes_the_next_free_thread(monkeypatc
     second = read_default_presence(
         graph=graph, availability=availability, stat_vars=["Z"], consulted=["Z"]
     )
-    (z_flight,) = (f for key, f in place_scope._flights.items() if key.stat_var == "Z")
+    (z_flight,) = (f for key, f in place_scope.flights.items() if key.stat_var == "Z")
     released[wide[0]].set()
     z_flight.result(timeout=5)
 
@@ -1540,7 +1540,7 @@ def test_a_request_joining_a_read_deep_in_another_queue_runs_it_in_its_own_turn(
     second = read_default_presence(
         consulted=(), graph=graph, availability=availability, stat_vars=["W40"]
     )
-    (flight,) = (f for key, f in place_scope._flights.items() if key.stat_var == "W40")
+    (flight,) = (f for key, f in place_scope.flights.items() if key.stat_var == "W40")
     released[wide[0]].set()
     flight.result(timeout=5)
 
@@ -1626,7 +1626,7 @@ class _InlineExecutor(Executor):
 def test_an_inline_executor_runs_the_read_without_deadlocking(monkeypatch):
     """The read is submitted after the memo lock is released, so a pool that runs it at once,
     on the requesting thread, takes the lock freely."""
-    monkeypatch.setattr(default_presence, "_pool", _InlineExecutor())
+    monkeypatch.setattr(default_presence, "pool", _InlineExecutor())
     availability = _Availability(data=[("D", _AFRICA)])
     result: list[DefaultPlaceScope] = []
     worker = threading.Thread(
@@ -1649,7 +1649,7 @@ def test_a_failed_submission_ends_the_flight_with_its_error(monkeypatch):
         def submit(self, fn, /, *args, **kwargs):
             raise RuntimeError("cannot schedule new futures after shutdown")
 
-    monkeypatch.setattr(default_presence, "_pool", _ShutDown())
+    monkeypatch.setattr(default_presence, "pool", _ShutDown())
 
     with pytest.raises(RuntimeError, match="after shutdown"):
         default_place_scope("D", graph=_Graph(), availability=_Availability(data=[("D", _KEN)]))
@@ -1667,7 +1667,7 @@ def test_a_pool_task_cancelled_before_it_runs_ends_its_flight(monkeypatch):
             task.cancel()
             return task
 
-    monkeypatch.setattr(default_presence, "_pool", _Cancelling())
+    monkeypatch.setattr(default_presence, "pool", _Cancelling())
     availability = _Availability(data=[("D", _AFRICA)])
     result: list[DefaultPresence] = []
     # A settling read waits up to `SETTLE_DEADLINE_SECONDS`; it sees the cancellation at once.
@@ -1701,7 +1701,7 @@ def test_a_cancelled_flight_leaves_at_once_and_its_read_still_memoises(monkeypat
     availability = _Availability(data=[("D", _AFRICA)], blocked={"D": release})
     graph = _Graph(admitted=_ADMITTED)
     read_default_presence(graph=graph, availability=availability, stat_vars=["D"], consulted=["D"])
-    (flight,) = place_scope._flights.values()
+    (flight,) = place_scope.flights.values()
     # The pool task still holds the read; the flight is cancelled from outside, as a caller
     # cancelling the futures it waits on would.
 

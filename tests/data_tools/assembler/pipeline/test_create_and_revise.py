@@ -23,8 +23,8 @@ from dfo_data_tools.assembler.mint.dispatch import MintedComponent, stamp_envelo
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.describe_component import get_component
 from dfo_data_tools.assembler.pipeline.write import (
-    _series_coordinates_equal,
-    _series_coordinates_for_storage,
+    series_coordinates_equal,
+    series_coordinates_for_storage,
     write_component,
 )
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
@@ -42,7 +42,7 @@ from tests.data_tools.assembler._pipeline_support import _malaria_intent
 
 
 def _current_coordinate_candidate() -> tuple[dict[str, object], ...]:
-    return _series_coordinates_for_storage(
+    return series_coordinates_for_storage(
         series=(
             ResolvedSeries(
                 id="series_a",
@@ -64,7 +64,7 @@ def test_current_coordinate_candidate_accepts_historical_stored_metadata() -> No
         },
     )
 
-    assert _series_coordinates_equal(candidate=current_candidate, stored=metadata_bearing_stored)
+    assert series_coordinates_equal(candidate=current_candidate, stored=metadata_bearing_stored)
 
 
 def test_current_coordinate_shape_is_exactly_compatible_with_pre_row_count_workers() -> None:
@@ -73,7 +73,7 @@ def test_current_coordinate_shape_is_exactly_compatible_with_pre_row_count_worke
     pre_row_count_stored = [{"id": "series_a", "coordinates": {"recipient": "country/ETH"}}]
 
     assert [dict(one) for one in current_candidate] == [dict(one) for one in pre_row_count_stored]
-    assert _series_coordinates_equal(candidate=current_candidate, stored=pre_row_count_stored)
+    assert series_coordinates_equal(candidate=current_candidate, stored=pre_row_count_stored)
 
 
 def test_create_line_chart_from_the_worked_intent_validates_against_schemas(

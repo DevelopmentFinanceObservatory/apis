@@ -128,14 +128,14 @@ _IMPUTED_MULTILATERAL_SECTORS = "provenance/ONEImputedMultilateralSectors"
 DAC1 = "provenance/OECDDAC1"
 DAC2A = "provenance/OECDDAC2A"
 _DAC2B = "provenance/OECDDAC2B"
-_IDS = "provenance/WorldBankInternationalDebtStatistics"
+IDS = "provenance/WorldBankInternationalDebtStatistics"
 _WEO = "provenance/IMFWorldEconomicOutlook"
 _ONE_CLIMATE_FINANCE = "provenance/ONEClimateFinance"
 _OECD_CRDF = "provenance/OECDClimateRelatedDevelopmentFinance"
 _UNFCCC_BTR = "provenance/UNFCCCBiennialTransparencyReports"
 # The graph's IATI Dataset node. Its member provenances, one per publisher, are the provenances
 # whose `isPartOf` names it (`dfo_data_tools.indexes.code_index.exchange.export.resolve_dataset_members`).
-_IATI = "dataset/InternationalAidTransparencyInitiative"
+IATI = "dataset/InternationalAidTransparencyInitiative"
 
 # Codes only one dataset includes, which the scope conventions name through these constants.
 CRS_PURPOSE_HEALTH = "CRSPurposeCode120"
@@ -174,7 +174,7 @@ DAC_MULTILATERALS = "DACMultilaterals"
 # Datasets whose statistical variables declare no code system, so no code read reaches them. The export lists
 # every `StatVar` an indicator of theirs measures into `listed_statvars` (`listed_dcids`), each with
 # its indicator codes (`export_source_codes`).
-LISTED_DATASETS: tuple[str, ...] = (_IDS, _WEO)
+LISTED_DATASETS: tuple[str, ...] = (IDS, _WEO)
 
 # The unit a publisher's indicator code names, where the code pins one. The graph has a `StatVar`'s
 # codes as an unordered set and its units on facets, so it cannot say which code identifies which
@@ -206,7 +206,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS, _IATI),
+        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS, IATI),
         plain_name="sector",
         house_case="sector",
         # The CRS tags climate finance with its Rio markers, which the pipeline drops, and no
@@ -222,7 +222,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(CRS, _IATI),
+        declared_by_every_statvar_of=(CRS, IATI),
         plain_name="instrument",
         uncoded=frozenset({_CRS_NOT_REPORTED_FINANCE}),
     ),
@@ -233,7 +233,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(_IATI,),
+        declared_by_every_statvar_of=(IATI,),
         plain_name="modality",
         uncoded=frozenset({_CRS_NOT_REPORTED_MODALITY}),
     ),
@@ -244,7 +244,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS, _IATI),
+        declared_by_every_statvar_of=(CRS, _IMPUTED_MULTILATERAL_SECTORS, IATI),
         plain_name="flow",
         # A grant bound under CRSTypeOfFinance100 defaults to ODA when no flow is named.
         # `when_named=("aid",)` also covers a variable phrase naming only "aid". The trigger
@@ -379,7 +379,7 @@ CODE_SYSTEMS: tuple[CodeSystemConfig, ...] = (
         disjoint_from_children=True,
         summable=True,
         absent_reading="not_declared",
-        declared_by_every_statvar_of=(_IATI,),
+        declared_by_every_statvar_of=(IATI,),
         plain_name="transaction type",
         # A transaction type is IATI's record of the step a flow took, and only IATI codes it.
         table_local=True,
@@ -621,7 +621,7 @@ DATASETS: tuple[DatasetDeclaration, ...] = (
         rank=70,
     ),
     DatasetDeclaration(
-        id=_IATI,
+        id=IATI,
         label="IATI",
         description=(
             "Development and humanitarian finance that organisations publish transaction by"
@@ -650,8 +650,8 @@ QUANTITIES: tuple[Quantity, ...] = (
         denominator=None,
         measured_properties=("amount", "grantEquivalent"),
         population_types=("FinancialFlow", "FinancialObligation"),
-        datasets=(CRS, DAC1, DAC2A, _DAC2B, _IATI),
-        caveats={_IATI: ("overlapping_reporters",)},
+        datasets=(CRS, DAC1, DAC2A, _DAC2B, IATI),
+        caveats={IATI: ("overlapping_reporters",)},
         scopes={DAC2A: "oda", _DAC2B: "official_non_concessional_flows"},
     ),
 )
@@ -1018,7 +1018,7 @@ TOTAL_GROUPS: Mapping[str, TotalGroup] = {
 # A listed party keeps the kind `party` its types give. 46 of the 48 codes name a
 # party a declared dataset publishes. Code 1645 (CHANEL Foundation) has no graph node, and 1649
 # (`NovoNordiskFoundation`) has one that no dataset publishes;
-# `dfo_data_tools.indexes.code_index.exchange.export_codes._check_private_providers` aborts the export when either, or any other code
+# `dfo_data_tools.indexes.code_index.exchange.export_codes.check_private_providers` aborts the export when either, or any other code
 # from 1601 to 1699, reaches a published provider unlisted.
 # Code 1014 (Private Infrastructure Development Group) is a multilateral on the same list and stays
 # `official`; the Postcode Lottery Group (20035) stays a `total` override of the class `private`,

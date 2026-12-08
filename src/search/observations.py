@@ -324,7 +324,7 @@ def as_entity_role_key(role: str) -> EntityRoleKey | None:
 def _is_iso_currency(currency: str) -> bool:
     """Whether `currency` is an upper-case ISO 4217 alpha code (`"USD"`), as
     opposed to a spec role key (`"observationAbout"`, `"origin"`,
-    `"destination"`). Mirrors `dfo_data_tools.materialise.facets.facets._is_iso_currency`."""
+    `"destination"`). Mirrors `dfo_data_tools.materialise.facets.facets.is_iso_currency`."""
     return len(currency) == 3 and currency.isalpha() and currency.isupper()
 
 

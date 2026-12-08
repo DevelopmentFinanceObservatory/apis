@@ -56,21 +56,21 @@ if TYPE_CHECKING:
 
 
 # Strip `dcid:` here so coverage keys use bare `StatVar` ids.
-_STAT_VAR_REF_PREFIX = "dcid:"
+STAT_VAR_REF_PREFIX = "dcid:"
 
 
 # Default for a `StatVar` with no `observationProperties` arc. Other roles use coverage probes.
 _SUBJECT_ROLE = "observationAbout"
 
 
-_SUBJECT_ROLE_ONLY: tuple[str, ...] = (_SUBJECT_ROLE,)
+SUBJECT_ROLE_ONLY: tuple[str, ...] = (_SUBJECT_ROLE,)
 
 
 FACET_AXES: tuple[str, ...] = ("provenance", "measurementMethod", "unit")
 
 
 # the batched `node_arcs_many` read on every
-# distinct provenance id its facet probe returned (`_probe_provenance_refresh`).
+# distinct provenance id its facet probe returned (`probe_provenance_refresh`).
 _PROVENANCE_REFRESH_PROPERTIES: tuple[str, ...] = ("lastDataRefreshDate",)
 
 
@@ -82,25 +82,25 @@ DEPLOYMENT_FACET_POLICY_VERSION = "1"
 
 
 # Maps each axis to the `Facet` field that includes its value.
-_AXIS_FIELDS: dict[str, str] = {
+AXIS_FIELDS: dict[str, str] = {
     "provenance": "provenance_id",
     "measurementMethod": "measurement_method",
     "unit": "unit",
 }
 
 
-# Shared with `group_facets._as_issue`, which imports this name and applies
+# Shared with `group_facets.as_issue`, which imports this name and applies
 # the same cap again as a backstop after aggregation. Defined here rather
 # than in group_facets.py because group_facets.py already imports from this
 # module, and the reverse import would cycle.
-_MAX_ALTERNATIVES_PER_ISSUE = 10
+MAX_ALTERNATIVES_PER_ISSUE = 10
 
 
 # Caps summed distinct `StatVar`/entity pairs across subject-only scope groups. A supported
 # shared scope is 100 members x 1,024 entities = 102,400 pairs, below the 200,000 cap. A member
 # that binds no place counts its places, at most `place_scope.MAX_EVERY_PLACE` (5,000), so
 # 40 members at a full scope fit and a group past the cap refuses.
-_MAX_COLLECTION_PROBE_PAIRS = 200_000
+MAX_COLLECTION_PROBE_PAIRS = 200_000
 
 
 def unit_currency_code(ref: str | None) -> str | None:
@@ -333,7 +333,7 @@ class RankedValue:
         }
 
 
-def _bound_roles_for_coverage(
+def bound_roles_for_coverage(
     role_bindings: Mapping[str, EntityFilter], *, coverage: CoverageIndex, stat_var: str
 ) -> BoundRoles | None:
     """Maps declared graph-role bindings to coverage's `donor`/`recipient` labels.
@@ -352,7 +352,7 @@ def _bound_roles_for_coverage(
     return bound
 
 
-def _facet_from_coverage_candidate(candidate: _CoverageFacetCandidate) -> Facet:
+def facet_from_coverage_candidate(candidate: _CoverageFacetCandidate) -> Facet:
     """Maps a coverage candidate's `n_obs`, `first_year` and `last_year` to facet count and
     year-grain dates, its first observation group's end to `first_series_end`, and its years with data
     (from the row year masks) to `dates`, so `overlaps_window` tests the points within a window. Its `observation_period` comes from the coverage view's facet metadata, so
@@ -393,7 +393,7 @@ def role_bearing_facets(
     with none in the window is absent. Returns `None` when `stat_var` lacks `RoleNames`, and
     `[]` when it is covered but no rows match. It describes the rows the current request can
     serve. Use ``role_bearing_facet_candidates`` to validate a replacement facet pin."""
-    bound = _bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
+    bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
     if bound is None:
         return None
     return bound_coverage_facets(
@@ -420,7 +420,7 @@ def role_bearing_facet_candidates(
     can replace that pin, whereas ``role_bearing_facets`` describes rows the
     current request can serve.
     """
-    bound = _bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
+    bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
     if bound is None:
         return None
     return bound_coverage_facets(
@@ -452,7 +452,7 @@ def role_bearing_facet_candidates_of(
     (`CoverageIndex.filter_facet_candidates`)."""
     groups: dict[frozenset[tuple[Role, frozenset[str]]], tuple[BoundRoles, list[str]]] = {}
     for stat_var in dict.fromkeys(stat_vars):
-        bound = _bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
+        bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
         if bound is not None:
             groups.setdefault(frozenset(bound.items()), (bound, []))[1].append(stat_var)
     found: dict[str, list[Facet]] = {}
@@ -495,7 +495,7 @@ def role_bearing_facet_candidates_by_donor(
     for (stat_var, (donor,)), facet_coverage in found.items():
         candidates = _coverage_facet_candidates(facet_coverage, metadata=coverage.facet_metadata)
         ranked = _coverage_rank_candidates(candidates)
-        by_donor[stat_var][donor] = [_facet_from_coverage_candidate(c) for c in ranked]
+        by_donor[stat_var][donor] = [facet_from_coverage_candidate(c) for c in ranked]
     return by_donor
 
 
@@ -544,7 +544,7 @@ def _ranked_coverage_facets(
 ) -> list[Facet]:
     """One variable's facet coverage as ranked facets."""
     candidates = _coverage_facet_candidates(facet_coverage, metadata=metadata)
-    return [_facet_from_coverage_candidate(c) for c in _coverage_rank_candidates(candidates)]
+    return [facet_from_coverage_candidate(c) for c in _coverage_rank_candidates(candidates)]
 
 
 def coverage_probe(*, stat_var: str, bound: BoundRoles, coverage: CoverageIndex) -> MemberProbe:
@@ -586,12 +586,12 @@ def coverage_probe(*, stat_var: str, bound: BoundRoles, coverage: CoverageIndex)
     )
 
 
-def _role_bearing_probe(
+def role_bearing_probe(
     *, stat_var: str, role_bindings: Mapping[str, EntityFilter], coverage: CoverageIndex
 ) -> MemberProbe:
     """`coverage_probe` for a request's role bindings. A `StatVar` lacking `RoleNames` has no
     candidates."""
-    bound = _bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
+    bound = bound_roles_for_coverage(role_bindings, coverage=coverage, stat_var=stat_var)
     if bound is None:
         return MemberProbe(candidates=(), admission=CoverageAdmission())
     return coverage_probe(stat_var=stat_var, bound=bound, coverage=coverage)
@@ -757,7 +757,7 @@ class MemberProbe:
 
 
 # A subject-only member the probe read nothing for. It has no candidate and admits no row.
-_NO_SUBJECT_PROBE = MemberProbe(candidates=(), admission=PlaceAdmission(places_by_facet={}))
+NO_SUBJECT_PROBE = MemberProbe(candidates=(), admission=PlaceAdmission(places_by_facet={}))
 
 
 class VariableBreadthReader(Protocol):
@@ -874,7 +874,7 @@ class _BreadthBinding:
     on_fallback: Callable[[], None] | None
 
 
-_VARIABLE_BREADTH: ContextVar[_BreadthBinding | None] = ContextVar(
+VARIABLE_BREADTH: ContextVar[_BreadthBinding | None] = ContextVar(
     "materialise_variable_breadth", default=None
 )
 
@@ -899,7 +899,7 @@ def bound_variable_breadth(
     an election that needs it falls to the unit's name and calls `on_fallback` in the context
     it ranks in. An election the breadth would not have decided reads nothing and does
     neither."""
-    token = _VARIABLE_BREADTH.set(
+    token = VARIABLE_BREADTH.set(
         _BreadthBinding(
             reads=_BreadthReads(reader, refuse_unread=refuse_unread), on_fallback=on_fallback
         )
@@ -909,7 +909,7 @@ def bound_variable_breadth(
     try:
         yield
     finally:
-        _VARIABLE_BREADTH.reset(token)
+        VARIABLE_BREADTH.reset(token)
 
 
 def read_variable_breadths(
@@ -919,12 +919,12 @@ def read_variable_breadths(
     as a `PendingBreadth` that reads by `deadline` only when a tie needs it, when a request
     binds exactly one place, `places`, and a reader is bound (`bound_variable_breadth`). Empty
     otherwise, so a request naming several places has none. Nothing is read here."""
-    binding = _VARIABLE_BREADTH.get()
+    binding = VARIABLE_BREADTH.get()
     if binding is None or len(places) != 1:
         return {}
     return {
         bare: binding.reads.pending(bare, deadline=deadline)
-        for bare in dict.fromkeys(sv.removeprefix(_STAT_VAR_REF_PREFIX) for sv in stat_vars)
+        for bare in dict.fromkeys(sv.removeprefix(STAT_VAR_REF_PREFIX) for sv in stat_vars)
     }
 
 
@@ -944,7 +944,7 @@ def admitted_candidates(
     return admitted
 
 
-def _reads_dates(window: RequestedWindow | None) -> bool:
+def reads_dates(window: RequestedWindow | None) -> bool:
     """Whether a subject-only facet probe under `window` reads each facet's dates: only under
     a range, the one window `overlaps_window` and `series_breadth` judge by dates. A facet
     whose dated read comes back short of its count (`Facet.dates_complete`) is judged by its
@@ -1001,7 +1001,7 @@ def binds_no_place(
 ) -> bool:
     """Whether a request is subject-only and binds no entity, so the default place scope
     supplies its places."""
-    return declared_roles == _SUBJECT_ROLE_ONLY and not role_bindings
+    return declared_roles == SUBJECT_ROLE_ONLY and not role_bindings
 
 
 def fetch_role_bindings(
@@ -1113,7 +1113,7 @@ class CollectionFacetProbe:
         return default_scope_of(self.members).places
 
 
-def _probe_at_own_places(
+def probe_at_own_places(
     scopes: Mapping[str, DefaultPlaceScope],
     *,
     graph: GraphReader,
@@ -1150,7 +1150,7 @@ def _probe_at_own_places(
     return by_stat_var
 
 
-def _probe_provenance_refresh(
+def probe_provenance_refresh(
     provenance_ids: Sequence[str], *, graph: GraphReader
 ) -> dict[str, ProvenanceRefresh]:
     """Fetches each provenance's `lastDataRefreshDate` in one graph batch. A missing node or
@@ -1192,7 +1192,7 @@ def _probe_provenance_refresh(
     return {ref: refresh(ref) for ref in provenance_ids}
 
 
-def _flatten_bound_entities(role_bindings: Mapping[str, EntityFilter]) -> tuple[str, ...]:
+def flatten_bound_entities(role_bindings: Mapping[str, EntityFilter]) -> tuple[str, ...]:
     """Returns unique plain dcids in first-seen order. Skips `ContainedIn` because expansion
     requires a graph read, and `Among`, whose members no caller named. Kept local because
     `generation` imports this module."""

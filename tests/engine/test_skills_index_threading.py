@@ -217,7 +217,7 @@ class TestSkillsIndexIncompleteOnEnvelope:
         search cannot match, so a real index built off a corpus that trips the
         budget, whose served skill matches, reaches the envelope with
         skills_index_incomplete."""
-        monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+        monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
         monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
         graph = FakeSkillsGraph(
             subjects={

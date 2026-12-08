@@ -85,7 +85,7 @@ AGGREGATE_PLACE_TYPES: Final[tuple[str, ...]] = (
 """Place types of the regional aggregates scanned beside the countries."""
 
 _EARTH: Final[str] = "Earth"
-_MAX_SUBJECTS: Final[int] = 100_000
+MAX_SUBJECTS: Final[int] = 100_000
 """Ceiling on one `<-typeOf` listing. A longer one fails the build."""
 
 
@@ -327,12 +327,12 @@ class _Run:
         """Every `<-typeOf` subject of `place_type`, refusing a truncated list."""
         try:
             page = self.graph.node_subjects(
-                place_type, property="typeOf", max_results=_MAX_SUBJECTS, deadline=self.deadline
+                place_type, property="typeOf", max_results=MAX_SUBJECTS, deadline=self.deadline
             )
         except GraphReadError as exc:
             raise EnumerationError(f"listing {place_type!r} instances failed: {exc}") from exc
         if page.truncated:
-            raise EnumerationError(f"{place_type!r} has more than {_MAX_SUBJECTS} instances")
+            raise EnumerationError(f"{place_type!r} has more than {MAX_SUBJECTS} instances")
         return page.dcids
 
     # --- Pass 1 --------------------------------------------------------------

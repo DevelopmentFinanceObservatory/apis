@@ -11,7 +11,7 @@ from __future__ import annotations
 import httpx
 
 from dfo_data_tools.datacommons.graph.client import GraphClient
-from dfo_data_tools.datacommons.graph.wire.facets import _parse_ordered_facets
+from dfo_data_tools.datacommons.graph.wire.facets import parse_ordered_facets
 
 _STAT_VAR = "Amount_SyntheticFlow_Test"
 _ENTITY = "country/ZZZ"
@@ -96,7 +96,7 @@ def test_duplicate_facet_id_merge_matches_between_search_and_materialise():
 def test_merged_dates_and_values_stay_index_aligned_in_block_order():
     """dates/values concatenate block by block, never re-sorted: block one's
     "2021" precedes block two's "2019"/"2020" in the merged lists."""
-    search_facets = _parse_ordered_facets(_ORDERED_FACETS, _TOP_FACETS_MAP, with_dates=True)
+    search_facets = parse_ordered_facets(_ORDERED_FACETS, _TOP_FACETS_MAP, with_dates=True)
     merged_a = next(f for f in search_facets if f.facet_id == "A")
 
     assert len(merged_a.dates) == len(merged_a.values) == merged_a.obs_count == 3

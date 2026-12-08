@@ -114,7 +114,7 @@ def new_coverage(
     countries_fallback: bool = False,
 ) -> StoredWarning:
     return dict(
-        finish_module._coverage_below_scope_warning(
+        finish_module.coverage_below_scope_warning(
             unserved,
             countries_fallback=countries_fallback,
             off_cadence=members,

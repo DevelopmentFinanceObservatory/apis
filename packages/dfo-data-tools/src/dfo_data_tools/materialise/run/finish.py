@@ -1,5 +1,5 @@
 """Builds versions, warnings, statistics, profiles, and traces after generation returns.
-`_finish_member` handles single members and `_finish_group` handles combined materialisations.
+`finish_member` handles single members and `finish_group` handles combined materialisations.
 Previews reuse member warnings without a trace."""
 
 from __future__ import annotations
@@ -29,15 +29,15 @@ from dfo_data_tools.materialise.frames.statistics import (
 from dfo_data_tools.materialise.output.profile import measure_output_profile_from_chunks
 from dfo_data_tools.materialise.run.dependencies import Dependencies
 from dfo_data_tools.materialise.run.preview_generation import (
-    _PreviewOutcome,
+    PreviewOutcome,
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest, MaterialisationResult
 
-# `_build_warnings` checks outcome classes at runtime. `generation` imports only the
+# `build_warnings` checks outcome classes at runtime. `generation` imports only the
 # `MaterialisationRequest` annotation under `TYPE_CHECKING`, so these imports do not introduce a cycle.
 from dfo_data_tools.materialise.run.served_rows import (
-    _GroupOutcome,
-    _MemberOutcome,
+    GroupOutcome,
+    MemberOutcome,
     bare_stat_var_ref,
 )
 from dfo_data_tools.materialise.vocabulary.codes import (
@@ -151,7 +151,7 @@ def _left_out(records: Iterable[ConversionRecord]) -> list[dict[str, object]]:
     return left_out
 
 
-def _conversion_trace(
+def conversion_trace(
     converted: Iterable[tuple[str, ConversionRecord]],
 ) -> tuple[dict[str, object], ...] | None:
     """Builds `ManifestTrace.conversion`: one entry per distinct (recipe, rate-table version,
@@ -206,9 +206,9 @@ def _source_revisions(dependencies: Dependencies) -> tuple[dict[str, object], ..
     )
 
 
-def _finish_member(
+def finish_member(
     request: MaterialisationRequest,
-    outcome: _MemberOutcome,
+    outcome: MemberOutcome,
     *,
     materialiser_build: str,
     capability_version: str,
@@ -254,7 +254,7 @@ def _finish_member(
         choices=_choices(outcome.selections.values()),
         continuations=_continuations(outcome.selections.values(), method_periods),
         conversion=(
-            _conversion_trace(((request.stat_var, outcome.conversion_record),))
+            conversion_trace(((request.stat_var, outcome.conversion_record),))
             if outcome.conversion_record is not None
             else None
         ),
@@ -274,7 +274,7 @@ def _finish_member(
         content_version=content_version,
         trace=trace,
         coverage=outcome.coverage,
-        warnings=_build_warnings(request, outcome),
+        warnings=build_warnings(request, outcome),
         series_statistics=series_statistics,
         output_profile=output_profile,
         conversion_record=outcome.conversion_record,
@@ -293,13 +293,13 @@ def _finish_member(
     )
 
 
-def _countries_fallback(row_count: int, outcome: _MemberOutcome | _GroupOutcome) -> bool:
+def _countries_fallback(row_count: int, outcome: MemberOutcome | GroupOutcome) -> bool:
     """Whether rows were served and a request binding no place was served the countries with
     data in place of every place (`place_scope.DefaultPlaceScope`)."""
     return row_count > 0 and not outcome.default_scope.every_place
 
 
-def _sorted_converted_members(
+def sorted_converted_members(
     member_conversion_records: Mapping[str, ConversionRecord | None],
 ) -> list[tuple[str, ConversionRecord]]:
     """Returns non-`None` conversion records sorted by `StatVar`. Converted members must share
@@ -329,9 +329,9 @@ def _sorted_converted_members(
     return converted
 
 
-def _finish_group(
+def finish_group(
     requests: Sequence[MaterialisationRequest],
-    outcome: _GroupOutcome,
+    outcome: GroupOutcome,
     *,
     materialiser_build: str,
     capability_version: str,
@@ -350,7 +350,7 @@ def _finish_group(
     columns, which the pipeline validates before this call. `output_profile_seconds` records
     profile computation time."""
     content_version = mint_version_from_digest(outcome.frame_sha256)
-    converted = _sorted_converted_members(outcome.member_conversion_records)
+    converted = sorted_converted_members(outcome.member_conversion_records)
     series_statistics = outcome.series_statistics
     profile_start = time.perf_counter()
     output_profile = measure_output_profile_from_chunks(
@@ -380,7 +380,7 @@ def _finish_group(
         normalisations=(),
         choices=_choices(outcome.selections.values()),
         continuations=_continuations(outcome.selections.values(), outcome.method_periods),
-        conversion=_conversion_trace(converted),
+        conversion=conversion_trace(converted),
         frame_grammar_version=FRAME_GRAMMAR_VERSION,
         materialiser_build=materialiser_build,
         capability_version=capability_version,
@@ -397,7 +397,7 @@ def _finish_group(
         content_version=content_version,
         trace=trace,
         coverage=outcome.coverage,
-        warnings=_build_warnings(requests[0], outcome, zero_absent_members=zero_absent_members),
+        warnings=build_warnings(requests[0], outcome, zero_absent_members=zero_absent_members),
         series_statistics=series_statistics,
         output_profile=output_profile,
         conversion_record=None,
@@ -417,9 +417,9 @@ def _finish_group(
     )
 
 
-def _build_warnings(
+def build_warnings(
     request: MaterialisationRequest,
-    outcome: _MemberOutcome | _GroupOutcome | _PreviewOutcome,
+    outcome: MemberOutcome | GroupOutcome | PreviewOutcome,
     *,
     zero_absent_members: Collection[str] = frozenset(),
 ) -> tuple[MaterialisationWarning, ...]:
@@ -430,9 +430,9 @@ def _build_warnings(
     every place, and, when the group served rows, its members that served nothing. It counts
     the entities and members in its message and names them by ref in its structured fields.
     The members are those at another observation period in the requested years
-    (`_GroupOutcome.off_cadence_members`), and those with observations only outside them
-    (`_GroupOutcome.out_of_window_members`), and those with no facet of the elected group
-    (`_GroupOutcome.unserved_members`). The second are left out where they are among
+    (`GroupOutcome.off_cadence_members`), and those with observations only outside them
+    (`GroupOutcome.out_of_window_members`), and those with no facet of the elected group
+    (`GroupOutcome.unserved_members`). The second are left out where they are among
     `zero_absent_members`, those the served dataset reads as zero in every requested year
     (`generation.absent_zero_members`), since such a member adds nothing to those years. One `coverage_below_scope` states every cause that applies.
     `currency_unmapped_omitted` applies when any conversion record omitted an entity's rows.
@@ -445,13 +445,13 @@ def _build_warnings(
     supply row counts and served-entity summaries without retaining survivor rows."""
     warnings: list[MaterialisationWarning] = []
     probe_empty = False
-    if isinstance(outcome, _MemberOutcome):
+    if isinstance(outcome, MemberOutcome):
         row_count = outcome.coverage.rows
         probe_empty = outcome.probe_empty
         converted_records = (
             (outcome.conversion_record,) if outcome.conversion_record is not None else ()
         )
-    elif isinstance(outcome, _GroupOutcome):
+    elif isinstance(outcome, GroupOutcome):
         row_count = outcome.row_count
         probe_empty = outcome.probe_empty
         converted_records = tuple(
@@ -466,9 +466,9 @@ def _build_warnings(
 
     if row_count == 0:
         warnings.append(
-            _empty_result_warning(request, group=isinstance(outcome, _GroupOutcome))
+            _empty_result_warning(request, group=isinstance(outcome, GroupOutcome))
             if probe_empty
-            else _warning("empty_result")
+            else code_warning("empty_result")
         )
 
     omitted = frozenset(
@@ -476,19 +476,19 @@ def _build_warnings(
     )
     unserved = [
         entity
-        for entity in unserved_entities(_plain_role_bindings(request.role_bindings), served)
+        for entity in unserved_entities(plain_role_bindings(request.role_bindings), served)
         if entity not in omitted
     ]
     countries_fallback = (
         row_count > 0 and not outcome.default_scope.every_place
-        if isinstance(outcome, _PreviewOutcome)
+        if isinstance(outcome, PreviewOutcome)
         else _countries_fallback(row_count, outcome)
     )
     off_cadence: Sequence[str] = ()
     out_of_window: Sequence[str] = ()
     unserved_members: Sequence[str] = ()
     member_count = 0
-    if isinstance(outcome, _GroupOutcome) and row_count:
+    if isinstance(outcome, GroupOutcome) and row_count:
         off_cadence = outcome.off_cadence_members
         out_of_window = tuple(
             member for member in outcome.out_of_window_members if member not in zero_absent_members
@@ -505,14 +505,14 @@ def _build_warnings(
         unserved_members=unserved_members,
     ):
         warnings.append(
-            _coverage_below_scope_warning(
+            coverage_below_scope_warning(
                 unserved,
                 countries_fallback=countries_fallback,
                 off_cadence=off_cadence,
                 out_of_window=out_of_window,
                 unserved_members=unserved_members,
                 member_count=member_count,
-                years=_clamped_years(request.window, outcome.applied_window),
+                years=clamped_years(request.window, outcome.applied_window),
             )
         )
 
@@ -541,7 +541,7 @@ def writes_coverage_below_scope(
 ) -> bool:
     """Whether a mint writes `coverage_below_scope`: the window was clamped or a bound entity
     went unserved (`below_scope`, `window.coverage_below_scope`), a request binding no place
-    was served the countries with data, or a group left members out. `_build_warnings` and
+    was served the countries with data, or a group left members out. `build_warnings` and
     the stored-warning backfill (`datasets_api.warning_backfill`) both ask this."""
     return (
         below_scope or countries_fallback or bool(off_cadence or out_of_window or unserved_members)
@@ -550,7 +550,7 @@ def writes_coverage_below_scope(
 
 # Warnings use a local `TypedDict` because no shared warning model exists.
 # Refusal issues use the shared pydantic model.
-def _warning(code: str) -> MaterialisationWarning:
+def code_warning(code: str) -> MaterialisationWarning:
     _title, detail = MATERIALISE_CODE_CATALOGUE[code]
     return {"code": code, "severity": "warn", "message": detail}
 
@@ -561,7 +561,7 @@ def _empty_result_warning(
     """`empty_result` for a result whose facet probe found zero candidates. It adds to the catalogue
     detail that the places the request covers have no observations of its variable, or of a
     group's variables."""
-    warning = _warning("empty_result")
+    warning = code_warning("empty_result")
     variables = "the definition's variables" if group else "the variable"
     where = (
         f"No place holds observations of {variables}."
@@ -588,7 +588,7 @@ COUNTRIES_FALLBACK_SENTENCE = (
 )
 
 
-def _clamped_years(
+def clamped_years(
     requested: RequestedWindow, applied: AppliedWindow | None
 ) -> tuple[YearRange, YearRange] | None:
     """The years a range asked for and the years its data covers, when the data covers fewer
@@ -620,7 +620,7 @@ def _year_range_text(years: YearRange) -> str:
     return f"{start} to {end}"
 
 
-def _coverage_below_scope_warning(
+def coverage_below_scope_warning(
     unserved: Sequence[str],
     *,
     countries_fallback: bool,
@@ -630,7 +630,7 @@ def _coverage_below_scope_warning(
     member_count: int,
     years: tuple[YearRange, YearRange] | None = None,
 ) -> MaterialisationWarning:
-    """With `years`, the requested range and the years its data covers (`_clamped_years`),
+    """With `years`, the requested range and the years its data covers (`clamped_years`),
     it states both after the catalogue detail, as "Requested 2020 to 2030; the data covers
     2020 to 2024.", and includes them as `requested_years` and `served_years`. Then it counts
     the `unserved` entity dcids. Then, of the group's `member_count` observation group, it counts those in `off_cadence`, which report the requested years
@@ -696,7 +696,7 @@ def member_sentences(
 ) -> tuple[str, ...]:
     """The sentences of a group's `coverage_below_scope` that count, of its `member_count`
     observation group, those in `off_cadence`, `out_of_window` and `unserved_members`, one sentence for
-    each that is not empty (`_coverage_below_scope_warning`)."""
+    each that is not empty (`coverage_below_scope_warning`)."""
     sentences: list[str] = []
     if off_cadence:
         sentences.append(
@@ -841,7 +841,7 @@ def deflator_missing_omitted_warning(omitted: Iterable[tuple[str, int]]) -> Mate
     }
 
 
-def _plain_role_bindings(role_bindings: Mapping[str, EntityFilter]) -> dict[str, Sequence[str]]:
+def plain_role_bindings(role_bindings: Mapping[str, EntityFilter]) -> dict[str, Sequence[str]]:
     """Returns the DCID lists a caller named, for coverage checks. `ContainedIn` scopes require
     graph expansion and stay outside this mapping, as does `Among`: its members are a
     population bound in place of an open role, and an open role names no entity it could

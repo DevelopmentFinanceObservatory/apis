@@ -15,7 +15,7 @@ from dfo_analysis_engine.paired_verbs.two_sided import NonFiniteCellError
 from dfo_analysis_engine.refusal import (
     Refusal,
     RefusalCode,
-    _deflated_apart,
+    deflated_apart,
 )
 from dfo_analysis_engine.run.engine_refusals import (
     CompositeComponent,
@@ -153,7 +153,7 @@ def test_two_units_are_deflated_apart_when_only_their_stated_bases_differ(
 ) -> None:
     """The recipe a cell names plays no part, as in dfo-ai's analysis-mcp, so a DAC2a
     provider-priced side and an IDS recipient-priced side get the current-prices retry."""
-    assert _deflated_apart(left, right) is apart
+    assert deflated_apart(left, right) is apart
 
 
 def _retry(left: object, right: object) -> str:

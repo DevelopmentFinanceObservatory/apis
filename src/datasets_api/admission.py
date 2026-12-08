@@ -100,7 +100,7 @@ from dfo_data_tools.materialise.run.group_generation import (
 )
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import (
-    _time_period_for_window,
+    time_period_for_window,
 )
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -523,7 +523,7 @@ def _members_read_twice(
     variables: Sequence[str], *, bound: BoundRoles, index: CoverageIndex
 ) -> frozenset[str]:
     """The `variables` a `latest` read under `bound` can read a second time, at the year
-    the member elected (`dfo_data_tools.materialise.run.served_rows._with_elected_year`): those the index has
+    the member elected (`dfo_data_tools.materialise.run.served_rows.with_elected_year`): those the index has
     an observation group of under `bound` and the source scope in context, unless every such observation group
     ends in one year at or before `CoverageIndex.build_year`.
 
@@ -566,7 +566,7 @@ def sync_estimate(
     estimates. Only members with
     a coverage row under their bound roles in any year (`CoverageIndex.variables_with_rows`)
     are chunked and counted towards the lanes, in dcid order, since materialisation fetches no
-    member without a dispatch facet (`generation._plan_collection_chunks`). Estimate each
+    member without a dispatch facet (`generation.plan_collection_chunks`). Estimate each
     chunk with `lanes=1`, using the first member's roles and window. The `latest` window keeps
     `LATEST` in request-size estimates while coverage prices all years, and
     adds the requests of one read alone at one year of each member that can
@@ -618,9 +618,9 @@ def sync_estimate(
         bound = bound_roles(members[0], index=index)
         variables = fetched[key]
         lanes = dispatch_lanes(member_concurrency, fetching_members[component])
-        time_period = _time_period_for_window(members[0].window)
+        time_period = time_period_for_window(members[0].window)
         # Every year is asked for by four digits, so any year prices the read of one.
-        elected_period = _time_period_for_window(members[0].window, year=index.horizon.max_year)
+        elected_period = time_period_for_window(members[0].window, year=index.horizon.max_year)
         read_twice = (
             _members_read_twice(variables, bound=bound, index=index)
             if members[0].window.kind == "latest"

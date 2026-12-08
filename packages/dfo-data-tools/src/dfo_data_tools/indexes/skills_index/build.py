@@ -139,7 +139,7 @@ from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, r
 
 logger = logging.getLogger(__name__)
 
-_CLASSIFICATION_PROBE_PROPERTIES: tuple[str, ...] = tuple(
+CLASSIFICATION_PROBE_PROPERTIES: tuple[str, ...] = tuple(
     sorted(TUPLE_PROPERTIES | {CONSTRAINT_PROPERTIES_ARC})
 )
 # One confirmed subject establishes an incoming arc, regardless of count.
@@ -147,17 +147,17 @@ _CLASSIFICATION_PROBE_MAX_RESULTS = 1
 
 # Mixer reads fail above roughly 32 MiB. Chunk sizing stays below this cap
 # with headroom for keys, other arcs, and JSON framing.
-_MIXER_RESPONSE_CAP_BYTES = 32 * 1024 * 1024
+MIXER_RESPONSE_CAP_BYTES = 32 * 1024 * 1024
 
 # Half the response cap and the 6x JSON escape factor leave headroom for
 # node keys, other arcs, and response framing.
-_FRONT_MATTER_CHUNK_SIZE = (_MIXER_RESPONSE_CAP_BYTES // 2) // (
+FRONT_MATTER_CHUNK_SIZE = (MIXER_RESPONSE_CAP_BYTES // 2) // (
     SKILL_BODY_MAX_BYTES * JSON_ESCAPE_EXPANSION_FACTOR
 )
 
 # Reference chunks use the same half-cap and 6x JSON escape headroom as
 # front-matter chunks.
-_REFERENCE_CHUNK_SIZE = (_MIXER_RESPONSE_CAP_BYTES // 2) // (
+REFERENCE_CHUNK_SIZE = (MIXER_RESPONSE_CAP_BYTES // 2) // (
     SKILL_REFERENCE_MAX_BYTES * JSON_ESCAPE_EXPANSION_FACTOR
 )
 
@@ -274,7 +274,7 @@ def _read_skill_arcs(
     }
 
 
-def _read_front_matter(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
+def read_skill_front_matter(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
     """Reads skill nodes in response-sized chunks and admits each skill's text.
 
     A skill whose text `_judge_skill_text` refuses is left out with that code.
@@ -286,8 +286,8 @@ def _read_front_matter(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
     chunk_count = 0
     failed_chunk_count = 0
     last_chunk_failure: Exception | None = None
-    for chunk_start in range(0, len(state.skill_ids), _FRONT_MATTER_CHUNK_SIZE):
-        chunk = state.skill_ids[chunk_start : chunk_start + _FRONT_MATTER_CHUNK_SIZE]
+    for chunk_start in range(0, len(state.skill_ids), FRONT_MATTER_CHUNK_SIZE):
+        chunk = state.skill_ids[chunk_start : chunk_start + FRONT_MATTER_CHUNK_SIZE]
         chunk_count += 1
         try:
             chunk_arcs = _read_skill_arcs(chunk, graph=graph)
@@ -467,7 +467,7 @@ def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
     counted reference bytes equal stored reference bytes at every budget check.
     Peak retained bytes are bounded by the corpus budget, one admitted reference
     list (`SKILL_REFERENCES_MAX_ENTRIES * SKILL_REFERENCE_MAX_BYTES`), and the
-    arcs of the one chunk being judged, fewer than `_REFERENCE_CHUNK_SIZE`
+    arcs of the one chunk being judged, fewer than `REFERENCE_CHUNK_SIZE`
     references.
 
     Partial chunk failures reject those references. Failure of every chunk
@@ -482,7 +482,7 @@ def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
     def _read_pending_reference_chunk() -> None:
         nonlocal reference_chunk_count, failed_reference_chunk_count
         nonlocal last_reference_chunk_failure, reference_stage_committed_bytes
-        chunk = pending_reference_dcids[:_REFERENCE_CHUNK_SIZE]
+        chunk = pending_reference_dcids[:REFERENCE_CHUNK_SIZE]
         del pending_reference_dcids[: len(chunk)]
         reference_chunk_count += 1
         try:
@@ -525,7 +525,7 @@ def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
             continue
         state.references_by_skill[skill_id] = _SkillReferences()
         pending_reference_dcids.extend(state.reference_dcids_by_skill[skill_id])
-        while len(pending_reference_dcids) >= _REFERENCE_CHUNK_SIZE:
+        while len(pending_reference_dcids) >= REFERENCE_CHUNK_SIZE:
             _read_pending_reference_chunk()
     while pending_reference_dcids:
         _read_pending_reference_chunk()
@@ -536,7 +536,7 @@ def _read_references(state: _IndexBuildState, *, graph: SkillsGraph) -> None:
         raise last_reference_chunk_failure
 
 
-def _assemble_skills(
+def assemble_skills(
     state: _IndexBuildState,
     classified: _ClassifiedTargets,
     *,
@@ -555,7 +555,7 @@ def _assemble_skills(
     skills: dict[str, SkillEntry] = {}
     node_to_skills: dict[str, list[SkillMatch]] = {}
     # `graph` reads through the build's counter, which already tries each read again.
-    reach_graph = _ReadCountingGraph(graph, attempts=1, retry_initial_s=0.0, sleep=_pause)
+    reach_graph = _ReadCountingGraph(graph, attempts=1, retry_initial_s=0.0, sleep=pause)
     attachments_by_skill = {
         skill_id: _skill_attachments(state, classified, skill_id) for skill_id in state.skill_ids
     }
@@ -702,7 +702,7 @@ def _assemble_skills(
 
 
 class _ReachPlan(StrEnum):
-    """How `_assemble_skills` settles one skill's reach."""
+    """How `assemble_skills` settles one skill's reach."""
 
     unconfirmed = "unconfirmed"
     """A target's classification read raised, so the skill is excluded, with
@@ -754,7 +754,7 @@ def _failed_targets(attachments: Sequence[Attachment], classified: _ClassifiedTa
     ]
 
 
-def _pause(seconds: float) -> None:
+def pause(seconds: float) -> None:
     """Waits between tries of a graph read that raised (`_ReadCountingGraph`)."""
     time.sleep(seconds)
 
@@ -970,28 +970,28 @@ def build_index(
     `SKILLS_GRAPH_READ_RETRY_BUDGET_SECONDS` of its first failed try (`_ReadCountingGraph`).
     The index counts the graph reads whose last try raised (`SkillsIndex.failed_reads`).
     `read_attempts` is `SKILLS_GRAPH_READ_ATTEMPTS` when `None`, `sleep` waits between tries,
-    `_pause` when `None`, and `clock` times the retry budget in the graph client's
+    `pause` when `None`, and `clock` times the retry budget in the graph client's
     `time.monotonic` units.
     """
     reads = _ReadCountingGraph(
         graph,
         attempts=read_attempts if read_attempts is not None else SKILLS_GRAPH_READ_ATTEMPTS,
         retry_initial_s=read_retry_initial_s,
-        sleep=sleep if sleep is not None else _pause,
+        sleep=sleep if sleep is not None else pause,
         clock=clock,
     )
     reference_graph = DecodedTextGraph(reads, max_decoded_bytes=SKILL_REFERENCE_MAX_BYTES)
     graph = DecodedTextGraph(reads, max_decoded_bytes=SKILL_BODY_MAX_BYTES)
     state = _IndexBuildState()
     _read_roster(state, graph=graph)
-    _read_front_matter(state, graph=graph)
+    read_skill_front_matter(state, graph=graph)
     _admit_skill_references(state)
     _read_references(state, graph=reference_graph)
     _extract_targets(state)
     classified = _classify_targets(
         sorted(state.all_targets), graph=graph, max_results_per_lead=max_results_per_lead
     )
-    skills, node_to_skills = _assemble_skills(
+    skills, node_to_skills = assemble_skills(
         state,
         classified,
         graph=graph,
@@ -1194,7 +1194,7 @@ def _classify_targets(
         for target in batch:
             failure_by_target.setdefault(target, exc)
 
-    for probe_property in _CLASSIFICATION_PROBE_PROPERTIES:
+    for probe_property in CLASSIFICATION_PROBE_PROPERTIES:
         read_count += 1
         try:
             pages = graph.node_subjects_many(

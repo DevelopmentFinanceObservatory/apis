@@ -8,9 +8,9 @@ import datetime
 import pytest
 
 from dfo_data_tools.assembler.core.ports import FrameRef
-from dfo_data_tools.assembler.mint.card_description import _lead_periods
+from dfo_data_tools.assembler.mint.card_description import lead_periods
 from dfo_data_tools.assembler.mint.selection import selection_facts
-from dfo_data_tools.assembler.pipeline.candidate import _build_candidate
+from dfo_data_tools.assembler.pipeline.candidate import build_candidate
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.assembler.testing.frames import (
     build_resolved_frame,
@@ -34,7 +34,7 @@ def _clock() -> datetime.datetime:
 def _facts(*, release, frame, intent) -> SelectionFacts:
     """Builds the card as a create does, then computes its facts from what the candidate
     holds."""
-    candidate = _build_candidate(
+    candidate = build_candidate(
         patch={
             **intent,
             "frame_ref": {
@@ -241,7 +241,7 @@ def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
         _stored_resolved_frame(frame_ref=_FRAME_REF, role_keys=("recipient",), rows=rows),
         overlapping_reporters=_MEMBERS,
     )
-    candidate = _build_candidate(
+    candidate = build_candidate(
         patch={
             "type": "stat_card",
             "select": {"stat_var": "dcid:Health_Grant", "recipient": "country/ETH"},
@@ -257,7 +257,7 @@ def test_a_stat_card_counts_the_reporters_of_its_headline_period_alone(release):
         clock=_clock,
     )
     assert candidate.resolved_frame is not None
-    drawn = _lead_periods(candidate.minted, member="stat_card")
+    drawn = lead_periods(candidate.minted, member="stat_card")
     (bound,) = candidate.bound_series
     assert {point["period"] for point in bound.points if point.get("value") is not None} == {
         "2020",
@@ -593,7 +593,7 @@ def test_series_follow_the_select_in_one_order_whatever_order_it_lists(release):
 
 def test_a_source_card_draws_no_series_and_has_no_facts(release):
     frame = malaria_ethiopia_resolved_frame()
-    candidate = _build_candidate(
+    candidate = build_candidate(
         patch={
             "type": "source_card",
             "frame_ref": {

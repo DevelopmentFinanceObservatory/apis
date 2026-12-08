@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.indexes.statvar_members.enumerate import _REPROBE_BUDGET, enumerate_members
+from dfo_data_tools.indexes.statvar_members.enumerate import REPROBE_BUDGET, enumerate_members
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from tests.data_tools.indexes.statvar_members.conftest import FlakyMemberArcReader
 
@@ -189,7 +189,7 @@ def test_candidate_still_empty_after_reprobe_is_excluded_and_reported():
 
 
 def test_reprobe_budget_is_respected():
-    """The re-probe budget reprobes the first `_REPROBE_BUDGET` candidates in dcid order.
+    """The re-probe budget reprobes the first `REPROBE_BUDGET` candidates in dcid order.
 
     The remaining 8 are excluded and reported without a re-probe, resting on their batch
     reads, so a later walk can settle them. Each candidate binds its own `bucket`, so the
@@ -207,7 +207,7 @@ def test_reprobe_budget_is_respected():
             "observationProperties": (),
             "bucket": (f"Bucket{i:03d}",),
         }
-        for i in range(_REPROBE_BUDGET + 8)
+        for i in range(REPROBE_BUDGET + 8)
     }
     reader = FlakyMemberArcReader(arcs=arcs, drop_first_batch=dict.fromkeys(arcs, "statType"))
 
@@ -215,12 +215,12 @@ def test_reprobe_budget_is_respected():
         five_tuple=_COUNT_FIVE_TUPLE,
         slots={"bucket": _UNBOUND},
         graph=reader,
-        member_cap=_REPROBE_BUDGET,
+        member_cap=REPROBE_BUDGET,
     )
 
-    assert len(group.members) == _REPROBE_BUDGET
+    assert len(group.members) == REPROBE_BUDGET
     assert group.inconsistent_candidates == tuple(
-        f"Count_Person_Bucket{i:03d}" for i in range(_REPROBE_BUDGET, _REPROBE_BUDGET + 8)
+        f"Count_Person_Bucket{i:03d}" for i in range(REPROBE_BUDGET, REPROBE_BUDGET + 8)
     )
     assert group.undismissed_candidates == group.inconsistent_candidates
     assert group.undismissed_rereadable

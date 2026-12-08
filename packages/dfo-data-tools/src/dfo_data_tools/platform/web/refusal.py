@@ -192,19 +192,19 @@ def classify_default(exc: BaseException) -> ProblemSpec:
     problem = default_problem(exc)
     if isinstance(exc, asyncio.TimeoutError):
         return problem._replace(log="Request timed out")
-    if not isinstance(exc, _DEFAULT_EXCEPTION_TYPES):
+    if not isinstance(exc, DEFAULT_EXCEPTION_TYPES):
         return problem._replace(log=f"Unhandled platform error: {exc}", log_traceback=True)
     return problem
 
 
-_DEFAULT_EXCEPTION_TYPES: tuple[type[BaseException], ...] = (
+DEFAULT_EXCEPTION_TYPES: tuple[type[BaseException], ...] = (
     RequestValidationError,
     asyncio.TimeoutError,
     StarletteHTTPException,
 )
 
 # One exemplar per classification branch, plus one for the catch-all.
-_DEFAULT_EXEMPLARS: tuple[BaseException, ...] = (
+DEFAULT_EXEMPLARS: tuple[BaseException, ...] = (
     RequestValidationError(
         errors=[
             {

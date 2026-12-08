@@ -172,7 +172,7 @@ def _rule_window(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any
     return _kept(entries, bound, period_window(len(entries)))
 
 
-def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any]:
+def rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any]:
     """The `LIST_CAP` entries largest in magnitude, and, for a per-period list
     (`FieldBound.series`), its `series_points`, read in the same pass over the entries."""
     entries = facts[bound.name]
@@ -181,7 +181,7 @@ def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, An
     entries = cast("Sequence[Any]", entries)
     measure = bound.measure
     assert measure is not None
-    points = None if bound.series is None else _SeriesPoints()
+    points = None if bound.series is None else SeriesPoints()
     sizes: list[float] = []
     for position, entry in enumerate(entries):
         value = getattr(entry, measure)
@@ -206,7 +206,7 @@ def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, An
     return kept if points is None else kept | points.stated(entries)
 
 
-class _SeriesPoints:
+class SeriesPoints:
     """The `series_points` of a per-period list, read an entry at a time: per key, in the
     order keys first appear, its entry count and its first, latest, lowest and highest
     entries, ties going to the earliest period and then the earlier entry; nothing for an
@@ -311,7 +311,7 @@ def _rule_key_periods(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str
     `LIST_CAP` keys whose largest share is largest, with each one's share count; un-keyed,
     the `LIST_CAP` largest shares, with the first and the latest share."""
     shares = _listed(facts, bound.name)
-    points = _SeriesPoints()
+    points = SeriesPoints()
     sizes: list[float] = []
     by_key: dict[KeyPairs, list[int]] = {}
     for position, share in enumerate(shares):
@@ -390,7 +390,7 @@ def _rule_rank_blocks(facts: _Facts, bound: FieldBound, context: _Context) -> di
     (`_RankTotals`)."""
     ranking = cast("Ranking", facts[bound.name])
     kept = ranking.within(cast("int | None", facts["limit"]))
-    spans = _runs(kept.periods) if facts["per_period"] else [(None, 0, len(kept))]
+    spans = equal_value_runs(kept.periods) if facts["per_period"] else [(None, 0, len(kept))]
     codes = (
         pa.array(_partition_codes(ranking.entity_keys, context.partition_by), type=pa.int64())
         if context.partition_by
@@ -439,7 +439,7 @@ def _rule_rank_blocks(facts: _Facts, bound: FieldBound, context: _Context) -> di
     }
 
 
-def _runs(column: pa.Array) -> list[tuple[Any, int, int]]:
+def equal_value_runs(column: pa.Array) -> list[tuple[Any, int, int]]:
     """Each run of equal entries of `column`: its value, start and end."""
     if not len(column):
         return []
@@ -501,7 +501,7 @@ class _RankTotals:
         per_period: bool,
         codes: pa.Array | None,
     ) -> _RankTotals:
-        periods = _runs(ranking.periods) if per_period else [(None, 0, len(ranking))]
+        periods = equal_value_runs(ranking.periods) if per_period else [(None, 0, len(ranking))]
         return cls(
             summable=summable,
             ranking=ranking,
@@ -521,8 +521,8 @@ class _RankTotals:
         ranked = self.ranking.values.slice(start, end - start)
         ranked_total = kept_total = None
         if self.summable:
-            ranked_total = _finite_sum(ranked)
-            kept_total = _finite_sum(self.kept_values.slice(kept[0], kept[1] - kept[0]))
+            ranked_total = finite_sum(ranked)
+            kept_total = finite_sum(self.kept_values.slice(kept[0], kept[1] - kept[0]))
             # The contract states both totals or neither (`check_wire_summary`).
             if ranked_total is None or kept_total is None:
                 ranked_total = kept_total = None
@@ -543,12 +543,12 @@ class _RankTotals:
             codes = self.codes.take(self.ranking.entities.slice(start, end - start))
             self._partition_runs_by_period[period] = {
                 code: (start + run_start, start + run_end)
-                for code, run_start, run_end in _runs(codes)
+                for code, run_start, run_end in equal_value_runs(codes)
             }
         return self._partition_runs_by_period[period]
 
 
-def _finite_sum(values: pa.Array) -> float | None:
+def finite_sum(values: pa.Array) -> float | None:
     """The correctly rounded sum of `values` (`math.fsum`, as the contract sums them), None
     when it is not a finite number: past the float range, or over a non-finite value."""
     try:
@@ -580,7 +580,7 @@ def _rank_block(
         block |= totals.stated(period, (start, end))
     if partitions is None:
         return block, list(range(start, min(end, start + LIST_CAP)))
-    runs = _runs(partitions.slice(start, end - start))
+    runs = equal_value_runs(partitions.slice(start, end - start))
     counts = preview_counts([run_end - run_start for _, run_start, run_end in runs], LIST_CAP)
     shown: list[int] = []
     shown_partitions: list[dict[str, Any]] = []
@@ -656,7 +656,7 @@ _RULES: Mapping[str, _Rule] = {
     "every": _rule_whole,
     "dropped": _rule_dropped,
     "head": _rule_head,
-    "largest": _rule_largest,
+    "largest": rule_largest,
     "period_window": _rule_window,
     "key_periods": _rule_key_periods,
     "rank_blocks": _rule_rank_blocks,

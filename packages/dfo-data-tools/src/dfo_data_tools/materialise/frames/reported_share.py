@@ -79,17 +79,17 @@ _RAW_TIME_PERIOD_COLUMN: Final = "TIME_PERIOD"
 _STATUS_COLUMN: Final = "status"
 _NOT_SERIES: Final = frozenset({TIME_PERIOD_COLUMN, VALUE_COLUMN, _METHOD_COLUMN, _STATUS_COLUMN})
 _YEAR: Final = re.compile(r"^\d{4}$")
-_MAX_FOLD_ROWS: Final = 1 << 36
+MAX_FOLD_ROWS: Final = 1 << 36
 """The most table rows one `YearTotalsFold.add` may fold: `_exact_totals` sums 27-bit halves
 in int64, which stays exact below this many rows in a table, so below it in any group."""
 
 
 class FoldTooLargeError(ValueError):
-    """A table past `_MAX_FOLD_ROWS` rows, whose sums may exceed int64 capacity."""
+    """A table past `MAX_FOLD_ROWS` rows, whose sums may exceed int64 capacity."""
 
     def __init__(self, rows: int) -> None:
         super().__init__(
-            f"a table of {rows} rows is past the {_MAX_FOLD_ROWS} the fold sums exactly"
+            f"a table of {rows} rows is past the {MAX_FOLD_ROWS} the fold sums exactly"
         )
         self.rows = rows
 
@@ -172,7 +172,7 @@ class YearTotalsFold:
         combination is judged once."""
         if table.num_rows == 0:
             return
-        if table.num_rows >= _MAX_FOLD_ROWS:
+        if table.num_rows >= MAX_FOLD_ROWS:
             raise FoldTooLargeError(table.num_rows)
         table = table.filter(self._counted(table))
         if table.num_rows == 0:
@@ -243,7 +243,7 @@ def fold_observations(
     Each `(provenance, stat_var)` pair has separate totals. Within a pair, the unit and
     role cells distinguish the observation groups. `rows` follows
     `dfo_data_tools.datacommons.sdmx.results.observation_schema(roles)`, and rows without an observed value contribute
-    nothing. A frame beyond `_MAX_FOLD_ROWS` marks each represented pair `capped`."""
+    nothing. A frame beyond `MAX_FOLD_ROWS` marks each represented pair `capped`."""
     if rows.num_rows == 0:
         return {}
     columns: dict[str, pa.Array | pa.ChunkedArray] = {
@@ -291,7 +291,7 @@ def _exact_totals(
     """The exact sum of `values` per `(pair, year)`, read from each double's bits with Arrow
     kernels. A finite double is a sign, an integer below `2**53` and a power of two at least
     `2**-1074`. Each integer is split in two halves below `2**27`, so the
-    halves' int64 sums per `(pair, year, exponent)` stay exact below `_MAX_FOLD_ROWS` (`2**36`) rows, which `YearTotalsFold.add` enforces, and
+    halves' int64 sums per `(pair, year, exponent)` stay exact below `MAX_FOLD_ROWS` (`2**36`) rows, which `YearTotalsFold.add` enforces, and
     only those sums, a few per group, are read as Python integers."""
     bits = values.view(pa.int64())
     magnitude = array_kernel("bit_wise_and", bits, _MAGNITUDE_BITS)

@@ -83,7 +83,7 @@ class AppliedWindow:
         }
 
 
-def _leading_year(time_period: str | None) -> int | None:
+def leading_year(time_period: str | None) -> int | None:
     if time_period is None:
         return None
     try:
@@ -107,7 +107,7 @@ def latest_period(periods: Iterable[str | None], *, year: int | None = None) -> 
     preview it reads (`observations.fetch._at_latest_periods`) by it."""
     newest: tuple[int, str] | None = None
     for period in periods:
-        if period is None or (leading := _leading_year(period)) is None:
+        if period is None or (leading := leading_year(period)) is None:
             continue
         if year is not None and leading != year:
             continue

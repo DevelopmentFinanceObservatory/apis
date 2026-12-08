@@ -29,8 +29,8 @@ from dfo_frame_grammar.grammar import ComposedUnit, UnitRequest, unit_cell_to_js
 
 from dfo_data_tools.datacommons.sdmx.results import VALUE_COLUMN, VARIABLE_COLUMN, SdmxDataResult
 from dfo_data_tools.materialise.frames.columnar import (
-    _as_boolean_array,
-    _as_dictionary_array,
+    as_boolean_array,
+    as_dictionary_array,
     observed_values,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (
@@ -46,7 +46,7 @@ _STAT_VAR_REF_PREFIX = "dcid:"
 _MEASUREMENT_METHOD_COLUMN = "measurementMethod"
 
 
-def _canonicalize_stat_var_ref(value: str) -> str:
+def canonicalize_stat_var_ref(value: str) -> str:
     """Adds `dcid:` to bare `variableMeasured` values. Prefixed values pass through."""
     if value.startswith(_STAT_VAR_REF_PREFIX):
         return value
@@ -138,13 +138,13 @@ def unit_cell_for_rebuild(value: object) -> object:
 def _canonical_variable_column(table: pa.Table) -> pa.Array:
     """`table[variableMeasured]`, canonicalised to the grammar's
     `dcid:`-prefixed spelling per distinct value: the column is
-    dictionary-encoded, `_canonicalize_stat_var_ref` runs once per distinct
+    dictionary-encoded, `canonicalize_stat_var_ref` runs once per distinct
     value, and the result is mapped back through the dictionary indices.
     """
-    dict_array = _as_dictionary_array(pc.dictionary_encode(table[VARIABLE_COLUMN]).combine_chunks())
+    dict_array = as_dictionary_array(pc.dictionary_encode(table[VARIABLE_COLUMN]).combine_chunks())
     canonical_dictionary = pa.array(
         [
-            _canonicalize_stat_var_ref(value) if value is not None else None
+            canonicalize_stat_var_ref(value) if value is not None else None
             for value in dict_array.dictionary.to_pylist()
         ],
         type=pa.string(),
@@ -180,11 +180,11 @@ def _grammar_table(
         raise MaterialisationUsageError(
             f"build_frame_from_table() requires a dcid:-prefixed stat_var, got {stat_var!r}"
         )
-    canonical_stat_var = _canonicalize_stat_var_ref(stat_var)
+    canonical_stat_var = canonicalize_stat_var_ref(stat_var)
     role_keys = tuple(role_keys)
 
     canonical_variables = _canonical_variable_column(table)
-    mismatches = _as_boolean_array(
+    mismatches = as_boolean_array(
         pc.not_equal(canonical_variables, pa.scalar(canonical_stat_var, type=pa.string()))
     )
     if pc.any(mismatches).as_py():

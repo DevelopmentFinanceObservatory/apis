@@ -439,7 +439,7 @@ def serving_release(release: Release) -> Iterator[Release]:
     release. The session's service is back on exit. A surface built before the block keeps the
     service it was built with."""
     service = cast("ReleaseService", _OneReleaseService(release))
-    with service_module._singleton.poisoned_for_test(service), bound_release(release) as bound:
+    with service_module.singleton.poisoned_for_test(service), bound_release(release) as bound:
         yield bound
 
 

@@ -25,9 +25,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from dfo_data_tools.materialise.reads import provenance_doc
 from dfo_data_tools.materialise.reads.provenance_doc import (
-    _CITATION_LINKED_PROPERTIES,
-    _CITATION_NODE_PROPERTIES,
-    _NODE_PROPERTIES,
+    CITATION_LINKED_PROPERTIES,
+    CITATION_NODE_PROPERTIES,
+    NODE_PROPERTIES,
     NotASourceNode,
     SourceCitation,
     SourceDocumentNotFound,
@@ -72,10 +72,10 @@ def _wdi_graph() -> FakeGraphReader:
             _WDI_PROVENANCE: _wire_arcs(
                 "node_world_development_indicators.json",
                 _WDI_PROVENANCE,
-                _CITATION_NODE_PROPERTIES,
+                CITATION_NODE_PROPERTIES,
             ),
             _WDI_DATASET: _wire_arcs(
-                "dataset_world_bank_wdi.json", _WDI_DATASET, _CITATION_LINKED_PROPERTIES
+                "dataset_world_bank_wdi.json", _WDI_DATASET, CITATION_LINKED_PROPERTIES
             ),
             **_LICENCE_NODES,
         }
@@ -100,15 +100,15 @@ class TestLiveFixtures:
             )
         }
         assert graph.node_arcs_many_calls == [
-            ((_WDI_PROVENANCE,), _CITATION_NODE_PROPERTIES),
-            ((_WDI_DATASET, _CC_BY), _CITATION_LINKED_PROPERTIES),
+            ((_WDI_PROVENANCE,), CITATION_NODE_PROPERTIES),
+            ((_WDI_DATASET, _CC_BY), CITATION_LINKED_PROPERTIES),
         ]
 
     def test_oecd_crs_orphan_takes_its_own_name_and_url_in_one_read(self):
         graph = FakeGraphReader(
             arcs={
                 _OECD_CRS: _wire_arcs(
-                    "node_oecd_crs_provenance.json", _OECD_CRS, _CITATION_NODE_PROPERTIES
+                    "node_oecd_crs_provenance.json", _OECD_CRS, CITATION_NODE_PROPERTIES
                 )
             }
         )
@@ -283,8 +283,8 @@ class TestLicence:
 
         assert citation.licence == "OECD Terms and Conditions"
         assert graph.node_arcs_many_calls == [
-            ((_OECD_CRS,), _CITATION_NODE_PROPERTIES),
-            ((_OECD_TERMS,), _CITATION_LINKED_PROPERTIES),
+            ((_OECD_CRS,), CITATION_NODE_PROPERTIES),
+            ((_OECD_TERMS,), CITATION_LINKED_PROPERTIES),
         ]
 
     def test_a_licence_node_the_graph_has_no_name_for_reads_as_its_dcid(self):
@@ -346,8 +346,8 @@ class TestReads:
             "dc/base/C": "Orphan C",
         }
         assert graph.node_arcs_many_calls == [
-            (("dc/base/A", "dc/base/B", "dc/base/C"), _CITATION_NODE_PROPERTIES),
-            (("dc/d/Shared",), _CITATION_LINKED_PROPERTIES),
+            (("dc/base/A", "dc/base/B", "dc/base/C"), CITATION_NODE_PROPERTIES),
+            (("dc/d/Shared",), CITATION_LINKED_PROPERTIES),
         ]
 
     def test_parent_datasets_and_licence_nodes_share_the_second_read(self):
@@ -371,8 +371,8 @@ class TestReads:
             "dc/base/B": "Creative Commons Attribution License",
         }
         assert graph.node_arcs_many_calls == [
-            (("dc/base/A", "dc/base/B"), _CITATION_NODE_PROPERTIES),
-            (("dc/d/Shared", _CC_BY), _CITATION_LINKED_PROPERTIES),
+            (("dc/base/A", "dc/base/B"), CITATION_NODE_PROPERTIES),
+            (("dc/d/Shared", _CC_BY), CITATION_LINKED_PROPERTIES),
         ]
 
 
@@ -432,8 +432,8 @@ class TestCatalogued:
         assert citations["dc/base/A"].source is None
         assert citations["dc/base/A"].data_commons is None
         assert graph.node_arcs_many_calls == [
-            (("dc/base/A",), _CITATION_NODE_PROPERTIES),
-            (("dc/d/Shared",), _CITATION_LINKED_PROPERTIES),
+            (("dc/base/A",), CITATION_NODE_PROPERTIES),
+            (("dc/d/Shared",), CITATION_LINKED_PROPERTIES),
         ]
 
     def test_a_listed_provenance_the_graph_does_not_hold_is_still_cited(self):
@@ -484,7 +484,7 @@ class _DocumentationFailingGraph(FakeGraphReader):
     """Serves citation reads and fails every documentation read."""
 
     def node_arcs_many(self, dcids, *, properties, deadline=None, **kwargs):
-        if tuple(properties) == _NODE_PROPERTIES:
+        if tuple(properties) == NODE_PROPERTIES:
             raise GraphReadError("documentation read failed")
         return super().node_arcs_many(dcids, properties=properties, deadline=deadline, **kwargs)
 
@@ -525,8 +525,8 @@ class TestDocumentation:
 
         assert citation.documentation is None
         assert [properties for _dcids, properties in graph.node_arcs_many_calls] == [
-            _CITATION_NODE_PROPERTIES,
-            _CITATION_LINKED_PROPERTIES,
+            CITATION_NODE_PROPERTIES,
+            CITATION_LINKED_PROPERTIES,
         ]
 
     def test_a_failed_documentation_read_keeps_the_citation_and_logs_a_warning(self, caplog):

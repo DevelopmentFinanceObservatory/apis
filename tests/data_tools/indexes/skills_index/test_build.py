@@ -160,7 +160,7 @@ def test_skill_with_invalid_front_matter_is_left_out_with_a_corpus_warning(text,
 
 
 def test_front_matter_nested_at_the_depth_bound_is_admitted():
-    depth = frontmatter_module._MAX_NESTING_DEPTH
+    depth = frontmatter_module.MAX_NESTING_DEPTH
     # The root mapping is one level, so `depth - 1` sequences reach the bound.
     nested = "[" * (depth - 1) + "]" * (depth - 1)
     text = f"---\nname: skill-a\ndescription: Does things.\nx: {nested}\n---\n"
@@ -176,7 +176,7 @@ def test_front_matter_nested_at_the_depth_bound_is_admitted():
 def test_a_parser_failure_outside_yaml_errors_still_rejects_only_that_skill(monkeypatch):
     # With the depth bound lifted, composing the nested value exhausts the
     # recursion limit, and that failure still leaves only skill-a out.
-    monkeypatch.setattr(frontmatter_module, "_MAX_NESTING_DEPTH", 10**6)
+    monkeypatch.setattr(frontmatter_module, "MAX_NESTING_DEPTH", 10**6)
     text = f"---\nname: skill-a\ndescription: Does things.\nx: {'[' * 2000}{']' * 2000}\n---\n"
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-c"),
@@ -757,7 +757,7 @@ def test_skill_node_without_text_is_left_out_with_a_corpus_warning():
 
 
 def test_a_failing_chunk_leaves_its_skills_unknown_and_marks_the_index_incomplete(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"),
         arcs={
@@ -918,7 +918,7 @@ def test_a_graph_read_that_may_clear_is_tried_again_within_its_budget(
 
 
 def test_every_chunk_failing_reraises_instead_of_returning_an_empty_catalogue(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"),
         arcs={
@@ -1133,16 +1133,16 @@ def test_front_matter_chunk_size_leaves_headroom_for_worst_case_json_escaping():
     aggregate_response = json.dumps(
         {
             f"skill-{i}": {"text": (escape_heavy_body,)}
-            for i in range(build_module._FRONT_MATTER_CHUNK_SIZE)
+            for i in range(build_module.FRONT_MATTER_CHUNK_SIZE)
         }
     )
 
-    assert len(aggregate_response.encode("utf-8")) < build_module._MIXER_RESPONSE_CAP_BYTES
+    assert len(aggregate_response.encode("utf-8")) < build_module.MIXER_RESPONSE_CAP_BYTES
 
 
 def test_skills_after_the_corpus_budget_is_spent_are_left_out(monkeypatch):
     # With 5 bytes, skill-a's text spends the budget, and every later skill is left out.
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b", "skill-c"),
@@ -1546,7 +1546,7 @@ def test_manifest_past_the_ceiling_drops_only_the_excess():
 def test_a_failing_reference_chunk_drops_that_chunks_references_and_keeps_serving_their_skills(
     monkeypatch,
 ):
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"),
         arcs={
@@ -1682,11 +1682,11 @@ def test_reference_chunk_size_leaves_headroom_for_worst_case_json_escaping():
     aggregate_response = json.dumps(
         {
             f"skill-a/r{i}.md": {"text": (escape_heavy_resource,)}
-            for i in range(build_module._REFERENCE_CHUNK_SIZE)
+            for i in range(build_module.REFERENCE_CHUNK_SIZE)
         }
     )
 
-    assert len(aggregate_response.encode("utf-8")) < build_module._MIXER_RESPONSE_CAP_BYTES
+    assert len(aggregate_response.encode("utf-8")) < build_module.MIXER_RESPONSE_CAP_BYTES
 
 
 def _text_bytes(skill_id: str, *, body: str = "Body.") -> int:
@@ -1713,7 +1713,7 @@ def _two_skills_with_one_reference_each() -> dict[str, dict[str, tuple[str, ...]
 def test_skill_left_out_by_the_corpus_budget_never_has_its_references_read(monkeypatch):
     # A 5-byte budget admits skill-a's text, which spends it, so skill-b is left out
     # before any of its references enters a read.
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
@@ -1738,7 +1738,7 @@ def test_reference_bytes_alone_can_exhaust_the_corpus_budget(monkeypatch):
     # The budget equals skill-a's text, so both texts are admitted. skill-a's
     # 8-byte reference then takes skill-b's baseline past the budget, and skill-b
     # is left out before its reference is read.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"), arcs=_two_skills_with_one_reference_each()
@@ -1758,7 +1758,7 @@ def test_reference_bytes_alone_can_exhaust_the_corpus_budget(monkeypatch):
 
 
 def test_issues_recorded_for_a_skill_before_it_is_left_out_are_dropped(monkeypatch):
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     arcs = _two_skills_with_one_reference_each()
     arcs["skill/skill-b"] = arcs["skill/skill-b"] | {
@@ -1780,7 +1780,7 @@ def test_withheld_resource_content_is_absent_from_the_retained_structure_itself(
     # Inspect the state `_assemble_skills` receives: skill-a's reference content
     # is held and skill-b's was never read.
     # One-reference chunks isolate skill-b's budget check.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     captured = _retained_reference_state(monkeypatch)
     graph = FakeSkillsGraph(
@@ -1796,7 +1796,7 @@ def test_withheld_resource_content_is_absent_from_the_retained_structure_itself(
 
 def test_reference_dcids_past_the_budget_are_never_placed_in_a_read(monkeypatch):
     # One-resource chunks isolate each budget check. The assertions inspect actual read requests.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a"))
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b", "skill-c"),
@@ -1866,7 +1866,7 @@ def test_roster_truncation_sets_the_flag():
 
 
 def test_a_failing_front_matter_chunk_sets_the_flag(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"),
         arcs={
@@ -1882,7 +1882,7 @@ def test_a_failing_front_matter_chunk_sets_the_flag(monkeypatch):
 
 
 def test_corpus_budget_exhausted_alone_sets_the_flag(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-a", "skill-b"),
@@ -1918,7 +1918,7 @@ def test_rejected_resource_alone_leaves_the_flag_false():
 
 def test_each_unusable_text_leaves_its_skill_out_under_its_own_code(monkeypatch):
     # Under a 5-byte budget skill-ok's text is admitted first and spends it.
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
         subjects=_roster(
@@ -1959,7 +1959,7 @@ def test_each_unusable_text_leaves_its_skill_out_under_its_own_code(monkeypatch)
 def test_texts_left_out_never_spend_the_corpus_budget(monkeypatch):
     # Oversized and invalid texts contribute zero retained bytes, so the healthy
     # skill still finds the 5-byte budget unspent.
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
     monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
     graph = FakeSkillsGraph(
         subjects=_roster("skill-big", "skill-invalid", "skill-healthy"),
@@ -1984,13 +1984,13 @@ def test_texts_left_out_never_spend_the_corpus_budget(monkeypatch):
 def _retained_reference_state(monkeypatch) -> dict[str, object]:
     """Captures the build state `_assemble_skills` receives."""
     captured: dict[str, object] = {}
-    original_assemble = build_module._assemble_skills
+    original_assemble = build_module.assemble_skills
 
     def spy_assemble(state, *args, **kwargs):
         captured["state"] = state
         return original_assemble(state, *args, **kwargs)
 
-    monkeypatch.setattr(build_module, "_assemble_skills", spy_assemble)
+    monkeypatch.setattr(build_module, "assemble_skills", spy_assemble)
     return captured
 
 
@@ -2008,7 +2008,7 @@ def _assert_held_equals_counted_at_every_read(monkeypatch, graph: FakeSkillsGrap
     held reference bytes seen at each check."""
     captured: dict[str, object] = {}
     held_at_checks: list[int] = []
-    original_read_front_matter = build_module._read_front_matter
+    original_read_front_matter = build_module.read_skill_front_matter
     original_node_arcs_many = graph.node_arcs_many
 
     def spy_read_front_matter(state, *args, **kwargs):
@@ -2027,15 +2027,15 @@ def _assert_held_equals_counted_at_every_read(monkeypatch, graph: FakeSkillsGrap
             check()
         return original_node_arcs_many(dcids, **kwargs)
 
-    monkeypatch.setattr(build_module, "_read_front_matter", spy_read_front_matter)
+    monkeypatch.setattr(build_module, "read_skill_front_matter", spy_read_front_matter)
     monkeypatch.setattr(graph, "node_arcs_many", checked_node_arcs_many)
-    original_assemble = build_module._assemble_skills
+    original_assemble = build_module.assemble_skills
 
     def spy_assemble(state, *args, **kwargs):
         check()
         return original_assemble(state, *args, **kwargs)
 
-    monkeypatch.setattr(build_module, "_assemble_skills", spy_assemble)
+    monkeypatch.setattr(build_module, "assemble_skills", spy_assemble)
     return held_at_checks
 
 
@@ -2047,7 +2047,7 @@ def test_references_sharing_a_path_are_neither_held_nor_counted(monkeypatch):
     # Twenty skills each declare two 1,000-byte references at one path. The
     # budget leaves 10 bytes past the texts, so any counted pair would leave
     # later skills out. Each pair is dropped as its second member is read.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 2)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 2)
     skill_ids = [f"skill-{n:02d}" for n in range(20)]
     monkeypatch.setattr(
         build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", sum(map(_text_bytes, skill_ids)) + 10
@@ -2117,7 +2117,7 @@ def test_a_straddling_list_never_starves_the_next_skill(
     # still pending is counted there, so a failing check first reads every
     # pending reference and checks again. skill-b then fits a budget with 100
     # bytes to spare.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 2)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 2)
     monkeypatch.setattr(
         build_module,
         "SKILLS_CORPUS_CONTENT_BUDGET_BYTES",
@@ -2145,7 +2145,7 @@ def test_a_skill_whose_references_straddle_a_chunk_counts_what_was_read(monkeypa
     # Two-reference chunks read skill-a's first two 8-byte references and leave
     # the third pending when skill-b's budget check runs. Those 16 read bytes
     # count, so skill-b's baseline passes a budget with 10 bytes to spare.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 2)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 2)
     monkeypatch.setattr(
         build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-a") + 10
     )
@@ -2176,7 +2176,7 @@ def test_references_dropped_for_a_shared_path_never_spend_the_corpus_budget(monk
     # The budget equals skill-dup's text. Its two references share one path, so
     # both are dropped. Had their 16 bytes counted, skill-healthy's baseline would
     # pass the budget and leave it out.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(
         build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", _text_bytes("skill-dup")
     )
@@ -2216,7 +2216,7 @@ def test_dropped_resources_never_spend_the_corpus_budget_they_are_dropped_from(
     # ahead of the healthy resource.
     # The budget admits every text. Reference bytes that counted would take
     # skill-healthy's baseline past it.
-    monkeypatch.setattr(build_module, "_REFERENCE_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "REFERENCE_CHUNK_SIZE", 1)
     monkeypatch.setattr(
         build_module,
         "SKILLS_CORPUS_CONTENT_BUDGET_BYTES",
@@ -2703,7 +2703,7 @@ def test_every_classification_read_raising_reraises():
         subjects=_roster("skill-a"),
         arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
         failing_subject_reads={
-            ("Person", probe) for probe in build_module._CLASSIFICATION_PROBE_PROPERTIES
+            ("Person", probe) for probe in build_module.CLASSIFICATION_PROBE_PROPERTIES
         },
     )
 

@@ -87,11 +87,11 @@ _PRESENCE = DefaultPresence(
 @pytest.fixture(autouse=True)
 def _fresh_scope_memo() -> Iterator[None]:
     """Each test reads availability afresh: the settled-scope memo is process-wide."""
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
     yield
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
 

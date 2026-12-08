@@ -28,15 +28,15 @@ from dfo_data_tools.indexes.source_facts.held_back import source_of
 from dfo_data_tools.indexes.source_facts.member_folds import is_projection
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.frames.statistics import (
-    _FIXED_COLUMNS,
-    _NULL_SENTINEL,
+    FIXED_COLUMNS,
+    NULL_SENTINEL,
     SERIES_STATISTICS_SCHEMA,
+    FiguresFold,
     SeriesStatisticsSink,
-    _compute_change,
-    _FiguresFold,
-    _normalise_zero,
-    _series_identity,
+    compute_change,
     compute_series_statistics_table,
+    normalise_zero,
+    series_identity,
 )
 from dfo_data_tools.materialise.vocabulary.continued_series import (
     ContinuedSeries,
@@ -56,7 +56,7 @@ _UNITS = (
     {"numerator": "USDollar", "denominator": {"stat_var": "dcid:Count_Person"}},
 )
 _METHODS = (None, "Reported", "Projected")
-_PROVENANCES = (None, "OECD_DAC", "dcid:dc/base/IMF", _NULL_SENTINEL)
+_PROVENANCES = (None, "OECD_DAC", "dcid:dc/base/IMF", NULL_SENTINEL)
 _CONTINUING = (ContinuedSeries(method="Projected", continues="Reported", provenance=None),)
 
 
@@ -65,7 +65,7 @@ def _oracle_key(array: pa.Array | pa.ChunkedArray) -> pa.Array | pa.ChunkedArray
         array = pc.cast(array, pa.string())
     return cast(
         "pa.Array | pa.ChunkedArray",
-        pc.fill_null(array, pa.scalar(_NULL_SENTINEL, type=pa.string())),
+        pc.fill_null(array, pa.scalar(NULL_SENTINEL, type=pa.string())),
     )
 
 
@@ -76,7 +76,7 @@ def _oracle_table(frame: Frame) -> pa.Table:
     row_count = table.num_rows
     if row_count == 0:
         return SERIES_STATISTICS_SCHEMA.empty_table()
-    role_columns = tuple(c for c in columns if c not in _FIXED_COLUMNS)
+    role_columns = tuple(c for c in columns if c not in FIXED_COLUMNS)
     table = table.append_column("__orig_idx", pa.array(range(row_count), type=pa.int64()))
     unit_column = table.column("unit")
     codes = unit_codes(unit_column)
@@ -160,14 +160,14 @@ def _oracle_table(frame: Frame) -> pa.Table:
         facets.append(json.dumps(facet, sort_keys=True, separators=(",", ":")))
 
     def _values(column: str) -> list[float]:
-        return [_normalise_zero(v) for v in joined.column(column).to_pylist()]
+        return [normalise_zero(v) for v in joined.column(column).to_pylist()]
 
     first_values, latest_values = _values("first_value"), _values("latest_value")
     observations = joined.column("observations").to_pylist()
     changes = [
         (None, None)
         if observations[i] == 1
-        else _compute_change(first_value=first_values[i], latest_value=latest_values[i])
+        else compute_change(first_value=first_values[i], latest_value=latest_values[i])
         for i in range(joined.num_rows)
     ]
     return pa.Table.from_arrays(
@@ -191,7 +191,7 @@ def _oracle_table(frame: Frame) -> pa.Table:
     )
 
 
-class _OracleFold(_FiguresFold):
+class _OracleFold(FiguresFold):
     """The row-by-row figures fold this module checks against."""
 
     def add(self, table: pa.Table) -> None:
@@ -206,7 +206,7 @@ class _OracleFold(_FiguresFold):
             leads = continuation_leads(
                 self.continuing,
                 identities=[
-                    _series_identity(stat_vars[i], entities[i], facet)
+                    series_identity(stat_vars[i], entities[i], facet)
                     for i, facet in enumerate(facets)
                 ],
                 methods=[facet.get("measurementMethod") for facet in facets],
@@ -298,7 +298,7 @@ def _random_frame(
     for role in roles:
         refs = table.column(role).to_pylist()
         for i in rng.sample(range(table.num_rows), k=table.num_rows // 25):
-            refs[i] = rng.choice((None, _NULL_SENTINEL)) if null_refs else _NULL_SENTINEL
+            refs[i] = rng.choice((None, NULL_SENTINEL)) if null_refs else NULL_SENTINEL
         table = table.set_column(
             table.schema.get_field_index(role), role, pa.array(refs, pa.string())
         )

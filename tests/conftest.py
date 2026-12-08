@@ -89,7 +89,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "opting out of `_doubles_read_no_exclusion`",
     )
     _session_services.enter_context(
-        catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service())
+        catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service())
     )
     build_session_release(os.environ[URI_ENV_VAR])
     global _session_release
@@ -382,11 +382,11 @@ def _fresh_heap() -> Iterator[None]:
 
 
 def _release_heap() -> None:
-    if heap_module._freezers:
+    if heap_module.freezers:
         gc.unfreeze()
-    heap_module._freezers = 0
-    heap_module._due = False
-    heap_module._last_freeze = 0.0
+    heap_module.freezers = 0
+    heap_module.due = False
+    heap_module.last_freeze = 0.0
 
 
 @pytest.fixture(autouse=True)
@@ -400,10 +400,10 @@ def _fresh_default_scope_memo() -> Iterator[None]:
 
 def _settle_default_scopes() -> None:
     """Wait up to 10 s for every availability read in flight, those a read queued included, then
-    clear the memo. A flight leaves `place_scope._flights` before it resolves, so a finished
+    clear the memo. A flight leaves `place_scope.flights` before it resolves, so a finished
     flight still listed is a leak and fails the test."""
     deadline = time.monotonic() + 10
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         pending = [flight for flight in flights if not flight.done()]
         assert pending, f"finished flights left in place_scope._flights: {flights}"
         assert time.monotonic() < deadline, "availability reads in flight never ended"
@@ -435,11 +435,11 @@ def _bound_fixture_index_release(request: pytest.FixtureRequest) -> Iterator[Non
     request binds its served release, and bind none for a test that is. A surface's own
     request scope binds over it."""
     if request.node.get_closest_marker("unbound_release"):
-        token = release_context_module._BOUND.set(None)
+        token = release_context_module.BOUND.set(None)
         try:
             yield
         finally:
-            release_context_module._BOUND.reset(token)
+            release_context_module.BOUND.reset(token)
         return
     with bound_release(request.getfixturevalue("_fixture_index_release")):
         yield
@@ -466,7 +466,7 @@ def serve_catalogue() -> Iterator[Callable[[Catalogue], None]]:
 
         def install(catalogue: Catalogue) -> None:
             stack.enter_context(
-                catalogue_service_module._singleton.poisoned_for_test(
+                catalogue_service_module.singleton.poisoned_for_test(
                     fake_catalogue_service(catalogue)
                 )
             )
@@ -815,7 +815,7 @@ def fresh_composite_reads() -> Iterator[None]:
     nor a later one reads a cache built from other declarations."""
     from dfo_data_tools.indexes.code_index.model import types as code_index_types
 
-    caches = (code_index_types.declared_composite_reads, code_index_types._component_tables)
+    caches = (code_index_types.declared_composite_reads, code_index_types.component_tables)
     for cache in caches:
         cache.cache_clear()
     yield

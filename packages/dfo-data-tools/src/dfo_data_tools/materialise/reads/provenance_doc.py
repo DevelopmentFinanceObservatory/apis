@@ -173,18 +173,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # The named node's identity arcs. Roll-up properties come from the batch.
-_NODE_PROPERTIES: tuple[str, ...] = ("typeOf", "name", "url", "isPartOf", "source")
+NODE_PROPERTIES: tuple[str, ...] = ("typeOf", "name", "url", "isPartOf", "source")
 
 # A Provenance's Dataset parent supplies its name, URL, and Source parent.
-_DATASET_PROPERTIES: tuple[str, ...] = ("name", "url", "isPartOf")
+DATASET_PROPERTIES: tuple[str, ...] = ("name", "url", "isPartOf")
 # The parent read adds `typeOf`, since only a parent typed Dataset counts.
-_PARENT_DATASET_PROPERTIES: tuple[str, ...] = ("typeOf", *_DATASET_PROPERTIES)
+_PARENT_DATASET_PROPERTIES: tuple[str, ...] = ("typeOf", *DATASET_PROPERTIES)
 
 # The Source's name, requested only when there is a Source.
-_PUBLISHER_PROPERTIES: tuple[str, ...] = ("name",)
+PUBLISHER_PROPERTIES: tuple[str, ...] = ("name",)
 
 # The roll-up fields read from every child.
-_ROLLUP_PROPERTIES: tuple[str, ...] = (
+ROLLUP_PROPERTIES: tuple[str, ...] = (
     "licenseType",
     "sourceReleaseFrequency",
     "lastDataRefreshDate",
@@ -204,7 +204,7 @@ _TRANSFORMATIONS, _CHANGELOG, _METHODOLOGY, _NOTES = DOCUMENT_PROPERTIES
 DocumentMember = Literal[
     "transformation_log", "version_history", "methodology.description", "data_notes"
 ]
-_DOCUMENT_MEMBERS: dict[str, DocumentMember] = {
+DOCUMENT_MEMBERS: dict[str, DocumentMember] = {
     _TRANSFORMATIONS: "transformation_log",
     _CHANGELOG: "version_history",
     _METHODOLOGY: "methodology.description",
@@ -213,7 +213,7 @@ _DOCUMENT_MEMBERS: dict[str, DocumentMember] = {
 
 # The fields read from a sole child only: its description, its URL (which
 # fills a missing Dataset URL) and the four documents.
-_SOLE_CHILD_PROPERTIES: tuple[str, ...] = ("description", "url", *DOCUMENT_PROPERTIES)
+SOLE_CHILD_PROPERTIES: tuple[str, ...] = ("description", "url", *DOCUMENT_PROPERTIES)
 
 # The longest stored value a `MAX_DOCUMENT_BYTES` document can have. JSON
 # escaping spells one decoded byte in at most six characters (`\u00XX`), so a
@@ -453,7 +453,7 @@ def _first(values: tuple[str, ...]) -> str | None:
     return values[0] if values else None
 
 
-def _read_document[T](
+def read_document[T](
     arcs: Mapping[str, tuple[str, ...]],
     prop: str,
     parse: Callable[[str], T],
@@ -468,7 +468,7 @@ def _read_document[T](
     an undecodable value, or a template violation also return `None`, after
     appending a `DocumentIssue` and logging a WARNING.
     """
-    member = _DOCUMENT_MEMBERS[prop]
+    member = DOCUMENT_MEMBERS[prop]
     distinct = tuple(dict.fromkeys(arcs.get(prop, ())))
     if not distinct:
         return None
@@ -544,7 +544,7 @@ def read_provenance_doc(
     raise.
     """
     node_arcs = without_unresolved(
-        graph.node_arcs_many([dcid], properties=_NODE_PROPERTIES, deadline=deadline)
+        graph.node_arcs_many([dcid], properties=NODE_PROPERTIES, deadline=deadline)
     )
     node = node_arcs.get(dcid)
     if node is None:
@@ -611,9 +611,9 @@ def read_provenance_doc(
         dict.fromkeys([*([source_dcid] if source_dcid is not None else []), *children_dcids])
     )
     batch_properties = (
-        *(_PUBLISHER_PROPERTIES if source_dcid is not None else ()),
-        *(_ROLLUP_PROPERTIES if children_dcids else ()),
-        *(_SOLE_CHILD_PROPERTIES if sole_child is not None else ()),
+        *(PUBLISHER_PROPERTIES if source_dcid is not None else ()),
+        *(ROLLUP_PROPERTIES if children_dcids else ()),
+        *(SOLE_CHILD_PROPERTIES if sole_child is not None else ()),
     )
     # Skip the batch when no publisher or child exists, so this path does not make any read.
     batch = (
@@ -682,12 +682,12 @@ def _documented(
     `coverage_facts_of` with `documentation.provenances`."""
     documents = documentation.documents
     issues: list[DocumentIssue] = []
-    methodology = _read_document(documents, _METHODOLOGY, parse_prose, dcid=dcid, issues=issues)
-    data_notes = _read_document(documents, _NOTES, parse_notes, dcid=dcid, issues=issues)
-    transformation_log = _read_document(
+    methodology = read_document(documents, _METHODOLOGY, parse_prose, dcid=dcid, issues=issues)
+    data_notes = read_document(documents, _NOTES, parse_notes, dcid=dcid, issues=issues)
+    transformation_log = read_document(
         documents, _TRANSFORMATIONS, parse_transformations, dcid=dcid, issues=issues
     )
-    version_history = _read_document(
+    version_history = read_document(
         documents, _CHANGELOG, parse_changelog, dcid=dcid, issues=issues
     )
 
@@ -734,7 +734,7 @@ def with_coverage_facts(doc: ProvenanceDoc, facts: CoverageFacts) -> ProvenanceD
     updated = replace(doc, currencies=facts.currencies, granularity=facts.granularity)
     return replace(
         updated,
-        gaps=_compute_gaps(
+        gaps=compute_gaps(
             name_of_source=updated.name_of_source,
             publisher=updated.publisher,
             has_source=updated.source is not None,
@@ -788,7 +788,7 @@ UNCONDITIONAL_GAPS: tuple[str, ...] = (
 )
 
 
-def _compute_gaps(
+def compute_gaps(
     *,
     name_of_source: str | None,
     publisher: str | None,
@@ -846,7 +846,7 @@ def _compute_gaps(
 
 # `read_source_citations` reads every cited node the catalogue does not list. `typeOf`
 # separates a Provenance's `isPartOf` (its Dataset) from a Dataset's (its Source).
-_CITATION_NODE_PROPERTIES: tuple[str, ...] = (
+CITATION_NODE_PROPERTIES: tuple[str, ...] = (
     "typeOf",
     "name",
     "url",
@@ -857,7 +857,7 @@ _CITATION_NODE_PROPERTIES: tuple[str, ...] = (
 
 # Its second read covers every distinct `isPartOf` parent, typed so the Dataset is found,
 # and every `licenseType` node.
-_CITATION_LINKED_PROPERTIES: tuple[str, ...] = ("typeOf", "name", "url")
+CITATION_LINKED_PROPERTIES: tuple[str, ...] = ("typeOf", "name", "url")
 
 
 @dataclass(frozen=True)
@@ -1129,7 +1129,7 @@ def _read_unlisted_citations(
     if not dcids:
         return {}
     nodes = without_unresolved(
-        graph.node_arcs_many(dcids, properties=_CITATION_NODE_PROPERTIES, deadline=deadline)
+        graph.node_arcs_many(dcids, properties=CITATION_NODE_PROPERTIES, deadline=deadline)
     )
     held = {dcid: node for dcid in dcids if (node := nodes.get(dcid)) is not None}
     parent_dcids = [
@@ -1145,7 +1145,7 @@ def _read_unlisted_citations(
     linked = (
         without_unresolved(
             graph.node_arcs_many(
-                linked_dcids, properties=_CITATION_LINKED_PROPERTIES, deadline=deadline
+                linked_dcids, properties=CITATION_LINKED_PROPERTIES, deadline=deadline
             )
         )
         if linked_dcids
