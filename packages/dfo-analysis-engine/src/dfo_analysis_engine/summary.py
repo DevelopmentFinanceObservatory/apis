@@ -34,6 +34,8 @@ from dfo_client_contract.analysis_summary import (
     LIST_CAP,
     NAMED_CAP,
     PERIOD_CAP,
+    SERIES_POINT_ENTRIES,
+    SERIES_POINTS_MEMBER,
     SUMMABLE_MEMBER,
     SUMMARY_TABLE,
     FieldBound,
@@ -171,14 +173,85 @@ def _rule_window(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any
 
 
 def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, Any]:
+    """The `LIST_CAP` entries largest in magnitude, and, for a per-period list
+    (`FieldBound.series`), its `series_points`, read in the same pass over the entries."""
     entries = facts[bound.name]
     if isinstance(entries, MatchedKeys):
         return _largest_matched_keys(entries, bound)
     entries = cast("Sequence[Any]", entries)
     measure = bound.measure
     assert measure is not None
-    sizes = [abs(getattr(entry, measure)) for entry in entries]
-    return _kept(entries, bound, _largest_positions(sizes, LIST_CAP))
+    cells = None if bound.series is None else _series_cells(entries, measure, bound.series)
+    if cells is None:
+        sizes = [abs(getattr(entry, measure)) for entry in entries]
+    else:
+        sizes = [abs(cell[2]) for cell in cells]
+    kept = _kept(entries, bound, _largest_positions(sizes, LIST_CAP))
+    return kept if cells is None else kept | _series_points(entries, cells)
+
+
+type _Cell = tuple[KeyPairs, str, float]
+
+
+def _series_cells(entries: Sequence[Any], measure: str, series: str) -> list[_Cell] | None:
+    """Each entry's key, period and `measure`, read in one pass, or `None` for a list keyed
+    by `group_key` whose first key names no `time_period`: an aggregate grouped by no period,
+    which has no period column. `series` is the list's `FieldBound.series`."""
+    cells: list[_Cell] = []
+    for position, entry in enumerate(entries):
+        if series == "group_key":
+            pairs: KeyPairs = entry.group_key
+            periods = [cell for column, cell in pairs if column == "time_period"]
+            if not periods and position == 0:
+                return None
+            if len(periods) != 1:
+                raise ValueError(f"group {pairs!r} names other than one time_period")
+            key = tuple(pair for pair in pairs if pair[0] != "time_period")
+            period = periods[0]
+        else:
+            key = getattr(entry, "key", ())
+            period = entry.time_period
+        cells.append((key, period, getattr(entry, measure)))
+    return cells
+
+
+def _series_points(entries: Sequence[Any], cells: Sequence[_Cell]) -> dict[str, Any]:
+    """The `series_points` of `entries`, whose key, period and measure are `cells`: per key,
+    in the order keys first appear, its entry count and its first, latest, lowest and
+    highest entries, ties going to the earliest period and then the earlier entry; nothing
+    for an empty list or one of more than `LIST_CAP` keys. The contract README's
+    `series_points` section states the rule."""
+    # Per key: its entry count, then the positions of its first, latest, lowest and
+    # highest entries.
+    held: dict[KeyPairs, list[int]] = {}
+    for position, (key, period, value) in enumerate(cells):
+        at = held.get(key)
+        if at is None:
+            held[key] = [1, position, position, position, position]
+            continue
+        at[0] += 1
+        if period < cells[at[1]][1]:
+            at[1] = position
+        if period > cells[at[2]][1]:
+            at[2] = position
+        if (value, period) < (cells[at[3]][2], cells[at[3]][1]):
+            at[3] = position
+        if (-value, period) < (-cells[at[4]][2], cells[at[4]][1]):
+            at[4] = position
+    if not held or len(held) > LIST_CAP:
+        return {}
+    points = [
+        {
+            "key": facts_json(key),
+            "count": count,
+            **{
+                entry: facts_json(entries[position])
+                for entry, position in zip(SERIES_POINT_ENTRIES, places, strict=True)
+            },
+        }
+        for key, (count, *places) in held.items()
+    ]
+    return {SERIES_POINTS_MEMBER: points}
 
 
 def _largest_matched_keys(matched: MatchedKeys, bound: FieldBound) -> dict[str, Any]:
@@ -227,9 +300,12 @@ def _rule_key_periods(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str
     `LIST_CAP` keys whose largest share is largest, with each one's share count; un-keyed,
     the `LIST_CAP` largest shares, with the first and the latest share."""
     shares = _listed(facts, bound.name)
-    keys: list[KeyPairs] = [share.key for share in shares]
-    sizes = [abs(share.percent) for share in shares]
+    cells = _series_cells(shares, "percent", "time_period")
+    assert cells is not None
+    keys = [cell[0] for cell in cells]
+    sizes = [abs(cell[2]) for cell in cells]
     stated: dict[str, Any] = {"key_count": len(set(keys))}
+    stated |= _series_points(shares, cells)
     if not any(keys):
         if shares:
             stated |= {
