@@ -1731,7 +1731,7 @@ def test_keying_reads_no_graph_and_takes_no_reservation_for_any_root(
     work executor per request, which judges the head against the graph."""
     client, _, root = _rig()
     settles: list[str] = []
-    settle_heads = analysis_door.settle_heads
+    settle_heads = analysis_routes.settle_heads
 
     def settling(**kwargs: Any) -> dict[str, str]:
         settles.append(threading.current_thread().name)
@@ -1822,7 +1822,7 @@ def test_an_anchor_settles_a_stale_head_on_the_work_executor_and_its_thread_read
         monkeypatch, analysis_door, "_anchor_job", reads, head_store="head_store"
     )
     settles: list[str] = []
-    settle_heads = analysis_door.settle_heads
+    settle_heads = analysis_routes.settle_heads
 
     def settling(**kwargs: Any) -> dict[str, str]:
         settles.append(threading.current_thread().name)
@@ -1946,7 +1946,7 @@ def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202
         raise OperationSubmitted(operation=operation)
 
     jobs: list[str] = []
-    settle_heads = analysis_door.settle_heads
+    settle_heads = analysis_routes.settle_heads
 
     def job(**kwargs: Any) -> dict[str, str]:
         jobs.append(threading.current_thread().name)
@@ -2094,7 +2094,7 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
     monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     entered, release = threading.Event(), threading.Event()
-    settle_heads = analysis_door.settle_heads
+    settle_heads = analysis_routes.settle_heads
     settled: list[dict[str, str]] = []
 
     def settling(*, heads: Any, **kwargs: Any) -> dict[str, str]:
@@ -2143,7 +2143,7 @@ def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
     monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
     release = threading.Event()
-    settle_heads = analysis_door.settle_heads
+    settle_heads = analysis_routes.settle_heads
     settled: list[list[str]] = []
 
     def settling(*, heads: Any, **kwargs: Any) -> dict[str, str]:
@@ -2877,7 +2877,7 @@ def test_an_in_memory_rendering_is_priced_with_no_facts_fold(
     (`current.render_unstored`) builds no move facts tap, so it reads no facts."""
     client, _, root, _ = _verifying(monkeypatch)
     captured: list[Any] = []
-    definition_deps = analysis_door.definition_deps
+    definition_deps = analysis_routes.definition_deps
 
     def capturing(*args: Any, **kwargs: Any) -> Any:
         captured.append(definition_deps(*args, **kwargs))

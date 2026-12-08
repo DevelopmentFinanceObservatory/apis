@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
@@ -65,7 +64,7 @@ _MOVED_BODY = _CSV_BODY.replace(",2020,1000,", ",2020,600,")
 def _captured_deps(monkeypatch: pytest.MonkeyPatch) -> list[DefinitionDeps]:
     """The `DefinitionDeps` each analysis request runs with, from the call on."""
     captured: list[DefinitionDeps] = []
-    real = analysis_door.definition_deps
+    real = analysis_routes.definition_deps
 
     def spy(deps: Any, **kwargs: Any) -> DefinitionDeps:
         view = real(deps, **kwargs)

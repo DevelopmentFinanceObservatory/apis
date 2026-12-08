@@ -1340,7 +1340,7 @@ def test_a_pin_checked_under_one_posted_id_is_checked_again_under_another(
     refuses for its pin, since its id finds no servable sum, where the same root unpinned is
     rendered anew. The first root still reads."""
     captured: list[Any] = []
-    deps_of = analysis_door.definition_deps
+    deps_of = analysis_routes.definition_deps
 
     def capturing(*args: Any, **kwargs: Any) -> Any:
         captured.append(deps_of(*args, **kwargs))
@@ -1588,7 +1588,7 @@ def test_a_located_pinned_file_carries_its_pin_and_is_read_only_under_it(
     handle whose file is not the pinned one is never fetched: the read asserts the digest
     first. An unpinned root's handle carries no pin."""
     captured: list[Any] = []
-    deps_of = analysis_door.definition_deps
+    deps_of = analysis_routes.definition_deps
 
     def capturing(*args: Any, **kwargs: Any) -> Any:
         captured.append(deps_of(*args, **kwargs))
