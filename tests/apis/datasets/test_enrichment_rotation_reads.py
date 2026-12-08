@@ -14,7 +14,7 @@ from typing import override
 
 import pytest
 
-from dfo_apis.datasets.render.reshape import current_enrichment_locations
+from dfo_apis.datasets.render.renditions import current_enrichment_locations
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord

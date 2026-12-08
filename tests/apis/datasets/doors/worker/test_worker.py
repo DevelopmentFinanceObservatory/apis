@@ -24,7 +24,7 @@ from dfo_apis.datasets.doors.worker.runner import (
     run_operation,
 )
 from dfo_apis.datasets.identities.adapter import MemberReadBounds, family_basis
-from dfo_apis.datasets.render.reshape import artifact_rendering
+from dfo_apis.datasets.render.renditions import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.heads import (
     SpecNotFound,

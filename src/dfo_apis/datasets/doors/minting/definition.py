@@ -95,9 +95,11 @@ from dfo_apis.datasets.identities.adapter import (
     verify_sidecar_definition,
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.datasets.render.bundle import (
+    linked_under,
+)
 from dfo_apis.datasets.render.reshape import (
     check_options_supported,
-    linked_under,
 )
 from dfo_apis.datasets.render.retention import retaining, with_retention
 from dfo_apis.datasets.runtime.delivery import record_manifest

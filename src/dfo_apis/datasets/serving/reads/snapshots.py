@@ -40,7 +40,10 @@ from typing import cast
 # Register the route converter before building routes.
 from dfo_apis.datasets.frames.move_facts import stored_judged
 from dfo_apis.datasets.frames.output_options import derive_output_options
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.bundle import (
+    stored_artifact_entry,
+)
+from dfo_apis.datasets.render.renditions import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
     LAYOUT_KEY,
@@ -48,9 +51,10 @@ from dfo_apis.datasets.render.reshape import (
     current_enrichment_locations,
     is_canonical_frame_rendering,
     is_incomplete_rendering,
-    is_statistics_rendering,
     rendition_token,
-    stored_artifact_entry,
+)
+from dfo_apis.datasets.render.reshape import (
+    is_statistics_rendering,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.manifests.manifest import (

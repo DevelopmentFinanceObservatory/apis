@@ -29,10 +29,12 @@ from dfo_apis.datasets.admission.allowance import (
     Spend,
 )
 from dfo_apis.datasets.admission.retention_admission import sweep_budget, sweep_copy_claims
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
+    render_and_store_canonical_frame,
+)
+from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     linked_stored_frame,
-    render_and_store_canonical_frame,
 )
 from dfo_apis.datasets.runtime import config as config_module
 from dfo_apis.datasets.runtime.config import (

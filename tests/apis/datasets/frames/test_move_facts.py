@@ -27,8 +27,11 @@ from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.frames import move_facts
 from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import bundle, streaming
+from dfo_apis.datasets.render import render_and_store as render_render_and_store
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import FRAME_LAYOUT, RenderedDefinition, render_and_store
+from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
+from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
@@ -295,7 +298,7 @@ def _summed_read(
     applied_window: dict[str, object] | None = None,
 ) -> object:
     """`render.check_summed_read` of the frame of `rows`, in two chunks."""
-    return render.check_summed_read(
+    return streaming.check_summed_read(
         frame_chunks_of(_COLUMNS, [rows[:5], rows[5:]])(),
         code_index=index,
         entity_columns=("recipient",),
@@ -621,7 +624,7 @@ def test_a_summed_read_that_sums_nothing_reads_no_more_of_a_frame_whose_stat_var
             yield chunk
 
     with pytest.raises(RollupNotSummableError) as refused:
-        render.check_summed_read(
+        streaming.check_summed_read(
             counting(),
             code_index=index,
             entity_columns=("recipient",),
@@ -697,7 +700,9 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
     render's clock is a fake one each slowed step moves by `step_s`; the deadline falls 0.25 s
     after the write, and the summed read folds two stages. No summed cell is read past it."""
     clock = [1_000.0]
+    monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(streaming, "_monotonic", lambda: clock[0])
     owner, name = slowed
     step = getattr(owner, name)
     taken: list[float] = []
@@ -721,7 +726,7 @@ def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
         stat_vars,
         provenance_refs,
         options=_FRAME_FILE,
-        deadline=clock[0] + render._MOVE_FACTS_MARGIN_S + 0.25,
+        deadline=clock[0] + streaming._MOVE_FACTS_MARGIN_S + 0.25,
     )
 
     assert taken == pytest.approx([1_000.0 + step_s * (at + 1) for at in range(steps)])
@@ -738,7 +743,9 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     the facts once had and within `_MOVE_FACTS_BUDGET_S`, states its facts in the file and
     leaves nothing unread for the worker."""
     clock = [1_000.0]
+    monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(streaming, "_monotonic", lambda: clock[0])
     stage = groupby_codes._fold_stage
 
     def slow(*args: Any, **kwargs: Any) -> Any:
@@ -751,7 +758,7 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
 
     rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE)
 
-    assert 2.0 < clock[0] - 1_000.0 < render._MOVE_FACTS_BUDGET_S
+    assert 2.0 < clock[0] - 1_000.0 < streaming._MOVE_FACTS_BUDGET_S
     facts = rendered.artifact.move_facts
     assert facts is not None and facts.summed_read is not None
     assert rendered.artifact.move_facts_stamp is not None
@@ -765,7 +772,9 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
     on the render's fake clock and the margin leaves 1 s, so it reads two groups, the render
     ends before its deadline, and the file's facts are unread."""
     clock = [1_000.0]
+    monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(streaming, "_monotonic", lambda: clock[0])
     monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
     add_cells = move_facts.MoveFactsTap._add_cells
     reads: list[float] = []
@@ -777,7 +786,7 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
 
     monkeypatch.setattr(move_facts.MoveFactsTap, "_add_cells", slow)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
-    deadline = clock[0] + render._MOVE_FACTS_MARGIN_S + 1.0
+    deadline = clock[0] + streaming._MOVE_FACTS_MARGIN_S + 1.0
 
     rendered = _render(index, stat_vars, provenance_refs, options=_FRAME_FILE, deadline=deadline)
 
@@ -794,7 +803,9 @@ def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
     """A render left less than `_MOVE_FACTS_MARGIN_S` skips the facts. A file whose columns a
     root reads leaves them unread; a file no root reads states none for good."""
     monkeypatch.setattr(
-        render, "requests_default_enrichment_alone", lambda *_args, **_kwargs: read_by_roots
+        render_render_and_store,
+        "requests_default_enrichment_alone",
+        lambda *_args, **_kwargs: read_by_roots,
     )
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
@@ -803,7 +814,7 @@ def test_a_render_near_its_deadline_defers_only_facts_its_file_can_state(
         stat_vars,
         provenance_refs,
         options=_FRAME_FILE,
-        deadline=time.monotonic() + render._MOVE_FACTS_MARGIN_S - 1.0,
+        deadline=time.monotonic() + streaming._MOVE_FACTS_MARGIN_S - 1.0,
     )
 
     assert rendered.artifact.move_facts is None
@@ -1378,7 +1389,7 @@ def test_a_link_states_stored_facts_only_for_its_bytes_and_key(
         move_facts=(written,) if digest == "sha256:aaa" else (),
     )
 
-    entry = render.stored_artifact_entry(
+    entry = bundle.stored_artifact_entry(
         location,
         subject_id="spec_move_facts",
         content_version="cv_aaaaaaaaaaaaaaaa",
@@ -1408,7 +1419,7 @@ def test_a_re_served_frame_file_states_the_move_facts_its_link_stores(
         raise AssertionError("a linked file is served without a render")
 
     monkeypatch.setattr(current, "render_and_store", refuse)
-    monkeypatch.setattr(render, "render_and_store", refuse)
+    monkeypatch.setattr(render_render_and_store, "render_and_store", refuse)
     served = _DATASETS["flow"].mint(rig.client, _FRAME)
 
     assert served["move_facts"] == minted["move_facts"]
@@ -1421,7 +1432,9 @@ def test_a_link_whose_facts_were_deferred_is_served_without_a_render(
     serve of the linked file states what the link holds and renders nothing, however often."""
     rig = _Rig("fetched", monkeypatch, dataset="flow")
     with monkeypatch.context() as short:
-        short.setattr(render, "move_facts_deadline", lambda _deadline, *, subject_id: None)
+        short.setattr(
+            render_render_and_store, "move_facts_deadline", lambda _deadline, *, subject_id: None
+        )
         skipped = _DATASETS["flow"].mint(rig.client, _FRAME)
     assert "move_facts" not in skipped
     renders: list[object] = []
@@ -1841,7 +1854,7 @@ def test_cells_whose_default_enrichment_cannot_be_read_have_no_root_view(
     )
 
     def enrich() -> pa.Table | None:
-        return render.with_root_enrichment(
+        return streaming.with_root_enrichment(
             cells,
             roles=("observationAbout",),
             entity_columns=("observationAbout",),
@@ -1881,7 +1894,7 @@ def test_cells_lacking_only_party_fields_read_them_after_a_failed_graph_read() -
         failed=True,
     )
 
-    enriched = render.with_root_enrichment(
+    enriched = streaming.with_root_enrichment(
         cells,
         roles=("financingProvider",),
         entity_columns=("financingProvider",),
@@ -1917,7 +1930,9 @@ def test_a_type_read_that_runs_out_of_time_raises_a_timeout(
     that ends past it, the deadline having passed while it read, raises `TimeoutError`, which
     the facts log as skipped."""
     clock = [1_000.0]
+    monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: clock[0])
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(streaming, "_monotonic", lambda: clock[0])
     cells = pa.table(
         {"stat_var": ["dcid:SV_A"], "observationAbout": ["country/KEN"], "time_period": ["2021"]}
     )
@@ -1930,7 +1945,7 @@ def test_a_type_read_that_runs_out_of_time_raises_a_timeout(
     )
 
     def enrich() -> pa.Table | None:
-        return render.with_root_enrichment(
+        return streaming.with_root_enrichment(
             cells,
             roles=("observationAbout",),
             entity_columns=("observationAbout",),

@@ -58,7 +58,8 @@ from dfo_apis.datasets.analysis.runner.requests import (
 )
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.render.reshape import Frame1PastDecodeBound
+from dfo_apis.datasets.render import renditions
+from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
@@ -1680,7 +1681,7 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
         monkeypatch.setattr(runner_recording, "linked_stored_frame", recorded)
-        monkeypatch.setattr(render, "read_stored_frame", decoded)
+        monkeypatch.setattr(renditions, "read_stored_frame", decoded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
         locations = {
             location.artifact_digest: location

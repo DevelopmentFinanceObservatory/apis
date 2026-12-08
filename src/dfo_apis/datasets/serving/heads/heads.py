@@ -5,7 +5,7 @@ import functools
 from collections.abc import Callable, Sequence
 
 from dfo_apis.datasets.identities.adapter import member_read_bounds, rehydrate_definition
-from dfo_apis.datasets.render.reshape import FRAME_FILE_OPTIONS
+from dfo_apis.datasets.render.renditions import FRAME_FILE_OPTIONS
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.reads.frame_rendering import (

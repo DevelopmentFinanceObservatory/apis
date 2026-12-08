@@ -11,6 +11,7 @@ from __future__ import annotations
 import pytest
 from dfo_frame_grammar import Frame
 
+from dfo_apis.datasets.render import collapse
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
@@ -318,7 +319,7 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
     )
 
     slices = _slices(monkeypatch, frame, rows=2)
-    assert [type(chunk) for chunk in slices] == [render._FrameSlice, render._FrameSlice]
+    assert [type(chunk) for chunk in slices] == [collapse._FrameSlice, collapse._FrameSlice]
     row_folds: list[int] = []
     for module in (reshape, groupby_codes):
         original = module.groupby_sum

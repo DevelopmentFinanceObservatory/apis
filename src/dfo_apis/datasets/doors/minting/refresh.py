@@ -131,7 +131,7 @@ from dfo_apis.datasets.render.recorded_rendering import (
     records_plain_file,
     rendering_of,
 )
-from dfo_apis.datasets.render.reshape import servable_frame_location
+from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import door_call, phase
 from dfo_apis.datasets.serving.heads.heads import (

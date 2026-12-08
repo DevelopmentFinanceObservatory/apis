@@ -65,7 +65,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.frames.default_enrichment import coverage_roles, enrichment_columns
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.render.render_and_store import render_and_store
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.heads import JudgedHead
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
@@ -2207,6 +2207,8 @@ _FOLD_MODULES = (
     "dfo_data_tools.materialise.output.groupby_codes",
     "dfo_apis.datasets.frames.groupby",
     "dfo_apis.datasets.render.reshape",
+    "dfo_apis.datasets.render.render_and_store",
+    "dfo_apis.datasets.render.streaming",
 )
 
 # The fingerprint of those functions (`_fold_fingerprint`) under each `SUM_FOLD_VERSION`.
@@ -2219,7 +2221,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "d10c4de529429e049fbda7e78f114d4fc82dbe5473d5effca0dc470bfb1cc0fd",
+    9: "df1adcb1a43128249121ee6dba237c654374a21402c5d06f81217f0b4af16a8f",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

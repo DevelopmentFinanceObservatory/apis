@@ -57,8 +57,9 @@ from dfo_apis.datasets.doors.computed.publish import (
     publish_decoded_cap,
 )
 from dfo_apis.datasets.doors.deps import Deps, build_ledger
+from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.render.renditions import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
@@ -1123,7 +1124,7 @@ def test_a_hashless_republish_reads_the_stored_frame_under_a_reservation_of_its_
         return read(data, media_type=media_type, digest=digest)
 
     monkeypatch.setattr(LiveArtifactStore, "get", watched_get)
-    monkeypatch.setattr(render, "read_stored_frame", watched_read)
+    monkeypatch.setattr(renditions, "read_stored_frame", watched_read)
     held = None
     if outcome == "not-free":
         held = ledger.try_reserve(cap - charge - 32 * _MIB, caller=CallerClass.outside)

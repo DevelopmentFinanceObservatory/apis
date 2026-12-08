@@ -32,11 +32,13 @@ from dfo_apis.datasets.doors.computed.publish import (
     build_publish_door,
     publish_frame,
 )
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.render_and_store import (
+    render_and_store_canonical_frame,
+)
+from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     STORED_FRAME_COPY_PASSED_OVER,
     frame_file_rendering,
-    render_and_store_canonical_frame,
 )
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
@@ -415,7 +417,7 @@ def test_a_hashless_pair_passes_over_an_unreadable_copy_to_one_that_reads(
             ),
         )
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.reshape"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.renditions"):
         repeat = deps.publish(rows=_rows(1.0))
 
     assert repeat.created is False
@@ -454,7 +456,7 @@ def test_a_hashless_pair_whose_only_frame_copy_does_not_decode_refuses_unreadabl
     )
     client = _build_client(deps)
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.reshape"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.renditions"):
         with pytest.raises(StoredFrameUnreadable):
             deps.publish(rows=_rows(1.0))
         response = client.post(

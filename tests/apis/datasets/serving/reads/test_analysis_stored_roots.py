@@ -35,7 +35,7 @@ from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render.reshape import stored_artifact_entry
+from dfo_apis.datasets.render.bundle import stored_artifact_entry
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from dfo_apis.datasets.serving.operations.renewal import RENEW_MARKER

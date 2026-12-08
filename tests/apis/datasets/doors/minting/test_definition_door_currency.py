@@ -21,7 +21,7 @@ import dfo_apis.datasets.doors.deps as deps_module
 import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.admission.pricing import frame1_decode_bytes, stored_render_charge
-from dfo_apis.datasets.render.reshape import (
+from dfo_apis.datasets.render.renditions import (
     CANONICAL_FRAME_RENDERING,
     servable_frame_location,
 )
