@@ -22,21 +22,26 @@ from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
 import dfo_apis.datasets.versions.manifests.description_record as description_record
-from dfo_apis.datasets.versions.manifests.description_record import (
+from dfo_apis.datasets.versions.manifests import description_facts
+from dfo_apis.datasets.versions.manifests.description_facts import (
     CHOICE_RANKING,
     FIGURES_UNORDERED_EVENT,
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
     _series_slices,
     bounded_text,
-    collapsed_record,
     frame_figures,
-    method_status_build,
-    mint_record,
-    named_refs,
-    publish_record,
     series_facts,
     unit_from_cell,
+)
+from dfo_apis.datasets.versions.manifests.description_record import (
+    collapsed_record,
+    mint_record,
+    publish_record,
+)
+from dfo_apis.datasets.versions.manifests.description_steps import (
+    method_status_build,
+    named_refs,
     with_labels,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_title
@@ -1177,7 +1182,7 @@ def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
     lineage = FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING)
     whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
     whole.write(compute_series_statistics_table(frame))
-    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
+    monkeypatch.setattr(description_facts, "FIGURES_SLICE_ROWS", 3)
 
     figures = frame_figures(frame, lineage=lineage)
 
@@ -1192,7 +1197,7 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
     """The record's figures are folded over slices with no Parquet file, and equal a fold
     of the whole frame's statistics table through `SeriesStatisticsSink`, continuations
     included; its rows and periods come from the whole frame."""
-    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
+    monkeypatch.setattr(description_facts, "FIGURES_SLICE_ROWS", 3)
     frame = build_frame(role_keys=("financingProvider", "financingRecipient"), rows=_mixed_rows())
     version = VersionRecord(
         subject_id=OPS_ID,
@@ -1210,7 +1215,7 @@ def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
         slice_rows.append(part.num_rows)
         return per_slice(part)
 
-    monkeypatch.setattr(description_record, "compute_series_statistics_table", recording)
+    monkeypatch.setattr(description_facts, "compute_series_statistics_table", recording)
 
     record = publish_record(version, steps=None, frame=frame, computed_at=_COMPUTED_AT)
 
@@ -1246,9 +1251,9 @@ def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
     lineage = FrameLineage(input_content_versions=[OCV], continuations=_CONTINUING)
     whole = SeriesStatisticsSink(continuing=continued_series_of_entries(_CONTINUING))
     whole.write(compute_series_statistics_table(frame))
-    monkeypatch.setattr(description_record, "FIGURES_SLICE_ROWS", 3)
+    monkeypatch.setattr(description_facts, "FIGURES_SLICE_ROWS", 3)
 
-    with caplog.at_level("WARNING", logger=description_record.logger.name):
+    with caplog.at_level("WARNING", logger=description_facts.logger.name):
         actual = [part.num_rows for part in _series_slices(frame, rows=3)]
     warnings = [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records]
     figures = frame_figures(frame, lineage=lineage)

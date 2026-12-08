@@ -56,7 +56,7 @@ from dfo_apis.datasets.frames.default_enrichment import KIND_COLUMNS, coverage_r
 from dfo_apis.datasets.frames.frame_name import frame_version_for
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
-from dfo_apis.datasets.versions.manifests.description_record import stored_unit_request
+from dfo_apis.datasets.versions.manifests.description_steps import stored_unit_request
 from dfo_apis.datasets.versions.manifests.manifest import stored_series_conversions
 from dfo_apis.datasets.wire.models.manifest import CoverageModel
 from dfo_apis.datasets.wire.models.mint import Scope

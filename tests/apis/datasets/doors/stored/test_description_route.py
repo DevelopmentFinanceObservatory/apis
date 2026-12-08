@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.versions.manifests.description_record import role_dimensions
+from dfo_apis.datasets.versions.manifests.description_facts import role_dimensions
 from dfo_apis.datasets.versions.storage.description_store import insert_description
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
