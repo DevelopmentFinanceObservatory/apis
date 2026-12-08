@@ -559,11 +559,15 @@ class OperationStore(Protocol):
         id."""
         ...
 
-    def resubmit(self, id: str, *, attempt: int) -> Operation | None:
+    def resubmit(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
         """Moves a running row of this attempt to `pending` under a new submission with no
         recorded dispatch, as a reset does, so a run that hands its work to a later delivery
-        (a move facts sweep that yields) spends none of the submission's attempts. Returns
-        `None` when the token is stale or the row left `running`."""
+        (a move facts sweep that yields) spends none of the submission's attempts. Records
+        `resume_state` in the same statement when given, so the new submission and where it
+        resumes commit together. Returns `None` when the token is stale or the row left
+        `running`."""
         ...
 
     def finish(self, id: str, *, attempt: int) -> Operation | None:
@@ -687,7 +691,9 @@ class NullOperationStore:
     def fail_unservable_done(self, id: str, *, attempt: int) -> Operation | None:
         return None
 
-    def resubmit(self, id: str, *, attempt: int) -> Operation | None:
+    def resubmit(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
         return None
 
     def finish(self, id: str, *, attempt: int) -> Operation | None:
@@ -1182,14 +1188,17 @@ class LiveOperationStore:
             where_params=(id, attempt),
         )
 
-    def resubmit(self, id: str, *, attempt: int) -> Operation | None:
+    def resubmit(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object] | None = None
+    ) -> Operation | None:
         return self._update_one(
             "resubmitting",
             id,
             set_sql="state = 'pending', claimed_at = NULL, lease_seconds = NULL, "
             "final_delivery = NULL, rows_written = 0, "
             "submission_count = submission_count + 1, dispatched_at = NULL, "
-            f"submitted_at = {_NOW}",
+            f"submitted_at = {_NOW}" + ("" if resume_state is None else ", resume_state = %s"),
+            set_params=() if resume_state is None else (dict(resume_state),),
             where_sql="id = %s AND state = 'running' AND attempt_count = %s",
             where_params=(id, attempt),
         )

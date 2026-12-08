@@ -83,6 +83,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Collection, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
@@ -182,8 +183,8 @@ writes a file's read at most once per interval, and the write keeps a row that r
 within it."""
 
 _READ_MARKS_MAX = 100_000
-"""The most files whose last written read a process remembers; past it, the reads older than
-`READ_MARK_INTERVAL` are forgotten."""
+"""The most files whose last written read a process remembers; past it, the least recently
+marked is forgotten, so its next listing writes its read again."""
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 
@@ -349,10 +350,8 @@ def queue_served_refills(
     stamp, and the judged digest the listing read (`ensure_refill`). A link of another key is
     one a later render replaces. The serve states no facts for the file until the refill
     stores them. The queue reads the links only when a
-    listed file is due, so a version whose files all state a read reads nothing. A due file
-    also recovers the sweep of the serving stamp (`move_facts_sweep.recover_sweep`): it creates
-    the row when none stands, resets one that failed retryable or was abandoned, and recreates a
-    lost task create. Every failure is logged and swallowed."""
+    listed file is due, so a version whose files all state a read reads nothing. Every failure
+    is logged and swallowed."""
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return
     due = {
@@ -387,10 +386,6 @@ def queue_served_refills(
                 artifact_digest=written.artifact_digest,
                 key=key,
             )
-
-    # A stamp a listed file is due under has a sweep, which this creates or recovers.
-    with _logged_failure(subject_id):
-        recover_sweep(deps)
 
 
 MOVE_FACTS_UNREAD_MARKER = "datasets_move_facts_unread"
@@ -470,8 +465,16 @@ def deliver_manifest(manifest: Manifest, *, deps: Deps) -> None:
         raise OfferedOutsideJoin("deliver_manifest ran outside a door's joining_creates block")
     record_manifest(manifest)
     try:
+        queue = ServedRefillQueue.of(deps)
         offer_served_refills(
-            ServedRefillQueue.of(deps),
+            queue,
+            task_creates=deps.task_creates,
+            subject_id=manifest.definition.spec_id,
+            content_version=manifest.content_version,
+            artifacts=manifest.artifacts,
+        )
+        offer_listed_reads(
+            queue,
             task_creates=deps.task_creates,
             subject_id=manifest.definition.spec_id,
             content_version=manifest.content_version,
@@ -511,9 +514,7 @@ def offer_served_refills(
 ) -> None:
     """Hand the refill queue of `artifacts`, files of `{subject_id, content_version}` a door
     lists, to `task_creates` when one of them `refill_due` names, so the links read, the
-    operation row and the task create run beside the request (`queue_served_refills`), with
-    the write of the listing's read of each bare frame-layout Parquet file it lists
-    (`mark_listed_read`). Every door that lists a version's files offers it: each door that
+    operation row and the task create run beside the request (`queue_served_refills`). Every door that lists a version's files offers it: each door that
     answers a manifest, through `deliver_manifest`, and an analysis root's read
     (`analysis_roots.LiveRootSource`). A reader that gates its analysis on the facts a listing
     states then gains them once the refill stores them, whichever door it reads.
@@ -526,15 +527,15 @@ def offer_served_refills(
     already queued (`queue_move_facts_refill`), or another read of it offered, is left out
     (`OfferedCreates.claim`).
 
-    A listed file's read is written at most once per `READ_MARK_INTERVAL` a process
-    (`_reads_to_mark`), so a door that lists a hot file whose facts are stored offers nothing
-    in most requests. A read written with no join open, as by an analysis root read outside
-    a door, is offered unjoined, since the read mark is optional to the request.
+    A queue offered also offers the recovery of the serving stamp's sweep
+    (`move_facts_sweep.recover_sweep`) as one more pool job, after the queue and never joined,
+    since the request needs none of it. A job that outlives the response may wait for the
+    process's next request to run, and one a full pool refuses runs at a later listing. The
+    listing's read of each file is offered apart (`offer_listed_reads`).
 
     Each due file offered logs `MOVE_FACTS_UNREAD_MARKER` once, after the offer, with the
     serving stamp it has no row under and what became of the offer. A surface with no operation
-    store queues nothing. A full pool queues nothing and writes no read. A later listing
-    offers both again. A queue offered as the join starts, by an executor job that outlived
+    store queues nothing. A full pool queues nothing, and a later listing offers it again. A queue offered as the join starts, by an executor job that outlived
     its door after a timeout or a client disconnect, runs unjoined, and the job goes on: the
     refill is optional to whatever the job computes.
     The pool runs the queue in an empty context, so the stamp and the origin catalogue are
@@ -561,17 +562,7 @@ def offer_served_refills(
                 _offer_key(subject_id, content_version, artifact.artifact_digest, stamp)
             )
         ]
-    read = _reads_to_mark(
-        deps,
-        subject_id=subject_id,
-        content_version=content_version,
-        digests=[
-            artifact.artifact_digest
-            for artifact in artifacts
-            if states_rendered_move_facts(artifact.rendering)
-        ],
-    )
-    if not due and not read:
+    if not due:
         return
     outcome = _offer_queue(
         deps,
@@ -580,9 +571,15 @@ def offer_served_refills(
         subject_id=subject_id,
         content_version=content_version,
         due=due,
-        read=read,
         stamp=stamp,
     )
+    if outcome is not RefillOffer.NO_STORE:
+
+        def recover() -> None:
+            with _logged_failure(subject_id):
+                recover_sweep(deps)
+
+        task_creates.offer(recover)
     for artifact in due:
         logger.info(
             "%s subject_id=%s content_version=%s artifact_digest=%s stamp=%s offer=%s: %s",
@@ -604,15 +601,11 @@ def _offer_queue(
     subject_id: str,
     content_version: str,
     due: Sequence[ArtifactEntryModel],
-    read: Sequence[str],
     stamp: str,
 ) -> RefillOffer:
-    """Offer the write of the listing's read of `read`, the digests of its files
-    (`mark_listed_read`), and the refill queue of `due` (`offer_served_refills`), as one pool
-    job, and return what became of it, for the line each due file logs. `offered` is `None`
-    only when nothing is due, and the job then runs unjoined."""
-    queues = bool(due) and _queues(deps)
-    if not queues and not read:
+    """Offer the refill queue of `due` (`offer_served_refills`), joined by the door's
+    `offered`, and return what became of it, for the line each due file logs."""
+    if not _queues(deps):
         return RefillOffer.NO_STORE
     try:
         catalogue: Catalogue | None = current_catalogue()
@@ -621,12 +614,6 @@ def _offer_queue(
     enrichment_digest = deps.code_index.enrichment_digest
 
     def queue() -> None:
-        if read:
-            mark_listed_read(
-                deps, subject_id=subject_id, content_version=content_version, digests=read
-            )
-        if not queues:
-            return
         with bound_catalogue(catalogue) if catalogue is not None else nullcontext():
             queue_served_refills(
                 deps,
@@ -639,17 +626,56 @@ def _offer_queue(
 
     future = task_creates.offer(queue)
     if future is None:
-        _forget_reads(subject_id, content_version, read)
-        return RefillOffer.POOL_FULL if queues else RefillOffer.NO_STORE
+        return RefillOffer.POOL_FULL
     if offered is None or not offered.add(future, timeout=REFILL_OFFER_JOIN_SECONDS):
-        return RefillOffer.UNJOINED if queues else RefillOffer.NO_STORE
-    return RefillOffer.JOINED if queues else RefillOffer.NO_STORE
+        return RefillOffer.UNJOINED
+    return RefillOffer.JOINED
+
+
+def offer_listed_reads(
+    deps: RefillQueueDeps,
+    *,
+    task_creates: TaskCreates,
+    subject_id: str,
+    content_version: str,
+    artifacts: Sequence[ArtifactEntryModel],
+) -> None:
+    """Hand the write of a listing's read of each bare frame-layout Parquet file of
+    `artifacts`, files of `{subject_id, content_version}` (`mark_listed_read`), to
+    `task_creates` as one pool job no door joins, since the request needs none of it. Every
+    door that lists a version's files offers it beside `offer_served_refills`: each door that
+    answers a manifest, through `deliver_manifest`, and an analysis root's read
+    (`analysis_roots.LiveRootSource`). A file's read is offered at most once per
+    `READ_MARK_INTERVAL` a process (`_reads_to_mark`), so a door that lists a hot file offers
+    nothing in most requests. A job that outlives the response may wait for the process's
+    next request to run. One a full pool refuses writes nothing, and its reads are forgotten,
+    so the next listing offers them again."""
+    if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
+        return
+    read = _reads_to_mark(
+        deps,
+        subject_id=subject_id,
+        content_version=content_version,
+        digests=[
+            artifact.artifact_digest
+            for artifact in artifacts
+            if states_rendered_move_facts(artifact.rendering)
+        ],
+    )
+    if not read:
+        return
+
+    def mark() -> None:
+        mark_listed_read(deps, subject_id=subject_id, content_version=content_version, digests=read)
+
+    if task_creates.offer(mark) is None:
+        _forget_reads(subject_id, content_version, read)
 
 
 # The files whose read this process last wrote (`mark_listed_read`), each with the monotonic
 # instant it offered the write, so a listing writes a file's read at most once per
 # `READ_MARK_INTERVAL`.
-_read_marks: dict[tuple[str, str, str], float] = {}
+_read_marks: OrderedDict[tuple[str, str, str], float] = OrderedDict()
 _read_marks_lock = threading.Lock()
 _monotonic = time.monotonic
 
@@ -659,23 +685,24 @@ def _reads_to_mark(
 ) -> list[str]:
     """The digests of `digests`, files of `{subject_id, content_version}` a listing read, whose
     read this process has not offered to write within `READ_MARK_INTERVAL`, each remembered as
-    offered now. None when `deps` records no reads."""
+    offered now. None when `deps` records no reads. The memory is a least recently marked
+    cache of `_READ_MARKS_MAX` files, so each listing does constant work under the lock."""
     if deps.version_lister is None or not digests:
         return []
     now = _monotonic()
     interval = READ_MARK_INTERVAL.total_seconds()
     marked: list[str] = []
     with _read_marks_lock:
-        if len(_read_marks) >= _READ_MARKS_MAX:
-            for key in [key for key, at in _read_marks.items() if now - at >= interval]:
-                del _read_marks[key]
         for digest in dict.fromkeys(digests):
             key = (subject_id, content_version, digest)
             at = _read_marks.get(key)
             if at is not None and now - at < interval:
                 continue
             _read_marks[key] = now
+            _read_marks.move_to_end(key)
             marked.append(digest)
+        while len(_read_marks) > _READ_MARKS_MAX:
+            _read_marks.popitem(last=False)
     return marked
 
 
@@ -823,6 +850,12 @@ class FactsUnread(Exception):
     operation back to Cloud Tasks."""
 
 
+class FactsPastBudget(FactsUnread):
+    """Raised by a refill whose read ran past its budget (`REFILL_BUDGET_S`) or the run's work
+    deadline before it read the facts: a large file's own read, or a slow artefact store. A
+    sweep tells the two apart by trying the file again at its end (`worker.sweep_move_facts`)."""
+
+
 class FactsNamesUnread(FactsUnread):
     """Raised by a refill whose read of the names its facts ask failed, as when the graph is
     out, so the read says nothing of the file. A sweep fails its run on it."""
@@ -868,7 +901,8 @@ def refill_move_facts(
     Raises:
         FactsUnreadable: No later delivery reads the facts.
         FactsUnread: The read ended without facts. A later delivery may read them.
-            `FactsNamesUnread` when the read of the names the facts ask failed.
+            `FactsPastBudget` when it ran out of time, `FactsNamesUnread` when the read of
+            the names the facts ask failed.
         DatasetsStoreUnavailable: A store read or write failed.
         MintBackpressure: No ledger reservation of the refill's price came free at once
             (`MintBackgroundDeclined`), so the operation is released for a later delivery.
@@ -1025,7 +1059,7 @@ def refill_move_facts(
     if read.deferred:
         if read.past_fold_ceiling:
             raise FactsUnreadable("fold_ceiling", "the summed read folds past the worker's ceiling")
-        raise FactsUnread("the facts ended unread, past their time or a name read")
+        raise FactsPastBudget("the facts ended unread, past their time")
     deps.version_writer.record_move_facts(
         subject_id=subject_id,
         content_version=content_version,
@@ -1155,10 +1189,10 @@ def _check_deadline(deadline: float, fetch: str) -> None:
     deadline, once `deadline` has passed.
 
     Raises:
-        FactsUnread: `deadline` has passed.
+        FactsPastBudget: `deadline` has passed.
     """
     if time.monotonic() >= deadline:
-        raise FactsUnread(f"the facts' deadline passed before {fetch}")
+        raise FactsPastBudget(f"the facts' deadline passed before {fetch}")
 
 
 def _refill_deadline(deps: DefinitionDeps) -> float:
@@ -1189,6 +1223,8 @@ __all__ = [
     "MOVE_FACTS_UNREAD_MARKER",
     "REFILL_MARKER",
     "REFILL_OFFER_JOIN_SECONDS",
+    "FactsNamesUnread",
+    "FactsPastBudget",
     "FactsUnread",
     "FactsUnreadable",
     "OfferedOutsideJoin",
@@ -1198,6 +1234,7 @@ __all__ = [
     "ServedRefillQueue",
     "deliver_manifest",
     "ensure_refill",
+    "offer_listed_reads",
     "offer_served_refills",
     "queue_move_facts_refill",
     "queue_served_refills",

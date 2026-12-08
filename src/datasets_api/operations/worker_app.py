@@ -52,7 +52,7 @@ lease live and answers 500, and the queue's backoff, longer than the lease, retr
 kind of operation on the queue (mints, exports and head checks, renewals, render-aheads) takes
 the same path, since each one's transient failure is a released row that any delivery can claim.
 A run that moved its row to a new submission (`OperationRequeued`, a move facts sweep that
-yields) has the route create that submission's first task, named `-retry0` after it, the
+yields or backs off) has the route create that submission's first task, named `-retry0` after it, the
 delay it asks ahead, record its dispatch, and answer 200 `requeued`. When that create fails,
 it creates the submission's first-delivery task at once instead. With no retry client, or when
 both creates fail, the row stays `pending` with no dispatch, which the next queue of the sweep

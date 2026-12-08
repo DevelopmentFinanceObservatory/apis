@@ -13,57 +13,72 @@ before the window, keeps the lazy refill.
 A file's last read is `datasets.file_read.read_at`, which a listing writes: every door that
 answers a manifest and every analysis root read, the Presentation frames, components and
 shares doors among them, write it for each bare frame-layout Parquet file they list, at most
-once an hour a process (`move_facts_refill.offer_served_refills`, `mark_listed_read`). The
+once an hour a process (`move_facts_refill.offer_listed_reads`, `mark_listed_read`). The
 sweep and the refills read files for no caller and write none, so the window holds the files
 callers read, whatever the sweeps before it refilled. The daily `datasets-maintenance
 age-operations` run deletes the reads older than `FILE_READ_RETENTION`.
 
 Each Datasets process ensures the sweep of the stamp it serves when it opens its release, at
-startup and after each release swap (`follow_stamp_moves`), on a surface whose operation store
-and task client the lifespan built. The sweep is one operation row per stamp: its
-`request_identity` is `{sweep_move_facts: <stamp>}`, keyed under no catalogue build
-(`SWEEP_CATALOGUE_BUILD`), so every process and every catalogue build ensures the same row, and
-`create_or_join` with `reset_done` false keeps a finished sweep finished. A queue of a refill
-recovers the sweep (`recover_sweep`): the first one under a stamp in a process ensures it, so a
-row a full backlog kept from startup is created then, at most once every
-`SWEEP_REFUSED_RETRY_SECONDS` while the backlog stays full; later ones read the row, recreate
-a lost task create, and reset a row that failed retryable or was abandoned, at most once every
-`SWEEP_RESET_INTERVAL_SECONDS` a stamp, so a sweep that fails for a reason of its own costs a
-process its runs at most once an hour. A process that
-reads the row `done` remembers it and reads it no more.
+startup on a daemon thread, so startup waits for no store, and after each release swap
+(`follow_stamp_moves`), on a surface whose operation store and task client the lifespan
+built. The sweep is one operation row per stamp: its `request_identity` is
+`{sweep_move_facts: <stamp>}`, keyed under no catalogue build (`SWEEP_CATALOGUE_BUILD`), so
+every process and every catalogue build ensures the same row, and `create_or_join` with
+`reset_done` false keeps a finished sweep finished. A listing of a due file recovers the
+sweep (`recover_sweep`) in a pool job no door waits for: the first one under a stamp in a
+process ensures it, so a row that a full backlog or a store failure kept from startup is
+created then, at most once every `SWEEP_REFUSED_RETRY_SECONDS` while the create fails; later
+ones read the row, recreate a lost task create, and reset a row that failed retryable or was
+abandoned, at most once every `SWEEP_RESET_INTERVAL_SECONDS` a stamp, so a sweep that fails
+costs a process its runs at most once an hour. A process that reads the row `done`
+remembers it and reads it no more.
 
 The worker runs it (`worker.sweep_move_facts`): it selects the files (`SweptFiles.select`), every
 `(subject_id, content_version, artifact_digest)` read since the window opened with no row of
 `datasets.move_facts` under the sweep's stamp, of no derived version (an `ops_` subject),
-newest read first, after the run's cursor, up to `SWEEP_MAX_FILES` across the whole sweep. It
-then reads each file's facts in the worker's process (`move_facts_refill.refill_move_facts`),
-for each link that links the file, under the background ledger class, as a refill does. Where
-the sweep resumes is on its row (`SweepProgress`, `Operation.resume_state`): after each file
-whose read ends, with facts or for a reason of the file's own, the worker records the file as
-the keyset cursor, so a requeue, a transient failure or a reset resumes after it and a file
-costs the sweep at most one try per stamp.
+newest read first, after the run's cursor, a page of `SWEEP_PAGE_FILES` at a time, up to
+`SWEEP_MAX_FILES` across the whole sweep. It then reads each file's facts in the worker's
+process (`move_facts_refill.refill_move_facts`), for each link that links the file, under the
+background ledger class, as a refill does. Where the sweep resumes is on its row
+(`SweepProgress`, `Operation.resume_state`): after each file it passes, the worker records the
+file as the keyset cursor, so a requeue, a transient failure or a reset resumes after it and
+a file costs the sweep at most two tries per stamp.
 
-A file whose read ends for a reason of its own is logged and left to the lazy refill: it is
-gone, over the ledger or past the fold ceiling (`FactsUnreadable`), out of its budget
-(`FactsUnread`), or there is nothing to read (`RefillOutcome.NOTHING`). A store failure, a
-failed read of the names (`FactsNamesUnread`) or a declined reservation fails the run, which
-takes the transient path and spends an attempt, and the next run retries the file. Any other
-failure is counted against the run: `worker.SWEEP_FAILURE_STREAK` of them in a row, or more
-than half the files a run reached, fail it the same way, and the cursor stays before them.
+What a file's read does next follows one taxonomy (`worker.swept_file_class`):
+
+- A file whose read ends for a reason of its own is passed, logged with what ended it, and
+  left to the lazy refill: it is gone, over the ledger or past the fold ceiling
+  (`FactsUnreadable`), there is nothing to read (`RefillOutcome.NOTHING`), or the read raised
+  any other exception.
+- A read that runs past its budget (`FactsPastBudget`) is passed and held for a second try
+  (`SweepProgress.deferred`, at most `SWEEP_DEFERRED_MAX` files), once the selection ends or
+  the list is full. A large file and a slow artefact store both cause it; the second try tells
+  them apart. A file that runs past its budget again after the sweep stored another file is
+  slow on its own and is passed. One with no file stored since says the store is slow, and
+  the run backs off with the file still held, so a slow store never finishes a sweep that
+  stored nothing.
+- A store failure, a failed read of the names (`FactsNamesUnread`) or a declined ledger
+  reservation says nothing of the file. The run backs off with the cursor before the file:
+  it moves its row to a new submission, so it spends no attempt, scheduled
+  `SWEEP_RETRY_SECONDS` ahead.
 
 Before each file the sweep hands the slot back when a mint, export or head check waits for a
-worker now (`OperationStore.foreground_waiting`), until it has spent `SWEEP_YIELD_BUDGET`
-handed back, and when less than `worker.SWEEP_FILE_RESERVE_S` of the run's work deadline
-remains. A sweep that hands the slot back moves its row to a new submission
-(`OperationStore.resubmit`), so a yield spends none of the submission's attempts, and the
-worker route schedules that submission's task `SWEEP_RETRY_SECONDS` ahead, or at once after a
-deadline.
+worker now (`OperationStore.foreground_waiting`), and when less than
+`worker.SWEEP_FILE_RESERVE_S` of the run's work deadline remains. A yield, like a backoff,
+moves the row to a new submission with its progress in the same statement
+(`OperationStore.resubmit`), and the worker route schedules that submission's task
+`SWEEP_RETRY_SECONDS` ahead, or at once after a deadline. Yields and backoffs share
+`SWEEP_YIELD_BUDGET`: past it the sweep no longer yields, and its next backoff fails the row
+retryable for a listing to reset. A sweep whose only files left are held ones that run past
+their budget, with no stored file to show the store answers, therefore fails retryable and
+runs again once an hour while listings find files due under its stamp.
 
 A worker serving another stamp than the sweep's, as during a deploy or before the worker's own
 release swap, reads nothing and hands the row back the same way, until the row is
-`SWEEP_INDEX_WAIT` old, when no worker serving it is still expected and the row finishes. A
-sweep that reaches the end of its files finishes its row `done`, naming no version
-(`OperationStore.finish`). The operations poll answers a sweep's id `operation_not_found`.
+`SWEEP_INDEX_WAIT` old, when it fails retryable, so a worker rollout that lags the API's runs
+the sweep once it lands. A sweep that reaches the end of its files finishes its row `done`,
+naming no version (`OperationStore.finish`). The operations poll answers a sweep's id
+`operation_not_found`.
 """
 
 from __future__ import annotations
@@ -123,10 +138,21 @@ still select (`version_store.delete_aged_file_reads`)."""
 SWEEP_MAX_FILES = 10_000
 """The most files one sweep passes, across its runs (`SweepProgress.files`)."""
 
+SWEEP_PAGE_FILES = 200
+"""The most files one selection reads (`SweptFiles.select`). A run reads about 1,500 s of
+files at 0.2 to 30 s each, so a page of this size, and the next one when the run goes on,
+reads few rows a run does not reach."""
+
+SWEEP_DEFERRED_MAX = 8
+"""The most files a sweep holds back for a second try after their read ran past its budget
+(`SweepProgress.deferred`). A ninth such file first settles the held ones."""
+
 SWEEP_YIELD_BUDGET = timedelta(hours=1)
-"""The longest a sweep hands its slot back to waiting mints, exports and head checks, summed
-over its yields (`SweepProgress.yielded_seconds`). Past it the sweep reads on whatever waits,
-so steady foreground load delays a stamp's sweep by an hour at most."""
+"""The longest a sweep hands its slot back, summed over its yields
+(`SweepProgress.yielded_seconds`): to waiting mints, exports and head checks, and in a backoff
+from a store, graph or ledger that failed or ran slow. Past it the sweep reads on whatever
+waits, and the next backoff fails the row retryable, so steady foreground load or an outage
+holds a stamp's sweep for an hour at most before a listing resets it."""
 
 SWEEP_RESET_INTERVAL_SECONDS = 3600.0
 """The least time between two resets a process makes of a stamp's sweep row that failed
@@ -134,18 +160,19 @@ retryable or was abandoned (`recover_sweep`), so a sweep that fails on every run
 reason of its own spends a process's worker runs at most once an hour."""
 
 SWEEP_REFUSED_RETRY_SECONDS = 60.0
-"""How long a process waits before it creates a sweep again after a full backlog refused it
-(`recover_sweep`), so the listings after a stamp move, when refills fill the backlog, do not
-each take the backlog lock."""
+"""How long a process waits before it creates a sweep again after a create failed, a full
+backlog's refusal or a store failure (`recover_sweep`), so the listings after a stamp move,
+when refills fill the backlog or the store browns out, do not each take the backlog lock."""
 
 SWEEP_RETRY_SECONDS = 60
 """How far ahead the worker route schedules a sweep that handed its slot back to a waiting
-mint, or that a worker serving another stamp read nothing of."""
+mint, that backed off an outage, or that a worker serving another stamp read nothing of."""
 
 SWEEP_INDEX_WAIT = timedelta(hours=1)
-"""How long a sweep waits for a worker that serves its stamp. A rollout swaps every worker
-within minutes, so a sweep older than this names a stamp no worker is expected to serve, and
-it finishes."""
+"""How long a sweep waits for a worker that serves its stamp before its row fails retryable.
+A due listing under the stamp resets it, so a worker rollout that lags the API's runs the
+sweep once it lands, and a stamp no process serves any more, as after a rollback, is left
+failed."""
 
 _ZERO_ESTIMATE = Estimate(rows=0, requests=0)
 
@@ -194,9 +221,9 @@ class SweepQueueDeps(Protocol):
 
 # What this process knows of the sweep of each stamp: the stamps whose row it ensured, so a
 # listing that recovers the sweep (`recover_sweep`) creates it at most once per stamp, the
-# stamps whose row it read `done`, so a listing reads it no more, and the monotonic instant a
-# full backlog last refused each stamp's create or the process last reset its row. A release
-# swap clears them.
+# stamps whose row it read `done`, so a listing reads it no more, and the monotonic instant
+# each stamp's create last failed or the process last reset its row. A release swap clears
+# them.
 _ensured: set[str] = set()
 _done: set[str] = set()
 _refused_at: dict[str, float] = {}
@@ -210,9 +237,9 @@ def ensure_sweep(deps: SweepQueueDeps) -> bool:
     missing row, reset a retryable failed or abandoned one, or claim a `pending` row whose task
     create was lost. A new row leaves half of `DATASETS_OPERATION_BACKLOG_MAX` free, as a
     refill's does. Returns whether the row stands, which the process remembers for the stamp
-    (`recover_sweep`), with the instant a full backlog refused it and whether the row is
-    `done`. Every failure, a full backlog among them, is logged and swallowed and returns
-    false."""
+    (`recover_sweep`), with whether the row is `done`. Every failure, a full backlog among them, is logged and swallowed, returns false,
+    and is remembered with its instant, so `recover_sweep` tries the stamp again only after
+    `SWEEP_REFUSED_RETRY_SECONDS`."""
     stamp = deps.facts_stamp
     try:
         operation, wrote = deps.operation_store.create_or_join(
@@ -230,6 +257,8 @@ def ensure_sweep(deps: SweepQueueDeps) -> bool:
         logger.warning("Datasets move facts sweep of stamp %r not queued: %s", stamp, exc)
         return False
     except Exception:
+        with _ensured_lock:
+            _refused_at[stamp] = _monotonic()
         logger.warning("Datasets move facts sweep of stamp %r not queued", stamp, exc_info=True)
         return False
     with _ensured_lock:
@@ -261,13 +290,18 @@ def forget_ensured_stamps() -> None:
 
 
 def follow_stamp_moves(
-    release: ReleaseService, queue: Callable[[], SweepQueueDeps]
+    release: ReleaseService,
+    queue: Callable[[], SweepQueueDeps],
+    *,
+    start: Callable[[Callable[[], None]], None] | None = None,
 ) -> Callable[[], None]:
     """Ensure the sweep of the stamp the process serves (`ensure_sweep`) under `release`'s
-    served release now, and again after each swap, in the recheck thread
+    served release now, on a daemon thread `start` runs it on, so a slow store or task client
+    holds up no startup, and again after each swap, in the recheck thread
     (`ReleaseService.on_swap`), which first forgets the stamps ensured before it
     (`forget_ensured_stamps`). `queue` builds the deps under the bound release, so the stamp
-    is the swapped release's. Returns the call that stops following the swaps."""
+    is the swapped release's. A first ensure that has not run when a listing comes is made
+    by the listing (`recover_sweep`). Returns the call that stops following the swaps."""
 
     def ensure() -> None:
         try:
@@ -282,8 +316,13 @@ def follow_stamp_moves(
         forget_ensured_stamps()
         ensure()
 
-    ensure()
-    return release.on_swap(swapped)
+    stop = release.on_swap(swapped)
+    (start or _on_daemon_thread)(ensure)
+    return stop
+
+
+def _on_daemon_thread(run: Callable[[], None]) -> None:
+    threading.Thread(target=run, name="datasets-sweep-ensure", daemon=True).start()
 
 
 def recover_sweep(deps: SweepQueueDeps) -> None:
@@ -291,7 +330,7 @@ def recover_sweep(deps: SweepQueueDeps) -> None:
     whose row this process read `done` needs nothing. The first listing of a stamp in this
     process ensures the sweep (`ensure_sweep`), which creates the row a startup or swap left
     missing, and a row a full backlog refused waits `SWEEP_REFUSED_RETRY_SECONDS` before the
-    next try. Once it stands, each listing reads the row: one that is gone is ensured again,
+    next try, as does one a store failure refused. Once it stands, each listing reads the row: one that is gone is ensured again,
     which creates it, one that failed retryable or was abandoned is ensured again, which
     resets it, at most once every `SWEEP_RESET_INTERVAL_SECONDS`, and a `pending` row whose
     task create was lost past `dispatch.ENQUEUE_RECOVERY_SECONDS` has its task created again
@@ -358,14 +397,27 @@ class SweepCursor:
 
 
 @dataclass(frozen=True)
+class DeferredFile:
+    """A file a sweep passed after its read ran past its budget, held for a second try, with
+    how many files the sweep had stored when it held it (`SweepProgress.stored`)."""
+
+    file: SweptFile
+    stored: int
+
+
+@dataclass(frozen=True)
 class SweepProgress:
     """Where a sweep's next run starts, stored on its row (`Operation.resume_state`): the last
-    file it passed (`cursor`), how many it has passed (`files`), the seconds it has spent
-    handed back to waiting work (`yielded_seconds`), and whether its last run ended by handing
-    its slot back (`yielding`), so the next run adds the time since to `yielded_seconds`."""
+    file it passed (`cursor`), how many it has passed (`files`) and stored facts of
+    (`stored`), the files it holds for a second try (`deferred`, at most
+    `SWEEP_DEFERRED_MAX`), the seconds it has spent handed back (`yielded_seconds`), and
+    whether its last run ended by handing its slot back (`yielding`), so the next run adds the
+    time since to `yielded_seconds`."""
 
     cursor: SweepCursor | None = None
     files: int = 0
+    stored: int = 0
+    deferred: tuple[DeferredFile, ...] = ()
     yielded_seconds: float = 0.0
     yielding: bool = False
 
@@ -378,15 +430,16 @@ class SweepProgress:
         try:
             cursor = resume_state.get("cursor")
             return cls(
-                cursor=None
-                if cursor is None
-                else SweepCursor(
-                    read_at=datetime.fromisoformat(str(cast(Mapping, cursor)["read_at"])),
-                    subject_id=str(cast(Mapping, cursor)["subject_id"]),
-                    content_version=str(cast(Mapping, cursor)["content_version"]),
-                    artifact_digest=str(cast(Mapping, cursor)["artifact_digest"]),
-                ),
+                cursor=None if cursor is None else _cursor_of(cast(Mapping, cursor)),
                 files=int(cast(int, resume_state.get("files", 0))),
+                stored=int(cast(int, resume_state.get("stored", 0))),
+                deferred=tuple(
+                    DeferredFile(
+                        file=_swept_file_of(cast(Mapping, held)),
+                        stored=int(cast(Mapping, held)["stored"]),
+                    )
+                    for held in cast(list, resume_state.get("deferred") or [])
+                ),
                 yielded_seconds=float(cast(float, resume_state.get("yielded_seconds", 0.0))),
                 yielding=bool(resume_state.get("yielding", False)),
             )
@@ -398,21 +451,19 @@ class SweepProgress:
         """The `resume_state` this progress is stored as."""
         cursor = self.cursor
         return {
-            "cursor": None
-            if cursor is None
-            else {
-                "read_at": cursor.read_at.isoformat(),
-                "subject_id": cursor.subject_id,
-                "content_version": cursor.content_version,
-                "artifact_digest": cursor.artifact_digest,
-            },
+            "cursor": None if cursor is None else _file_json(cursor),
             "files": self.files,
+            "stored": self.stored,
+            "deferred": [
+                {**_file_json(held.file), "stored": held.stored} for held in self.deferred
+            ],
             "yielded_seconds": self.yielded_seconds,
             "yielding": self.yielding,
         }
 
-    def passed(self, file: SweptFile) -> SweepProgress:
-        """This progress once the sweep has passed `file`."""
+    def passed(self, file: SweptFile, *, stored: bool, deferred: bool = False) -> SweepProgress:
+        """This progress once the sweep has passed `file`, whose facts it `stored`, holding
+        the file for a second try when `deferred`."""
         return replace(
             self,
             cursor=SweepCursor(
@@ -422,7 +473,47 @@ class SweepProgress:
                 artifact_digest=file.artifact_digest,
             ),
             files=self.files + 1,
+            stored=self.stored + stored,
+            deferred=(*self.deferred, DeferredFile(file=file, stored=self.stored))
+            if deferred
+            else self.deferred,
         )
+
+    def settled(self, held: DeferredFile, *, stored: bool) -> SweepProgress:
+        """This progress once the second try of `held` ended, having `stored` its facts."""
+        return replace(
+            self,
+            stored=self.stored + stored,
+            deferred=tuple(other for other in self.deferred if other != held),
+        )
+
+
+def _file_json(file: SweepCursor | SweptFile) -> dict[str, object]:
+    return {
+        "read_at": file.read_at.isoformat(),
+        "subject_id": file.subject_id,
+        "content_version": file.content_version,
+        "artifact_digest": file.artifact_digest,
+    }
+
+
+def _cursor_of(stored: Mapping[str, object]) -> SweepCursor:
+    file = _swept_file_of(stored)
+    return SweepCursor(
+        read_at=file.read_at,
+        subject_id=file.subject_id,
+        content_version=file.content_version,
+        artifact_digest=file.artifact_digest,
+    )
+
+
+def _swept_file_of(stored: Mapping[str, object]) -> SweptFile:
+    return SweptFile(
+        subject_id=str(stored["subject_id"]),
+        content_version=str(stored["content_version"]),
+        artifact_digest=str(stored["artifact_digest"]),
+        read_at=datetime.fromisoformat(str(stored["read_at"])),
+    )
 
 
 @dataclass(frozen=True)
@@ -514,14 +605,17 @@ class LiveSweptFiles:
 __all__ = [
     "FILE_READ_RETENTION",
     "SWEEP_CATALOGUE_BUILD",
+    "SWEEP_DEFERRED_MAX",
     "SWEEP_INDEX_WAIT",
     "SWEEP_MARKER",
     "SWEEP_MAX_FILES",
+    "SWEEP_PAGE_FILES",
     "SWEEP_REFUSED_RETRY_SECONDS",
     "SWEEP_RESET_INTERVAL_SECONDS",
     "SWEEP_RETRY_SECONDS",
     "SWEEP_WINDOW",
     "SWEEP_YIELD_BUDGET",
+    "DeferredFile",
     "LiveSweptFiles",
     "SweepCursor",
     "SweepProgress",

@@ -7,27 +7,31 @@ Postgres."""
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from datasets_api.config import DatasetsBuildSettings
+from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.operation_store import LiveOperationStore, Operation
 from datasets_api.operations import move_facts_sweep, worker
 from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsNamesUnread,
+    FactsPastBudget,
     FactsUnread,
     FactsUnreadable,
     RefillOutcome,
 )
 from datasets_api.operations.move_facts_sweep import (
+    SWEEP_DEFERRED_MAX,
     SWEEP_INDEX_WAIT,
     SWEEP_REFUSED_RETRY_SECONDS,
     SWEEP_RESET_INTERVAL_SECONDS,
@@ -44,10 +48,13 @@ from datasets_api.operations.move_facts_sweep import (
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import (
     OperationRequeued,
-    OperationTransientFailure,
+    OperationSuperseded,
+    SweptFileClass,
     run_operation,
+    swept_file_class,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from datasets_api.version_store import LiveVersionLister
 from series_coverage.index import Estimate
 
 from ._operation_store import FakeOperationDatasetStore
@@ -69,8 +76,11 @@ class _Rig:
         self.refills: list[tuple[str, str, str]] = []
         self.files: list[SweptFile] = []
         self.links: dict[tuple[str, str], list[SimpleNamespace]] = {}
-        # What the refill of a file's digest raises, else it stores the facts.
-        self.raises: dict[str, Exception] = {}
+        # What the refill of a file's digest raises, or a list of what each try raises, `None`
+        # for a try that stores; else it stores the facts. A digest in `nothing` reads none.
+        self.raises: dict[str, Exception | list[Exception | None]] = {}
+        self.nothing: set[str] = set()
+        self.limits: list[int] = []
 
     def queue(self, stamp: str = _STAMP) -> SimpleNamespace:
         return SimpleNamespace(
@@ -128,6 +138,7 @@ class _Rig:
     ) -> list[SweptFile]:
         """The files in the order they were added, the selection's order, after `after`."""
         assert (stamp, since) == (_STAMP, self.now - move_facts_sweep.SWEEP_WINDOW)
+        self.limits.append(limit)
         keys = [(f.subject_id, f.content_version, f.artifact_digest) for f in self.files]
         start = (
             0
@@ -162,10 +173,14 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> _Rig:
 
     def refill(*, subject_id: str, content_version: str, target: Any, deps: Any) -> RefillOutcome:
         assert (target.stamp, deps.facts_stamp) == (_STAMP, _STAMP)
-        made.refills.append((subject_id, target.artifact_digest, target.rendering_key))
-        if (raised := made.raises.get(target.artifact_digest)) is not None:
+        digest = target.artifact_digest
+        made.refills.append((subject_id, digest, target.rendering_key))
+        raised = made.raises.get(digest)
+        if isinstance(raised, list):
+            raised = raised.pop(0) if raised else None
+        if raised is not None:
             raise raised
-        return RefillOutcome.STORED
+        return RefillOutcome.NOTHING if digest in made.nothing else RefillOutcome.STORED
 
     monkeypatch.setattr(worker, "refill_move_facts", refill)
     return made
@@ -239,7 +254,7 @@ def test_a_sweep_yields_its_slot_to_a_waiting_mint_alone(
         assert rig.sweep().state == "done"
 
 
-def test_a_worker_on_another_index_hands_the_sweep_back_until_it_expires(rig: _Rig) -> None:
+def test_a_worker_on_another_index_hands_the_sweep_back_then_fails_it_retryable(rig: _Rig) -> None:
     rig.add_file("spec_a", "sha256:a", "rk_a")
     ensure_sweep(rig.queue())
 
@@ -251,9 +266,15 @@ def test_a_worker_on_another_index_hands_the_sweep_back_until_it_expires(rig: _R
 
     rig.now += SWEEP_INDEX_WAIT + timedelta(seconds=1)
     rig.run(serving="old+stamp+move_facts.6")
+    unserved = rig.sweep()
+    # A listing under the stamp resets it, and the worker that serves it lands.
+    move_facts_sweep._reset_at.clear()
+    recover_sweep(rig.queue())
+    rig.run()
 
+    assert (unserved.state, unserved.retryable) == ("failed", True)
+    assert rig.refills == [("spec_a", "sha256:a", "rk_a")]
     assert rig.sweep().state == "done"
-    assert rig.refills == []
 
 
 def test_a_file_that_ends_without_facts_costs_the_sweep_one_try_across_requeues(
@@ -275,14 +296,77 @@ def test_a_file_that_ends_without_facts_costs_the_sweep_one_try_across_requeues(
     assert rig.sweep().state == "done"
 
 
+_STORE_OUT = DatasetsStoreUnavailable("the store failed over")
+_GRAPH_OUT = FactsNamesUnread("reading the names failed")
+_LEDGER_FULL = MintBackgroundDeclined()
+_SLOW = FactsPastBudget("the facts' deadline passed before the file's fetch")
+
+
+class _NotAFrame(ValueError):
+    """An exception the taxonomy names nowhere, as a decode of a file of an older format."""
+
+
+@pytest.mark.parametrize(
+    ("failure", "stored", "verdict"),
+    [
+        pytest.param(None, True, SweptFileClass.STORED, id="stored"),
+        pytest.param(None, False, SweptFileClass.OWN, id="nothing"),
+        pytest.param(FactsUnreadable("gone"), True, SweptFileClass.OWN, id="gone"),
+        pytest.param(FactsUnreadable("over_ledger"), True, SweptFileClass.OWN, id="over-ledger"),
+        pytest.param(FactsUnreadable("fold_ceiling"), True, SweptFileClass.OWN, id="fold-ceiling"),
+        pytest.param(_NotAFrame("not a frame"), True, SweptFileClass.OWN, id="unclassified"),
+        pytest.param(_SLOW, True, SweptFileClass.BUDGET, id="budget"),
+        pytest.param(_STORE_OUT, True, SweptFileClass.ENVIRONMENT, id="store"),
+        pytest.param(_GRAPH_OUT, True, SweptFileClass.ENVIRONMENT, id="graph"),
+        pytest.param(_LEDGER_FULL, True, SweptFileClass.ENVIRONMENT, id="ledger"),
+    ],
+)
+def test_each_way_a_file_s_read_ends_has_one_class(
+    failure: Exception | None, stored: bool, verdict: SweptFileClass
+) -> None:
+    assert swept_file_class(failure, stored=stored) is verdict
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(None, id="nothing"),
+        pytest.param(FactsUnreadable("gone"), id="gone"),
+        pytest.param(FactsUnreadable("over_ledger"), id="over-ledger"),
+        pytest.param(FactsUnreadable("fold_ceiling"), id="fold-ceiling"),
+        pytest.param(_NotAFrame("not a frame"), id="unclassified"),
+    ],
+)
+def test_files_that_end_for_reasons_of_their_own_are_passed_after_one_try_each(
+    rig: _Rig, failure: Exception | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """However many in a row, and at the tail: each costs one try, and the sweep finishes."""
+    for index in range(6):
+        rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
+        if failure is None:
+            rig.nothing.add(f"sha256:{index}")
+        else:
+            rig.raises[f"sha256:{index}"] = failure
+    ensure_sweep(rig.queue())
+
+    rig.run(is_final_attempt=True)
+
+    assert [refill[0] for refill in rig.refills] == [f"spec_{index}" for index in range(6)]
+    assert rig.sweep().state == "done"
+    if failure is not None:
+        named = failure.reason if isinstance(failure, FactsUnreadable) else type(failure).__name__
+        assert sum(f"({named})" in record.getMessage() for record in caplog.records) == 6
+
+
 @pytest.mark.parametrize(
     "raised",
     [
-        pytest.param(DatasetsStoreUnavailable("the store failed over"), id="store"),
-        pytest.param(FactsNamesUnread("reading the names failed"), id="graph"),
+        pytest.param(_STORE_OUT, id="store"),
+        pytest.param(_GRAPH_OUT, id="graph"),
+        pytest.param(_LEDGER_FULL, id="ledger"),
     ],
 )
-def test_an_outage_fails_the_run_and_the_retry_resumes_at_the_file(
+def test_an_outage_backs_off_before_the_file_and_spends_no_attempt(
     rig: _Rig, raised: Exception
 ) -> None:
     rig.add_file("spec_a", "sha256:a", "rk_a")
@@ -291,13 +375,19 @@ def test_an_outage_fails_the_run_and_the_retry_resumes_at_the_file(
     rig.raises["sha256:b"] = raised
     ensure_sweep(rig.queue())
 
-    with pytest.raises(OperationTransientFailure):
-        rig.run()
-    failed = rig.sweep()
+    with pytest.raises(OperationRequeued) as requeued:
+        rig.run(is_final_attempt=True)
+    backed_off = rig.sweep()
     del rig.raises["sha256:b"]
+    rig.now += timedelta(seconds=SWEEP_RETRY_SECONDS)
     rig.run()
 
-    assert (failed.state, failed.submission_attempts) == ("pending", 1)
+    assert requeued.value.delay_seconds == SWEEP_RETRY_SECONDS
+    assert (backed_off.state, backed_off.submission_count, backed_off.submission_attempts) == (
+        "pending",
+        1,
+        0,
+    )
     assert rig.refills == [
         ("spec_a", "sha256:a", "rk_a"),
         ("spec_b", "sha256:b", "rk_b"),
@@ -307,44 +397,121 @@ def test_an_outage_fails_the_run_and_the_retry_resumes_at_the_file(
     assert rig.sweep().state == "done"
 
 
-@pytest.mark.parametrize(
-    ("raised", "done"),
-    [
-        pytest.param(FactsUnreadable("gone"), True, id="file-gone"),
-        pytest.param(FactsUnread("the facts' deadline passed"), True, id="file-budget"),
-        pytest.param(RuntimeError("the artefact store is out"), False, id="other"),
-    ],
-)
-def test_a_run_whose_files_all_fail_finishes_only_for_reasons_of_their_own(
-    rig: _Rig, raised: Exception, done: bool
+def test_a_store_failing_the_selection_backs_off(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("a", "b"):
-        rig.add_file(f"spec_{name}", f"sha256:{name}", f"rk_{name}")
-        rig.raises[f"sha256:{name}"] = raised
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    ensure_sweep(rig.queue())
+    monkeypatch.setattr(rig, "_select", lambda **_: (_ for _ in ()).throw(_STORE_OUT))
+
+    with pytest.raises(OperationRequeued):
+        rig.run(is_final_attempt=True)
+
+    assert (rig.sweep().state, rig.sweep().submission_attempts) == ("pending", 0)
+
+
+def test_an_outage_past_the_wait_budget_fails_the_sweep_retryable(rig: _Rig) -> None:
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    rig.raises["sha256:a"] = _STORE_OUT
     ensure_sweep(rig.queue())
 
-    rig.run(is_final_attempt=True)
-
-    swept = rig.sweep()
-    assert (swept.state, swept.retryable) == (("done", None) if done else ("failed", True))
-
-
-def test_a_streak_of_other_failures_fails_the_run_before_the_streak(rig: _Rig) -> None:
-    rig.add_file("spec_ok", "sha256:ok", "rk_ok")
-    for index in range(worker.SWEEP_FAILURE_STREAK + 1):
-        rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
-        rig.raises[f"sha256:{index}"] = RuntimeError("the artefact store is out")
-    ensure_sweep(rig.queue())
-
-    with pytest.raises(OperationTransientFailure):
+    with pytest.raises(OperationRequeued):
         rig.run()
-    rig.raises.clear()
-    rig.refills.clear()
+    rig.now += SWEEP_YIELD_BUDGET - timedelta(seconds=1)
+    with pytest.raises(OperationRequeued):
+        rig.run()
+    rig.now += timedelta(seconds=2)
     rig.run()
 
-    assert [refill[0] for refill in rig.refills] == [
-        f"spec_{index}" for index in range(worker.SWEEP_FAILURE_STREAK + 1)
-    ]
+    swept = rig.sweep()
+    assert (swept.state, swept.retryable) == ("failed", True)
+    assert len(rig.refills) == 3
+
+
+def test_a_file_slow_on_its_own_is_tried_again_at_the_end_and_then_passed(rig: _Rig) -> None:
+    rig.add_file("spec_large", "sha256:large", "rk_large")
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    rig.add_file("spec_b", "sha256:b", "rk_b")
+    rig.raises["sha256:large"] = _SLOW
+    ensure_sweep(rig.queue())
+
+    rig.run()
+
+    assert [refill[0] for refill in rig.refills] == ["spec_large", "spec_a", "spec_b", "spec_large"]
+    swept = rig.sweep()
+    assert swept.state == "done"
+    assert (swept.resume_state or {}).get("deferred") == []
+
+
+def test_a_held_file_that_stores_on_its_second_try_is_refilled(rig: _Rig) -> None:
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    rig.add_file("spec_b", "sha256:b", "rk_b")
+    rig.raises["sha256:a"] = [_SLOW, None]
+    ensure_sweep(rig.queue())
+
+    rig.run()
+
+    assert [refill[0] for refill in rig.refills] == ["spec_a", "spec_b", "spec_a"]
+    assert (rig.sweep().state, (rig.sweep().resume_state or {}).get("stored")) == ("done", 2)
+
+
+def test_a_slow_store_backs_off_and_never_finishes_a_sweep_that_stored_nothing(
+    rig: _Rig,
+) -> None:
+    files = SWEEP_DEFERRED_MAX + 2
+    for index in range(files):
+        rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
+        rig.raises[f"sha256:{index}"] = _SLOW
+    ensure_sweep(rig.queue())
+
+    with pytest.raises(OperationRequeued):
+        rig.run()
+    held = rig.sweep()
+    # The store answers again.
+    rig.raises.clear()
+    rig.refills.clear()
+    rig.now += timedelta(seconds=SWEEP_RETRY_SECONDS)
+    rig.run()
+
+    assert (held.state, held.submission_attempts) == ("pending", 0)
+    assert len(cast(list, (held.resume_state or {}).get("deferred"))) == SWEEP_DEFERRED_MAX
+    # The file that found the list full, then each held file, then the rest.
+    assert sorted(refill[0] for refill in rig.refills) == sorted(
+        f"spec_{index}" for index in range(files)
+    )
+    assert (rig.sweep().state, (rig.sweep().resume_state or {}).get("stored")) == ("done", files)
+
+
+def test_a_sweep_pages_its_selection_and_reads_every_page(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(worker, "SWEEP_PAGE_FILES", 2)
+    monkeypatch.setattr(worker, "SWEEP_MAX_FILES", 5)
+    for index in range(6):
+        rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
+    ensure_sweep(rig.queue())
+
+    rig.run()
+
+    assert rig.limits == [2, 2, 1]
+    assert [refill[0] for refill in rig.refills] == [f"spec_{index}" for index in range(5)]
+    assert rig.sweep().state == "done"
+
+
+def test_a_yield_whose_resubmit_is_lost_records_no_wait(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The progress and the new submission commit together, so a lost resubmit leaves no
+    `yielding` that the next claim would count from the old submission."""
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    ensure_sweep(rig.queue())
+    rig.pending({"subject_id": "spec_mint", "member_dcids": []})
+    monkeypatch.setattr(rig.store, "resubmit", lambda *_, **__: None)
+
+    with pytest.raises(OperationSuperseded):
+        rig.run()
+
+    assert not (rig.sweep().resume_state or {}).get("yielding")
 
 
 def test_a_mint_waiting_on_its_retry_or_a_lost_create_takes_no_slot(rig: _Rig) -> None:
@@ -497,7 +664,9 @@ def test_a_process_ensures_the_sweep_of_each_stamp_its_releases_serve(
     )
     monkeypatch.setattr(move_facts_sweep, "bound_served_release", lambda _service: nullcontext())
 
-    stop = follow_stamp_moves(release, lambda: rig.queue(next(served)))
+    stop = follow_stamp_moves(
+        cast(Any, release), lambda: rig.queue(next(served)), start=lambda run: run()
+    )
     (swapped,) = swaps
     swapped(object())
     stop()
@@ -514,3 +683,96 @@ def test_a_process_ensures_the_sweep_of_each_stamp_its_releases_serve(
 
 def _raise(_operation_id: str, _submission_count: int) -> None:
     raise TimeoutError("the create never returned")
+
+
+def test_startup_s_ensure_runs_on_a_daemon_thread_and_holds_up_nothing(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store_answers = threading.Event()
+    ensured = threading.Event()
+    monkeypatch.setattr(move_facts_sweep, "bound_served_release", lambda _service: nullcontext())
+
+    def slow_queue() -> SimpleNamespace:
+        store_answers.wait(timeout=5)
+        return rig.queue()
+
+    def ensure(deps: Any) -> bool:
+        ensured.set()
+        return True
+
+    monkeypatch.setattr(move_facts_sweep, "ensure_sweep", ensure)
+    release = SimpleNamespace(on_swap=lambda _callback: lambda: None)
+
+    follow_stamp_moves(cast(Any, release), slow_queue)
+    returned_first = not ensured.is_set()
+    store_answers.set()
+
+    assert returned_first
+    assert ensured.wait(timeout=5)
+
+
+def test_a_create_a_store_failure_refused_is_tried_again_after_the_backoff(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    creates: list[object] = []
+    browned_out = [True]
+    create_or_join = rig.store.create_or_join
+
+    def create(**kwargs: Any) -> Any:
+        creates.append(kwargs)
+        if browned_out[0]:
+            raise DatasetsStoreUnavailable("the store browned out")
+        return create_or_join(**kwargs)
+
+    monkeypatch.setattr(rig.store, "create_or_join", create)
+
+    ensure_sweep(rig.queue())
+    recover_sweep(rig.queue())
+    clock[0] += SWEEP_REFUSED_RETRY_SECONDS - 1
+    recover_sweep(rig.queue())
+    browned_out[0] = False
+    clock[0] += 1
+    recover_sweep(rig.queue())
+
+    assert len(creates) == 2
+    assert rig.sweep().state == "pending"
+
+
+class _Rows:
+    """A dataset store whose one transaction records each statement's parameters."""
+
+    def __init__(self) -> None:
+        self.params: list[tuple[object, ...]] = []
+
+    def transaction(self) -> Any:
+        rows = self
+
+        class _Tx:
+            def __enter__(self) -> _Tx:
+                return self
+
+            def __exit__(self, *_: object) -> None:
+                return None
+
+            def execute(self, _sql: str, params: tuple[object, ...]) -> None:
+                rows.params.append(params)
+
+        return _Tx()
+
+
+def test_a_read_mark_writes_its_rows_in_digest_order() -> None:
+    """Two listings of one version lock the rows in one order, so neither deadlocks."""
+    rows = _Rows()
+
+    LiveVersionLister(store=cast(Any, rows)).mark_files_read(
+        "spec_a",
+        content_version="cv_1",
+        artifact_digests=["sha256:c", "sha256:a", "sha256:b", "sha256:a"],
+        read_at=_START,
+        unless_read_since=_START - timedelta(hours=1),
+    )
+
+    ((*values, _since),) = rows.params
+    assert values[2::4] == ["sha256:a", "sha256:b", "sha256:c"]

@@ -39,7 +39,6 @@ its `Content-Length` ceiling at admission, before reading the body.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Generator
 from contextlib import asynccontextmanager, contextmanager
 
@@ -327,9 +326,8 @@ def datasets_surface(
             if not follows_stamp:
                 yield
                 return
-            stop_following = await asyncio.to_thread(
-                follow_stamp_moves, _release, lambda: ServedRefillQueue.of(deps)
-            )
+            # The first ensure runs on a daemon thread, so startup waits for no store.
+            stop_following = follow_stamp_moves(_release, lambda: ServedRefillQueue.of(deps))
             try:
                 yield
             finally:

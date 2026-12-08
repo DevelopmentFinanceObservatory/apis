@@ -7,6 +7,8 @@ row per stamp) against Postgres. Skipped unless DFO_DATASET_STORE_LIVE_DSN is se
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -28,7 +30,7 @@ from datasets_api.operations.move_facts_sweep import (
 )
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import BACKGROUND_MARKERS
-from datasets_api.version_store import LiveVersionLister
+from datasets_api.version_store import LiveVersionLister, delete_aged_file_reads
 from series_coverage.index import Estimate
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _pool
@@ -165,6 +167,58 @@ def test_age_operations_deletes_the_reads_past_the_sweep_s_retention(
     assert [row["subject_id"] for row in rows] == ["spec_kept"]
 
 
+def test_the_retention_delete_keeps_a_read_written_while_it_waits(
+    live_store: LiveDatasetStore,
+) -> None:
+    """A listing refreshes an aged read the delete selected before the delete locks the row.
+    The delete checks the read's age again after its lock wait, and keeps the row."""
+    cutoff = _NOW - FILE_READ_RETENTION
+    _read(live_store, "spec_fresh", "sha256:fresh", read_at=cutoff - timedelta(days=1))
+    _read(live_store, "spec_aged", "sha256:aged", read_at=cutoff - timedelta(days=1))
+    pool = _pool(size=3)
+    store = LiveDatasetStore(connections=pool)
+    deleted: list[int] = []
+    try:
+        with store.transaction() as listing:
+            listing.execute(
+                "UPDATE datasets.file_read SET read_at = %s WHERE subject_id = 'spec_fresh'",
+                (_NOW,),
+            )
+            deleting = threading.Thread(
+                target=lambda: deleted.append(
+                    delete_aged_file_reads(
+                        store=store, older_than=FILE_READ_RETENTION, now=lambda: _NOW
+                    )
+                )
+            )
+            deleting.start()
+            _wait_for_lock_wait(live_store)
+        deleting.join(timeout=10)
+    finally:
+        pool.close_all()
+
+    with live_store.transaction() as tx:
+        rows = tx.fetch_all("SELECT subject_id FROM datasets.file_read")
+    assert deleted == [1]
+    assert [row["subject_id"] for row in rows] == ["spec_fresh"]
+
+
+def _wait_for_lock_wait(store: LiveDatasetStore) -> None:
+    """Return once a delete of `datasets.file_read` waits on a row lock."""
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        with store.transaction() as tx:
+            waiting = tx.fetch_one(
+                "SELECT 1 AS waiting FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                "AND query LIKE 'DELETE FROM datasets.file_read%%'",
+                (),
+            )
+        if waiting is not None:
+            return
+        time.sleep(0.05)
+    raise AssertionError("the delete never waited on the listing's lock")
+
+
 def _operations(store: LiveDatasetStore) -> LiveOperationStore:
     return LiveOperationStore(store=store, now=lambda: _NOW, backlog_max=20, deadline_seconds=3600)
 
@@ -260,7 +314,9 @@ def test_one_sweep_row_per_stamp_resubmits_and_finishes_naming_no_version(
     recorded = operations.record_resume_state(
         sweep_id, attempt=claimed.attempt_count, resume_state={"files": 3}
     )
-    requeued = operations.resubmit(sweep_id, attempt=claimed.attempt_count)
+    requeued = operations.resubmit(
+        sweep_id, attempt=claimed.attempt_count, resume_state={"files": 4, "yielding": True}
+    )
     assert requeued is not None
     reclaimed = operations.claim(
         sweep_id, submission_count=1, lease_seconds=60, final_delivery=False, max_attempts=1
@@ -277,7 +333,8 @@ def test_one_sweep_row_per_stamp_resubmits_and_finishes_naming_no_version(
     )
     assert reclaimed.submission_attempts == 1
     assert recorded is not None
-    assert (recorded.resume_state, reclaimed.resume_state) == ({"files": 3}, {"files": 3})
+    assert recorded.resume_state == {"files": 3}
+    assert requeued.resume_state == reclaimed.resume_state == {"files": 4, "yielding": True}
     assert finished is not None
     assert (finished.state, finished.subject_id, finished.content_version) == ("done", None, None)
     assert operations.resubmit(sweep_id, attempt=claimed.attempt_count) is None

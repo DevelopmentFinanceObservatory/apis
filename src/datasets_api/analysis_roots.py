@@ -198,7 +198,11 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import stored_judged
-from datasets_api.operations.move_facts_refill import offer_served_refills, refill_due
+from datasets_api.operations.move_facts_refill import (
+    offer_listed_reads,
+    offer_served_refills,
+    refill_due,
+)
 from datasets_api.operations.renewal import renew_if_expiring
 from datasets_api.operations.submit import OPERATION_SUBMIT_RETRY_AFTER_MS, OperationSubmitted
 from datasets_api.recipe_store import RecipeReader
@@ -722,11 +726,11 @@ class _Recorded:
 type _MarkKey = tuple[str, str, str, str, tuple[str, ...]]
 """A write a read makes once per request: its kind, a rendering read marked for render ahead
 (`LiveRootSource._read_marked`), a recorded version whose rendering is not served
-(`LiveRootSource._unserved_marked`), a file renewed (`LiveRootSource._renewals`), or a move
-facts refill offered (`LiveRootSource._refills`); the Spec and dataset version read from; then
+(`LiveRootSource._unserved_marked`), a file renewed (`LiveRootSource._renewals`), a move
+facts refill offered, or the read of listed files offered (`LiveRootSource._refills`); the Spec and dataset version read from; then
 the version and files of the rendering read, the recorded version and its rendering keys left
 unserved, the renewed file's digest with its tier and `stored_at`, or no version and the files
-whose refill is offered."""
+whose refill or read is offered."""
 
 
 @dataclass(frozen=True)
@@ -2331,34 +2335,37 @@ class LiveRootSource:
     def _refills(
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> tuple[_Effect, ...]:
-        """The refill queue of `artifacts`, files of `{spec_id, content_version}`, and the write
-        of the read of each bare frame-layout Parquet file among them, offered
-        (`_offer_refills`) once a request when one of them is such a file, which
-        `offer_served_refills` queues when `refill_due` names it and records as read at most
-        once an hour. A verification (`render` false) queues and records nothing."""
-        if not self._render or not any(
-            states_rendered_move_facts(entry.rendering) for entry in artifacts
-        ):
+        """The refill queue of `artifacts`, files of `{spec_id, content_version}`, offered
+        (`_offer_refills`) once a request when one of them `refill_due` names, and the write of
+        the read of each bare frame-layout Parquet file among them, offered (`_offer_reads`)
+        once a request when there is one. A verification (`render` false) queues and records
+        nothing."""
+        if not self._render:
             return ()
-        return (
-            _Effect(
-                key=(
-                    "refill",
-                    spec_id,
-                    content_version,
-                    "",
-                    tuple(sorted(artifact.artifact_digest for artifact in artifacts)),
-                ),
-                run=partial(self._offer_refills, spec_id, content_version, artifacts),
-            ),
-        )
+        digests = tuple(sorted(artifact.artifact_digest for artifact in artifacts))
+        effects: list[_Effect] = []
+        if any(refill_due(entry) for entry in artifacts):
+            effects.append(
+                _Effect(
+                    key=("refill", spec_id, content_version, "", digests),
+                    run=partial(self._offer_refills, spec_id, content_version, artifacts),
+                )
+            )
+        if any(states_rendered_move_facts(entry.rendering) for entry in artifacts):
+            effects.append(
+                _Effect(
+                    key=("file_read", spec_id, content_version, "", digests),
+                    run=partial(self._offer_reads, spec_id, content_version, artifacts),
+                )
+            )
+        return tuple(effects)
 
     def _offer_refills(
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> None:
-        """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}`, and
-        the write of their read to `deps.task_creates` (`offer_served_refills`), so its links
-        read, operation row, task create and read mark run beside the request on the surface's
+        """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}` one of
+        which `refill_due` names, to `deps.task_creates` (`offer_served_refills`), so its
+        links read, operation row and task create run beside the request on the surface's
         pool. Every door that reads a root joins it before it answers, for at most
         `move_facts_refill.REFILL_OFFER_JOIN_SECONDS`: the analysis door, the export door and
         the Presentation frames, components and shares doors. A read with no join open refuses
@@ -2366,6 +2373,20 @@ class LiveRootSource:
         one the full pool refuses, may queue nothing, and a later request's read of the root
         queues it again. It is offered once a request (`_refills`)."""
         offer_served_refills(
+            self._deps,
+            task_creates=self._deps.task_creates,
+            subject_id=spec_id,
+            content_version=content_version,
+            artifacts=artifacts,
+        )
+
+    def _offer_reads(
+        self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
+    ) -> None:
+        """Hand the write of the read of each bare frame-layout Parquet file of `artifacts` to
+        `deps.task_creates` (`offer_listed_reads`), as a pool job no door joins. It is offered
+        once a request (`_refills`)."""
+        offer_listed_reads(
             self._deps,
             task_creates=self._deps.task_creates,
             subject_id=spec_id,
@@ -2731,7 +2752,8 @@ class LiveRootSource:
         (`operations.move_facts_refill.queue_served_refills`), so a render that left them
         unread, a refill whose first queue failed, and a file read under another code index or
         judged record are queued by the next read of the root. A verification (`render` false)
-        queues nothing. The queue runs beside the request (`_offer_refills`)."""
+        queues nothing. The queue runs beside the request (`_offer_refills`), as does the write
+        of the listed files' read (`_offer_reads`)."""
         self._carried.apply(self._refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
         root = _root(

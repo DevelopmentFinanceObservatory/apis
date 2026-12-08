@@ -1638,8 +1638,9 @@ class LiveVersionLister:
     ) -> None:
         """Upsert `read_at` into the `datasets.file_read` row of each of `artifact_digests`
         under `{subject_id, content_version}`, keeping a row that records a read at or after
-        `unless_read_since`, in one statement."""
-        digests = list(dict.fromkeys(artifact_digests))
+        `unless_read_since`, in one statement. The rows are written in digest order, so two
+        listings of one version lock them in the same order and neither deadlocks the other."""
+        digests = sorted(set(artifact_digests))
         if not digests:
             return
         failure: str | None = None
@@ -2240,8 +2241,9 @@ def delete_aged_file_reads(
     the table holds the reads a move facts sweep may still select
     (`operations.move_facts_sweep.FILE_READ_RETENTION`). A later listing of the file writes
     its row again (`LiveVersionLister.mark_files_read`). Each batch of at most `batch_size`
-    rows commits in its transaction, and the run stops at the first short batch. Returns the
-    number of rows deleted.
+    rows commits in its transaction, and the run stops at the first short batch. The delete
+    checks the read's age again on each row it locks, so a listing that writes a fresh read of
+    a selected row while the batch runs keeps it. Returns the number of rows deleted.
 
     Raises:
         DatasetsStoreUnavailable: A batch failed. The batches before it stay deleted.
@@ -2250,7 +2252,7 @@ def delete_aged_file_reads(
     sql = (
         "DELETE FROM datasets.file_read WHERE (subject_id, content_version, artifact_digest) "
         "IN (SELECT subject_id, content_version, artifact_digest FROM datasets.file_read "
-        "WHERE read_at < %s LIMIT %s) RETURNING subject_id"
+        "WHERE read_at < %s LIMIT %s) AND read_at < %s RETURNING subject_id"
     )
     deleted = 0
     while True:
@@ -2258,7 +2260,7 @@ def delete_aged_file_reads(
         sqlstate: str | None = None
         try:
             with store.transaction() as tx:
-                batch = len(tx.fetch_all(sql, (cutoff, batch_size)))
+                batch = len(tx.fetch_all(sql, (cutoff, batch_size, cutoff)))
         except Exception as exc:
             failure = f"deleting aged file reads failed: {safe_diagnostics(exc)}"
             sqlstate = extract_sqlstate(exc)
