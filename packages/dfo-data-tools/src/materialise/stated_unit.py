@@ -4,7 +4,7 @@ takes).
 
 The `statType` is the one the graph states for the `StatVar` (`stated_unit_of`'s argument): a
 mint reads it with the shape (`datasets_api.adapter`) and a Search preview with the member's
-facts; the code index states none but `measuredValue`. The stated unit is part of what every
+facts. The code index states none but `measuredValue`. The stated unit is part of what every
 reader sees as the facet's and the row's unit: a facet stating none takes it as it is read
 (`origin_catalogue.graph.admit_facets`, and a mint's probe in `generation._admitted`), and so
 does each row's null `unit` cell as SDMX returns it (`fill_stated_units`), so an election, a
@@ -76,7 +76,7 @@ def fill_stated_units(
     batch: pa.RecordBatch, units: Mapping[str, str], *, filled: set[str] | None = None
 ) -> pa.RecordBatch:
     """`batch`, SDMX observation rows, with each null `unit` cell of a row whose
-    `variableMeasured` is a key of `units` (bare dcids) holding that variable's unit, and the
+    `variableMeasured` is a key of `units` (bare dcids) filled with that variable's unit, and the
     batch as it is with nothing to fill. A converted table's struct cells always state one.
     Each variable whose cells it filled joins `filled`, the record a mint's trace reads."""
     index = batch.schema.get_field_index(_UNIT_COLUMN)

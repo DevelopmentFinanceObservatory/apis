@@ -1927,11 +1927,11 @@ def _left_out_gap(step: Step, left_out: LeftOut) -> bool:
     one: the party totals a ranking leaves out of a role it ranks (`rank_by`) when the ranked
     data is known to lack no member of them that the ranking does not rank and no total of
     them has an undeclared group (`unranked_members` and `undeclared_totals` both 0). Data
-    covering every party of the role ("all donors to Kenya") lacks none, since a member with
+    covering every party of the role ("all providers to Kenya") lacks none, since a member with
     no row gave nothing. Leaving such a total out keeps a figure from counting twice and
     leaves out no row a ranked party has. A total the data names beside part of its members
     ("DAC countries" beside the United Kingdom and France alone) counts unranked members,
-    and its absent members' rows are gone; a total with no declared group has unknown
+    and its absent members' rows are gone. A total with no declared group has unknown
     members, some of whose rows may be gone. A step that did not count, as one built with no
     code index, states neither count and raises the caveat, since its coverage is unknown. A
     total left out of any other role, such as one pooled under each ranked entity beside part

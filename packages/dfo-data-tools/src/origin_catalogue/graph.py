@@ -1640,7 +1640,7 @@ def admit_facets(
 def stated_unit_of_variable(catalogue: Catalogue, stat_var: str) -> str | None:
     """The unit `stat_var`'s `statType`, as `catalogue`'s arc tables state it (`_table_arcs`),
     fixes for a facet stating none (`stat_type_units.unit_for_stat_type`). `None` for a
-    variable the tables do not hold, which is read live and so has no `statType` in hand, and
+    variable the tables do not list, which is read live and so has no `statType` in hand, and
     for one whose `statType` fixes no unit."""
     arcs = _table_arcs(catalogue, stat_var)
     if arcs is None or isinstance(arcs, _Unmirrored):

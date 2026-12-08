@@ -4,7 +4,7 @@ The models mirror the `spec-kit` repository's `steps.schema.json` member for mem
 list the schema accepts validates here, and one it refuses is refused here, with two
 exceptions: a count written as a float with no fraction, such as `3.0`, which the schema reads as an
 integer and these models refuse, and a rank's left-out count on a role its `params.rank_by`
-does not hold, which breaks a structure rule (`unranked_role_not_ranked`) these models also
+does not list, which breaks a structure rule (`unranked_role_not_ranked`) these models also
 check, so a stored record breaking it is refused on read. `op`, `policy` and `left_out[].reason` are bounded names,
 so an operation or reason absent from the kit's list still validates.
 
@@ -166,10 +166,10 @@ class LeftOut(Stored):
 
     A rank's `party_total` entry on a role in its `rank_by` may state two counts, both or
     neither. `unranked_members` counts the distinct members of its totals with a declared
-    group that the ranked data may lack and that hold no rank in that role; it counts members
+    group that the ranked data may lack and that have no rank in that role. It counts members
     only. `undeclared_totals` counts its totals with no declared group, whose members are
     unknown. The data may lack a member that publishes in it and that its scope on the role
-    leaves out; data covering every party of the role lacks none. A member ranked beyond the
+    leaves out. Data covering every party of the role lacks none. A member ranked beyond the
     `limit` is ranked. Absent, the producer did not count.
     """
 

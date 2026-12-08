@@ -3228,7 +3228,7 @@ class _GroupRowStreamer:
         self.grains: dict[str, str] = {}
         self.method_periods: dict[str, tuple[str, str]] = {}
         # The bare dcid of each member whose rows a read wrote a stated unit into
-        # (`stated_unit.fill_stated_units`). Chunks run on several workers; each adds to it.
+        # (`stated_unit.fill_stated_units`). Chunks run on several workers, and each adds to it.
         self.filled: set[str] = set()
         self.totals = _PooledCoverageTotals(shared_roles=shared_roles)
         self.parquet_sink = ParquetFrameSink()
