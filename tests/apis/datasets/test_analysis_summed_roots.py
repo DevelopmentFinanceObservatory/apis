@@ -829,7 +829,7 @@ def test_the_frame_an_old_trace_is_counted_from_is_read_under_a_reservation(
     )
     client, _, root = _rig()
     held: list[bool] = []
-    distinct = analysis_roots.stored_frame_distinct
+    distinct = plans.stored_frame_distinct
 
     def recorded(data: bytes, **kwargs: Any) -> list[object]:
         held.append(ledger._held.get() is not None)
