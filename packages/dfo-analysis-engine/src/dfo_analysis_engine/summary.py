@@ -186,7 +186,7 @@ def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, An
     for position, entry in enumerate(entries):
         value = getattr(entry, measure)
         sizes.append(abs(value))
-        if points is None or points.held is None:
+        if points is None:
             continue
         if bound.series == "group_key":
             pairs: KeyPairs = entry.group_key
@@ -197,9 +197,10 @@ def _rule_largest(facts: _Facts, bound: FieldBound, _: _Context) -> dict[str, An
                 continue
             if len(periods) != 1:
                 raise ValueError(f"group {pairs!r} names other than one time_period")
-            key = tuple(pair for pair in pairs if pair[0] != "time_period")
-            points.read(position, key, periods[0], value)
-        else:
+            if points.held is not None:
+                key = tuple(pair for pair in pairs if pair[0] != "time_period")
+                points.read(position, key, periods[0], value)
+        elif points.held is not None:
             points.read(position, getattr(entry, "key", ()), entry.time_period, value)
     kept = _kept(entries, bound, _largest_positions(sizes, LIST_CAP))
     return kept if points is None else kept | points.stated(entries)

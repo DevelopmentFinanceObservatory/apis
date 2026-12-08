@@ -17,7 +17,9 @@ from .test_analysis_root_pins import _PLAIN, _Rig
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 
 # The fingerprint of the member paths in the golden's stored answer bodies, for the format
-# named beside it. Re-pin both together when a body gains or loses a member.
+# named beside it. Re-pin both together when a body gains or loses a member. It covers the
+# verbs and summary shapes the golden records; a member only another verb states leaves it
+# unchanged.
 _PINNED_FORMAT = "analysis_answer/15"
 _PINNED_FINGERPRINT = "1398280cedb5006c"
 

@@ -4264,8 +4264,9 @@ def compute_analysis(
 # partition totals (`ranked_total`, `kept_total`, `negative_count`, `ranked_count`) where its
 # engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
 # of format 13 states. Format 15 states `series_points` beside a per-period list's cut
-# (`dfo_client_contract.analysis_summary`), which no answer of format 14 states, so a long
-# series stored under 14 is computed again. The format is a member of every
+# (`dfo_client_contract.analysis_summary`). On dev, the build at 64c4ca3 also stored format 14
+# answers that state them, which a build older than it would serve on a rollback. The format is
+# a member of every
 # request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
 # of every verb, misses once and is computed again, and every derived frame's move facts record
 # is written again under the new stamp.
