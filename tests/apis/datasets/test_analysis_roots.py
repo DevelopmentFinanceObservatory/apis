@@ -36,15 +36,18 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import ledger, pricing
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
-from dfo_apis.datasets.analysis.roots.source import (
-    LiveRootSource,
+from dfo_apis.datasets.analysis.roots.plans import (
     Needs,
-    frame_from_frame_layout,
     frame_ref_for,
     frame_ref_under,
     record_options,
     summed_count,
+)
+from dfo_apis.datasets.analysis.roots.source import (
+    LiveRootSource,
+    frame_from_frame_layout,
 )
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -235,7 +238,7 @@ def _plans_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
     def planned(self: LiveRootSource, root: Any, **kw: Any) -> Any:
         try:
             return self._resolution(root, effects=[], **kw)
-        except analysis_roots._SettleNeeded as needed:
+        except plans._SettleNeeded as needed:
             return Needs(kind="head", served=needed.served)
 
     monkeypatch.setattr(LiveRootSource, "_planned", planned)
@@ -591,7 +594,7 @@ def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_
         ),
     )
 
-    recorded = analysis_roots._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
+    recorded = plans._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
 
     assert recorded == groups
     roots = [pricing.RootRead(rows=1, held=0, groups=recorded)]
@@ -951,7 +954,7 @@ def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
     stored frame, read with no columns, keeps its pair."""
     named = {"spec_id": _SPEC, "content_version": _CV, "enrichment_stamp": "s"}
     old, old_plain = frame_ref_for(columns=columns, **named), frame_ref_for(columns=(), **named)
-    monkeypatch.setattr(analysis_roots, "RENDER_FORMAT", "another_format")
+    monkeypatch.setattr(plans, "RENDER_FORMAT", "another_format")
 
     assert frame_ref_for(columns=columns, **named) != old
     assert frame_ref_for(columns=(), **named) == old_plain
@@ -968,7 +971,7 @@ def test_a_frame_summed_under_another_sum_rule_is_another_frame(
     groupby = {"by": ["time_period"], "op": "sum"}
     old_summed = frame_ref_for(columns=columns, groupby=groupby, **named)
     old_plain = frame_ref_for(columns=columns, **named)
-    monkeypatch.setattr(analysis_roots, "SUM_RULE", "another_rule")
+    monkeypatch.setattr(plans, "SUM_RULE", "another_rule")
 
     assert frame_ref_for(columns=columns, groupby=groupby, **named) != old_summed
     assert frame_ref_for(columns=columns, **named) == old_plain
@@ -1716,7 +1719,7 @@ def test_a_frame_stored_before_its_root_pair_named_the_cut_answers_a_run_of_its_
     its root pair differs, and answers the stored frame its replay key names."""
     client, root = _minted_without_party_roles()
     data = {**root, "rendering": {"columns": [], "without_party_totals": True}}
-    named = analysis_roots.frame_ref_for
+    named = plans.frame_ref_for
 
     def unnamed_cut(
         *,
@@ -1735,9 +1738,9 @@ def test_a_frame_stored_before_its_root_pair_named_the_cut_answers_a_run_of_its_
             enrichment_stamp=enrichment_stamp,
         )
 
-    monkeypatch.setattr(analysis_roots, "frame_ref_for", unnamed_cut)
+    monkeypatch.setattr(plans, "frame_ref_for", unnamed_cut)
     stored = _summed_stat_vars(client, data)
-    monkeypatch.setattr(analysis_roots, "frame_ref_for", named)
+    monkeypatch.setattr(plans, "frame_ref_for", named)
 
     again = _summed_stat_vars(client, data)
 
@@ -2037,9 +2040,7 @@ def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> N
     )
 
     held = [
-        analysis_roots._holds_earlier_format(
-            [_frame_file(key, rendering)], enrichment_digest=_DIGEST
-        )
+        plans._holds_earlier_format([_frame_file(key, rendering)], enrichment_digest=_DIGEST)
         for key in (*keys, stale, earlier)
     ]
 
@@ -2090,6 +2091,7 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
     )
     location = SimpleNamespace(media_type="application/vnd.apache.parquet", size_bytes=1)
     monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: location)
+    monkeypatch.setattr(plans, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
     monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
 
     assert source._stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]

@@ -37,7 +37,8 @@ from dfo_apis.datasets.analysis.recipes.store import (
     RunWarningsRefused,
     stored_summed_reporters,
 )
-from dfo_apis.datasets.analysis.roots.source import LiveRootSource, root_reporters_summed
+from dfo_apis.datasets.analysis.roots.plans import root_reporters_summed
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
