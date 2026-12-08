@@ -54,7 +54,6 @@ from dfo_apis.datasets.admission.retention_admission import PinUnitHeld, Prepari
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
 from dfo_apis.datasets.doors.computed.export_files import BareExportFrame
 from dfo_apis.datasets.doors.computed.recipe import RecipeNotFound
-from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.heads import SpecNotFound
 from dfo_apis.datasets.serving.reads.frame_rendering import StoredTraceMissingResolvedStatVars
@@ -71,6 +70,7 @@ from dfo_apis.datasets.wire.codes.exports import (
 from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
 from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts.errors import (
