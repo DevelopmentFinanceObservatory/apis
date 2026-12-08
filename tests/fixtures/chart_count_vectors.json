@@ -99,7 +99,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2023"],
         "series_count": 1,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -169,7 +170,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -241,7 +243,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -311,7 +314,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -380,7 +384,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 1,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -459,7 +464,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -562,7 +568,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 12,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -640,7 +647,8 @@
         "period_grain": "month",
         "coverage": ["2020-01", "2020-03"],
         "series_count": 4,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -712,7 +720,8 @@
         "period_grain": "day",
         "coverage": ["2020-01-01", "2020-01-05"],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -783,7 +792,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2024"],
         "series_count": 5,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -853,7 +863,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2025"],
         "series_count": 4,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -1010,7 +1021,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 30,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -1707,7 +1719,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 30,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -1833,7 +1846,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -2530,7 +2544,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 30,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -2716,7 +2731,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 6,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -2791,7 +2807,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2022"],
         "series_count": 3,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -2885,7 +2902,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 9,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -2979,7 +2997,8 @@
         "period_grain": "year",
         "coverage": ["2015", "2021"],
         "series_count": 9,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -3170,7 +3189,8 @@
         "period_grain": "month",
         "coverage": ["2020-01", "2028-04"],
         "series_count": 24,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -3361,7 +3381,8 @@
         "period_grain": "month",
         "coverage": ["2020-01", "2028-04"],
         "series_count": 24,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -5838,7 +5859,8 @@
         "period_grain": "month",
         "coverage": ["2000-01", "2019-12"],
         "series_count": 10,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -7833,7 +7855,8 @@
         "period_grain": "month",
         "coverage": ["2000-01", "2019-12"],
         "series_count": 8,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -7904,7 +7927,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2024"],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -7974,7 +7998,8 @@
         "period_grain": "year",
         "coverage": ["2015", "2024"],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -8045,7 +8070,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2024"],
         "series_count": 2,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -10583,7 +10609,8 @@
         "period_grain": "month",
         "coverage": ["2000-01", "2024-12"],
         "series_count": 11,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -10653,7 +10680,8 @@
         "period_grain": "year",
         "coverage": ["2010", "2024"],
         "series_count": 2,
-        "selects_per_period": true
+        "selects_per_period": true,
+        "labels": {}
       }
     },
     {
@@ -11930,7 +11958,8 @@
         "period_grain": "month",
         "coverage": ["2015-01", "2024-12"],
         "series_count": 10,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -12000,7 +12029,8 @@
         "period_grain": "day",
         "coverage": ["2020-01-01", "2020-01-02"],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -12070,7 +12100,8 @@
         "period_grain": "day",
         "coverage": ["2019-01-01", "2020-08-22"],
         "series_count": 2,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -12139,7 +12170,8 @@
         "period_grain": "day",
         "coverage": ["2023-02-28", "2023-03-01"],
         "series_count": 1,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     },
     {
@@ -12239,7 +12271,8 @@
         "period_grain": "year",
         "coverage": ["2020", "2021"],
         "series_count": 9,
-        "selects_per_period": false
+        "selects_per_period": false,
+        "labels": {}
       }
     }
   ],

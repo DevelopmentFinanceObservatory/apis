@@ -81,7 +81,7 @@
   },
   "columns-age-file-pinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32 of the rendering it names, and it links no servable file of it. Fetch this version and pin the file that fetch names",
       "fix": {
@@ -1623,7 +1623,7 @@
   },
   "columns-replace-link-pinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32 of the rendering it names, and it links sha256:7d63b1da22353a1976cbe8d4741ffe9706b1290d4489cf1270c0e0f048f3b204. Fetch this version and pin the file that fetch names",
       "fix": {
@@ -1871,7 +1871,7 @@
   },
   "columns-revoke-pinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "snapshot_revoked",
       "detail": "'spec_cdc23f05a2a8cb519cc8cf206fe9eef4' at content_version 'cv_70f3285ea2e2a5b2188743f92ad61108' was taken down: taken down. Fetch its dataset's newest version and pin the file that fetch names",
       "fix": {
@@ -1894,7 +1894,7 @@
   },
   "columns-revoke-unpinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "snapshot_revoked",
       "detail": "'spec_cdc23f05a2a8cb519cc8cf206fe9eef4' at content_version 'cv_70f3285ea2e2a5b2188743f92ad61108' was taken down: taken down",
       "retryable": false,
@@ -2338,7 +2338,7 @@
   },
   "columns-stored-age-file-pinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32 of the rendering it names, and it links no servable file of it. Fetch its dataset's newest version and pin the file that fetch names",
       "fix": {
@@ -4835,7 +4835,7 @@
   },
   "cut-refusal-held": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_e420138776e9014ee129200660ddb1ed, cv_7431c8073eedfe651700dde9f152f665 cannot be read: it is pinned to the file sha256:0000000000000000000000000000000000000000000000000000000000000000 of the rendering it names, and it links no servable file of it. Fetch this version and pin the file that fetch names",
       "fix": {
@@ -4860,7 +4860,7 @@
   },
   "cut-refusal-held-sum-file-aged": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_e420138776e9014ee129200660ddb1ed, cv_7431c8073eedfe651700dde9f152f665 cannot be read: it is pinned to the file sha256:0000000000000000000000000000000000000000000000000000000000000000 of the rendering it names, and it links no servable file of it. Fetch this version and pin the file that fetch names",
       "fix": {
@@ -4885,7 +4885,7 @@
   },
   "cut-refused-sum-file-aged-unpinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "stat_var_unresolved",
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or narrow the input to a frame_ref that carries only one. DFO could not read it summed: the sum refused rollup_not_summable (testAxis: summable).",
       "fix": {
@@ -6503,7 +6503,7 @@
   },
   "plain-age-frame-pinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: its stored frame has expired. Fetch its dataset's newest version and pin the file that fetch names",
       "fix": {
@@ -6526,7 +6526,7 @@
   },
   "plain-age-frame-unpinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: its stored frame has expired. Run the analysis with latest=True to read its dataset's current version",
       "fix": {
@@ -9246,7 +9246,7 @@
   },
   "sum-refused": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "stat_var_unresolved",
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or include 'stat_var' in group_by to keep each StatVar apart. DFO could not read it summed: the sum refused rollup_not_summable (stat_var: no_summable_axis).",
       "fix": {
@@ -9289,7 +9289,7 @@
   },
   "sum-refused-recorded": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "stat_var_unresolved",
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or include 'stat_var' in group_by to keep each StatVar apart. DFO could not read it summed: the sum refused rollup_not_summable (stat_var: no_summable_axis).",
       "fix": {
@@ -9321,7 +9321,7 @@
   },
   "sum-refused-then-rendered": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "stat_var_unresolved",
       "detail": "Could not resolve a single StatVar to aggregate: the input frame carries more than one StatVar; read it summed, or include 'stat_var' in group_by to keep each StatVar apart. DFO could not read it summed: the sum refused rollup_not_summable (stat_var: no_summable_axis).",
       "fix": {
@@ -9383,7 +9383,7 @@
   },
   "two-roots-pinned": {
     "body": {
-      "capability_version": "dset_86b783c96f6a4892",
+      "capability_version": "dset_a3131a8b05d77abb",
       "code": "artifact_expired",
       "detail": "the frame spec_cdc23f05a2a8cb519cc8cf206fe9eef4, cv_70f3285ea2e2a5b2188743f92ad61108 cannot be read: it is pinned to the file sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32 of the rendering it names, and it links sha256:7d63b1da22353a1976cbe8d4741ffe9706b1290d4489cf1270c0e0f048f3b204. Fetch this version and pin the file that fetch names",
       "fix": {

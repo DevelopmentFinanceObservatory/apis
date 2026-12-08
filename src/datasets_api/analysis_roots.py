@@ -154,6 +154,7 @@ from datasets_api.analysis import (
     SpecRoot,
     StatVarsNeeded,
     StoredHead,
+    role_scope_of,
 )
 from datasets_api.current import (
     DefinitionDeps,
@@ -893,6 +894,7 @@ def _root(
     groups: int | None = None,
     reporters_summed: bool = False,
     trace: Mapping[str, Any] | None = None,
+    identity: Mapping[str, object] | None = None,
 ) -> ResolvedRoot:
     """The root read at `{spec_id, content_version}` with `options`, its frame named by
     `frame_ref_for` and `artifact`'s enrichment stamp, else `stamp` for a file not yet read
@@ -903,7 +905,8 @@ def _root(
     from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`_recorded_groups`). It
     includes `reporters_summed` when its version warns that its sum added the rows of several
     reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
-    version's `trace` names (`trace_datasets`)."""
+    version's `trace` names (`trace_datasets`), over the parties its `identity` covers
+    (`role_scope_of`)."""
     carried = carried_facts(
         artifact.move_facts if artifact is not None and artifact.move_facts else move_facts
     )
@@ -942,6 +945,7 @@ def _root(
         groups=groups,
         reporters_summed=reporters_summed,
         datasets=None if trace is None else trace_datasets(trace),
+        role_scope=None if identity is None else role_scope_of(identity),
     )
 
 
@@ -2775,6 +2779,7 @@ class LiveRootSource:
             ),
             reporters_summed=root_reporters_summed(manifest.warnings),
             trace=manifest.trace,
+            identity=manifest.definition.identity,
         )
         if "groupby" not in options:
             return root
@@ -2878,6 +2883,7 @@ class LiveRootSource:
             reporters_summed=root_reporters_summed(unstored.warnings)
             or (answers_read and root_reporters_summed(stored.warnings)),
             trace=stored.trace,
+            identity=stored.definition.identity,
         )
         if answers_read:
             return root

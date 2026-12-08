@@ -29,7 +29,7 @@ from fastapi.testclient import TestClient
 
 from materialise.rate_tables import RateTableCache
 from origin_catalogue import note_un_blocked_places
-from search.engine import enrichment
+from search.engine import enrichment, response_cache_flow
 from search.engine.app import create_app
 from search.engine.degraded_reads import DegradedReads, fail_open_reads, note_degraded_read
 from search.engine.deps import SEARCH_DEPS_SLOT
@@ -219,6 +219,22 @@ def test_second_identical_sse_request_replays_the_first_bundle(case: Case) -> No
                 )
                 + "\n"
             )
+
+
+def test_requests_key_under_the_pinned_day(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Engine tests key every request under `PINNED_DATE`, so the identical requests above
+    share an entry when a run crosses midnight UTC between them."""
+    days: list[str] = []
+    scope_document = response_cache_flow.scope_document
+
+    def spy(**kwargs: Any) -> dict:
+        days.append(kwargs["today"])
+        return scope_document(**kwargs)
+
+    monkeypatch.setattr(response_cache_flow, "scope_document", spy)
+    case = next(c for c in _CASES if c.id == "whole-total-oda-france-all-recipients-1983")
+    offline_events(_sse_request(case), response_cache=ResponseCache())
+    assert days == [PINNED_DATE.isoformat()]
 
 
 # ---------------------------------------------------------------------------
@@ -422,6 +438,7 @@ def test_a_bundle_is_stored_only_when_complete(
             degraded_leg=degraded_leg,
             trailing_incomplete=trailing_incomplete,
             refused_at_build=frozenset(),
+            skills_index_incomplete=False,
         )
         is storable
     )
@@ -477,6 +494,7 @@ def test_a_un_warning_blocks_storage_only_for_a_failed_read(
             degraded_leg=False,
             trailing_incomplete=False,
             refused_at_build=refused_at_build,
+            skills_index_incomplete=False,
         )
         is storable
     )

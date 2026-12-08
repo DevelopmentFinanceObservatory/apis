@@ -32,7 +32,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Final
 
 from description.steps import Step
-from description.steps_text import counted, left_out_of, series_text
+from description.steps_text import StepLeftOut, counted, left_out_of, series_text
 from description.vocabulary import Vocabulary
 from dfo_platform.roles import FlowFamily
 
@@ -144,13 +144,18 @@ def _left_out(
     family: FlowFamily | None,
 ) -> str:
     """What the step left out: the observation group, for the entities. The step's reasons follow when
-    their counts add up to the caveat's. A step no id matches is named by its id."""
+    their counts add up to the caveat's. The parties of pooled roles the step left out follow,
+    counted as its sentence counts them, with the members of left-out totals that have no rank.
+    A step no id matches is named by its id."""
     step = left_out_of(steps, step_id, vocabulary, grain=grain, family=family)
     operation = step.operation if step is not None else f"step {step_id}"
     reasons = step.reasons if step is not None else []
+    pooled = _pooled_left_out(step, operation, periods)
     total = _total(entities, count) or sum(reason_count for reason_count, _ in reasons)
     named = _named(series, "series") if series else ""
     if not total:
+        if pooled:
+            return pooled
         return _capitalised(f"{named or 'Data'} left out of {operation}{periods}.")
     if step is None:
         noun = "entity" if total == 1 else "entities"
@@ -165,7 +170,43 @@ def _left_out(
         why = f" {reasons[0][1]}"
     else:
         why = ": " + series_text([f"{reason_count} {phrase}" for reason_count, phrase in reasons])
-    return _capitalised(f"{subject} left out of {operation}{periods}{why}.")
+    entity_sentence = _capitalised(f"{subject} left out of {operation}{periods}{why}.")
+    return f"{entity_sentence} {pooled}" if pooled else entity_sentence
+
+
+def _pooled_left_out(step: StepLeftOut | None, operation: str, periods: str) -> str:
+    """The parties of pooled roles `step` left out, as a sentence: "14 group totals and 25
+    unallocated amounts were left out of the ranking.", then what a ranking knows of the
+    members of those totals: how many are not ranked ("Those totals include 5 providers that
+    are not ranked, so their amounts appear in no figure here."), then how many totals have
+    members that are not known and how many it did not check ("Of those totals, 2 have members
+    that are not known and 3 were not checked against the ranking, so some of their amounts may
+    appear in no figure here."). Empty where the step left out no pooled parties."""
+    if step is None or not step.pooled:
+        return ""
+    verb = "was" if [count for count, _ in step.pooled] == [1] else "were"
+    texts = [text for _, text in step.pooled]
+    sentences = [_capitalised(f"{series_text(texts)} {verb} left out of {operation}{periods}.")]
+    if step.unranked is not None:
+        unranked_count, unranked = step.unranked
+        is_ranked = "is" if unranked_count == 1 else "are"
+        sentences.append(
+            f"Those totals include {unranked} that {is_ranked} not ranked, so their amounts "
+            "appear in no figure here."
+        )
+    unknown = []
+    if step.undeclared_totals:
+        has = "has" if step.undeclared_totals == 1 else "have"
+        unknown.append(f"{step.undeclared_totals} {has} members that are not known")
+    if step.unchecked_totals:
+        was = "was" if step.unchecked_totals == 1 else "were"
+        unknown.append(f"{step.unchecked_totals} {was} not checked against the ranking")
+    if unknown:
+        sentences.append(
+            f"Of those totals, {' and '.join(unknown)}, so some of their amounts may appear in "
+            "no figure here."
+        )
+    return " ".join(sentences)
 
 
 def _total(entities: Sequence[str], count: int | None) -> int:

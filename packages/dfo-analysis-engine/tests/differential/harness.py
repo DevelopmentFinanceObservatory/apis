@@ -10,8 +10,9 @@ replays every case of that verb against both.
 An outcome is one of:
 
 - `{"result": ...}`: every field of the engine's result dataclass but those
-  marked `engine.common.NOT_A_FACT` (an exclusion record's `series`) and those
-  marked `FACT_WHEN_SET` that have their empty default, the output
+  marked `engine.common.NOT_A_FACT` (an exclusion record's `series`), those
+  marked `FACT_WHEN_SET` that have their empty default and those marked
+  `FACT_WHEN_KNOWN` that are None, the output
   frame as its `frame_sha256`, columns and canonical rows, a `UnitRequest`
   as `{"unit_request": {...}}`, join's `MatchedKeys` as the list of its
   `MatchedKey` rows, and rank's `Ranking` as the list of its `EntityRank`s.
@@ -47,7 +48,7 @@ from differential.cases import Case, frame_from_spec, generate_cases
 from pydantic import TypeAdapter
 
 from dfo_analysis_engine.engine.aggregate import run_aggregate
-from dfo_analysis_engine.engine.common import FACT_WHEN_SET, NOT_A_FACT
+from dfo_analysis_engine.engine.common import FACT_WHEN_KNOWN, FACT_WHEN_SET, NOT_A_FACT
 from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
 from dfo_analysis_engine.engine.growth import run_growth
@@ -127,6 +128,7 @@ def to_json(value: object) -> object:
             for field in dataclasses.fields(value)
             if not field.metadata.get(NOT_A_FACT)
             and not (field.metadata.get(FACT_WHEN_SET) and not getattr(value, field.name))
+            and not (field.metadata.get(FACT_WHEN_KNOWN) and getattr(value, field.name) is None)
         }
     if isinstance(value, Mapping):
         return {str(key): to_json(item) for key, item in value.items()}

@@ -317,6 +317,9 @@ class CacheScope:
     way that may pass (`studio_router.JevOutcome.unsettled`), decided without it
     (`note_route_unsettled`), so layer 1 stores nothing under its query, and the next
     request of the wording asks again or routes on the verdict the router memoised.
+    `skills_index_incomplete` is whether the request named skills and read them from an
+    index snapshot that may omit published skills, which keeps its answer out of the cache
+    (`is_storable`).
     """
 
     def __init__(
@@ -336,10 +339,12 @@ class CacheScope:
         seam_default: bool,
         coverage: CoverageSnapshot,
         trailing: bool,
+        skills_index_incomplete: bool,
         generation: GenerationProvider = UNKNOWN_GENERATION,
         studio_routing: Mapping[str, object] | None = None,
     ) -> None:
         self._cache = cache
+        self._skills_index_incomplete = skills_index_incomplete
         self._fallbacks = fallbacks
         self._request_reads = request_reads
         self._reads_query_text = binder.reads_query_text
@@ -785,12 +790,14 @@ class CacheScope:
                 degraded_leg=self._degraded_leg,
                 trailing_incomplete=self._trailing_incomplete,
                 refused_at_build=self._refused_at_build,
+                skills_index_incomplete=self._skills_index_incomplete,
             )
         return is_storable(
             entry,
             timed_out=self._timed_out,
             degraded_leg=self._degraded_leg,
             refused_at_build=self._refused_at_build,
+            skills_index_incomplete=self._skills_index_incomplete,
         )
 
     async def _publish(self, *, layer: Literal[1, 2], final: _Final) -> None:

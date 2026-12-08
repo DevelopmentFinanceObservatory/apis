@@ -15,6 +15,7 @@ from typing import Literal, NamedTuple, Protocol
 
 from code_index.flow_family import flow_family
 from code_index.labels import PRICE_BASIS_AXIS
+from code_index.party_kinds import PartySplit, party_split
 from code_index.shared import get_index
 from dfo_platform.columns import plural_noun
 from dfo_platform.roles import (
@@ -24,7 +25,6 @@ from dfo_platform.roles import (
     residual_members_text,
     role_wording,
 )
-from materialise.enrichment import PartySplit, party_split
 from materialise.recipe_bodies import DeflationBasis
 from search.heading.pins import identity_pinned_properties
 from search.models import (
@@ -781,7 +781,7 @@ def _open_role_reading(
     """Return the text and entities naming an open role, or None when nothing is known.
 
     The scope's members on that axis split as the role axis fact splits them
-    (`enrichment.party_split`, in ``datasets``, the provenances of the served statistical variables). A
+    (`code_index.party_kinds.party_split`, in ``datasets``, the provenances of the served statistical variables). A
     scope of one member names that member, and one whose members leave one party beside
     its totals and residual members names that party, with its residual members after it
     ("Ethiopia and 2 unallocated amounts"), where the role's `RoleAxisFact`, when there is
@@ -842,7 +842,7 @@ def _scope_split(
     axis: RoleAxis, members: Sequence[ResolvedEntity], *, datasets: Collection[str]
 ) -> PartySplit:
     """The scope's `members` on `axis`, split as the role axis fact splits them
-    (`enrichment.party_split`), in `datasets`, the provenances the answer serves."""
+    (`code_index.party_kinds.party_split`), in `datasets`, the provenances the answer serves."""
     return party_split(
         [member.ref for member in members],
         axis=axis,

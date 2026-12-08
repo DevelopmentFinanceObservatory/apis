@@ -21,7 +21,6 @@ from search.engine.assemble import (
     build_definite_part,
     build_no_data_part,
     build_unsupported_part,
-    skills_index_incomplete_warning,
     skills_index_unavailable_warning,
 )
 from search.engine.departures import surviving_facts
@@ -961,17 +960,15 @@ def assemble_region(
     the part's sources on the response (`sources.wire.listed_sources`).
 
     Skills are attached to the part and response. Missing indexes emit
-    ``skills_index_unavailable``. A snapshot that may omit published skills
-    emits ``skills_index_incomplete`` once on the envelope.
+    ``skills_index_unavailable``. Skill matches read from a snapshot that may omit
+    published skills emit ``skills_index_incomplete`` once on the envelope
+    (`envelope.make_response`).
     """
     all_extra_warnings = list(extra_warnings)
     all_extra_warnings.extend(
         skills_warning
         for skills_warning in (
             skills_index_unavailable_warning(
-                include_skills=include_skills, skills_index=skills_index
-            ),
-            skills_index_incomplete_warning(
                 include_skills=include_skills, skills_index=skills_index
             ),
         )
@@ -1109,9 +1106,6 @@ def combine_collapsed(
         skills_warning
         for skills_warning in (
             skills_index_unavailable_warning(
-                include_skills=include_skills, skills_index=skills_index
-            ),
-            skills_index_incomplete_warning(
                 include_skills=include_skills, skills_index=skills_index
             ),
         )

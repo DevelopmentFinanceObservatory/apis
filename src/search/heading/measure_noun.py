@@ -1,4 +1,5 @@
-"""Measure nouns for IDS and WEO indicators, and nouns for the denominators their ratios use.
+"""Measure nouns for IDS and WEO indicators. The nouns for the denominators their ratios use
+are `unit_words.unit_class.denominator_noun`.
 
 OECD CRS and ONE imputed partitions take their partition label
 (`measure_label_for_partition`). Other indicators take the code index's measure nouns
@@ -23,22 +24,6 @@ from code_index.types import label_for_pairs
 _POPULATION: Final = "populationType"
 _PROPERTY: Final = "measuredProperty"
 _STAT_TYPE: Final = "statType"
-
-_DENOMINATOR_NOUNS: Final[Mapping[str, str]] = {
-    "Amount_EconomicActivity_ExportsOfGoodsServicesAndPrimaryIncome_Nominal": (
-        "exports of goods, services and primary income"
-    ),
-    "Amount_EconomicActivity_GrossNationalIncome_Nominal": "GNI",
-    "PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal": "GNI",
-    "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_Nominal": (
-        "GDP"
-    ),
-    (
-        "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption"
-        "_CyclicallyAdjusted_RealValue"
-    ): "potential GDP",
-}
-"""Nouns for the `measurementDenominator` StatVars IDS and WEO ratios divide by."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,14 +78,3 @@ def measure_noun(
         axis for axis, value in pairs if value is not None and (axis, value) not in uncovered
     )
     return MeasureNoun(noun=match.label, axes=axes, named_values=match.named_values)
-
-
-def denominator_noun(denominator: str | None) -> str | None:
-    """The noun for a ratio's `measurementDenominator` `StatVar` dcid, or `None`.
-
-    Per-head denominators (`Count_Person`, `PerCapita`) have none, since the unit class states
-    them as "per capita".
-    """
-    if denominator is None:
-        return None
-    return _DENOMINATOR_NOUNS.get(denominator)

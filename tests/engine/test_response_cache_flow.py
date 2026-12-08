@@ -120,6 +120,7 @@ def _make_scope(
         generation=generation,
         coverage=coverage,
         trailing=trailing,
+        skills_index_incomplete=False,
     )
 
 

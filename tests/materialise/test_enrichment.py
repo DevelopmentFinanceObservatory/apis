@@ -20,6 +20,7 @@ from code_index.declarations import (
     DAC2A_BILATERAL,
     DAC2A_INCLUSIVE,
 )
+from code_index.party_kinds import party_split
 from code_index.shared import get_index
 from code_index.types import PartyRow, WholeMarker
 from datasets_api.render import _RenderReads
@@ -36,7 +37,6 @@ from materialise.enrichment import (
     EnrichmentLookup,
     is_whole_total,
     party_cell,
-    party_split,
     period_year,
     pivot_party_cell,
     read_party_kinds,

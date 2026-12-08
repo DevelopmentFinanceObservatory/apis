@@ -260,6 +260,7 @@ def _finish_member(
         stub_candidates=request.stub_candidates,
         multi_valued_candidates=request.multi_valued_candidates,
         coverage_gaps=tuple(gap.as_trace_entry() for gap in outcome.coverage_gaps),
+        stated_units=outcome.stated_units,
     )
 
     return pipeline.MaterialisationResult(
@@ -382,6 +383,7 @@ def _finish_group(
         family=requests[0].family,
         stub_candidates=requests[0].stub_candidates,
         multi_valued_candidates=requests[0].multi_valued_candidates,
+        stated_units=outcome.stated_units,
     )
 
     return pipeline.MaterialisationResult(

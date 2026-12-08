@@ -256,8 +256,7 @@ def test_no_data_sentence_names_ambiguous_entity_candidates():
     assert r.no_data.reason == "entity_ambiguous"
     assert r.no_data.entity_terms == ["Congo"]
     assert r.rendered_sentence == (
-        '"Congo" matches more than one entity: "Congo [DRC]" and "Congo [Republic]". '
-        "Be more specific."
+        '"Congo" matches more than one entity: "Congo [DRC]" and "Congo [Republic]".'
     )
 
     # Each candidate carries its dcid, label, and kind.

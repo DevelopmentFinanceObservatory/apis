@@ -679,14 +679,18 @@ def test_our_answer_does_not_wait_for_a_running_un_resolve(
     search_settings, on_first_menu: bool
 ) -> None:
     """The UN resolve never settles. Our pass answers from its strong shape alone without
-    waiting out the UN leg's budget, warns nothing, and leaves no task behind."""
-    search_settings(un_first_pass_wait_s=3.0, un_on_first_menu=on_first_menu)
+    waiting out the UN leg's budget, warns nothing, and leaves no task behind. The budget is
+    30 s, so a pass that waits it out takes at least 30 s and one that does not stays under
+    the 15 s bound however loaded the runner is."""
+    search_settings(
+        un_first_pass_wait_s=30.0, un_resolve_timeout_s=30.0, un_on_first_menu=on_first_menu
+    )
     leg = _Leg()
     llm = _ElectLLM()
     graph = _graph(cls=_PendingUnGraph, leg=leg, data=(_OURS,))
 
     async def answer() -> tuple[RegionResult, set[asyncio.Task]]:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(40):
             result = await _resolving(graph, llm=llm)
         await asyncio.sleep(0)
         return result, asyncio.all_tasks() - {asyncio.current_task()}
@@ -694,7 +698,7 @@ def test_our_answer_does_not_wait_for_a_running_un_resolve(
     started = time.monotonic()
     result, leftover = asyncio.run(answer())
 
-    assert time.monotonic() - started < 2.0
+    assert time.monotonic() - started < 15.0
     assert result.status == "definite"
     assert [dcid for dcid, _ in _origins(_menu(llm))] == [_OURS]
     assert "un_system_unavailable" not in _codes(result)

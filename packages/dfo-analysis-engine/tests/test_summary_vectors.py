@@ -23,10 +23,16 @@ from dfo_client_contract.analysis_summary import (
     envelope_kind,
     fit_summary,
 )
-from summary_vector_cases import VECTOR_CASES, expand
+from summary_vector_cases import VECTOR_CARRIED, VECTOR_CASES, expand
 
 from dfo_analysis_engine import calls
-from dfo_analysis_engine.calls import admit, build_op_spec, call_verb, derive_frame_content_version
+from dfo_analysis_engine.calls import (
+    CarriedFacts,
+    admit,
+    build_op_spec,
+    call_verb,
+    derive_frame_content_version,
+)
 from dfo_analysis_engine.summary import facts_json
 
 _VECTORS = {vector["name"]: vector for vector in rule("analysis-summary")["vectors"]}
@@ -59,8 +65,9 @@ def test_the_engine_states_each_vectors_bounded_summary(
         }
         for index, (slot, frame) in enumerate(frames.items())
     }
+    carried = VECTOR_CARRIED.get(name, CarriedFacts())
     inputs = {
-        slot: admit(frame, content_version=refs[slot]["content_version"])
+        slot: admit(frame, content_version=refs[slot]["content_version"], carried=carried)
         for slot, frame in frames.items()
     }
     summary = call_verb(build_op_spec({**parameters, **refs, "verb": verb}), inputs).summary()

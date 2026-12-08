@@ -12,9 +12,9 @@ from code_index.labels import PRICE_BASIS_AXIS, is_price_basis
 from code_index.shared import get_index
 from dfo_platform.roles import RoleWording
 from search.heading.measure_noun import MeasureNoun as AuthoredNoun
-from search.heading.measure_noun import denominator_noun, measure_noun
+from search.heading.measure_noun import measure_noun
 from search.models import ResolvedFacet, Slot
-from unit_words.unit_class import UnitClass, classify_unit, rate_phrase
+from unit_words.unit_class import UnitClass, classify_unit, denominator_noun, rate_phrase
 
 from .how import _is_adjectival
 from .labels import (

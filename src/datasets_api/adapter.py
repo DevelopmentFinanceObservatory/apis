@@ -88,9 +88,11 @@ from materialise.recipes import (
     graph_role_for_spec_role,
 )
 from materialise.roles import axis_ambiguous_for, axis_for_role, declared_role_for
+from materialise.stated_unit import stated_unit_of
 from materialise.window import RequestedWindow, election_window
 from origin_catalogue import scoped_reads
 from origin_catalogue.context import current_build_id
+from origin_catalogue.stat_type_units import unit_for_stat_type
 from spec_registry import SpecIdMismatch, recompute_identity
 from spec_registry.reader import StoredDefinition
 from statvar_members import (
@@ -120,6 +122,8 @@ _OBSERVATION_ABOUT_ROLE = "observationAbout"
 # The identity facet axis that names a dataset, and its wire pointer.
 _PROVENANCE_AXIS = "provenance"
 _PROVENANCE_POINTER = f"/facets/{_PROVENANCE_AXIS}"
+# The identity facet axis a `statType` can fix (`origin_catalogue.stat_type_units`).
+_UNIT_AXIS = "unit"
 
 # Probe role keys with `typeOf` to distinguish graph properties from other nodes.
 _ROLE_EXISTENCE_PROBE = "typeOf"
@@ -460,10 +464,14 @@ def to_materialisation_request(
             )
         elif has_ref:
             # A null ref binds the facets that declare no value on the axis. The identity
-            # core admits it on measurementMethod and unit only.
-            facet_bindings[axis] = FacetBinding(
-                state="bound", ref=cast("str | None", binding["ref"])
-            )
+            # core admits it on measurementMethod and unit only. A null unit on a `StatVar`
+            # whose `statType` fixes a unit binds that unit, the one its facets state
+            # (`origin_catalogue.stat_type_units`), so an identity stored before facets
+            # stated it mints as one binding the unit does.
+            ref = cast("str | None", binding["ref"])
+            if ref is None and axis == _UNIT_AXIS:
+                ref = unit_for_stat_type(shape.stat_type)
+            facet_bindings[axis] = FacetBinding(state="bound", ref=ref)
         else:
             raise IdentityError(
                 "schema_violation",
@@ -484,6 +492,7 @@ def to_materialisation_request(
         component=component.role if component is not None else None,
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
+        stated_unit=stated_unit_of(shape.stat_type),
     )
 
 

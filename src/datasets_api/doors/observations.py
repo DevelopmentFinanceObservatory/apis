@@ -529,6 +529,8 @@ def _snapshot_observations(
     shown = series if order is None else role_bulk_shown(series, order=order)
     try:
         with phase("assemble"):
+            # A version's frame has the unit its mint stated, so the assembly infers none
+            # (`stated_units={}`) and shows the stored cell.
             constraints = _member_constraints(
                 (sv for sv, _roles in shown), index=deps.code_index, graph=deps.graph
             )
@@ -539,6 +541,7 @@ def _snapshot_observations(
                     on_names_unread=_names_unread,
                     index=deps.code_index,
                     member_constraints=constraints,
+                    stated_units={},
                     order=order,
                 )
             if mode is PreviewMode.SCOPE_BULK:
@@ -548,6 +551,7 @@ def _snapshot_observations(
                     on_names_unread=_names_unread,
                     index=deps.code_index,
                     member_constraints=constraints,
+                    stated_units={},
                 )
             return assemble_per_series(
                 series,

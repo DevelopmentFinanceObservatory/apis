@@ -48,6 +48,22 @@ own base (a crude birth rate in `Per1000Persons`), or a percent, a share (a cens
 PER_HEAD_DENOMINATORS: Final = frozenset({"Count_Person", PER_CAPITA_DENOMINATOR})
 """`measurementDenominator` dcids of a per-person rate."""
 
+_DENOMINATOR_NOUNS: Final[Mapping[str, str]] = {
+    "Amount_EconomicActivity_ExportsOfGoodsServicesAndPrimaryIncome_Nominal": (
+        "exports of goods, services and primary income"
+    ),
+    "Amount_EconomicActivity_GrossNationalIncome_Nominal": "GNI",
+    "PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal": "GNI",
+    "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption_Nominal": (
+        "GDP"
+    ),
+    (
+        "ValueAdded_EconomicProduction_IncludingProductTaxes_GrossOfFixedCapitalConsumption"
+        "_CyclicallyAdjusted_RealValue"
+    ): "potential GDP",
+}
+"""Nouns for the `measurementDenominator` StatVars IDS and WEO ratios divide by."""
+
 _PURCHASING_POWER_UNITS: Final = frozenset(
     {"PPPInternationalDollar", "InternationalDollar", "PurchasingPowerStandard"}
 )
@@ -87,6 +103,17 @@ def is_per_head_denominator(denominator: str | None) -> bool:
     return denominator in PER_HEAD_DENOMINATORS
 
 
+def denominator_noun(denominator: str | None) -> str | None:
+    """The noun for a ratio's `measurementDenominator` `StatVar` dcid, or `None`.
+
+    Per-head denominators (`Count_Person`, `PerCapita`) have none, since the unit class states
+    them as "per capita".
+    """
+    if denominator is None:
+        return None
+    return _DENOMINATOR_NOUNS.get(denominator)
+
+
 @dataclass(frozen=True, slots=True)
 class UnitClass:
     """The class of an indicator's unit and its denominator.
@@ -94,7 +121,7 @@ class UnitClass:
     `unit` is the facet unit dcid. `currency` is its ISO 4217 code when `kind` is
     `currency`. `per_head` is true for a per-person rate. `ratio_denominator` is the
     `measurementDenominator` dcid of any other ratio ("% of exports"), which
-    `measure_noun.denominator_noun` names. `prices` is the price basis the unit registry
+    `denominator_noun` names. `prices` is the price basis the unit registry
     gives a priced money unit (`SDG_CU_USD` current, `CR_USD_K` constant), else `None`;
     `base_year` is the year of a unit in constant prices of that year, and `chained` is
     true for a chain-linked one (`ChainedUSDollarBaseYr2017`). `rate` is

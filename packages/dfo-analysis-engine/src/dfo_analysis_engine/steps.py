@@ -20,8 +20,8 @@ which the kit's operation list uses too.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Mapping, Sequence, Sized
-from typing import Annotated, Literal, Protocol, Self
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence, Sized
+from typing import Annotated, Literal, NamedTuple, Protocol, Self
 
 from dfo_frame_grammar.grammar import (
     ComposedUnit,
@@ -178,17 +178,31 @@ StepUnit = SimpleUnit | ComposedStepUnit | None
 class LeftOut(_Step):
     """One data gap: why some data was left out, how many, and of what. A
     count of `pooled_entities` names the `role` whose parties it counts, and
-    no other count names one."""
+    no other count names one. A rank's `party_total` entry on a role it ranks
+    states `unranked_members` and `undeclared_totals`, both or neither, where
+    the caller gave the totals' members (`unranked_counts`)."""
 
     reason: Name
     count: Count
     of: CountOf
     role: RoleName | MISSING = MISSING
+    unranked_members: Count | MISSING = MISSING
+    undeclared_totals: Count | MISSING = MISSING
 
     @model_validator(mode="after")
     def _role_of_pooled_entities(self) -> Self:
         if (self.of == "pooled_entities") == (self.role is MISSING):
             raise ValueError("a count names a role exactly when it counts pooled entities")
+        return self
+
+    @model_validator(mode="after")
+    def _rank_counts_together(self) -> Self:
+        if (self.unranked_members is MISSING) != (self.undeclared_totals is MISSING):
+            raise ValueError("`unranked_members` and `undeclared_totals` come together")
+        if self.unranked_members is not MISSING and (
+            self.reason != "party_total" or self.of != "pooled_entities"
+        ):
+            raise ValueError("only a `pooled_entities` `party_total` count states rank counts")
         return self
 
 
@@ -275,6 +289,23 @@ class Step(_Step):
         if self.input is not MISSING and self.inputs is not MISSING:
             raise ValueError("a step takes `input` or `inputs`, not both")
         return self
+
+    @model_validator(mode="after")
+    def _rank_counts_on_ranked_roles(self) -> Self:
+        if not isinstance(self.left_out, list):
+            return self
+        counted = {gap.role for gap in self.left_out if gap.unranked_members is not MISSING}
+        if counted and not counted <= _ranked_roles(self):
+            raise ValueError("only a `rank` step counts unranked members, on a role it ranks")
+        return self
+
+
+def _ranked_roles(step: Step) -> frozenset[str]:
+    """The roles a `rank` step ranks (`params.rank_by`), and none for any other step."""
+    rank_by = step.params.get("rank_by") if isinstance(step.params, dict) else None
+    if step.op != "rank" or not isinstance(rank_by, list):
+        return frozenset()
+    return frozenset(role for role in rank_by if isinstance(role, str))
 
 
 def _bare(ref: str) -> str:
@@ -471,6 +502,53 @@ def left_out_keys(dropped: Iterable[tuple[ExclusionReason, Sized]]) -> list[Left
 _ROW_REASONS: tuple[ExclusionReason, ...] = ("unit_unbound", "period_unmatched")
 # The reasons that leave out flow parties, counted as the distinct parties of each role.
 _PARTY_REASONS: frozenset[ExclusionReason] = frozenset({"party_total", "party_residual"})
+
+
+TotalMembers = Callable[[str, str], Collection[str] | None]
+"""The members of the party total named second, on the flow role named first, that the data
+a tree reads may lack, by bare dcid: those that publish in it and that its scope on that role
+leaves out. `None` where no group is declared for a total the scope does not cover. The caller
+builds it from its code index and the roots' identities, which the engine cannot read."""
+
+
+class UnrankedCounts(NamedTuple):
+    """What a rank's left-out party totals on one role contain beyond its ranking."""
+
+    members: int
+    """Distinct members of the totals with a declared group that the ranking does not rank."""
+    undeclared_totals: int
+    """The totals with no declared group, whose members are unknown."""
+
+
+def unranked_counts(
+    exclusions: Exclusions,
+    *,
+    ranked: Mapping[str, Collection[str]],
+    total_members: TotalMembers,
+) -> dict[str, UnrankedCounts]:
+    """For each role of `ranked`, the parties a rank ranks in it, by bare dcid, that has
+    `party_total` exclusions: how many distinct members of the totals left out of it
+    (`total_members`) the rank does not rank there, and how many of those totals declare no
+    group. A member the `limit` leaves out is ranked: `ranked` is the whole ranking."""
+    totals: dict[str, set[str]] = {}
+    for record in exclusions.records:
+        if record.reason == "party_total" and record.parties is not None:
+            (role,) = record.entities
+            if role in ranked:
+                totals.setdefault(role, set()).update(_bare(party) for party in record.parties)
+    counts: dict[str, UnrankedCounts] = {}
+    for role, left_out in totals.items():
+        held = set(ranked[role])
+        unranked: set[str] = set()
+        undeclared = 0
+        for total in sorted(left_out):
+            members = total_members(role, total)
+            if members is None:
+                undeclared += 1
+            else:
+                unranked.update(_bare(member) for member in members if _bare(member) not in held)
+        counts[role] = UnrankedCounts(members=len(unranked), undeclared_totals=undeclared)
+    return counts
 
 
 def left_out_from_exclusions(

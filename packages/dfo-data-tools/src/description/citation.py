@@ -37,10 +37,20 @@ its values, a ranking whose values can be rank positions, a comparison that adds
 difference, a sum of a family's variables, a conversion to another unit and a card's change."""
 
 FIGURE_PRESERVING_OPS: frozenset[str] = frozenset(
-    {"retrieve", "filter", "join", "source_step", "choose_source", "continue_series", "select"}
+    {
+        "retrieve",
+        "filter",
+        "join",
+        "source_step",
+        "choose_source",
+        "continue_series",
+        "select",
+        "state_unit",
+    }
 )
 """The step operations that pass the source's figures through: they read, pick, pair or drop
-values, or record the source's own pipeline and estimates, and leave every value as published."""
+values, record the source's own pipeline and estimates, or state the unit the source left
+unstated, and leave every value as published."""
 
 
 def citation_line(

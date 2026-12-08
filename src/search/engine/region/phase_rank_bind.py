@@ -277,7 +277,6 @@ from search.engine.shape import (
 from search.engine.source_code import SeriesCodeMembers, names_only_code
 from search.engine.source_scope import SourceScope
 from search.engine.time_bind import parse_time_text
-from search.heading.measure_noun import denominator_noun
 from search.models import (
     Entry,
     GraphRef,
@@ -290,6 +289,7 @@ from search.models import (
 from search.render.labels import _humanize_ref
 from search.scope.basis import entry_measure
 from statvar_members import FiveTuple
+from unit_words.unit_class import denominator_noun
 
 logger = logging.getLogger(__name__)
 

@@ -102,12 +102,13 @@ from description.steps import (
 )
 from description.steps_text import bound_entities
 from description.stored import LONG_TEXT_MAX_LENGTH, TEXT_MAX_LENGTH, clipped
-from description.vocabulary import Vocabulary
+from description.vocabulary import MEASUREMENT_DENOMINATOR, Vocabulary
 from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 from dfo_platform.columns import PROVENANCE_COLUMN
 from dfo_platform.roles import FlowFamily, axis_for_role, declared_role_for
 from graph_release.context import current_release
 from materialise.continued_series import continued_series_of_entries
+from materialise.stated_unit import stated_unit_label
 from materialise.statistics import (
     RoleFigure,
     SeriesCounts,
@@ -117,6 +118,7 @@ from materialise.statistics import (
     fold_series_figures,
     summarise_series,
 )
+from materialise.trace import stated_five_tuples
 
 logger = logging.getLogger(__name__)
 
@@ -174,6 +176,10 @@ _SUM_VARIABLES_POLICY = "sum_family_members"
 _CONVERT_OP = "convert"
 _CONVERT_POLICY = "convert_by_rate_and_deflator"
 _CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
+_STATE_UNIT_OP = "state_unit"
+_RANK_OP = "rank"
+_PARTY_TOTAL_REASON = "party_total"
+_STATE_UNIT_POLICY = "state_unit_for_stat_type"
 _RETRIEVE_OP = "retrieve"
 _COMBINED = "reporters_combined"
 
@@ -641,7 +647,10 @@ def publish_record_of(
     Its inputs are the root versions its `retrieve` steps name, each with its id. Observation-group facts
     come from the frame's rows, counted from `facts` under the continuations `version`'s
     lineage stores (`SeriesSummary.counted`), as `frame_figures` counts them from the frame.
-    Each step that left data out gets a `coverage_gap` caveat pointing at it. Without steps,
+    Each step that left data out for a gap gets a `coverage_gap` caveat pointing at it, which
+    leaves out the party totals a ranking leaves out of a role it ranks when the data is
+    counted to lack none of their members and each declares its group (`_left_out_gap`).
+    Without steps,
     each input is a posted content version, the frame's immediate lineage, with an unknown id,
     and the caveats and label evidence are unknown until a later publish fills the steps
     (`version_descriptions.PublishDescriber.settle`).
@@ -1260,9 +1269,9 @@ def variable_facts(
     role the trace indicates the mint declared and the definition leaves open is a dimension whose
     values are unknown. A constraint's values count
     the variables with data that have each, or every resolved variable where the trace records
-    no observation counts. `dimensions`, role dimensions included, is `None` when the index
-    has none of the variables. A constraint dimension is `partial` when a variable with data
-    is missing from the index.
+    no observation counts. When the index has none of the variables, `dimensions` has the
+    role dimensions alone, and is `None` when there are none. A constraint dimension is
+    `partial` when a variable with data is missing from the index.
     """
     identity = cast("Mapping[str, object]", definition["identity"])
     resolved = _resolved(trace)
@@ -1278,14 +1287,15 @@ def variable_facts(
     rows = [row for ref in counted if (row := code_index.statvar_by_dcid(ref)) is not None]
     declared = _declared_roles(trace, roles or ())
     fixed, open_slots = _bindings(identity, code_index, declared=declared)
-    dimensions = None
+    role_dims = (
+        role_dimensions(identity, roles)
+        if roles is not None
+        else _unread_role_dimensions(identity, declared)
+    )
+    dimensions = role_dims or None
     if any(code_index.statvar_by_dcid(ref) is not None for ref, _ in resolved):
         dimensions = [
-            *(
-                role_dimensions(identity, roles)
-                if roles is not None
-                else _unread_role_dimensions(identity, declared)
-            ),
+            *role_dims,
             *_dimensions(
                 rows,
                 open_slots=open_slots,
@@ -1294,11 +1304,19 @@ def variable_facts(
             ),
         ]
     shape = cast("Mapping[str, object]", identity.get("shape", {}))
+    denominator = bounded_text(_measurement_denominator(shape, trace))
     return VariableFacts(
         shape=[
-            FixedValue(property=prop, value=value)
-            for member, prop in _SHAPE_PROPERTIES.items()
-            if (value := bounded_text(shape.get(member))) is not None
+            *(
+                FixedValue(property=prop, value=value)
+                for member, prop in _SHAPE_PROPERTIES.items()
+                if (value := bounded_text(shape.get(member))) is not None
+            ),
+            *(
+                [FixedValue(property=MEASUREMENT_DENOMINATOR, value=denominator)]
+                if denominator is not None
+                else []
+            ),
         ],
         variable=bounded_text(resolved[0][0]) if len(resolved) == 1 else None,
         fixed=fixed,
@@ -1308,6 +1326,23 @@ def variable_facts(
         with_data=with_data,
         family=minted_flow_family(identity, trace, code_index=code_index),
     )
+
+
+def _measurement_denominator(
+    shape: Mapping[str, object], trace: Mapping[str, object]
+) -> str | None:
+    """The `measurementDenominator` the identity's shape names, else the one every variable
+    the trace resolved states (`materialise.trace.stated_five_tuples`), else `None`. A shape
+    whose denominator search left unresolved names none, and the trace's graph read of the
+    variable states it (`PerCapita` for base Data Commons' per capita GDP)."""
+    if isinstance(named := shape.get("measurement_denominator"), str):
+        return named
+    entries = cast("Sequence[Mapping[str, object]]", trace.get("resolved_stat_vars", ()))
+    stated = stated_five_tuples(entries)
+    if not entries or len(stated) < len(entries):
+        return None
+    denominators = {five_tuple.measurement_denominator for five_tuple in stated.values()}
+    return denominators.pop() if len(denominators) == 1 else None
 
 
 def minted_flow_family(
@@ -1707,9 +1742,10 @@ def mint_steps(
     each source chosen by the default policy over disagreeing candidates, naming the others in
     rank order where the trace records them (`trace.choices`), then each observation group the same
     source's estimates continue, with the continuing method and the periods it supplies
-    (`trace.continuations`), then each conversion with what it left out (`left_out`), into
-    the unit `definition` requests, deflated by `deflation_basis`'s prices when that unit's
-    prices are constant (`shared_deflation_basis`)."""
+    (`trace.continuations`), then each unit stated where the source states none, once per unit,
+    reason and `statType` (`trace.stated_units`), then each conversion with what it left out
+    (`left_out`), into the unit `definition` requests, deflated by `deflation_basis`'s prices
+    when that unit's prices are constant (`shared_deflation_basis`)."""
     others_by_axis = {
         cast(str, choice["axis"]): [
             StepRef(ref=_bare(ref))
@@ -1745,6 +1781,20 @@ def mint_steps(
                 op=CONTINUE_SERIES_OP,
                 policy=_CONTINUE_SERIES_POLICY,
                 params={"method": continuation["method"], "periods": continuation["periods"]},
+            )
+        )
+    stated_units = dict.fromkeys(
+        (cast(str, entry["unit"]), cast(str, entry["reason"]), cast(str, entry["stat_type"]))
+        for entry in cast("Sequence[Mapping[str, object]]", trace.get("stated_units", ()))
+    )
+    for unit, reason, stat_type in stated_units:
+        steps.append(
+            Step(
+                id=_next_step_id(steps),
+                op=_STATE_UNIT_OP,
+                policy=_STATE_UNIT_POLICY,
+                params={"reason": reason, "stat_type": stat_type},
+                unit=SimpleUnit(ref=unit, label=stated_unit_label(unit) or MISSING),
             )
         )
     target = _conversion_target(definition, deflation_basis=deflation_basis)
@@ -1885,17 +1935,40 @@ def computed_inputs(steps: Sequence[Step]) -> list[InputVersion]:
 
 
 def _step_caveats(steps: Sequence[Step]) -> list[CaveatFact]:
-    """A `coverage_gap` caveat pointing at each step that left data out, then a
-    `reporters_summed` caveat pointing at each step that summed the rows of several reporting
-    organisations (`_reporter_caveats`)."""
+    """A `coverage_gap` caveat pointing at each step that left data out for a gap
+    (`_left_out_gap`), then a `reporters_summed` caveat pointing at each step that summed the
+    rows of several reporting organisations (`_reporter_caveats`)."""
     return [
         *(
             CaveatFact(kind="coverage_gap", step=step.id)
             for step in steps
-            if isinstance(step.left_out, list) and step.left_out
+            if isinstance(step.left_out, list)
+            and any(_left_out_gap(step, gap) for gap in step.left_out)
         ),
         *_reporter_caveats(steps),
     ]
+
+
+def _left_out_gap(step: Step, left_out: LeftOut) -> bool:
+    """Whether `left_out`, what `step` left out, is a gap in the data. Every reason is but
+    one: the party totals a ranking leaves out of a role it ranks (`rank_by`) when the ranked
+    data is known to lack no member of them that the ranking does not rank and no total of
+    them has an undeclared group (`unranked_members` and `undeclared_totals` both 0). Data
+    covering every party of the role ("all providers to Kenya") lacks none, since a member with
+    no row gave nothing. Leaving such a total out keeps a figure from counting twice and
+    leaves out no row a ranked party has. A total the data names beside part of its members
+    ("DAC countries" beside the United Kingdom and France alone) counts unranked members,
+    and its absent members' rows are gone. A total with no declared group has unknown
+    members, some of whose rows may be gone. A step that did not count, as one built with no
+    code index, states neither count and raises the caveat, since its coverage is unknown. A
+    total left out of any other role, such as one pooled under each ranked entity beside part
+    of its members, had rows no kept row has, and so did an unallocated residual."""
+    if left_out.reason != _PARTY_TOTAL_REASON or step.op != _RANK_OP:
+        return True
+    ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
+    if not (isinstance(ranked, list) and left_out.role in ranked):
+        return True
+    return left_out.unranked_members != 0 or left_out.undeclared_totals != 0
 
 
 def _reporter_caveats(steps: Sequence[Step]) -> list[CaveatFact]:

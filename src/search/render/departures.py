@@ -25,6 +25,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Final
 
+from code_index.donor_classes import private_donors_left_out
 from code_index.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from code_index.types import PartyClass
 from dfo_platform.columns import UNKNOWN_ROLE_NOUN, plural_noun
@@ -573,9 +574,20 @@ def whole_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> s
     """Name the members of a whole population covering `whole_of` classes on `axis`:
     `"every official donor"` for a provider side covering no private provider, else `"every donor"`
     or "every recipient"."""
+    return f"every {_whole_member(axis, whole_of)}"
+
+
+def all_population_text(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
+    """`whole_population_text` in the plural: `"all official donors"`, `"all donors"` or
+    `"all recipients"`."""
+    return f"all {_whole_member(axis, whole_of)}s"
+
+
+def _whole_member(axis: RoleAxis, whole_of: Collection[PartyClass]) -> str:
+    """One member of a whole population covering `whole_of` classes on `axis`: `"official
+    donor"` for a provider side covering no private provider, else the side's noun."""
     noun = WHOLE_MEMBER_NOUNS.get(axis, "member")
-    official = axis == "origin" and "private" not in whole_of
-    return f"every official {noun}" if official else f"every {noun}"
+    return f"official {noun}" if axis == "origin" and "private" not in whole_of else noun
 
 
 def whole_residual_text(whole_of: Collection[PartyClass]) -> str:
@@ -660,9 +672,10 @@ def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows
     since ODA counts official finance: listed where the side is open, summed where it is not
     (`totalled`), in place of the request's words for a population containing private providers
     where it named one (`asked`). A private provider the request named (`named`) has no ODA
-    there. The text counts the private providers the dataset leaves out (`group_size`) and says
-    where their flows are: private development finance. A no-data part states this for its
-    closest match with data."""
+    there. The text counts the private providers the dataset leaves out (`group_size`) in the
+    sentence Datasets' warning states (`code_index.donor_classes.private_donors_left_out`), or
+    says where their flows are, private development finance, when it has no count. A no-data
+    part states this for its closest match with data."""
     if fact.shown is None:
         raise ValueError("official_donors_read needs the dataset")
     if fact.named:
@@ -679,12 +692,7 @@ def _official_donors_read(fact: DepartureFact, _family: FlowFamily | None, shows
     )
     if fact.group_size is None:
         return f"{lead} Private donors' flows are private development finance."
-    count = f"{fact.group_size} private {'donor' if fact.group_size == 1 else 'donors'}"
-    verb, left = ("reports", "is") if fact.group_size == 1 else ("report", "are")
-    return (
-        f"{lead} The {count} that also {verb} to {fact.shown} {left} left out: ask for "
-        "private development finance."
-    )
+    return f"{lead} {private_donors_left_out(fact.group_size)}"
 
 
 def _direction_discarded(fact: DepartureFact, _family: FlowFamily | None, shows_data: bool) -> str:

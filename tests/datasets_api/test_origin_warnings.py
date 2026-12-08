@@ -1173,7 +1173,10 @@ def _oda_request(
     )
 
 
-_ONE_LEFT_OUT = "The rows of 1 private donor were left out."
+_ONE_LEFT_OUT = (
+    "One private donor that reports to this table is left out because its flows are private "
+    "development finance."
+)
 
 
 @pytest.mark.parametrize(
@@ -1261,3 +1264,30 @@ def test_a_donor_side_reading_official_donors_in_place_of_a_party_warns_official
     assert [(w.code, w.message.endswith(warned or "")) for w in warnings] == (
         [("official_donors_read", True)] if warned else []
     )
+
+
+class _WithheldTotalOnly:
+    """A coverage snapshot whose build left only the private donors' total out of DAC2a's ODA."""
+
+    def withheld_donors(self, variable: str, provenances: Sequence[str]) -> frozenset[str]:
+        if variable == _DAC2A_ODA and _DAC2A in provenances:
+            return frozenset({"DACPrivateDonors"})
+        return frozenset()
+
+
+def test_a_donor_side_leaving_out_only_a_total_still_warns_without_a_count():
+    """A side whose coverage build leaves out only the private donors' total still excludes
+    private finance, so `official_donors_read` warns, with no count of donors."""
+    warnings = official_donors_warnings(
+        [_oda_request({"financingRecipient": (_KEN,)})],
+        coverage_index=_WithheldTotalOnly(),  # ty: ignore[invalid-argument-type]
+        code_index=get_index(),
+    )
+
+    assert [(w.code, w.message) for w in warnings] == [
+        (
+            "official_donors_read",
+            "Private donors that report to this table are left out because their flows are "
+            "private development finance.",
+        )
+    ]
