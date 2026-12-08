@@ -20,6 +20,7 @@ from datasets_api.codes_materialise import (
     SpecNotExportable,
 )
 from datasets_api.mint_models import StatVarSetInput
+from dfo_data_tools.datacommons.graph.wire import records as graph_records
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
@@ -35,7 +36,6 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberReadDeadline,
 )
 from dfo_data_tools.indexes.statvar_members.types import UNRESOLVED_NODE
-from dfo_data_tools.materialise.reads import graph as materialise_graph
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 from ._graph_doubles import FakeMintGraphReader
@@ -1080,9 +1080,10 @@ def _root_and_gendered_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
     }
 
 
-def test_statvar_members_unresolved_node_marker_matches_materialise_graphs():
-    # The two packages define this marker separately, so their reader contract must keep it equal.
-    assert UNRESOLVED_NODE == materialise_graph.UNRESOLVED_NODE
+def test_statvar_members_unresolved_node_marker_matches_the_graph_wire_records():
+    # `statvar_members.types` and `datacommons.graph.wire.records` each define this marker, so
+    # their reader contract must keep the two equal.
+    assert UNRESOLVED_NODE == graph_records.UNRESOLVED_NODE
 
 
 _IDS_POPULATION_TYPE = "FinancialPosition"

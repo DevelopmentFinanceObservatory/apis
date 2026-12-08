@@ -15,7 +15,6 @@ from dfo_data_tools.datacommons.graph.wire.facets import (
     FacetDefaultPolicy,
 )
 from dfo_data_tools.datacommons.graph.wire.records import (
-    UNRESOLVED_NODE,
     ArcTarget,
     SubjectPage,
 )
@@ -23,7 +22,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnAvaila
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
 
 __all__ = [
-    "UNRESOLVED_NODE",
     "GraphReader",
     "UnObservationReader",
 ]
