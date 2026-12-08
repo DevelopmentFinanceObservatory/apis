@@ -133,7 +133,7 @@ BUILD_CONCURRENCY: Final[int] = 24
 """The most reads one build runs at once. Each node read is one request, or one at a time when
 the mixer answers a continuation, and each listing is one, so the build has at most this many
 requests in flight beside the confirmation probes, which the process-wide pool of 16 probe
-threads bounds (`dc_graph.client._PROBES`)."""
+threads bounds (`dfo_data_tools.datacommons.graph.reads.node_arcs._PROBES`)."""
 
 _NODE_READ_CHUNK: Final[int] = 12
 """The most dcids one node read names: `dc_graph.GraphClient`'s default `->*` chunk, so each

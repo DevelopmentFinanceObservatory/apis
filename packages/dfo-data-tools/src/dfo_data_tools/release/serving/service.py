@@ -259,7 +259,7 @@ class ViewReuse:
     A view's key digests every argument its build takes, so a view taken over has what its
     build would give. A view that reads the bound release when a request reaches it reads the
     release the request binds. The coverage index, for one, keeps the exclusion filter's dataset
-    mapping per code index (`dfo_data_tools.indexes.series_coverage.index.CoverageIndex._held_facets`). Each view the service
+    mapping per code index (`dfo_data_tools.indexes.series_coverage.reads.held_cut.HeldBackCut.held_facets`). Each view the service
     takes over uses Python objects and Arrow and numpy buffers, none mapped from a
     part file, so it keeps nothing of the served release alive. The views keep their memos
     (the coverage index's admitted facet sets, the origin view's base summaries of the last few
