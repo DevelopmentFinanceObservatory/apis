@@ -99,6 +99,19 @@ def _place_options(events: list[dict]) -> dict[tuple[str, str], dict]:
     return {(e["spec_id"], e["scope"]): e for e in events if e["kind"] == "place_options"}
 
 
+def _in_identity_order(events: list[dict]) -> list[dict]:
+    """The events with the trailing ones, between `response` and `done`, sorted by the keys a
+    client reads them by. A stream sends each Spec's trailing events as their probe finishes,
+    so two fresh runs can send the same events in another order."""
+    response, *trailing, done = events
+
+    def identity(e: dict) -> tuple[str, str, str]:
+        keys = {k: e[k] for k in ("key", "entity_ref", "role", "axis", "scope") if k in e}
+        return (e["kind"], e.get("spec_id", ""), json.dumps(keys, sort_keys=True))
+
+    return [response, *sorted(trailing, key=identity), done]
+
+
 def _replays(first: list[dict], second: list[dict]) -> bool:
     """Whether `second` sends `first`'s events, apart from the fields a replay refreshes and
     the place options' position, which a hit streams after the replayed events."""
@@ -709,8 +722,12 @@ def test_a_stream_whose_read_its_budget_cut_sends_the_same_events_and_stores_no_
         cut = _from_response(_kenya_events(cache, _SUBMIT_OPTIONS, stream=True))
 
     assert fired
-    # Two fresh runs differ in their parts' timing too, which a replay keeps.
-    changed = _differences(_without_place_options(clean), _without_place_options(cut))
+    # Two fresh runs differ in their parts' timing and their trailing events' order too, which
+    # a replay keeps.
+    changed = _differences(
+        _in_identity_order(_without_place_options(clean)),
+        _in_identity_order(_without_place_options(cut)),
+    )
     assert not {p for p in changed if not p.startswith((*_FRESH, "response.parts.timing_ms"))}
     assert _place_options(clean) == _place_options(cut)
     assert cache.stats().entries == 0

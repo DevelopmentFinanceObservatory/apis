@@ -49,7 +49,14 @@ read of a working-tier file near the end of its retention queues (`operations.re
 that file and completes naming the version that links it. A move facts refill, which a render
 that left a file's move facts unread or an analysis root read that found them unread queues
 (`operations.move_facts_refill`), reads and stores those facts with no render and completes
-naming the version that links the file.
+naming the version that links the file. A move facts sweep, which a process that opens a
+release ensures for the stamp it serves (`operations.move_facts_sweep`), reads the facts of
+the files callers read in the last week, one after another as a refill reads one
+(`sweep_move_facts`), records after each where its next run resumes
+(`OperationStore.record_resume_state`), and completes naming no version
+(`OperationStore.finish`). Before each file it hands its slot back when a mint, export or head
+check waits, or its work deadline nears, by moving its row to a new submission
+(`OperationStore.resubmit`) and raising `OperationRequeued`, which the worker route schedules.
 """
 
 from __future__ import annotations
@@ -57,9 +64,11 @@ from __future__ import annotations
 import dataclasses
 import logging
 import threading
-from collections.abc import Generator
+import time
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from enum import StrEnum
 from typing import NoReturn
 
 from artifact_store import ArtifactInventoryError, ArtifactWriteError
@@ -78,12 +87,32 @@ from datasets_api.mint_models import MintOptions
 from datasets_api.operation_store import Operation, OperationStore
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
+    REFILL_BUDGET_S,
     REFILL_MARKER,
+    FactsNamesUnread,
+    FactsUnread,
     FactsUnreadable,
     RefillOutcome,
     RefillTarget,
     refill_move_facts,
     refill_target,
+)
+from datasets_api.operations.move_facts_sweep import (
+    SWEEP_DEFERRED_MAX,
+    SWEEP_HELD_TRIES,
+    SWEEP_INDEX_WAIT,
+    SWEEP_MARKER,
+    SWEEP_MAX_FILES,
+    SWEEP_MAX_RESTARTS,
+    SWEEP_PAGE_FILES,
+    SWEEP_RETRY_SECONDS,
+    SWEEP_WINDOW,
+    SWEEP_YIELD_BUDGET,
+    SweepEnding,
+    SweepProgress,
+    SweptFile,
+    SweptFiles,
+    sweep_stamp,
 )
 from datasets_api.operations.render_ahead_queue import RENDER_AHEAD_MARKER, render_ahead_head
 from datasets_api.operations.renewal import RENEW_MARKER, renew_location, renewal_target
@@ -131,6 +160,17 @@ class OperationSuperseded(Exception):
 class _RenderingNotServable(RuntimeError):
     """The completed render did not leave any servable artefact under the request's rendering key.
     It is unclassified, so it takes the transient path."""
+
+
+class OperationRequeued(Exception):
+    """Raised when a run handed its row to a later delivery under a new submission
+    (`OperationStore.resubmit`), as a move facts sweep that yields does. The worker app
+    schedules that submission's task `delay_seconds` ahead and answers 2xx."""
+
+    def __init__(self, *, submission_count: int, delay_seconds: int) -> None:
+        super().__init__(f"requeued as submission {submission_count}, {delay_seconds} s ahead")
+        self.submission_count = submission_count
+        self.delay_seconds = delay_seconds
 
 
 class OperationTransientFailure(Exception):
@@ -286,6 +326,17 @@ def run_operation(
         _run_move_facts_refill(
             operation,
             target=refill,
+            deps=deps,
+            store=operation_store,
+            is_final_attempt=is_final_attempt,
+        )
+        return
+    if (stamp := sweep_stamp(operation.request_identity)) is not None:
+        if deadline is not None:
+            deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
+        _run_move_facts_sweep(
+            operation,
+            stamp=stamp,
             deps=deps,
             store=operation_store,
             is_final_attempt=is_final_attempt,
@@ -637,6 +688,484 @@ def _run_move_facts_refill(
     )
 
 
+SWEEP_FILE_RESERVE_S = REFILL_BUDGET_S + 15.0
+"""The least of a run's work deadline a move facts sweep keeps before it starts another file:
+one refill's budget and the writes after it."""
+
+BACKGROUND_MARKERS = (REFILL_MARKER, SWEEP_MARKER, RENEW_MARKER, RENDER_AHEAD_MARKER)
+"""The markers of the operations a move facts sweep does not hand its slot back to. Every other
+operation is a mint, an export or a head check (`operation_kind`)."""
+
+
+class SweptFileClass(StrEnum):
+    """How a sweep's read of one file ended, which decides what the sweep does next
+    (`swept_file_class`). `STORED`: it stored the file's facts, or that it has none. `OWN`: an
+    outcome that proves the file itself is at fault, so the sweep passes the file and leaves it
+    to the lazy refill. `ENVIRONMENT`: a store, graph or ledger failed or declined, which says
+    nothing of the file, so the sweep backs off with the file still ahead of it. `HELD`: any
+    other end, a read past its budget and every exception the taxonomy does not name among
+    them, which a large file and a store failing in a way nobody listed both cause, so the sweep
+    defers the file for another try (`SweepProgress.deferred`)."""
+
+    STORED = "stored"
+    OWN = "own"
+    ENVIRONMENT = "environment"
+    HELD = "held"
+
+
+_OWN_REASONS = frozenset({"gone", "over_ledger", "fold_ceiling"})
+"""The `FactsUnreadable` reasons that prove the file itself is at fault."""
+
+
+def swept_file_class(failure: Exception | None, *, stored: bool = True) -> SweptFileClass:
+    """The class of a sweep's read of one file that raised `failure`, or that raised nothing
+    and `stored` its facts or found nothing to read (`RefillOutcome.NOTHING`). The one
+    taxonomy of a swept file's outcome:
+
+    - `OWN`, a closed list: the file is gone, prices past the ledger or folds past the
+      ceiling (`FactsUnreadable`), or there is nothing to read.
+    - `ENVIRONMENT`: a store failure (`DatasetsStoreUnavailable`), a failed read of the names
+      the facts ask (`FactsNamesUnread`), as when the graph is out, and a declined ledger
+      reservation (`MintBackpressure`).
+    - `HELD`: everything else, a read past its budget (`FactsPastBudget`) and any exception
+      not named above, as a storage 403 or 503, a transport error or a pool timeout.
+    """
+    if failure is None:
+        return SweptFileClass.STORED if stored else SweptFileClass.OWN
+    if isinstance(failure, FactsUnreadable) and failure.reason in _OWN_REASONS:
+        return SweptFileClass.OWN
+    if isinstance(failure, DatasetsStoreUnavailable | FactsNamesUnread | MintBackpressure):
+        return SweptFileClass.ENVIRONMENT
+    return SweptFileClass.HELD
+
+
+class SweepOutcome(StrEnum):
+    """How a sweep run ended. `FINISHED`: it passed every selected file and settled every deferred
+    one, having stored a file or deferred none it passed. `UNPROVEN`: it reached the end that way
+    having stored nothing while it passed deferred files, so nothing shows the files were at
+    fault. `YIELDED`: a mint, export or head check waited, so it handed its slot back.
+    `BACKOFF`: a store, graph or ledger failed, or a deferred file failed again with nothing
+    stored since, so it handed its slot back with the file still ahead of it or deferred.
+    `DEADLINE`: too little of its work deadline remained for another file. `OTHER_INDEX`: the
+    worker serves another stamp, so it read nothing."""
+
+    FINISHED = "finished"
+    UNPROVEN = "unproven"
+    YIELDED = "yielded"
+    BACKOFF = "backoff"
+    DEADLINE = "deadline"
+    OTHER_INDEX = "other_index"
+
+
+@dataclasses.dataclass(frozen=True)
+class SweepResult:
+    """A sweep run's outcome, the progress it stopped at, what it did to the files it reached
+    (stored their facts, left them to the lazy refill, deferred them for another try), for a
+    backoff the name of what failed (`cause`), and whether the pass stopped at
+    `SWEEP_MAX_FILES` with files still to select (`capped`)."""
+
+    outcome: SweepOutcome
+    progress: SweepProgress
+    refilled: int = 0
+    unread: int = 0
+    deferred: int = 0
+    cause: str = ""
+    capped: bool = False
+
+
+def sweep_move_facts(
+    *,
+    stamp: str,
+    deps: DefinitionDeps,
+    swept_files: SweptFiles | None,
+    progress: SweepProgress,
+    waiting: Callable[[], bool],
+    record: Callable[[SweepProgress], None],
+    deadline: float | None,
+    monotonic: Callable[[], float] = time.monotonic,
+) -> SweepResult:
+    """Read and store the move facts of the files `swept_files` selects for `stamp` after
+    `progress`'s cursor, a page of `SWEEP_PAGE_FILES` at a time and none when it is `None`, in
+    this process (`refill_move_facts`), until every one is read, `waiting` says a mint, export
+    or head check waits, or less than `SWEEP_FILE_RESERVE_S` remains before `deadline` on
+    `monotonic`. `record` stores the progress after each file the sweep passes or settles.
+    `OTHER_INDEX`, reading nothing, when `stamp` is not the facts stamp of the code index and
+    release `deps` serve. See `operations.move_facts_sweep`.
+
+    What each file's read does next follows its class (`swept_file_class`). A `STORED` or
+    `OWN` file is passed, an `OWN` one logged with what ended it. A `HELD` file is passed and
+    deferred for another try (`SweepProgress.deferred`). The deferred files are tried again
+    once the selection ends, and before a new file is read while `SWEEP_DEFERRED_MAX` are
+    deferred. A deferred file whose read is deferred again is passed when the sweep has stored
+    a file since it was deferred, which shows the stores answer, or once it has been tried
+    `SWEEP_HELD_TRIES` times; else the run backs off, its tries counted. An `ENVIRONMENT` read,
+    or a store failure of the selection, of `waiting` or of `record`, ends the run with
+    `BACKOFF`, the cursor still before the file. A run that reaches the end having stored
+    nothing in the whole sweep while it passed deferred files ends `UNPROVEN`. A pass that
+    reaches `SWEEP_MAX_FILES` selects one more file to learn whether any is left
+    (`SweepResult.capped`)."""
+    if stamp != deps.facts_stamp:
+        return SweepResult(outcome=SweepOutcome.OTHER_INDEX, progress=progress)
+    refilled = unread = deferred = 0
+    capped = False
+
+    def result(outcome: SweepOutcome, cause: str = "") -> SweepResult:
+        return SweepResult(
+            outcome=outcome,
+            progress=progress,
+            refilled=refilled,
+            unread=unread,
+            deferred=deferred,
+            cause=cause,
+            capped=capped,
+        )
+
+    def stopping() -> SweepOutcome | None:
+        if deadline is not None and monotonic() > deadline - SWEEP_FILE_RESERVE_S:
+            return SweepOutcome.DEADLINE
+        if waiting():
+            return SweepOutcome.YIELDED
+        return None
+
+    def settle_held() -> SweepResult | None:
+        """Try each deferred file again, and return the result the run ends with, if any."""
+        nonlocal progress, refilled, unread
+        for held in progress.deferred:
+            if (stop := stopping()) is not None:
+                return result(stop)
+            verdict, reason = _read_swept_file(held.file, stamp=stamp, deps=deps)
+            if verdict is SweptFileClass.ENVIRONMENT:
+                return result(SweepOutcome.BACKOFF, reason)
+            if verdict is SweptFileClass.HELD:
+                again = progress.retried(held)
+                if progress.stored == held.stored and again.tries < SWEEP_HELD_TRIES:
+                    # Nothing stored since it was deferred, so nothing shows the stores answer.
+                    progress = progress.holding(held, again)
+                    record(progress)
+                    return result(SweepOutcome.BACKOFF, reason)
+                unread += 1
+                _log_swept_file(
+                    held.file, f"left to the lazy refill after {again.tries} tries ({reason})"
+                )
+                progress = progress.settled(held, stored=False, held_passed=True)
+            elif verdict is SweptFileClass.STORED:
+                refilled += 1
+                progress = progress.settled(held, stored=True)
+            else:
+                unread += 1
+                _log_swept_file(held.file, f"left to the lazy refill ({reason})")
+                progress = progress.settled(held, stored=False)
+            record(progress)
+        return None
+
+    def sweep() -> SweepResult:
+        nonlocal progress, refilled, unread, deferred, capped
+        selected_all = swept_files is None
+        while not selected_all:
+            assert swept_files is not None
+            limit = min(SWEEP_PAGE_FILES, SWEEP_MAX_FILES - progress.files)
+            if limit <= 0:
+                # Selecting one more file shows whether a pass stopped at the cap or ran out.
+                capped = bool(
+                    swept_files.select(
+                        stamp=stamp,
+                        since=deps.now() - SWEEP_WINDOW,
+                        after=progress.cursor,
+                        limit=1,
+                    )
+                )
+                break
+            files = swept_files.select(
+                stamp=stamp,
+                since=deps.now() - SWEEP_WINDOW,
+                after=progress.cursor,
+                limit=limit,
+            )
+            selected_all = len(files) < limit
+            for file in files:
+                if len(progress.deferred) >= SWEEP_DEFERRED_MAX and (ended := settle_held()):
+                    return ended
+                if (stop := stopping()) is not None:
+                    return result(stop)
+                verdict, reason = _read_swept_file(file, stamp=stamp, deps=deps)
+                if verdict is SweptFileClass.ENVIRONMENT:
+                    return result(SweepOutcome.BACKOFF, reason)
+                if verdict is SweptFileClass.HELD:
+                    deferred += 1
+                    _log_swept_file(file, f"held for another try ({reason})")
+                elif verdict is SweptFileClass.STORED:
+                    refilled += 1
+                else:
+                    unread += 1
+                    _log_swept_file(file, f"left to the lazy refill ({reason})")
+                progress = progress.passed(
+                    file,
+                    stored=verdict is SweptFileClass.STORED,
+                    held=verdict is SweptFileClass.HELD,
+                )
+                record(progress)
+        if (ended := settle_held()) is not None:
+            return ended
+        if progress.stored == 0 and progress.held_passed > 0:
+            return result(SweepOutcome.UNPROVEN)
+        return result(SweepOutcome.FINISHED)
+
+    try:
+        return sweep()
+    except DatasetsStoreUnavailable as exc:
+        # The selection, the check for waiting work or a write of the progress failed.
+        return result(SweepOutcome.BACKOFF, type(exc).__name__)
+
+
+def _read_swept_file(
+    file: SweptFile, *, stamp: str, deps: DefinitionDeps
+) -> tuple[SweptFileClass, str]:
+    """Read and store the facts of `file` (`_refill_file`), and return the read's class
+    (`swept_file_class`) and what ended it, for the log: the reason of a `FactsUnreadable`,
+    else the name of the exception, or `nothing to read`. An exception the taxonomy does not
+    name is logged with its traceback."""
+    try:
+        stored = _refill_file(file, stamp=stamp, deps=deps)
+    except Exception as exc:
+        verdict = swept_file_class(exc)
+        if not isinstance(exc, FactsUnreadable | FactsUnread | DatasetsStoreUnavailable):
+            logger.warning(
+                "Datasets move facts sweep: %r %r file %r failed",
+                file.subject_id,
+                file.content_version,
+                file.artifact_digest,
+                exc_info=True,
+            )
+        reason = exc.reason if isinstance(exc, FactsUnreadable) else type(exc).__name__
+        return verdict, reason
+    verdict = swept_file_class(None, stored=stored)
+    return verdict, "stored" if stored else "nothing to read"
+
+
+def _log_swept_file(file: SweptFile, what: str) -> None:
+    logger.warning(
+        "Datasets move facts sweep: %r %r file %r %s",
+        file.subject_id,
+        file.content_version,
+        file.artifact_digest,
+        what,
+    )
+
+
+def _refill_file(file: SweptFile, *, stamp: str, deps: DefinitionDeps) -> bool:
+    """Read the facts of `file` under `stamp` through each link of its version that links it
+    (`refill_move_facts`), and whether one stored them. A link that keeps other bytes, states
+    no move facts or is keyed under another enrichment refills nothing."""
+    stored = False
+    for location in deps.snapshot_reader.read_artifact_locations(
+        file.subject_id, file.content_version
+    ):
+        if location.artifact_digest != file.artifact_digest:
+            continue
+        outcome = refill_move_facts(
+            subject_id=file.subject_id,
+            content_version=file.content_version,
+            target=RefillTarget(
+                rendering_key=location.rendering_key,
+                artifact_digest=file.artifact_digest,
+                stamp=stamp,
+            ),
+            deps=deps,
+        )
+        stored = stored or outcome is RefillOutcome.STORED
+    return stored
+
+
+def _run_move_facts_sweep(
+    operation: Operation,
+    *,
+    stamp: str,
+    deps: DefinitionDeps,
+    store: OperationStore,
+    is_final_attempt: bool,
+) -> None:
+    """Run a move facts sweep (`operations.move_facts_sweep`) under the run's work deadline from
+    the progress its row records (`SweepProgress`), recording it after each file it passes and
+    handing its slot back before each file when a mint, export or head check waits
+    (`OperationStore.foreground_waiting`), until it has spent `SWEEP_YIELD_BUDGET` handed back.
+
+    A sweep that reaches the end of its files, or `SWEEP_MAX_FILES` of them, finishes its row
+    naming no version and records how it ended (`SweepEnding`) in the same statement
+    (`_finish_sweep`). One that yielded, backed off a store, graph or ledger
+    (`SweepOutcome.BACKOFF`), ran short of its deadline, or that this worker read nothing of
+    because it serves another stamp moves its row to a new submission with its progress in the
+    same statement (`OperationStore.resubmit`), so none spends an attempt, and raises
+    `OperationRequeued`: the worker app schedules it `SWEEP_RETRY_SECONDS` ahead, or at once
+    after a deadline. The time a yield or a backoff waits counts against `SWEEP_YIELD_BUDGET`. A
+    backoff once it is spent, and a sweep of another stamp than the worker's older than
+    `SWEEP_INDEX_WAIT`, fail the row retryable, which the next listing of a due file resets
+    (`move_facts_sweep.recover_sweep`). A sweep that ends `UNPROVEN`, having stored nothing
+    while it passed deferred files, records a new sweep's progress and fails the row retryable, so
+    the next reset sweeps every file again, at most `SWEEP_MAX_RESTARTS` times; the pass after
+    them finishes the row and logs the deferred files it passed. A failure the sweep does not
+    classify, as a resubmit the store refuses, takes the transient path, and on the last attempt
+    fails the row retryable the same way.
+
+    A foreground row that counts as waiting but whose task is gone, until the operation
+    deadline stops counting it, makes each run yield at once, so it can spend the whole yield
+    budget with no file read. The budget bounds that to an hour. Past it the sweep reads on
+    and only stops yielding."""
+
+    def record(progress: SweepProgress) -> None:
+        if (
+            store.record_resume_state(
+                operation.id, attempt=operation.attempt_count, resume_state=progress.to_json()
+            )
+            is None
+        ):
+            raise OperationSuperseded(f"operation {operation.id!r} moved on while it swept")
+
+    progress = SweepProgress.of(operation.resume_state)
+    may_yield = True
+    try:
+        if progress.yielding:
+            # The row was resubmitted when it yielded, so the time since is its wait.
+            waited = (operation.read_at - operation.submitted_at).total_seconds()
+            progress = dataclasses.replace(
+                progress,
+                yielded_seconds=progress.yielded_seconds + max(0.0, waited),
+                yielding=False,
+            )
+            record(progress)
+        may_yield = progress.yielded_seconds < SWEEP_YIELD_BUDGET.total_seconds()
+        result = sweep_move_facts(
+            stamp=stamp,
+            deps=deps,
+            swept_files=deps.swept_files,
+            progress=progress,
+            waiting=(
+                (lambda: store.foreground_waiting(background_markers=BACKGROUND_MARKERS))
+                if may_yield
+                else (lambda: False)
+            ),
+            record=record,
+            deadline=deps.work_deadline,
+        )
+    except OperationSuperseded:
+        raise
+    except Exception as exc:
+        logger.warning(
+            "Datasets operation %r: the move facts sweep of stamp %r failed",
+            operation.id,
+            stamp,
+            exc_info=True,
+        )
+        if not is_final_attempt:
+            _release_for_retry(operation, store=store, exc=exc)
+        _fail_sweep(operation, store=store)
+        return
+    outcome = result.outcome
+    logger.info(
+        "datasets_move_facts_sweep operation=%s stamp=%s outcome=%s cause=%s refilled=%d "
+        "unread=%d deferred=%d held=%d passed=%d stored=%d yielded_s=%.0f yields=%s",
+        operation.id,
+        stamp,
+        outcome.value,
+        result.cause or "-",
+        result.refilled,
+        result.unread,
+        result.deferred,
+        len(result.progress.deferred),
+        result.progress.files,
+        result.progress.stored,
+        result.progress.yielded_seconds,
+        "on" if may_yield else "spent",
+    )
+    if outcome is SweepOutcome.FINISHED:
+        ending = SweepEnding.FILE_CAP if result.capped else SweepEnding.COMPLETE
+        _finish_sweep(operation, stamp=stamp, store=store, progress=result.progress, ending=ending)
+        return
+    if outcome is SweepOutcome.UNPROVEN and result.progress.restarts >= SWEEP_MAX_RESTARTS:
+        logger.warning(
+            "Datasets move facts sweep of stamp %r stored nothing on its pass %d, so it "
+            "finishes and leaves its %d held files to the lazy refill: %s",
+            stamp,
+            result.progress.restarts + 1,
+            result.progress.held_passed,
+            ", ".join(result.progress.held_names),
+        )
+        _finish_sweep(
+            operation,
+            stamp=stamp,
+            store=store,
+            progress=result.progress,
+            ending=SweepEnding.RESTARTS_EXHAUSTED,
+        )
+        return
+    if outcome is SweepOutcome.UNPROVEN:
+        # Nothing shows the deferred files were at fault, so the next reset sweeps them all again.
+        record(result.progress.restarted())
+        _fail_sweep(operation, store=store)
+        return
+    if (outcome is SweepOutcome.BACKOFF and not may_yield) or (
+        outcome is SweepOutcome.OTHER_INDEX
+        and operation.read_at - operation.created_at > SWEEP_INDEX_WAIT
+    ):
+        _fail_sweep(operation, store=store)
+        return
+    waits = outcome in (SweepOutcome.YIELDED, SweepOutcome.BACKOFF)
+    requeued = store.resubmit(
+        operation.id,
+        attempt=operation.attempt_count,
+        resume_state=dataclasses.replace(result.progress, yielding=waits).to_json(),
+    )
+    if requeued is None:
+        raise OperationSuperseded(f"operation {operation.id!r} moved on before it was requeued")
+    raise OperationRequeued(
+        submission_count=requeued.submission_count,
+        delay_seconds=0 if outcome is SweepOutcome.DEADLINE else SWEEP_RETRY_SECONDS,
+    )
+
+
+def _finish_sweep(
+    operation: Operation,
+    *,
+    stamp: str,
+    store: OperationStore,
+    progress: SweepProgress,
+    ending: SweepEnding,
+) -> None:
+    """Finish the sweep's row `done` with `progress` and how it ended, `ending`, written in the
+    statement that marks it `done`, and log both, as a warning when it left files to the lazy
+    refill (`FILE_CAP`, `RESTARTS_EXHAUSTED`).
+
+    Raises:
+        OperationSuperseded: The row moved on before it finished.
+    """
+    ended = dataclasses.replace(progress, ending=ending, yielding=False)
+    if (
+        store.finish(operation.id, attempt=operation.attempt_count, resume_state=ended.to_json())
+        is None
+    ):
+        raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
+    logger.log(
+        logging.INFO if ending is SweepEnding.COMPLETE else logging.WARNING,
+        "datasets_move_facts_sweep_finished operation=%s stamp=%s ending=%s passed=%d "
+        "stored=%d held_passed=%d restarts=%d",
+        operation.id,
+        stamp,
+        ending.value,
+        ended.files,
+        ended.stored,
+        ended.held_passed,
+        ended.restarts,
+    )
+
+
+def _fail_sweep(operation: Operation, *, store: OperationStore) -> None:
+    store.fail(
+        operation.id,
+        attempt=operation.attempt_count,
+        refusal_code="internal_error",
+        retryable=True,
+    )
+
+
 def _run_render_ahead(
     operation: Operation,
     *,
@@ -726,7 +1255,7 @@ def _release_for_retry(operation: Operation, *, store: OperationStore, exc: Exce
 
 
 def operation_kind(operation: Operation) -> str:
-    """`renewal`, `render_ahead`, `move_facts_refill`, or `definition` for every other operation (mints, exports and
+    """`renewal`, `render_ahead`, `move_facts_refill`, `move_facts_sweep`, or `definition` for every other operation (mints, exports and
     head checks), read from the request identity's marker without parsing it, for log lines."""
     identity = operation.request_identity
     if RENEW_MARKER in identity:
@@ -735,6 +1264,8 @@ def operation_kind(operation: Operation) -> str:
         return "render_ahead"
     if REFILL_MARKER in identity:
         return "move_facts_refill"
+    if SWEEP_MARKER in identity:
+        return "move_facts_sweep"
     return "definition"
 
 
@@ -759,6 +1290,7 @@ def _check_members_unchanged(
 __all__ = [
     "LEASE_SECONDS",
     "RUN_DEADLINE_SECONDS",
+    "OperationRequeued",
     "OperationSuperseded",
     "OperationTransientFailure",
     "logged_subject",

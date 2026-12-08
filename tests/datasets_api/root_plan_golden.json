@@ -27,6 +27,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -53,6 +62,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -289,6 +307,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -489,6 +516,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -699,6 +735,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -899,6 +944,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -1120,6 +1174,15 @@
         ]
       ],
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
         "offer_refills",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
@@ -1332,6 +1395,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -1532,6 +1604,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -1762,6 +1843,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:7d63b1da22353a1976cbe8d4741ffe9706b1290d4489cf1270c0e0f048f3b204"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -2020,6 +2110,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -2220,6 +2319,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -2463,6 +2571,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -2670,6 +2787,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -2887,6 +3013,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -3092,6 +3227,15 @@
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
           "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
       ]
     ]
   },
@@ -3292,6 +3436,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:befbd7592a20813ab62d528ffa9382b5277d9678266503f5d38f89085bfdaf32"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -3508,6 +3661,15 @@
         "mark_root_read",
         "spec_e420138776e9014ee129200660ddb1ed",
         "cv_a8d174ae6b4b9b80b363e9b01581f7f2",
+        "cv_26959e4f82b2335313ccb682abac7f52",
+        [
+          "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
+          "sha256:f1bbbeca51acdb07535069914835d3cd8c81d31501ae4b45354947762c9d2ff8"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_e420138776e9014ee129200660ddb1ed",
         "cv_26959e4f82b2335313ccb682abac7f52",
         [
           "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
@@ -3749,6 +3911,15 @@
         ]
       ],
       [
+        "offer_reads",
+        "spec_e420138776e9014ee129200660ddb1ed",
+        "cv_26959e4f82b2335313ccb682abac7f52",
+        [
+          "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
+          "sha256:f1bbbeca51acdb07535069914835d3cd8c81d31501ae4b45354947762c9d2ff8"
+        ]
+      ],
+      [
         "record_frame_stat_vars",
         "spec_e420138776e9014ee129200660ddb1ed",
         "cv_7431c8073eedfe651700dde9f152f665",
@@ -3980,6 +4151,15 @@
           "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
           "sha256:f1bbbeca51acdb07535069914835d3cd8c81d31501ae4b45354947762c9d2ff8"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_e420138776e9014ee129200660ddb1ed",
+        "cv_26959e4f82b2335313ccb682abac7f52",
+        [
+          "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
+          "sha256:f1bbbeca51acdb07535069914835d3cd8c81d31501ae4b45354947762c9d2ff8"
+        ]
       ]
     ]
   },
@@ -4190,6 +4370,15 @@
         "mark_root_read",
         "spec_e420138776e9014ee129200660ddb1ed",
         "cv_a8d174ae6b4b9b80b363e9b01581f7f2",
+        "cv_26959e4f82b2335313ccb682abac7f52",
+        [
+          "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
+          "sha256:f1bbbeca51acdb07535069914835d3cd8c81d31501ae4b45354947762c9d2ff8"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_e420138776e9014ee129200660ddb1ed",
         "cv_26959e4f82b2335313ccb682abac7f52",
         [
           "sha256:5a9e74cc73915a43a852d0ac23fc801d0643b2bb5bfce9107212396614894751",
@@ -4409,6 +4598,15 @@
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
           "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
       ]
     ]
   },
@@ -4623,6 +4821,15 @@
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
           "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
       ]
     ]
   },
@@ -4714,6 +4921,15 @@
         "mark_root_read",
         "spec_e420138776e9014ee129200660ddb1ed",
         "cv_a8d174ae6b4b9b80b363e9b01581f7f2",
+        "cv_7431c8073eedfe651700dde9f152f665",
+        [
+          "sha256:0b314a41684e97126154551bcffd1a5539952467555c05de5f5069c2807d20fb",
+          "sha256:750be97335de0b76391958fe33287834308f388f8ef75732a52d08d5abc0328f"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_e420138776e9014ee129200660ddb1ed",
         "cv_7431c8073eedfe651700dde9f152f665",
         [
           "sha256:0b314a41684e97126154551bcffd1a5539952467555c05de5f5069c2807d20fb",
@@ -4952,6 +5168,15 @@
         ]
       ],
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
         "record_frame_stat_vars",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
@@ -5173,6 +5398,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
         [
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
@@ -5406,6 +5640,15 @@
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
           "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
       ]
     ]
   },
@@ -5625,6 +5868,15 @@
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
           "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
       ]
     ]
   },
@@ -5642,6 +5894,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:7257afe457e876eb8e8c6702b1b829f8fd938cd04e73eb16fbbff8328084c4fe",
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
         [
           "sha256:7257afe457e876eb8e8c6702b1b829f8fd938cd04e73eb16fbbff8328084c4fe",
@@ -5675,6 +5936,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
         [
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
@@ -5729,6 +5999,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
         [
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
@@ -5959,6 +6238,15 @@
         ]
       ],
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
         "record_frame_stat_vars",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
@@ -6175,6 +6463,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
         [
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
@@ -6851,6 +7148,15 @@
     "status": 200,
     "writes": [
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
@@ -7090,6 +7396,15 @@
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
           "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
       ]
     ]
   },
@@ -7299,6 +7614,15 @@
     "refill_offers": 0,
     "status": 200,
     "writes": [
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
       [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
@@ -7523,6 +7847,15 @@
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
           "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
       ]
     ]
   },
@@ -7739,6 +8072,15 @@
     "refill_offers": 0,
     "status": 200,
     "writes": [
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
       [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
@@ -7967,6 +8309,15 @@
     "status": 200,
     "writes": [
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
@@ -8187,6 +8538,15 @@
     "status": 200,
     "writes": [
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
+      [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
@@ -8406,6 +8766,15 @@
     "refill_offers": 0,
     "status": 200,
     "writes": [
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
+        ]
+      ],
       [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
@@ -8631,6 +9000,15 @@
     "status": 200,
     "writes": [
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:7257afe457e876eb8e8c6702b1b829f8fd938cd04e73eb16fbbff8328084c4fe",
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a"
+        ]
+      ],
+      [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
@@ -8844,6 +9222,15 @@
     "status": 200,
     "writes": [
       [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:7257afe457e876eb8e8c6702b1b829f8fd938cd04e73eb16fbbff8328084c4fe",
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a"
+        ]
+      ],
+      [
         "renew_if_expiring",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_2d5897a67f993a268317ffc23896207c",
@@ -8967,6 +9354,15 @@
         "mark_root_read",
         "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
+        "cv_70f3285ea2e2a5b2188743f92ad61108",
+        [
+          "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
+          "sha256:53386a803e5e868436438c86ef9c38f80a65f7637ba5d0161f3464f7c738e098"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
         "cv_70f3285ea2e2a5b2188743f92ad61108",
         [
           "sha256:4fc62d1ebdcb0a5daa3c250b040602e3bf6e12c71197d988fde1fb92f14cf1bd",
@@ -9283,6 +9679,24 @@
         [
           "sha256:7257afe457e876eb8e8c6702b1b829f8fd938cd04e73eb16fbbff8328084c4fe",
           "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:7257afe457e876eb8e8c6702b1b829f8fd938cd04e73eb16fbbff8328084c4fe",
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a"
+        ]
+      ],
+      [
+        "offer_reads",
+        "spec_cdc23f05a2a8cb519cc8cf206fe9eef4",
+        "cv_2d5897a67f993a268317ffc23896207c",
+        [
+          "sha256:b837abfb1fe1804f145559e90113af6c7f29eccd0ffde4fd9942b98a50f66c5a",
+          "sha256:ebb6fc54d64f942a03694cb1c27e11fb29676c53abd92402e2b6fd7c1becc6ee"
         ]
       ],
       [

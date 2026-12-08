@@ -1627,6 +1627,47 @@ class LiveVersionLister:
         if failure is not None:
             raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
+    def mark_files_read(
+        self,
+        subject_id: str,
+        *,
+        content_version: str,
+        artifact_digests: Sequence[str],
+        read_at: datetime,
+        unless_read_since: datetime,
+    ) -> None:
+        """Upsert `read_at` into the `datasets.file_read` row of each of `artifact_digests`
+        under `{subject_id, content_version}`, keeping a row that records a read at or after
+        `unless_read_since`, in one statement. The rows are written in digest order, so two
+        listings of one version lock them in the same order and neither deadlocks the other."""
+        digests = sorted(set(artifact_digests))
+        if not digests:
+            return
+        failure: str | None = None
+        sqlstate: str | None = None
+        values = ", ".join("(%s, %s, %s, %s)" for _ in digests)
+        params: list[object] = []
+        for digest in digests:
+            params.extend((subject_id, content_version, digest, read_at))
+        try:
+            with self._store.transaction() as tx:
+                tx.execute(
+                    "INSERT INTO datasets.file_read AS r "
+                    "(subject_id, content_version, artifact_digest, read_at) "
+                    f"VALUES {values} "
+                    "ON CONFLICT (subject_id, content_version, artifact_digest) "
+                    "DO UPDATE SET read_at = EXCLUDED.read_at WHERE r.read_at < %s",
+                    (*params, unless_read_since),
+                )
+        except Exception as exc:
+            failure = (
+                f"marking a read of the files of subject_id {subject_id!r} content_version "
+                f"{content_version!r} failed: {safe_diagnostics(exc)}"
+            )
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+
     def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
         """The version's `datasets.version_stat_vars` row's statistical variables, else `None`."""
         row = self._root_read_statement(
@@ -2187,6 +2228,47 @@ def _stored_heads_in(
         }
         reads[spec_id] = StoredHeadRead(head=head, withdrawn=not revoked.isdisjoint(withdrawing))
     return reads
+
+
+def delete_aged_file_reads(
+    *,
+    store: DatasetStore,
+    older_than: timedelta,
+    now: Callable[[], datetime] = utc_now,
+    batch_size: int = 1_000,
+) -> int:
+    """Delete the `datasets.file_read` rows whose last read is more than `older_than` ago, so
+    the table contains the reads a move facts sweep may still select
+    (`operations.move_facts_sweep.FILE_READ_RETENTION`). A later listing of the file writes
+    its row again (`LiveVersionLister.mark_files_read`). Each batch of at most `batch_size`
+    rows commits in its transaction, and the run stops at the first short batch. The delete
+    checks the read's age again on each row it locks, so a listing that writes a fresh read of
+    a selected row while the batch runs keeps it. Returns the number of rows deleted.
+
+    Raises:
+        DatasetsStoreUnavailable: A batch failed. The batches before it stay deleted.
+    """
+    cutoff = now() - older_than
+    sql = (
+        "DELETE FROM datasets.file_read WHERE (subject_id, content_version, artifact_digest) "
+        "IN (SELECT subject_id, content_version, artifact_digest FROM datasets.file_read "
+        "WHERE read_at < %s LIMIT %s) AND read_at < %s RETURNING subject_id"
+    )
+    deleted = 0
+    while True:
+        failure: str | None = None
+        sqlstate: str | None = None
+        try:
+            with store.transaction() as tx:
+                batch = len(tx.fetch_all(sql, (cutoff, batch_size, cutoff)))
+        except Exception as exc:
+            failure = f"deleting aged file reads failed: {safe_diagnostics(exc)}"
+            sqlstate = extract_sqlstate(exc)
+        if failure is not None:
+            raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
+        deleted += batch
+        if batch < batch_size:
+            return deleted
 
 
 def delete_aged_sum_refusals(

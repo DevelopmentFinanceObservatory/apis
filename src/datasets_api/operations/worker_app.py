@@ -51,6 +51,12 @@ without running. When the create fails, or the process has no retry client, the 
 lease live and answers 500, and the queue's backoff, longer than the lease, retries it. Every
 kind of operation on the queue (mints, exports and head checks, renewals, render-aheads) takes
 the same path, since each one's transient failure is a released row that any delivery can claim.
+A run that moved its row to a new submission (`OperationRequeued`, a move facts sweep that
+yields or backs off) has the route create that submission's first task, named `-retry0` after it, the
+delay it asks ahead, record its dispatch, and answer 200 `requeued`. When that create fails,
+it creates the submission's first-delivery task at once instead. With no retry client, or when
+both creates fail, the row stays `pending` with no dispatch, which the next queue of the sweep
+recovers (`move_facts_sweep.recover_sweep`, `ensure_sweep`).
 
 Tests can inject every dependency. With dependencies omitted, `build_worker_app` resolves live
 services in its lifespan from shared and worker-specific settings.
@@ -93,13 +99,16 @@ from datasets_api.operation_store import (
     OperationStore,
 )
 from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
+from datasets_api.operations.move_facts_sweep import LiveSweptFiles
 from datasets_api.operations.oidc import LiveOidcVerifier, OidcRejected, OidcVerifier
 from datasets_api.operations.task_client import (
     LiveTaskClient,
     RetryTaskClient,
+    TaskClient,
     build_live_task_client,
 )
 from datasets_api.operations.worker import (
+    OperationRequeued,
     OperationSuperseded,
     OperationTransientFailure,
     logged_subject,
@@ -204,6 +213,7 @@ def _live_deps_factory(
         head_store=LiveHeadStore(store=store),
         snapshot_reader=LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW),
         version_lister=LiveVersionLister(store=store),
+        swept_files=LiveSweptFiles(store=store),
         materialise_ledger=materialise_ledger,
         rebuilds=RebuildFlights(),
         head_recheck_interval=timedelta(seconds=_settings.head_recheck_seconds),
@@ -544,6 +554,89 @@ def build_worker_app(
         )
         return JSONResponse({"status": "retrying"}, status_code=200)
 
+    async def _schedule_requeued(
+        operation: Operation, *, requeued: OperationRequeued, subject_id: str | None
+    ) -> JSONResponse:
+        """Create the first task of the submission a run moved its row to
+        (`OperationRequeued`), `delay_seconds` ahead, record its dispatch and answer 200
+        `requeued`. When that create fails, the route creates the submission's first-delivery
+        task at once (`TaskClient.enqueue`), when the retry client makes one. With no retry
+        client, or when both creates fail, the row stays `pending` with no dispatch, which the
+        next queue of the operation recovers. A create whose dispatch record fails is logged
+        apart, and the recovery may create a second task, which the claim admits once."""
+        retry_client = _retry_client
+        operation_store = _operation_store
+        assert operation_store is not None
+        if retry_client is None:
+            logger.warning(
+                "Datasets worker: operation %r (subject_id=%r) was requeued with no retry "
+                "client; the next queue of it creates its task",
+                operation.id,
+                subject_id,
+            )
+            return JSONResponse({"status": "requeued"}, status_code=200)
+        delay_seconds = requeued.delay_seconds
+        try:
+            await asyncio.to_thread(
+                retry_client.enqueue_retry,
+                operation_id=operation.id,
+                submission_count=requeued.submission_count,
+                generation=0,
+                delay_seconds=delay_seconds,
+            )
+        except Exception:
+            logger.warning(
+                "Datasets worker: could not schedule requeued operation %r (subject_id=%r) "
+                "%d s ahead; creating its first delivery at once",
+                operation.id,
+                subject_id,
+                delay_seconds,
+                exc_info=True,
+            )
+            if not isinstance(retry_client, TaskClient):
+                return JSONResponse({"status": "requeued"}, status_code=200)
+            try:
+                await asyncio.to_thread(
+                    retry_client.enqueue,
+                    operation_id=operation.id,
+                    submission_count=requeued.submission_count,
+                )
+            except Exception:
+                logger.warning(
+                    "Datasets worker: could not create the first delivery of requeued "
+                    "operation %r (subject_id=%r); the next queue of it creates its task",
+                    operation.id,
+                    subject_id,
+                    exc_info=True,
+                )
+                return JSONResponse({"status": "requeued"}, status_code=200)
+            delay_seconds = 0
+        try:
+            await asyncio.to_thread(
+                operation_store.mark_dispatched,
+                operation.id,
+                submission_count=requeued.submission_count,
+            )
+        except Exception:
+            logger.warning(
+                "Datasets worker: requeued operation %r (subject_id=%r) has its task, but "
+                "recording its dispatch failed; a later queue may create a second, which the "
+                "claim admits once",
+                operation.id,
+                subject_id,
+                exc_info=True,
+            )
+            return JSONResponse({"status": "requeued"}, status_code=200)
+        logger.info(
+            "Datasets worker: operation %r (subject_id=%r) requeued as submission %d; it runs "
+            "in %d s",
+            operation.id,
+            subject_id,
+            requeued.submission_count,
+            delay_seconds,
+        )
+        return JSONResponse({"status": "requeued"}, status_code=200)
+
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.post(RUN_ROUTE_PATH)
@@ -697,6 +790,8 @@ def build_worker_app(
         except OperationSuperseded:
             # Another attempt owns the work. A 2xx stops this delivery.
             return JSONResponse({"status": "superseded"}, status_code=200)
+        except OperationRequeued as requeued:
+            return await _schedule_requeued(operation, requeued=requeued, subject_id=subject_id)
         except OperationTransientFailure:
             return await _schedule_retry(
                 operation, subject_id=subject_id, detail="transient worker failure"

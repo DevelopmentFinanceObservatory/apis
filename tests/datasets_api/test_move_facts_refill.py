@@ -41,7 +41,7 @@ from datasets_api.manifest_models import ArtifactEntryModel, FactsKey, Manifest,
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
-from datasets_api.operations import move_facts_refill
+from datasets_api.operations import move_facts_refill, move_facts_sweep
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsUnread,
@@ -776,7 +776,8 @@ def test_a_stored_answer_queues_its_refill_off_the_request(
     assert served.status_code == 200, served.text
     assert evaluations == []
     assert _refill_identities(operations, tasks) == []
-    (queue,) = creates.held
+    # The refill queue, then the sweep's recovery and the read mark, which no door joins.
+    queue, *_unjoined = creates.held
     contextvars.Context().run(queue)
     (identity,) = _refill_identities(operations, tasks)
     assert identity["artifact_digest"] == digest
@@ -1906,6 +1907,36 @@ def test_a_refill_offered_after_its_door_s_join_started_is_queued_unjoined(
     assert f"offer={move_facts_refill.RefillOffer.UNJOINED}:" in line
 
 
+def test_every_listing_of_a_frame_file_records_its_read_once_an_hour_a_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each door that lists a frame-layout file records its read (`datasets.file_read`), the
+    read a move facts sweep selects by, whether or not its facts are stored: the mint that made
+    it, then a snapshot read an hour later. A read within the hour writes nothing."""
+    move_facts_refill.forget_read_marks()
+    marks: list[tuple[str, str, tuple[str, ...]]] = []
+    mark = LiveVersionLister.mark_files_read
+
+    def recorded(self: LiveVersionLister, subject_id: str, **kwargs: Any) -> None:
+        marks.append((subject_id, kwargs["content_version"], tuple(kwargs["artifact_digests"])))
+        mark(self, subject_id, **kwargs)
+
+    monkeypatch.setattr(LiveVersionLister, "mark_files_read", recorded)
+    now = [0.0]
+    monkeypatch.setattr(move_facts_refill, "_monotonic", lambda: now[0])
+    client, _operations, _tasks, _releases, _later, (minted, _deps) = _flow_frame_rig(monkeypatch)
+    spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+    digest = _frame_entry(minted)["artifact_digest"]
+
+    within = client.get(f"/api/datasets/{spec_id}/{content_version}")
+    now[0] += move_facts_refill.READ_MARK_INTERVAL.total_seconds()
+    after = client.get(f"/api/datasets/{spec_id}/{content_version}")
+
+    assert (within.status_code, after.status_code) == (200, 200)
+    assert "move_facts" in _frame_entry(within.json())
+    assert marks == [(spec_id, content_version, (digest,))] * 2
+
+
 # The modules that may call `delivery.record_manifest`: its own, and `deliver_manifest`'s.
 _RECORD_MANIFEST_CALLERS = {
     "datasets_api/delivery.py",
@@ -2087,3 +2118,106 @@ def test_a_queue_before_anothers_create_leaves_one_create(row: str) -> None:
     assert (stored.state, stored.submission_count) == (
         ("done", 0) if row == "done" else ("pending", 0)
     )
+
+
+@pytest.mark.parametrize("due", [True, False], ids=["due", "stored"])
+def test_a_door_joins_a_listing_s_refill_queue_and_none_of_its_bookkeeping(
+    monkeypatch: pytest.MonkeyPatch, due: bool
+) -> None:
+    """The sweep's recovery and the read mark each run in a pool job no door waits for,
+    offered after the refill queue; the door joins the queue alone, and a listing with
+    nothing due joins nothing."""
+    _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
+    move_facts_refill.forget_read_marks()
+    move_facts_sweep.forget_ensured_stamps()
+    if not due:
+        monkeypatch.setattr(move_facts_refill, "refill_due", lambda _artifact: False)
+    done: list[str] = []
+    monkeypatch.setattr(move_facts_refill, "recover_sweep", lambda _deps: done.append("recovered"))
+    monkeypatch.setattr(
+        move_facts_refill,
+        "mark_listed_read",
+        lambda _deps, **kwargs: done.append(f"marked {kwargs['digests'][0]}"),
+    )
+    creates = _HeldCreates()
+    joined: list[Future[Any]] = []
+    listing = {
+        "task_creates": cast("Any", creates),
+        "subject_id": minted["definition"]["spec_id"],
+        "content_version": minted["content_version"],
+        "artifacts": [artifact],
+    }
+
+    with offering_creates() as offered, bound_release(later):
+        monkeypatch.setattr(
+            offered, "add", lambda future, *, timeout: joined.append(future) or True
+        )
+        move_facts_refill.offer_served_refills(deps, **listing)
+        move_facts_refill.offer_listed_reads(deps, **listing)
+        offered.close()
+    held = list(creates.held)
+    if due:
+        held.pop(0)()
+        queued_alone = list(done)
+    for create in held:
+        create()
+
+    assert len(joined) == (1 if due else 0)
+    assert len(creates.held) == (3 if due else 1)
+    if due:
+        assert queued_alone == []
+    assert done == [*(["recovered"] if due else []), f"marked {artifact.artifact_digest}"]
+
+
+def test_the_read_marks_a_process_remembers_are_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past `_READ_MARKS_MAX` the least recently marked file is forgotten, so the memory stays
+    bounded however few of its marks are an hour old."""
+    move_facts_refill.forget_read_marks()
+    monkeypatch.setattr(move_facts_refill, "_READ_MARKS_MAX", 3)
+    deps = cast("Any", SimpleNamespace(version_lister=object()))
+
+    def mark(subject_id: str) -> list[str]:
+        return move_facts_refill._reads_to_mark(
+            deps, subject_id=subject_id, content_version="cv_1", digests=["sha256:a"]
+        )
+
+    first = [mark(f"spec_{index}") for index in range(5)]
+    remembered = len(move_facts_refill._read_marks)
+
+    assert first == [["sha256:a"]] * 5
+    assert remembered == 3
+    assert (mark("spec_4"), mark("spec_0")) == ([], ["sha256:a"])
+
+
+def test_a_process_offers_a_stamp_s_sweep_recovery_at_most_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every due listing after a stamp move would read the sweep's row; a process offers the
+    recovery once per `SWEEP_RECOVER_INTERVAL_SECONDS` a stamp, whatever it knows of the row."""
+    _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
+    move_facts_sweep.forget_ensured_stamps()
+    clock = [0.0]
+    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    recovered: list[str] = []
+    monkeypatch.setattr(
+        move_facts_refill, "recover_sweep", lambda queue: recovered.append(queue.facts_stamp)
+    )
+
+    def list_once() -> None:
+        with offering_creates() as offered, bound_release(later):
+            move_facts_refill.offer_served_refills(
+                deps,
+                task_creates=_EmptyContextTaskCreates(),
+                subject_id=minted["definition"]["spec_id"],
+                content_version=minted["content_version"],
+                artifacts=[artifact],
+            )
+            offered.close()
+
+    list_once()
+    clock[0] += move_facts_sweep.SWEEP_RECOVER_INTERVAL_SECONDS - 1
+    list_once()
+    clock[0] += 1
+    list_once()
+
+    assert recovered == [deps.facts_stamp] * 2
