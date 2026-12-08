@@ -27,6 +27,7 @@ from dfo_apis.datasets.admission import (
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.roots import (
     source as analysis_roots,
 )
@@ -495,7 +496,7 @@ def test_an_inferred_sum_keeping_an_axis_is_the_stated_one() -> None:
 def test_a_refused_sum_logs_the_root_it_reads_unsummed(caplog: pytest.LogCaptureFixture) -> None:
     client, _, root = _rig(code_index=_code_index_no_summable_axis())
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.analysis.roots.source"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.analysis.roots.plans"):
         _post(client, _aggregate(root, group_by=["recipient"]))
 
     (fields,) = [
@@ -824,7 +825,7 @@ def test_the_frame_an_old_trace_is_counted_from_is_read_under_a_reservation(
         held.append(ledger._held.get() is not None)
         return distinct(data, **kwargs)
 
-    monkeypatch.setattr(analysis_roots, "stored_frame_distinct", recorded)
+    monkeypatch.setattr(plans, "stored_frame_distinct", recorded)
 
     response = client.post(
         "/api/datasets/analysis",
@@ -3356,7 +3357,7 @@ def test_a_root_whose_render_names_another_frame_answers_202_and_its_retry_answe
             "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s)",
             ("2000-01-01T00:00:00+00:00", derived),
         )
-    monkeypatch.setattr(analysis_roots, "EARLIER_RENDER_FORMATS", ())
+    monkeypatch.setattr(plans, "EARLIER_RENDER_FORMATS", ())
 
     waiting = posted(client, root)
     retried = posted(client, root)

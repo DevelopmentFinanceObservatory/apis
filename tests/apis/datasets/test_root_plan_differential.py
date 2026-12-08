@@ -27,8 +27,10 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.datasets.analysis.roots import plans as roots_plans
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
-from dfo_apis.datasets.analysis.roots.source import LiveRootSource, Needs
+from dfo_apis.datasets.analysis.roots.plans import Needs
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
@@ -827,4 +829,4 @@ def test_a_root_whose_plans_never_stop_waiting_refuses_after_the_most_plans(
             latest=False,
             trace_id=None,
         )
-    assert len(plans) == analysis_roots._MOST_PLANS
+    assert len(plans) == roots_plans._MOST_PLANS
