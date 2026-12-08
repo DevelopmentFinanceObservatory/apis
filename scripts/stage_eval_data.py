@@ -72,9 +72,35 @@ from dfo_data_tools.release.jobs import rebuild as rebuild_module
 CATALOGUE_ENV = "ORIGIN_CATALOGUE_URI"
 BASE_RELEASE_ENV = f"BASE_{RELEASE_ENV}"
 
-_ROOT_PROGRAM = "from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT\nprint(FORMAT_ROOT)\n"
-_FORMAT_PROGRAM = "from dfo_data_tools.release.format import FORMAT\nprint(FORMAT)\n"
-_UPGRADE_PROGRAM = "from dfo_data_tools.release import format\nprint(getattr(format, 'UPGRADES_FROM', None) or '')\n"
+# The probes run against trees from before and after the data-tools layout, so each imports
+# the data-tools layout first and the earlier top-level layout second.
+_ROOT_PROGRAM = """\
+try:
+    from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT
+except ModuleNotFoundError as exc:
+    if exc.name != "dfo_data_tools":
+        raise
+    from origin_catalogue.schema import FORMAT_ROOT
+print(FORMAT_ROOT)
+"""
+_FORMAT_PROGRAM = """\
+try:
+    from dfo_data_tools.release.format import FORMAT
+except ModuleNotFoundError as exc:
+    if exc.name != "dfo_data_tools":
+        raise
+    from graph_release.format import FORMAT
+print(FORMAT)
+"""
+_UPGRADE_PROGRAM = """\
+try:
+    from dfo_data_tools.release import format
+except ModuleNotFoundError as exc:
+    if exc.name != "dfo_data_tools":
+        raise
+    from graph_release import format
+print(getattr(format, "UPGRADES_FROM", None) or "")
+"""
 
 
 class MissingRootError(Exception):
