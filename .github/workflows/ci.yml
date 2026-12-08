@@ -175,6 +175,9 @@ jobs:
       - name: Type check
         run: uv run ty check
 
+      - name: Import contracts
+        run: uv run lint-imports
+
   # One shard of the suite per matrix entry, each on its own runner. Splitting
   # across machines instead of adding cores to one keeps every shard inside a
   # fresh runner, so one shard's xdist workers never compete with another
