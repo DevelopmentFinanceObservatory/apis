@@ -28,6 +28,16 @@ dac1.oda_grant_equivalent:
     measurement_qualifier: Nominal
     measurement_denominator: null
   fixed: {dac1AidType: DAC1AidType1010, financialFlowType: Disbursement}
+dac1.oda_non_grants_gross:
+  origin: dfo
+  dataset: provenance/OECDDAC1
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {dac1AidType: DAC1AidType1010, dacTypeOfFinance: DACTypeOfFinanceNonGrants, financialFlowType: Disbursement, nettingBasis: Gross}
 dac1.oda_net:
   origin: dfo
   dataset: {gl: DAC1 provenance}
@@ -93,6 +103,16 @@ dac2a.oda_gross_received:
     measurement_qualifier: Nominal
     measurement_denominator: null
   fixed: {dac2aAidType: DAC2aAidType206, financialFlowType: Disbursement, nettingBasis: Gross}
+dac2a.oda_loans_net:
+  origin: dfo
+  dataset: provenance/OECDDAC2A
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {dac2aAidType: DAC2aAidType218, financialFlowType: Disbursement, nettingBasis: Net}
 dac2a.imputed_multilateral:
   origin: dfo
   dataset: provenance/OECDDAC2A

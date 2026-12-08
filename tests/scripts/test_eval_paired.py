@@ -1037,10 +1037,10 @@ def _known_disposition_sample(case: Case, asserted: Verdict) -> m.SampleScore:
 
 @pytest.mark.parametrize(("first", "more"), [(Verdict.UNREACHED, True), (Verdict.PASS, False)])
 def test_a_first_head_sample_that_reaches_no_asserted_check_takes_more_samples(first, more):
-    """dq-crs-015 lists `disposition` as a known failure, so a first answer in a status it
+    """dq-crs-048 lists `disposition` as a known failure, so a first answer in a status it
     does not accept leaves every other asserted check unreached. That settles nothing: the
     later samples may reach the checks and fail them."""
-    case = next(c for c in load_cases() if c.id == "dq-crs-015")
+    case = next(c for c in load_cases() if c.id == "dq-crs-048")
     others = asserted_checks(case) - m.known_checks(case)
     assert others
     state = m.CaseState(case=case, file="crs", new_case=False)

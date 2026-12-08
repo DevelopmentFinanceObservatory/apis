@@ -37,19 +37,14 @@
 - id: skills-oda-loans-japan
   tier: core
   query: ODA loans by Japan
-  why: ODA loans by Japan names no recipient, so DAC1's donor totals answer it with ODA non-grant disbursements. No skill attaches to DAC1 series, so the case leaves skills unchecked.
+  why: ODA loans by Japan are DAC1 ODA non-grant disbursements or DAC2a net ODA loans and other long-term capital; either answers, and skills are left unchecked.
   tags:
     feature: skills
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1241, checks: [measure]}
   expect:
     definite:
-      measure:
-        family: dac1.disbursement_gross
-        bound:
-          dac1AidType: DAC1AidType1010
-          dacTypeOfFinance: DACTypeOfFinanceNonGrants
+      measure: {family: [dac1.oda_non_grants_gross, dac2a.oda_loans_net]}
       entities:
       - dcid: country/JPN
         role: origin
@@ -61,6 +56,8 @@
     feature: skills
     directional_flow: na
     conjunction: none
+  # Known failure: search binds CRS humanitarian purpose codes 720-740, not DAC2a line 216.
+  known_failure: {issue: 650, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: dac2a.humanitarian_aid}

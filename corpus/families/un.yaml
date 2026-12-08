@@ -172,3 +172,89 @@ un.unicef_attendance:
   origin: un_system
   dataset: undata/p/UNICEF
   shape: {population_type: undata/unicef/SERIES-FD_ANAR, measured_property: value, stat_type: measuredValue}
+un.unicef_population:
+  origin: un_system
+  dataset: undata/p/UNICEF
+  shape: {population_type: undata/unicef/SERIES-DM_POP, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/unicef/DM_POP]
+un.sdg_infant_mortality:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-SH_DYN_IMRT, measured_property: value, stat_type: measuredValue}
+  fixed: {undataAge: undata/AGE-Y0}
+un.who_infant_mortality:
+  origin: un_system
+  dataset: undata/p/WHO
+  shape: {population_type: undata/who/SERIES-MORT_INFANT, measured_property: value, stat_type: measuredValue}
+  fixed: {undataAge: undata/AGE-M0T11}
+un.unicef_anc4:
+  origin: un_system
+  dataset: undata/p/UNICEF
+  shape: {population_type: undata/unicef/SERIES-MNCH_ANC4, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/unicef/MNCH_ANC4.AGE--Y15T49]
+un.undp_mean_years_schooling_female:
+  origin: un_system
+  dataset: undata/p/UNDP_HDRO
+  shape: {population_type: undata/undphdro/SERIES-HDI_mys, measured_property: value, stat_type: measuredValue}
+  fixed: {undataSex: undata/SEX-F}
+un.sdg_forest_share:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-AG_LND_FRST, measured_property: value, stat_type: measuredValue}
+un.sdg_forest_area:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-AG_LND_FRSTN, measured_property: value, stat_type: measuredValue}
+un.sdg_preprimary_participation:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-SE_PRE_PARTN, measured_property: value, stat_type: measuredValue}
+un.unicef_preprimary_attendance:
+  origin: un_system
+  dataset: undata/p/UNICEF
+  shape: {population_type: undata/unicef/SERIES-FD_ANAR, measured_property: value, stat_type: measuredValue}
+  fixed: {undataEducationLevel: undata/EDUCATION_LEVEL-ISCED11_02, undataSchoolAge: undata/SCHOOL_AGE-L02}
+un.sdg_national_poverty:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-SI_POV_NAHC, measured_property: value, stat_type: measuredValue}
+un.sdg_internet_use:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-IT_USE_ii99, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/IT_USE_ii99]
+un.who_hiv_deaths:
+  origin: un_system
+  dataset: undata/p/WHO
+  shape: {population_type: undata/who/SERIES-HIV_DTH_CNT, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/who/HIV_DTH_CNT]
+un.who_hiv_mortality_rate:
+  origin: un_system
+  dataset: undata/p/WHO
+  shape: {population_type: undata/who/SERIES-HIV_DTH_R, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/who/HIV_DTH_R]
+un.unaids_aids_deaths:
+  origin: un_system
+  dataset: undata/p/UNAIDS
+  shape: {population_type: undata/unaids/SERIES-AIDS_DTH, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/unaids/AIDS_DTH]
+un.unaids_aids_mortality_rate:
+  origin: un_system
+  dataset: undata/p/UNAIDS
+  shape: {population_type: undata/unaids/SERIES-AIDS_MORT, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/unaids/AIDS_MORT]
+un.unaids_plhiv_deaths:
+  origin: un_system
+  dataset: undata/p/UNAIDS
+  shape: {population_type: undata/unaids/SERIES-PLHIV_DTH, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/unaids/PLHIV_DTH]
+un.sdg_ghg_with_lulucf:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-EN_ATM_GHGT_WLU, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/EN_ATM_GHGT_WLU]
+un.sdg_ghg_without_lulucf:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-EN_ATM_GHGT_WOLU, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/EN_ATM_GHGT_WOLU]

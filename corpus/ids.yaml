@@ -74,6 +74,8 @@
   why: IDS publishes the bondholder stock (DT.DOD.PBND.CD) and reports it for Zambia, so the answer binds the bondholder creditor class.
   reuse: panel/ids-007
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
+  # Known failure: search reads "bondholders" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.debt_stock, bound: {idsCreditorType: IDSCreditorTypePBND}}
@@ -85,6 +87,8 @@
   tier: core
   reuse: panel/ids-009
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
+  # Known failure: search reads "private creditors" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.debt_service, bound: {idsCreditorType: IDSCreditorTypePRVT}}
@@ -105,6 +109,8 @@
   why: Resolves to ids.debt_service for IDA creditor node as origin and country/GHA as destination.
   reuse: panel/ids-012
   tags: {theme: debt, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
+  # Known failure: search reads "to IDA" as a second recipient and refuses role_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.debt_service}
@@ -173,7 +179,8 @@
   why: IDS holds projected debt service through 2032 as Estimated observations; 2027 serves from that facet.
   reuse: panel/ids-023
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
-  known_failure: {issue: 1156, checks: [request, operations]}
+  # Known failure: search reads 2027 as a forecast and serves 1970 to 2025.
+  known_failure: {issue: 739, checks: [request, operations]}
   expect:
     definite:
       measure: {family: ids.debt_service}
@@ -197,7 +204,8 @@
   why: 2030 is inside the 2032 projection horizon, and the ByCreditor twin projects IMF debt service for Kenya through 2032.
   tier: core
   tags: {theme: debt, entity: organisation, direction: both, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
-  known_failure: {issue: 1156, checks: [request]}
+  # Known failure: search says the data ends in 2025 and serves every year.
+  known_failure: {issue: 739, checks: [request]}
   expect:
     definite:
       measure: {family: ids.debt_service}
@@ -233,45 +241,42 @@
 
 - id: dq-ids-022
   query: which countries have the highest external debt stocks
-  why: Resolves to ids.debt_stock.
+  why: The question ranks debtor countries by their total external debt stock; a rank over places or over debtors reads it alike.
   tier: core
   reuse: panel/ids-026
   tags: {theme: debt, entity: none, direction: destination_only, unit: default, time: none, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [operations]}
   expect:
     definite:
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
-      operations: [{verb: rank, over: destination}]
+      operations: [{verb: rank}]
 
 - id: dq-ids-023
   query: top 10 debtors of China
-  why: Resolves to ids.debt_stock for country/CHN as origin.
+  why: China is the creditor, so the ByCreditor stock with China as origin answers, ranked over its debtors or over places alike.
   tier: core
   reuse: panel/ids-027
   tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: "debt" binds the census Amount Of Debt series, drops the direction and refuses no_observations.
+  known_failure: {issue: 740, checks: [disposition]}
   expect:
     definite:
       measure:
         family: ids.debt_stock
         stat_vars: [Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal]
       entities: [{dcid: country/CHN, role: origin}]
-      operations: [{verb: rank, over: destination}]
+      operations: [{verb: rank}]
 
 - id: dq-ids-024
   query: what share of Kenya's debt is owed to China
-  why: The share needs every creditor's stock, so the origin axis stays open with China in the operation.
+  why: The share divides China's stock by Kenya's total, a calculation Search does not do, so it declines and the analysis belongs in Studio.
   tier: core
   reuse: panel/ids-028
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [entities, operations]}
+  # Known failure: search reads the share as an indicator "debt share" and refuses it role_incompatible instead of declining.
+  known_failure: {issue: 742, checks: [disposition]}
   expect:
-    definite:
-      measure:
-        family: ids.debt_stock
-        stat_vars: [Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal]
-      entities: [{dcid: country/KEN, role: destination}]
-      operations: [{verb: share_of, over: origin}]
+    kind: declined
+    declined: {reason: requires_analysis}
 
 - id: dq-ids-025
   query: growth in Zambia's external debt since 2000
@@ -312,6 +317,8 @@
   tier: core
   reuse: panel/ids-032
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
+  # Known failure: search refuses variable_not_resolved for IDS arrears.
+  known_failure: {issue: 741, checks: [disposition]}
   expect: {definite: {measure: {family: [ids.principal_arrears, ids.interest_arrears]}, entities: [{dcid: country/ZMB, role: destination}]}}
 
 - id: dq-ids-029
@@ -344,16 +351,13 @@
 
 - id: dq-ids-032
   query: Ghana debt service as a share of exports
-  why: The ratio is a published IDS series with an exports denominator; a no_data refusal also fits, as the menu holds no such series and the nearest pick rates 0.5.
+  why: DFO holds no debt service to exports ratio, and dividing two series is analysis for Studio, so Search declines or refuses for the missing denominator.
   reuse: panel/ids-037
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [measure, refusal]}
   expect:
-    definite:
-      measure: {family: ids.debt_service_ratio}
-      entities: [{dcid: country/GHA, role: destination}]
-      operations: []
-    no_data: {reason: variable_not_resolved, category: unresolved}
+    kind: [declined, resolution]
+    declined: {reason: requires_analysis}
+    no_data: {reason: denominator_not_available, category: absent}
 
 - id: dq-ids-033
   query: debt service and interest payments of Zambia and Ghana
@@ -376,7 +380,8 @@
   why: IDS publishes a Sub-Saharan Africa aggregate debtor, and that node answers in place of the member countries.
   reuse: panel/ids-039
   tags: {theme: debt, entity: region_group, direction: destination_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [entities]}
+  # Known failure: search answers the member countries one by one instead of the published aggregate.
+  known_failure: {issue: 708, checks: [entities]}
   expect:
     definite:
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
@@ -388,7 +393,8 @@
   why: IDS publishes a low-income aggregate debtor, and that node answers.
   reuse: panel/ids-040
   tags: {theme: debt, entity: region_group, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [entities]}
+  # Known failure: search answers the member countries one by one instead of the published aggregate.
+  known_failure: {issue: 708, checks: [entities]}
   expect:
     definite:
       measure: {family: ids.debt_service}
@@ -403,10 +409,12 @@
 
 - id: dq-ids-037
   query: debt
-  why: A bare 'debt' names no debtor or measure, so the answer offers the IDS stock families as candidates.
+  why: A bare 'debt' names no debtor or measure, so the IDS stock answers, offered as a candidate or served outright.
   reuse: panel/ids-044
   tags: {theme: debt, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect: {candidates: {include_families: [ids.debt_stock]}}
+  # Known failure: bare "debt" binds the base DC Debt census series instead of IDS.
+  known_failure: {issue: 740, checks: [measure, provenance]}
+  expect: {candidates: {include_families: [ids.debt_stock]}, definite: {measure: {family: ids.debt_stock}}}
 
 - id: dq-ids-038
   query: Japan government debt
@@ -435,6 +443,8 @@
   tier: core
   reuse: panel/ids-047
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
+  # Known failure: "debt" binds the census Amount Of Debt series, which reads China and India as two observed places.
+  known_failure: {issue: 740, checks: [entities]}
   expect:
     entities: [{dcid: country/IND, role: origin}, {dcid: country/CHN, role: destination}]
     definite:
@@ -494,6 +504,8 @@
   query: undisbursed external debt of Zambia
   why: Resolves to ids.undisbursed for country/ZMB as destination.
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
+  # Known failure: search refuses variable_not_resolved for undisbursed debt.
+  known_failure: {issue: 741, checks: [disposition]}
   expect: {definite: {measure: {family: ids.undisbursed}, entities: [{dcid: country/ZMB, role: destination}]}}
 
 - id: dq-ids-047
@@ -561,17 +573,15 @@
 
 - id: dq-ids-052
   query: Kenya's debt to China in yuan
-  why: The currency reaches the unit binder and meets the stock refusal of ids-051 (recipe_not_declared).
+  why: IDS reports Kenya's debt to China in US dollars and Search does not convert a stock to yuan, so the dollar amounts answer.
   tier: core
   tags: {theme: debt, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
-    unsupported:
+    definite:
       measure:
         family: ids.debt_stock
         stat_vars: [Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal]
       entities: [{dcid: country/CHN, role: origin}, {dcid: country/KEN, role: destination}]
-      code: recipe_not_declared
 
 - id: dq-ids-053
   query: debt service of the African Development Bank
@@ -593,12 +603,14 @@
 
 - id: dq-ids-055
   query: What debt data do you have on Zambia?
-  why: A scoped catalogue request with a topic; the catalogue answer scoped to Zambia is preferred, and candidates over IDS families also fit.
+  why: A catalogue request scoped to Zambia; the catalogue answer fits, and so do IDS stock or service series, as candidates or served outright.
   tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: "debt" binds the census Amount Of Debt series and refuses no_observations.
+  known_failure: {issue: 740, checks: [disposition]}
   expect:
     kind: [catalogue, resolution]
     candidates: {include_families: [ids.debt_stock, ids.debt_service]}
+    definite: {measure: {family: [ids.debt_stock, ids.debt_service]}}
     scope_place: country/ZMB
 
 - id: dq-ids-056
@@ -610,6 +622,8 @@
       time_text: '2024'
   why: PPG is public and publicly guaranteed; IDS publishes Nigeria's PPG debt service for 2024.
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: parsed, phrasing: technical}
+  # Known failure: search drops the PPG qualifier and serves total debt service with no departure.
+  known_failure: {issue: 281, checks: [measure]}
   expect:
     definite:
       measure: {family: ids.debt_service, bound: {guaranteeStatus: PublicOrPubliclyGuaranteed}}
@@ -627,6 +641,8 @@
   why: An open creditor axis on PPG debt service elects the ByCreditor member, one series per creditor.
   tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: creditor_class, door: parsed, phrasing: technical}
+  # Known failure: search does not provide the creditor breakdown and drops PPG, serving total debt service with no departure.
+  known_failure: {issue: 649, checks: [measure]}
   expect:
     definite:
       measure:

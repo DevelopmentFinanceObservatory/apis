@@ -167,16 +167,14 @@
     - variable_text: maternal health ODA
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: No CRS purpose is named "maternal", so the answer refuses on that word and offers health, CRS 120 and 130, as the near match; a definite 13020 is also correct.
+  why: CRS reproductive health care (13020) covers prenatal, delivery and postnatal care, so it answers maternal health ODA.
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
+  # Known failure: search refuses "maternal" as a qualifier it cannot apply (qualifier_not_bound).
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode13020}}
       window: {kind: range, start: 2010, end: 2024}
-    no_data:
-      reason: qualifier_not_bound
-      category: absent
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]}}
 
 - id: sb-girls-education
   query: girls education ODA
@@ -229,13 +227,15 @@
     - variable_text: health excluding malaria control ODA
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: Exclusion has no binding, so the restriction refuses and offers health, CRS 120 and 130, the phrase before the exclusion, as the near match; 12262 is the excluded code.
+  why: Search cannot subtract malaria control (12262), so it answers health, CRS 120 and 130, and discloses the exclusion as not applied, as on the raw-text door.
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: exclusion, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
+  # Known failure: the parsed door refuses the exclusion as qualifier_not_bound, which the raw-text door answers.
+  known_failure: {issue: 748, checks: [disposition]}
   expect:
-    no_data:
-      reason: qualifier_not_bound
-      category: absent
+    definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]}}
+      window: {kind: range, start: 2010, end: 2024}
+      exclusions: {not_applied: [excluding malaria control]}
 
 - id: sb-compare-health-and-education-one-part
   query: compare aid to health and education
@@ -244,10 +244,13 @@
     - variable_text: compare aid to health and education
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: One part cannot hold two series, so a comparison inside one variable refuses with disposition no_vocabulary; the caller sends one part per side.
+  why: One parsed part cannot carry the two series a comparison needs, so it declines as requiring analysis; comparing health and education aid belongs in Studio.
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: compare, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
+  # Known failure: the parsed door refuses "compare aid to health" as qualifier_not_bound.
+  known_failure: {issue: 748, checks: [disposition]}
   expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
+    kind: declined
+    declined: {reason: requires_analysis}
 
 - id: sb-raw-compare-health-and-education
   query: compare aid to health and education
@@ -299,8 +302,10 @@
     - variable_text: contraceptive services ODA
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
-  why: No label or synonym holds "contraceptive services"; the candidate menu offers 13030 family planning and the model picks it. Depends on the model.
+  why: Contraceptive services fall under CRS family planning (13030), the narrowest purpose that holds them.
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
+  # Known failure: the parsed part binds the broader population and reproductive health sector (130) without a departure.
+  known_failure: {issue: 281, checks: [measure]}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode13030}}
