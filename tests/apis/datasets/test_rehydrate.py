@@ -6,18 +6,18 @@ import time
 
 import pytest
 
-from dfo_apis.datasets.adapter import (
+from dfo_apis.datasets.identities.adapter import (
     MemberReadBounds,
     build_identity_document,
     rehydrate_definition,
 )
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.wire.codes.materialise import (
     DefinitionNotReproducible,
     MemberNotResolvable,
     SpecNotExportable,
 )
-from dfo_apis.datasets.mint_models import Scope
-from dfo_apis.datasets.shape import resolve_shape
+from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition

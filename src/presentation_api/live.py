@@ -1,6 +1,6 @@
 """Build the live `FrameStore` shared by the components, frames and shares doors, with the
 snapshot, recipe and description readers it reads through. Its pins spend from the limit
-ledger the door passes (`dfo_apis.datasets.retention_admission`). Beside it comes a store over the
+ledger the door passes (`dfo_apis.datasets.admission.retention_admission`). Beside it comes a store over the
 same readers whose pins spend nothing, which the share import pins through. The render routes decide whether a target frame may stand in for a stored one from the snapshot and
 recipe readers.
 Each door borrows the ref-counted dataset pool independently. This function closes the pool
@@ -11,10 +11,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from dfo_apis.datasets.allowance import SharedAllowanceLedger
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.recipe_store import LiveRecipeStore, RecipeReader
-from dfo_apis.datasets.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeReader
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database import close_shared_pool as close_dataset_pool

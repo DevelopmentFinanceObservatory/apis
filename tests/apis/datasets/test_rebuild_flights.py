@@ -10,8 +10,8 @@ import time
 
 import pytest
 
-from dfo_apis.datasets.admission import RebuildFlights
-from dfo_apis.datasets.doors.mint_errors import MintBackpressure
+from dfo_apis.datasets.admission.admission import RebuildFlights
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 
 _SUBJECT = "spec_" + "a" * 32
 _SHORT = 0.05

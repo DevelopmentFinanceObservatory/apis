@@ -25,9 +25,9 @@ from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 from fastapi.testclient import TestClient
 
-import dfo_apis.datasets.analysis as analysis
-import dfo_apis.datasets.doors.analysis as analysis_door
-import dfo_apis.datasets.render as render
+import dfo_apis.datasets.analysis.runner.requests as analysis
+import dfo_apis.datasets.doors.computed.analysis as analysis_door
+import dfo_apis.datasets.render.reshape as render
 import presentation_api.newest_frames as newest_frames
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run import calls as engine_calls
@@ -35,22 +35,29 @@ from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.run.summary import facts_json
 from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_apis.datasets import pricing, recipe_store
-from dfo_apis.datasets.admission import bounded_materialise_slot
-from dfo_apis.datasets.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
-from dfo_apis.datasets.analysis_roots import CarriedReads
-from dfo_apis.datasets.config import DatasetsBuildSettings, Frame1DecodeSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.doors.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.publish import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import CallerClass, Reservation, holding
+from dfo_apis.datasets.admission.pricing import Price, PriceKind
+from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.roots.source import CarriedReads
+from dfo_apis.datasets.analysis.runner.requests import (
+    DatasetRoot,
+    LocatedRoot,
+    ResolvedRoot,
+    RootExpired,
+    SpecRoot,
+)
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.computed.publish import (
     PUBLISH_MAX_ROWS,
     PublishRecordMissing,
     comparable_frame_copies,
 )
-from dfo_apis.datasets.ledger import CallerClass, Reservation, holding
-from dfo_apis.datasets.pricing import Price, PriceKind
-from dfo_apis.datasets.render import Frame1PastDecodeBound
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.render.reshape import Frame1PastDecodeBound
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -589,7 +596,7 @@ class _ReadBlockingSource(FakeRootSource):
 
 _OTHER_TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
 _UNSTORED_TREE = step("aggregate", dataset(POPULATION, POPULATION_V1), aggregation="sum")
-_DELIVERY_LOGGER = "dfo_apis.datasets.delivery"
+_DELIVERY_LOGGER = "dfo_apis.datasets.runtime.delivery"
 
 
 def _timing_names(response: Any) -> list[str]:

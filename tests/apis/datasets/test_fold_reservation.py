@@ -19,11 +19,11 @@ import threading
 
 import pytest
 
-from dfo_apis.datasets import render
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.ledger import held_reservation
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.admission.ledger import held_reservation
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

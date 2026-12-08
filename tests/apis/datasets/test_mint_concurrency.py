@@ -13,9 +13,9 @@ from collections.abc import Iterator
 import httpx
 import pytest
 
-from dfo_apis.datasets import door_executor
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.operation_store import NullOperationStore
+from dfo_apis.datasets.admission import door_executor
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

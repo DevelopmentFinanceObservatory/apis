@@ -20,8 +20,9 @@ import pytest
 import rfc8785
 from dfo_descriptions import StepsError, StepsErrorReason
 
-from dfo_apis.datasets import publish_models, version_descriptions
-from dfo_apis.datasets.publish_models import MAX_STEPS, MAX_STEPS_BYTES
+from dfo_apis.datasets.versions.manifests import version_descriptions
+from dfo_apis.datasets.wire.models import publish as publish_models
+from dfo_apis.datasets.wire.models.publish import MAX_STEPS, MAX_STEPS_BYTES
 from tests.apis.datasets._description_doubles import (
     AUTH_HEADERS,
     DENOMINATOR,

@@ -16,9 +16,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets import generation as generation_module
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.operations.task_client import LiveTaskClient
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.runtime import generation as generation_module
+from dfo_apis.datasets.serving.operations.task_client import LiveTaskClient
 from dfo_apis.stores.artifacts import LiveArtifactStore
 from dfo_apis.stores.artifacts import store as artifact_store_module
 from dfo_apis.stores.database import provider

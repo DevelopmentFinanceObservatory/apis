@@ -13,14 +13,14 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from dfo_apis.datasets import timings
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.pin import build_pin_door
-from dfo_apis.datasets.doors.snapshot import build_snapshot_door
-from dfo_apis.datasets.kinds import spec_id as spec_id_kind
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.versions import NullHeadWriter
+from dfo_apis.datasets.doors.stored.pin import build_pin_door
+from dfo_apis.datasets.runtime import timings
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.kinds import spec_id as spec_id_kind
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
+from dfo_apis.datasets.wire.records.versions import NullHeadWriter
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -586,7 +586,7 @@ def test_mint_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
 ):
     client = _mint_client()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.mint"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.minting.mint"):
         resp = client.post("/api/datasets", json=_BODY)
 
     assert resp.status_code == 200, resp.text
@@ -623,7 +623,7 @@ def test_mint_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
 def test_snapshot_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(caplog):
     client = _snapshot_client()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.snapshot"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.serving.reads.snapshots"):
         resp = client.get("/api/datasets/spec_a/cv1")
 
     assert resp.status_code == 200, resp.text
@@ -640,7 +640,7 @@ def test_register_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
     identity = pinned_identity(stat_var="ServerTimingRegisterLog")
     spec_id = recompute_identity(identity).spec_id
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.register"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.minting.register"):
         resp = client.post(
             "/api/datasets/register",
             json=register_body(definition=wire_definition_for(spec_id=spec_id, identity=identity)),
@@ -659,7 +659,7 @@ def test_register_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(
 def test_pin_call_logs_one_datasets_timings_line_with_trace_id_and_outcome(caplog):
     client, location = _pin_client()
 
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.pin"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.stored.pin"):
         resp = client.post(
             "/api/datasets/spec_a/cv1/pin",
             json={"artifact_digest": location.artifact_digest},

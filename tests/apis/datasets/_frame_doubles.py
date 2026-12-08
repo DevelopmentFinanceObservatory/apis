@@ -12,10 +12,10 @@ import httpx
 import pytest
 from dfo_frame_grammar import STATUS_COLUMN
 
-from dfo_apis.datasets.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter, rendering_key
-from dfo_apis.datasets.versions import ArtifactRecord
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter, rendering_key
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import (

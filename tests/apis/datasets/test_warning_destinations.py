@@ -14,7 +14,7 @@ from __future__ import annotations
 import pytest
 from dfo_spec_kit.registry import REGISTRY
 
-from dfo_apis.datasets.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.assembler.mint.provenance import _WARNING_KIND_BY_CODE
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
@@ -39,7 +39,7 @@ REROUTED = (
 
 
 def _require_diagnostics() -> None:
-    from dfo_apis.datasets.manifest_models import DiagnosticModel  # noqa: F401
+    from dfo_apis.datasets.wire.models.manifest import DiagnosticModel  # noqa: F401
 
 
 def _codes(manifest: dict, member: str) -> set[str]:
@@ -109,7 +109,7 @@ def test_a_new_mint_reports_its_choice_of_source_as_a_step_and_not_a_warning() -
 
 def test_the_manifest_schema_declares_a_diagnostics_member() -> None:
     _require_diagnostics()
-    from dfo_apis.datasets.manifest_models import Manifest
+    from dfo_apis.datasets.wire.models.manifest import Manifest
 
     assert "diagnostics" in Manifest.model_json_schema()["properties"]
 

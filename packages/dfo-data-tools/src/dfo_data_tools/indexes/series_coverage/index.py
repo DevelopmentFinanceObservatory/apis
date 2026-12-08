@@ -1484,7 +1484,7 @@ class CoverageIndex:
         """How many distinct cells, a provider and recipient pair and a year, any observation group of
         `variables` under `bound` has data in inside `[first_year, last_year]`. A read of
         `variables` serves rows in no other cell, so this bounds the cells a frame composed
-        from them contains (`dfo_apis.datasets.admission.sync_estimate`)."""
+        from them contains (`dfo_apis.datasets.admission.admission.sync_estimate`)."""
         rows = self._filtered(
             variables=variables, bound=bound, first_year=first_year, last_year=last_year
         )

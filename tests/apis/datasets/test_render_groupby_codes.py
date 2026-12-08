@@ -17,9 +17,9 @@ import pyarrow.compute as pc
 import pytest
 from dfo_frame_grammar import Frame, build_frame_from_arrow, canonical_frame_bytes
 
-from dfo_apis.datasets import render
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import AbsentObservation, CodeRow
 from dfo_data_tools.materialise.output import groupby_codes

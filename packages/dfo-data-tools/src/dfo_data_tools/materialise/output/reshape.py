@@ -295,7 +295,7 @@ class PivotOverCellCapError(MaterialisationError):
     of cells once its `index` axis is wide too -- csv and parquet report no
     column cap at all. Checked immediately after the column-cap check,
     against a cap the caller reads from its deployment configuration
-    (this module never imports `dfo_apis.datasets.config` to learn it).
+    (this module never imports `dfo_apis.datasets.runtime.config` to learn it).
     """
 
     code = "pivot_over_cell_cap"
@@ -391,7 +391,7 @@ class EnrichmentUnavailableWarning(MaterialisationWarning):
     affected `(entity_column, field)` request. `column` is that request's
     own output column name (`{entity_column}_{field}`), and `count` is how
     many rows left that column's cell empty.
-    `dfo_apis.datasets.manifest.reshape_warning_models` reads both to name the
+    `dfo_apis.datasets.versions.manifests.manifest.reshape_warning_models` reads both to name the
     affected column and count in the wire `message` it composes.
     """
 
@@ -403,7 +403,7 @@ def enrichment_unavailable_warning(*, column: str, count: int) -> EnrichmentUnav
     """Builds one `enrichment_unavailable` warning naming `column` (the
     request's `f"{entity_column}_{field}"` output name) and `count`
     (how many rows left that column's cell empty). Public: `_fill_lookup_columns`
-    is the whole-table caller, and `dfo_apis.datasets.render._stream_bare_pivot`
+    is the whole-table caller, and `dfo_apis.datasets.render.reshape._stream_bare_pivot`
     is a second caller that never builds a `Table` for `_fill_lookup_columns`
     to scan -- a streamed pivot's enrichment request only ever needs this
     warning (`pivot`'s docstring: the enrichment column itself never

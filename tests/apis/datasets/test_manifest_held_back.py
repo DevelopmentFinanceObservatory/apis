@@ -1,4 +1,4 @@
-"""The get_data manifest's `coverage.held_back` (`dfo_apis.datasets.manifest.held_back_coverage`):
+"""The get_data manifest's `coverage.held_back` (`dfo_apis.datasets.versions.manifests.manifest.held_back_coverage`):
 the partly reported years a frame's source holds, whatever its window, served when the window
 opts in and holds a year of them.
 
@@ -14,7 +14,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.datasets.manifest_models import Manifest
+from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

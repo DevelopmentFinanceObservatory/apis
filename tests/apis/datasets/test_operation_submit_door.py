@@ -10,20 +10,20 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from dfo_apis.datasets import current as current_module
-from dfo_apis.datasets import kinds
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore, compute_operation_id
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.submit import (
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import kinds
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, compute_operation_id
+from dfo_apis.datasets.serving.operations.submit import (
     OPERATION_POLL_MAX_MS,
     OPERATION_SUBMIT_RETRY_AFTER_MS,
     OperationSubmitted,
     submit_over_budget,
 )
-from dfo_apis.datasets.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTaskClient
+from dfo_apis.datasets.serving.reads import frame_rendering as current_module
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Literal
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 
-from dfo_apis.datasets.artifact_delivery import artifact_content_disposition
+from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
     ComponentHoldsNoData,

@@ -22,8 +22,8 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.manifest import year_members
-from dfo_apis.datasets.manifest_models import MissingYearCoverage
+from dfo_apis.datasets.versions.manifests.manifest import year_members
+from dfo_apis.datasets.wire.models.manifest import MissingYearCoverage
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import FacetBinding, UnitRequest
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

@@ -17,17 +17,17 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.doors.meta import OperationFailed, _resolve_operation
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore, OperationBacklogFull
-from dfo_apis.datasets.operations import worker as worker_module
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.lease import LEASE_SECONDS
-from dfo_apis.datasets.operations.submit import OperationSubmitted, submit_over_budget
-from dfo_apis.datasets.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
-from dfo_apis.datasets.operations.worker import RUN_DEADLINE_SECONDS, run_operation
-from dfo_apis.datasets.versions import NullVersionRecordWriter
+from dfo_apis.datasets.doors.worker import runner as worker_module
+from dfo_apis.datasets.doors.worker.runner import RUN_DEADLINE_SECONDS, run_operation
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
+from dfo_apis.datasets.serving.operations.submit import OperationSubmitted, submit_over_budget
+from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SECONDS
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY

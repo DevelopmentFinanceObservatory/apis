@@ -22,7 +22,7 @@ from dfo_frame_grammar.grammar import (
     VALUE_COLUMN,
 )
 
-from dfo_apis.datasets.output_digest import output_digest
+from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 
 

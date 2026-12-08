@@ -14,9 +14,18 @@ from typing import cast
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.datasets.admission import bounded_materialise_slot
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import (
+from dfo_apis.datasets.admission.admission import bounded_materialise_slot
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, admitting_as
+from dfo_apis.datasets.admission.pricing import class_cap, facts_refill, stored_render_charge
+from dfo_apis.datasets.doors.computed.publish import (
+    MAX_PUBLISH_BODY_BYTES,
+    publish_charge,
+    publish_decoded_cap,
+)
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.doors.worker.app import build_worker_app
+from dfo_apis.datasets.runtime.config import (
     FRAME1_DECODE_BYTES_PER_BYTE,
     REFILL_FILE_BYTES_PER_ROW,
     STORED_RENDER_BASE_BYTES,
@@ -29,21 +38,16 @@ from dfo_apis.datasets.config import (
     check_pool_covers_holders,
     refuse_ledger_past_memory,
 )
-from dfo_apis.datasets.current import DefinitionDeps, StoredRenderPlan, located_frame_charge
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.doors.mint_errors import MintBackgroundDeclined
-from dfo_apis.datasets.doors.publish import (
-    MAX_PUBLISH_BODY_BYTES,
-    publish_charge,
-    publish_decoded_cap,
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.frame_rendering import (
+    DefinitionDeps,
+    StoredRenderPlan,
+    located_frame_charge,
 )
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass, admitting_as
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import NullOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker_app import build_worker_app
-from dfo_apis.datasets.pricing import class_cap, facts_refill, stored_render_charge
-from dfo_apis.datasets.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
 from dfo_apis.maintenance.cli import _job_budget_bytes
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs import LiveSpecRegistry

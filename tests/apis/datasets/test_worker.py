@@ -13,27 +13,27 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.datasets import current as current_module
-from dfo_apis.datasets import serve as serve_module
-from dfo_apis.datasets.adapter import MemberReadBounds, family_basis
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.definition import (
+from dfo_apis.datasets.doors.minting.definition import (
     DefinitionDeps,
     SpecNotFound,
     classify_definition_exception,
 )
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore, Operation
-from dfo_apis.datasets.operations import worker as worker_module
-from dfo_apis.datasets.operations.worker import (
+from dfo_apis.datasets.doors.worker import runner as worker_module
+from dfo_apis.datasets.doors.worker.runner import (
     OperationSuperseded,
     OperationTransientFailure,
     run_operation,
 )
-from dfo_apis.datasets.render import artifact_rendering
-from dfo_apis.datasets.serve import WorkDeadlinePassed
-from dfo_apis.datasets.version_store import enriched_rendering_key
-from dfo_apis.datasets.versions import HeadFence, HeadFenceLost, SubjectHead
+from dfo_apis.datasets.identities.adapter import MemberReadBounds, family_basis
+from dfo_apis.datasets.render.reshape import artifact_rendering
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
+from dfo_apis.datasets.serving.reads import frame_rendering as current_module
+from dfo_apis.datasets.serving.reads import serve as serve_module
+from dfo_apis.datasets.serving.reads.serve import WorkDeadlinePassed
+from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost, SubjectHead
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.index import Estimate

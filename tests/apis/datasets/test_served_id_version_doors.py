@@ -18,15 +18,18 @@ from typing import cast
 import pytest
 from httpx import Response
 
-from dfo_apis.datasets.codes_snapshot import ObservationsUnavailable
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.doors.files import build_files_door
-from dfo_apis.datasets.doors.observations import build_observations_door, read_snapshot_observations
-from dfo_apis.datasets.doors.pin import build_pin_door, pin_artifact
-from dfo_apis.datasets.doors.refresh import build_refresh_door
-from dfo_apis.datasets.doors.snapshot import build_snapshot_door
-from dfo_apis.datasets.kinds.spec_id import resolve_served_definition
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.doors.minting.refresh import build_refresh_door
+from dfo_apis.datasets.doors.stored.files import build_files_door
+from dfo_apis.datasets.doors.stored.observations import (
+    build_observations_door,
+    read_snapshot_observations,
+)
+from dfo_apis.datasets.doors.stored.pin import build_pin_door, pin_artifact
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
+from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
+from dfo_apis.datasets.wire.codes.snapshot import ObservationsUnavailable
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,

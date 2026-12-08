@@ -14,14 +14,14 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets import generation as generation_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsOverrides, open_deps
-from dfo_apis.datasets.operation_store import OperationStore
-from dfo_apis.datasets.operations import worker_app as worker_module
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker_app import WORKER_PLACE_SCOPE_MEMO_NAME, build_worker_app
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.doors.deps import DepsOverrides, open_deps
+from dfo_apis.datasets.doors.worker import app as worker_module
+from dfo_apis.datasets.doors.worker.app import WORKER_PLACE_SCOPE_MEMO_NAME, build_worker_app
+from dfo_apis.datasets.runtime import generation as generation_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import OperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service

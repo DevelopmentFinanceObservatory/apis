@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import dfo_apis.datasets.serve as serve_module
+import dfo_apis.datasets.serving.reads.serve as serve_module
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets.support.fixtures import FakeDatasetStore

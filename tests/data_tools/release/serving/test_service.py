@@ -29,14 +29,14 @@ from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsOverrides, open_deps
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.manifest import _code_index_stamp_entry
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.oidc import FakeOidcVerifier
-from dfo_apis.datasets.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
+from dfo_apis.datasets.doors.deps import DepsOverrides, open_deps
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.versions.manifests.manifest import _code_index_stamp_entry
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import (

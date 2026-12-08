@@ -13,8 +13,8 @@ import httpx
 import pytest
 
 from dfo_analysis_engine.verbs import filter as engine_filter
-from dfo_apis.datasets import analysis_roots
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._description_doubles import read_record

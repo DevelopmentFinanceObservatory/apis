@@ -78,22 +78,22 @@ from fastapi import APIRouter, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.datasets.allowance import LiveAllowanceLedger, allowance_limits
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.doors.analysis import RunningAnalyses
-from dfo_apis.datasets.doors.definition import DefinitionDeps
-from dfo_apis.datasets.export_store import LiveExportStore
-from dfo_apis.datasets.live_refresh import LiveRefreshPrincipal
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker import run_operation
-from dfo_apis.datasets.principals import Principals
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.reference_store import LiveArtifactReferenceWriter
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger, allowance_limits
+from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.admission.principals import Principals
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.doors.worker.runner import run_operation
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveHeadStore,
     LiveVersionLister,
     LiveVersionRecordWriter,

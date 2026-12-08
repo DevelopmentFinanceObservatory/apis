@@ -11,8 +11,8 @@ import pytest
 from fastapi import Request
 from starlette.types import Message
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.principals import Grant, Principals
+from dfo_apis.datasets.admission.principals import Grant, Principals
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.wire.problem import Refusal
 from tests.apis.datasets._app_factories import make_app

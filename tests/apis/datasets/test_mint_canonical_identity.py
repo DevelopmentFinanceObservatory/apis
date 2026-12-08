@@ -15,9 +15,9 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from dfo_apis.datasets.adapter import resolve_definition_members
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.version_store import LiveHeadStore
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import VERSION_FACT_COLUMNS
 from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity

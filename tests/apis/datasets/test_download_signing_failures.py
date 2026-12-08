@@ -8,8 +8,12 @@ import logging
 import httpx
 import pytest
 
-from dfo_apis.datasets.codes_snapshot import SnapshotSigningFailed
-from dfo_apis.datasets.doors.files import build_files_door, classify_files_exception, resolve_link
+from dfo_apis.datasets.doors.stored.files import (
+    build_files_door,
+    classify_files_exception,
+    resolve_link,
+)
+from dfo_apis.datasets.wire.codes.snapshot import SnapshotSigningFailed
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactSigningError, Tier
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

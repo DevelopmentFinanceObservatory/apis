@@ -1,5 +1,5 @@
 """A window that names a source's partial year as its end, without opting in, still holds the
-year back and states the run (`dfo_apis.datasets.manifest.held_back_coverage`). The user's naming
+year back and states the run (`dfo_apis.datasets.versions.manifests.manifest.held_back_coverage`). The user's naming
 of 2025 reaches the mint only as an opt-in, so the default cut applies to it.
 """
 
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.manifest import held_back_coverage
+from dfo_apis.datasets.versions.manifests.manifest import held_back_coverage
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.source_facts.test_held_back import (  # noqa: F401  (autouse fixtures: CRS marks 2025 partial)
     _crs,

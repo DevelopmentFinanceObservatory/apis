@@ -12,8 +12,8 @@ from itertools import pairwise
 import httpx
 import pytest
 
-from dfo_apis.datasets.admission import sync_estimate
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.admission.admission import sync_estimate
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, FacetBinding

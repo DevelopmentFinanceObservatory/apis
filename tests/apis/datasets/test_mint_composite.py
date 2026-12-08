@@ -22,12 +22,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from dfo_apis.datasets import serve
-from dfo_apis.datasets.adapter import resolve_definition_members
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.groupby import refuse_provenance_disagreement, refuse_stat_var_collision
-from dfo_apis.datasets.manifest import version_document
-from dfo_apis.datasets.version_store import LiveHeadStore
+from dfo_apis.datasets.frames.groupby import (
+    refuse_provenance_disagreement,
+    refuse_stat_var_collision,
+)
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import serve
+from dfo_apis.datasets.versions.manifests.manifest import version_document
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import recompute_identity

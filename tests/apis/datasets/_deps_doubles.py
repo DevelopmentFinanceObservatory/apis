@@ -9,10 +9,10 @@ from typing import override
 
 import pytest
 
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets.admission import RebuildFlights
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import (
+from dfo_apis.datasets.admission.admission import RebuildFlights
+from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.doors.deps import (
     Deps,
     DepsCell,
     build_analysis_executor,
@@ -20,11 +20,11 @@ from dfo_apis.datasets.deps import (
     build_executors,
     build_ledger,
 )
-from dfo_apis.datasets.ledger import ByteLedger
-from dfo_apis.datasets.operation_store import NullOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.task_create_pool import InlineTaskCreates
-from dfo_apis.datasets.versions import NullHeadWriter
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
+from dfo_apis.datasets.wire.records.versions import NullHeadWriter
 from dfo_apis.stores.database.clock import utc_now
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service

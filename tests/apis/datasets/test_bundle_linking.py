@@ -13,20 +13,20 @@ from io import BytesIO
 
 import pytest
 
-from dfo_apis.datasets import current
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.snapshot import rendering_servable
-from dfo_apis.datasets.ledger import holding
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.admission.ledger import holding
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.render.reshape import (
     METADATA_INCOMPLETE,
     METADATA_KEY,
     artifact_rendering,
     artifact_rendering_keys,
 )
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_apis.datasets.versions import (
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads.snapshots import rendering_servable
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import (
     ArtifactRecord,
     SubjectHead,
     VersionRecord,

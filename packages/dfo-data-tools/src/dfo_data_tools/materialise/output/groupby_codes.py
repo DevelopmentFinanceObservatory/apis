@@ -85,14 +85,14 @@ class FoldDeadlinePassed(TimeoutError):
 
 
 class FrameSlice(Protocol):
-    """A slice of a canonical frame had as Arrow, such as `dfo_apis.datasets.render._FrameSlice`."""
+    """A slice of a canonical frame had as Arrow, such as `dfo_apis.datasets.render.reshape._FrameSlice`."""
 
     @property
     def table(self) -> pa.Table: ...
 
 
 class SpliceRows(Protocol):
-    """The checks of a spliced composite's collapse, such as `dfo_apis.datasets.groupby.SpliceCheck`:
+    """The checks of a spliced composite's collapse, such as `dfo_apis.datasets.frames.groupby.SpliceCheck`:
     `note` reads every frame row before the `stat_var` stage, `refuse_structure` runs before
     that stage's refusals and `refuse_missing` after them."""
 
@@ -282,7 +282,7 @@ def collapse_codes(
     the whole decoded frame, with its checks, refusals and totals.
 
     The checks run in the order of the whole-table render
-    (`dfo_apis.datasets.render._reshape_groupby_collapse`): `refuse_stat_vars` over every row's `StatVar`, `splice`'s
+    (`dfo_apis.datasets.render.reshape._reshape_groupby_collapse`): `refuse_stat_vars` over every row's `StatVar`, `splice`'s
     structure, the `stat_var` stage, `splice`'s missing members, `after_first_stage`, then each
     later stage.
 
@@ -306,7 +306,7 @@ def collapse_codes(
         splice: A spliced composite's checks.
         refuse_stat_vars: The check of the frame's statistical variables, raising before any stage does.
         after_first_stage: A check run once the `stat_var` stage and `splice`'s missing
-            members pass, such as `dfo_apis.datasets.groupby.ReporterCheck.refuse_unknown_absence`
+            members pass, such as `dfo_apis.datasets.frames.groupby.ReporterCheck.refuse_unknown_absence`
             over rows its caller noted as the slices passed.
         deadline: The instant of `clock` by which the fold must end, checked before each
             stage, `None` for none. A deadline leaves every answer and refusal of a fold that

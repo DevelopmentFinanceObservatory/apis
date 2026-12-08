@@ -7,7 +7,7 @@ from __future__ import annotations
 import google.auth.exceptions
 import pytest
 
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.wire.codes.materialise import (
     _PERMANENT_SIGNING_FAILURE_CLASS_NAMES,
     signing_failure_is_permanent,
 )

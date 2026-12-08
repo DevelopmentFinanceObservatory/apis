@@ -16,14 +16,17 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets import timings
-from dfo_apis.datasets.delivery import delivering
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.doors.versions import VERSIONS_PAGE_MAX
-from dfo_apis.datasets.frame_name import link_name
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.version_store import LiveVersionLister, LiveVersionRecordWriter
-from dfo_apis.datasets.versions import (
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.doors.stored.versions import VERSIONS_PAGE_MAX
+from dfo_apis.datasets.frames.frame_name import link_name
+from dfo_apis.datasets.runtime import timings
+from dfo_apis.datasets.runtime.delivery import delivering
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionLister,
+    LiveVersionRecordWriter,
+)
+from dfo_apis.datasets.wire.records.versions import (
     NO_PARTY_ROLE,
     ArtifactRecord,
     RenderingName,

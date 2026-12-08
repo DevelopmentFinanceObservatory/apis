@@ -376,7 +376,7 @@ def _order_group_by_dcid(
     produce singleton chunks. Group roles must agree, while entity bindings
     may vary by member. Members that dispatch no facet are chunked apart and fetch nothing
     (`_plan_collection_chunks`), and the lanes (`dispatch_lanes`) count only the members
-    that fetch, as admission's estimate does (`dfo_apis.datasets.admission.sync_estimate`).
+    that fetch, as admission's estimate does (`dfo_apis.datasets.admission.admission.sync_estimate`).
     """
     dcid_order = sorted(range(len(requests)), key=lambda i: bare_stat_var_ref(requests[i].stat_var))
     dcid_requests = [
@@ -636,7 +636,7 @@ class _GroupRowStreamer:
         run here, per chunk; every row still includes exactly one
         provenance, since `_generate_group`'s callers dispatch every member
         from the one selection the group shares, so
-        `dfo_apis.datasets.groupby.refuse_provenance_disagreement` never sees
+        `dfo_apis.datasets.frames.groupby.refuse_provenance_disagreement` never sees
         two provenances in one chunk this builds. A group both over
         ceiling and with a duplicate grain raises this refusal first,
         since a row chunk always closes before `_assemble_group_outcome`'s
@@ -1195,7 +1195,7 @@ def _merge_latest_windows(windows: Sequence[AppliedWindow | None]) -> AppliedWin
     A `latest` group serves one period for the whole read (`_GroupRowStreamer`), so every
     window names the same year and the merge states that year. A stored `latest` frame whose
     window spans several years refuses a sum across its statistical variables
-    (`dfo_apis.datasets.groupby.refuse_mixed_latest_sum`).
+    (`dfo_apis.datasets.frames.groupby.refuse_mixed_latest_sum`).
     """
     start_years: list[int] = []
     end_years: list[int] = []

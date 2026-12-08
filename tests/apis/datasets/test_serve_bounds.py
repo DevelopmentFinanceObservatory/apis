@@ -12,9 +12,9 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-import dfo_apis.datasets.doors.definition as definition_module
-import dfo_apis.datasets.doors.mint as mint_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
+import dfo_apis.datasets.doors.minting.definition as definition_module
+import dfo_apis.datasets.doors.minting.mint as mint_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

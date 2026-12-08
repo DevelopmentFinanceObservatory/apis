@@ -27,8 +27,10 @@ from dfo_analysis_engine.spec.recipe import (
     replay_key,
     root_identity,
 )
-from dfo_apis.datasets import recipe_store
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
+from dfo_apis.datasets.analysis.roots.source import frame_ref_under
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
     RecipeNotMigrated,
@@ -37,12 +39,10 @@ from dfo_apis.datasets.analysis import (
     run_analysis,
     stored_answer,
 )
-from dfo_apis.datasets.analysis_roots import frame_ref_under
-from dfo_apis.datasets.kinds.spec_id import _served_identity
-from dfo_apis.datasets.mint_models import Scope
-from dfo_apis.datasets.publish_models import recipe_body_bytes
-from dfo_apis.datasets.replay_verdict import Frozen, FrozenReason, replay_verdict
-from dfo_apis.datasets.surgery import apply_scope_surgery
+from dfo_apis.datasets.identities.surgery import apply_scope_surgery
+from dfo_apis.datasets.serving.heads.kinds.spec_id import _served_identity
+from dfo_apis.datasets.wire.models.mint import Scope
+from dfo_apis.datasets.wire.models.publish import recipe_body_bytes
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import main, run_normalise_recipes
 from dfo_apis.stores.database.errors import PoolTimeoutError

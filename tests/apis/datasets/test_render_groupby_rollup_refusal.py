@@ -4,8 +4,8 @@ contributors. A sole contributor remains a no-op, and a decoded summable axis st
 
 from __future__ import annotations
 
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.render import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

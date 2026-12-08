@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from dfo_apis.datasets.app import DATASETS_CAPABILITY_VERSION, datasets_surface
+from dfo_apis.datasets.doors.surface import DATASETS_CAPABILITY_VERSION, datasets_surface
 
 __all__ = ["DATASETS_CAPABILITY_VERSION", "datasets_surface"]

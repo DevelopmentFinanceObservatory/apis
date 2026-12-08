@@ -11,8 +11,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors import pin as pin_door
+from dfo_apis.datasets.doors.stored import pin as pin_door
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.wire.caller import address_key

@@ -12,10 +12,9 @@ from typing import cast
 
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.version_store import enriched_rendering_key
-from dfo_apis.datasets.versions import (
+from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
+from dfo_apis.datasets.wire.records.versions import (
     NULL_VERSION_RECORD_WRITER,
     ArtifactRecord,
     NullVersionRecordWriter,
@@ -25,6 +24,7 @@ from dfo_apis.datasets.versions import (
     WrittenVersion,
     unlinked_state,
 )
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -178,7 +178,7 @@ class RecordingVersionWriter:
     Every call answers as `inner` does, the null writer by default, so the serve path runs as
     under it. `reader` gains each written version, keeping one it already holds, and a working
     location stored at `now()` for each artifact a write links, so a door reading the version
-    it just served (`dfo_apis.datasets.retention`) finds it, as it does against the live store.
+    it just served (`dfo_apis.datasets.render.retention`) finds it, as it does against the live store.
     """
 
     reader: FakeSnapshotReader

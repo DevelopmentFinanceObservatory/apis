@@ -7,8 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from dfo_apis.datasets import timings
-from dfo_apis.datasets.timings import PhaseTimings, collecting, label, phase, record_elapsed
+from dfo_apis.datasets.runtime import timings
+from dfo_apis.datasets.runtime.timings import PhaseTimings, collecting, label, phase, record_elapsed
 from dfo_data_tools.platform.telemetry import timings as platform_timings
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 
