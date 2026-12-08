@@ -28,6 +28,7 @@ from dfo_analysis_engine.spec.recipe import (
     root_identity,
 )
 from dfo_apis.datasets.analysis.recipes import forms
+from dfo_apis.datasets.analysis.recipes import normal_form as recipes_normal_form
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
@@ -417,6 +418,9 @@ def test_a_rewrite_that_keeps_its_own_replay_key_is_normalised(
     monkeypatch.setattr(
         maintenance, "recipe_hashes", lambda _: (old["normal_form_hash"], old["replay_key"])
     )
+    monkeypatch.setattr(
+        recipes_normal_form, "recipe_hashes", lambda _: (old["normal_form_hash"], old["replay_key"])
+    )
 
     skipped = _run(stores)
 
@@ -727,7 +731,7 @@ def test_a_rewrite_past_the_recipe_bound_is_skipped_and_left_as_it_is(
     """A recipe at the bound gains a pin's basis, which would store it past the bound."""
     stores = Stores()
     old = _pinned(stores, _op("compare", {"frame_ref": _root(0)}, right_unit=_CONSTANT), [_IDS])
-    monkeypatch.setattr(maintenance, "MAX_RECIPE_BYTES", recipe_body_bytes(old))
+    monkeypatch.setattr(recipes_normal_form, "MAX_RECIPE_BYTES", recipe_body_bytes(old))
     presentation = FakePresentationStore()
     presentation.state.component_revisions["cmp_drawn"] = [
         _revision("ops_pinned", "ocv_pinned", old["normal_form_hash"], 1)
@@ -2206,7 +2210,7 @@ def test_a_row_from_before_the_count_is_listed_and_left_at_version_1(
     assert {key: skip[key] for key in ("spec_id", "reason", "settle")} == {
         "spec_id": "ops_pinned",
         "reason": "count_unrecorded",
-        "settle": maintenance._SETTLES[maintenance.RecipeSkip.COUNT_UNRECORDED],
+        "settle": maintenance._SETTLES[recipes_normal_form.RecipeSkip.COUNT_UNRECORDED],
     }
     assert _stored(stores) == before
 
@@ -2419,7 +2423,7 @@ def test_data_mcps_sorted_name_is_frame_ref_under_with_no_format_or_sum_rule():
     )
 
     assert (
-        maintenance._data_mcp_frame(
+        recipes_normal_form._data_mcp_frame(
             spec_id=_SHARED,
             content_version=_CV,
             columns=columns,
@@ -2596,14 +2600,14 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
         first["replay_key"]: {**body, "execution_identity": "engine-2"},
         second["replay_key"]: body,
     }
-    real = maintenance._normalised_recipe
+    real = recipes_normal_form._normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         return dataclasses.replace(
             real(recipe, **kwargs), recipe=rewrites[recipe["replay_key"]], rewritten=True
         )
 
-    monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
+    monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", scripted)
 
     assert _run(stores, dry_run=dry_run) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -2717,11 +2721,11 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
     for row in rows:
         assert row["recipe"]["schema_version"] == 2, write
         assert forms.form_faults(row["recipe"]) == [], write
-        found = maintenance._normalised_recipe(
+        found = recipes_normal_form._normalised_recipe(
             row["recipe"],
-            root_bases=functools.partial(maintenance._root_bases, snapshots),
-            root_roles=functools.partial(maintenance._root_roles, snapshots),
-            raw_single=functools.partial(maintenance._raw_single, snapshots),
+            root_bases=functools.partial(recipes_normal_form._root_bases, snapshots),
+            root_roles=functools.partial(recipes_normal_form._root_roles, snapshots),
+            raw_single=functools.partial(recipes_normal_form._raw_single, snapshots),
             # The route records every root with the empty scope, which no fixed point decides.
             scope_verified=lambda *_: pytest.fail("a root the route records states no scope"),
         )
@@ -2978,7 +2982,7 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
     }
     del root[missing]
 
-    assert maintenance._names_its_groupby(root) is False
+    assert recipes_normal_form._names_its_groupby(root) is False
 
 
 @pytest.mark.parametrize(
@@ -3291,19 +3295,19 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
     shared, each card's head and every revision drawing the frame, whatever rendering a
     revision recorded. A row the run skips writes no mark and counts nothing."""
     if basis == "undetermined":
-        real = maintenance._normalised_recipe
-        undetermined = maintenance._UndeterminedPin(
+        real = recipes_normal_form._normalised_recipe
+        undetermined = recipes_normal_form._UndeterminedPin(
             pin="unit",
             roots=(),
             unread=(),
-            cause=maintenance.BasisCause.NO_BASIS,
+            cause=recipes_normal_form.BasisCause.NO_BASIS,
             candidates=frozenset({"donor"}),
         )
 
         def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
             return dataclasses.replace(real(recipe, **kwargs), undetermined=(undetermined,))
 
-        monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
+        monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", scripted)
     stores = Stores()
     bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
     pair = (bare["subject_id"], bare["content_version"])
@@ -3645,14 +3649,14 @@ def test_rows_whose_new_keys_each_other_hold_are_left_naming_each_other(
         first["replay_key"]: bodies[second["replay_key"]],
         second["replay_key"]: bodies[first["replay_key"]],
     }
-    real = maintenance._normalised_recipe
+    real = recipes_normal_form._normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         return dataclasses.replace(
             real(recipe, **kwargs), recipe=rewrites[recipe["replay_key"]], rewritten=True
         )
 
-    monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
+    monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", scripted)
     before = _stored(stores)
 
     assert _run(stores) == 2
@@ -3894,12 +3898,12 @@ def test_a_rewrite_that_misses_the_canonical_form_is_listed_with_its_faults(
     faults named."""
     stores = Stores()
     old = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind", "observationAbout_type"])])
-    real = maintenance._normalised_recipe
+    real = recipes_normal_form._normalised_recipe
 
     def missed(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         return dataclasses.replace(real(recipe, **kwargs), recipe=recipe)
 
-    monkeypatch.setattr(maintenance, "_normalised_recipe", missed)
+    monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", missed)
     before = _stored(stores)
 
     assert _run(stores) == 1
@@ -4123,7 +4127,7 @@ def test_a_pin_name_is_its_parameter_or_its_path_where_the_tree_repeats_it():
         right_unit=_CONSTANT,
     )
 
-    assert sorted(maintenance._pin_names(tree).values()) == [
+    assert sorted(recipes_normal_form._pin_names(tree).values()) == [
         "right_unit",
         "unit",
         "unit/frame_ref",
