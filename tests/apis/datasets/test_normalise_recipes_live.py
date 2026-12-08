@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_apis.datasets.analysis.recipes import forms
+from dfo_apis.datasets.analysis.recipes import forms, normal_form
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_restore_recipes, run_survey_recipes
@@ -180,7 +180,7 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
         return anchors(tree)
 
     monkeypatch.setattr(forms, "anchor_roots_of", refusing)
-    rewrite = maintenance._normalised_recipe
+    rewrite = normal_form._normalised_recipe
 
     def missing(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         found = rewrite(recipe, **kwargs)
@@ -189,7 +189,7 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
         # A rewrite missing a rule leaves the legacy `kind` column.
         return dataclasses.replace(found, recipe=recipe)
 
-    monkeypatch.setattr(maintenance, "_normalised_recipe", missing)
+    monkeypatch.setattr(normal_form, "_normalised_recipe", missing)
 
 
 def _rows(stores: Stores) -> dict[tuple[str, str], dict[str, Any]]:
