@@ -41,8 +41,15 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 _MIB = 2**20
-# The package that holds the ledger and every caller of it.
+# The package that holds the ledger and most callers of it, and the maintenance modules that were
+# part of it.
 _SRC = Path(__file__).resolve().parents[3] / "src" / "dfo_apis" / "datasets"
+_MAINTENANCE_SRC = _SRC.parent / "maintenance"
+
+
+def _key(path: Path) -> str:
+    """`path` relative to the Datasets package, or to `src/dfo_apis` for a maintenance module."""
+    return path.relative_to(_SRC if path.is_relative_to(_SRC) else _SRC.parent).as_posix()
 
 
 def _location(media_type: str, size_bytes: int = 1_000) -> StoredArtifactLocation:
@@ -630,7 +637,7 @@ _ASKS: dict[str, tuple[str, int | None]] = {
 def _modules() -> list[tuple[Path, ast.Module]]:
     return [
         (path, ast.parse(path.read_text(), filename=str(path)))
-        for path in sorted(_SRC.rglob("*.py"))
+        for path in sorted((*_SRC.rglob("*.py"), *_MAINTENANCE_SRC.rglob("*.py")))
     ]
 
 
@@ -847,7 +854,7 @@ def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
 
 def test_only_pricing_builds_a_price() -> None:
     built = [
-        f"{path.relative_to(_SRC)}:{node.lineno}"
+        f"{_key(path)}:{node.lineno}"
         for path, module in _modules()
         if path.name != "pricing.py"
         for node in ast.walk(module)
@@ -866,12 +873,12 @@ def _hand_overs(modules: list[tuple[Path, ast.Module]]) -> list[str]:
     """Each call of `hand_over_held` or `hand_over` in `modules` outside the one module each
     is allowed in (`_HANDS_OVER`)."""
     return [
-        f"{path.relative_to(_SRC)}:{node.lineno}: {ast.unparse(node)}"
+        f"{_key(path)}:{node.lineno}: {ast.unparse(node)}"
         for path, module in modules
         for node in ast.walk(module)
         if isinstance(node, ast.Call)
         and _name(node.func) in {"hand_over_held", "hand_over"}
-        and _HANDS_OVER.get(path.relative_to(_SRC).as_posix()) != _name(node.func)
+        and _HANDS_OVER.get(_key(path)) != _name(node.func)
     ]
 
 
@@ -901,7 +908,7 @@ def test_only_pricing_and_config_compute_a_stored_render_s_bytes() -> None:
     `pricing.py` and `config.py`, which defines it and derives the row bounds from it, would
     build a price of its own."""
     called = [
-        f"{path.relative_to(_SRC)}:{node.lineno}"
+        f"{_key(path)}:{node.lineno}"
         for path, module in _modules()
         if path.name not in {"pricing.py", "config.py"}
         for node in ast.walk(module)
