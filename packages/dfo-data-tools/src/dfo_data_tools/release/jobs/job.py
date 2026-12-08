@@ -349,7 +349,7 @@ class AdminApi(Protocol):
 
 
 class Mixer(Protocol):
-    """`dc_graph.GraphClient`'s reads, for the base parties, the mixer differential and the
+    """`dfo_data_tools.datacommons.graph.client.GraphClient`'s reads, for the base parties, the mixer differential and the
     blind spots."""
 
     def node_subjects(

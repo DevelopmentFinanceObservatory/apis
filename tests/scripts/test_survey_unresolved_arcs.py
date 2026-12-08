@@ -185,7 +185,7 @@ def test_survey_batches_and_throttles_between_batches(monkeypatch):
 
 
 class _StubReverseGraphTransport:
-    """Stands in for `dc_graph.GraphClient`, the object `LiveGraphClient._client`
+    """Stands in for `dfo_data_tools.datacommons.graph.client.GraphClient`, the object `LiveGraphClient._client`
     holds and `scripts/survey_unresolved_arcs.py` posts through directly
     (`graph._client.post(...)`)."""
 

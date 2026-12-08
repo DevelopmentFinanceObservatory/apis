@@ -1,4 +1,4 @@
-"""Guards parity between `dc_graph.GraphClient`'s dated read (Search's
+"""Guards parity between `dfo_data_tools.datacommons.graph.client.GraphClient`'s dated read (Search's
 `observation_facets_batch` with dates) and its undated read
 (`variable_facets_batch`, used by materialise): for the same raw
 /v2/observation response body, both fold repeated orderedFacets blocks into

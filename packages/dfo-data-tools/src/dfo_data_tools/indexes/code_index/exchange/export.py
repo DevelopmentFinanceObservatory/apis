@@ -6,8 +6,8 @@ document: provenances and parties from the release's indicator it joins (`Covera
 stamp.
 `dfo_data_tools.release.parts.dfo` builds a release's code index part with it. `index_bytes` is the one
 serialisation of an index document, so the same document gives the same bytes. Nothing here
-imports `dc_graph`: a reader supplies the graph reads, and the names the export needs from
-`dc_graph` are imported where they are used.
+imports `dfo_data_tools.datacommons.graph`: a reader supplies the graph reads, and the names the export needs from
+`dfo_data_tools.datacommons.graph` are imported where they are used.
 """
 
 from __future__ import annotations

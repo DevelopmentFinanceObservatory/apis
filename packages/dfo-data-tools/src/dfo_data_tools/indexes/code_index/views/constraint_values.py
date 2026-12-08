@@ -21,7 +21,7 @@ def constraint_value_fault(types: Collection[str] | None) -> ConstraintValueFaul
 
     Args:
         types: the value node's `typeOf` values as a batched read answers them, or `None`
-            when the graph has no node. `dc_graph.UNRESOLVED_NODE`, a target the graph
+            when the graph has no node. `dfo_data_tools.datacommons.graph.wire.records.UNRESOLVED_NODE`, a target the graph
             could not resolve, counts as no type, so a caller may pass the values filtered
             or not.
 

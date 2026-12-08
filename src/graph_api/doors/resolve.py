@@ -1,4 +1,4 @@
-"""Resolve text through `entity_resolution` and map its results to the Graph API.
+"""Resolve text through `dfo_data_tools.indexes.entity_resolution` and map its results to the Graph API.
 
 The shared resolver handles matching, the listed-name gate, the `kinds` filter, codes, group
 membership and graph confirmation. A group comes from the membership registry, which confirms

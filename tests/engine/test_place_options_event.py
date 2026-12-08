@@ -53,7 +53,7 @@ from tests.fixtures import FakeGraph
 # ---------------------------------------------------------------------------
 # Population: single-member, subject-only (constraintProperties=()), so it
 # needs no identity slot at all -- options_population's graph branch
-# (statvar_members.enumerate_members) sources it deterministically.
+# (dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members) sources it deterministically.
 # ---------------------------------------------------------------------------
 
 _SHAPE: dict = {

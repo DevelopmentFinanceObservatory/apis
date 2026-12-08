@@ -252,8 +252,8 @@ def refused(refusal: PlatformRefusal) -> GateResult:
 
 
 class FamilyReader(Protocol):
-    """The reads `unlisted_candidates` makes, `dc_graph.GraphClient`'s and
-    `statvar_members.MemberArcReader`'s. `node_subjects` answers the subjects pointing to a
+    """The reads `unlisted_candidates` makes, `dfo_data_tools.datacommons.graph.client.GraphClient`'s and
+    `dfo_data_tools.indexes.statvar_members.types.MemberArcReader`'s. `node_subjects` answers the subjects pointing to a
     dcid through a property; `node_arcs_many` answers each dcid's values per property, `None`
     for a node the graph does not have."""
 
@@ -272,7 +272,7 @@ class FamilyReader(Protocol):
 
 
 class ArcReader(FamilyReader, Protocol):
-    """`dc_graph.GraphClient`'s arc reads. Beyond `FamilyReader`'s, `node_arcs_batch` answers
+    """`dfo_data_tools.datacommons.graph.client.GraphClient`'s arc reads. Beyond `FamilyReader`'s, `node_arcs_batch` answers
     each dcid's `->*` arcs in the `/v2/node` wire form,
     `{property: {"nodes": [{"dcid" or "value": ...}]}}`, `None` for a node with none."""
 

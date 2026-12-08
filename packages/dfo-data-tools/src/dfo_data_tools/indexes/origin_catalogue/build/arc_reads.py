@@ -97,7 +97,7 @@ _BASE_INDEX_DCID_COLUMN: Final[str] = "dcid"
 class ArcGraph(Protocol):
     """Our mixer's reads the arc tables are built from: the `/v2/node` POST
     `iter_node_arcs` and `iter_node_labels` send and the named-property read
-    of the targets Spanner has no node for, which `dc_graph.GraphClient`
+    of the targets Spanner has no node for, which `dfo_data_tools.datacommons.graph.client.GraphClient`
     provides."""
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...

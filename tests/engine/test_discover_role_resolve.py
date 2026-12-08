@@ -201,7 +201,7 @@ _UNRESOLVED_PURPOSE_NODE = {
 
 class TestGraphConfirmResolveUnresolvedConstraint:
     """A member whose constraints do not all resolve is one the mint's walk does not admit
-    (`statvar_members.constraints_resolve`), and Search lists none. A bound purpose that
+    (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), and Search lists none. A bound purpose that
     does not resolve refuses as ``binding_mismatch``, an unbound one as
     ``variable_not_resolved``.
 
@@ -319,7 +319,7 @@ class TestGraphConfirmResolveUnresolvedConstraint:
 
     def test_unbound_property_unresolved_excludes_sv_as_the_mint_does(self):
         """The mint's walk admits no member asserting an unresolved constraint, bound or not
-        (`statvar_members.constraints_resolve`), so Search lists none. With nothing bound,
+        (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), so Search lists none. With nothing bound,
         no member is left to mismatch."""
         sv = "Test_Confirm_UnresolvedUnbound"
         arcs = self._arcs(purpose=_UNRESOLVED_PURPOSE_NODE)
@@ -344,7 +344,7 @@ class TestGraphConfirmResolveUnresolvedConstraint:
 
     def test_a_declared_property_with_no_value_arc_excludes_sv_as_the_mint_does(self):
         """The member lists purpose in constraintProperties but carries no purpose arc. The
-        mint's walk rejects it for the absent value (`statvar_members.constraints_resolve`),
+        mint's walk rejects it for the absent value (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`),
         so Search lists it under no binding."""
         sv = "Test_Confirm_DeclaredWithoutValue"
         arcs = self._arcs(purpose=None)

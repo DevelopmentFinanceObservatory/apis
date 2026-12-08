@@ -92,7 +92,7 @@ _NO_LABELS: Final[Mapping[str, str | None]] = MappingProxyType({})
 
 
 class WalkGraph(Protocol):
-    """Our mixer's reads the stage makes, which `dc_graph.GraphClient` provides: the
+    """Our mixer's reads the stage makes, which `dfo_data_tools.datacommons.graph.client.GraphClient` provides: the
     reverse read the walk sends and the `/v2/node` POST `node_reads` sends."""
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...

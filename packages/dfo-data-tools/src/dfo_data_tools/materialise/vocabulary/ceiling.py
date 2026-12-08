@@ -9,7 +9,7 @@ from dfo_data_tools.materialise.vocabulary.window import Coverage
 
 DEFAULT_SYNC_CEILING_ROWS = 250_000
 """Generic sync row cap for callers without an explicit limit, measured through Datasets
-spikes. `datasets_api` admission uses `series_coverage`, but passes a separate fixed ceiling
+spikes. `datasets_api` admission uses `dfo_data_tools.indexes.series_coverage`, but passes a separate fixed ceiling
 for the mid-fetch guard. That value is not published in capabilities. Other package
 consumers inherit this default."""
 

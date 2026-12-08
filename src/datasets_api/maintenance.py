@@ -1182,7 +1182,7 @@ _LABELLED = "'^({})$'".format(
     )
 )
 """Every principal the pin door writes, as a POSIX pattern: a `Principal.label` or a caller key
-of any kind in `dfo_platform.caller.CALLER_KEY_PREFIXES` (an address's `ip:` key, a vouched
+of any kind in `dfo_data_tools.platform.wire.caller.CALLER_KEY_PREFIXES` (an address's `ip:` key, a vouched
 account's `user:` value or a vouched `conversation:` value), so a new caller kind is left alone
 without an edit here. A pin principal it does not match is the raw secret the image before
 migration 0026 stored."""
@@ -2986,7 +2986,7 @@ def _with_sets(record: DescriptionRecord, fills: Mapping[int, list[str]]) -> Des
 
 
 def _mint_title(record: DescriptionRecord, code_index: CodeIndex) -> str | None:
-    """The title a mint composes for `record`, using labels from the record and `code_index`."""
+    """The title a mint composes for `record`, using labels from the record and `dfo_data_tools.indexes.code_index`."""
     untitled = record.model_copy(
         update={"evidence": record.evidence.model_copy(update={"title": None})}
     )
@@ -3242,7 +3242,7 @@ def _matched_frame_summed(
     """Match `version`'s frame (`_is_own_frame`) against `base_frame` less the party cut its
     trace records (`CUT`), else against a groupby its files record collapsing the cut frame
     (`SUMMED`), else `UNMATCHED`. The cut replays the trace's entries, so a party classified
-    otherwise since the mint cuts as it did then. The collapse reads `code_index`.
+    otherwise since the mint cuts as it did then. The collapse reads `dfo_data_tools.indexes.code_index`.
 
     A cut matches without a fold, regardless of the base frame contents. The collapse folds
     beside the whole base frame, and the job's ledger prices one frame of up to `fold_max_rows`
@@ -3294,7 +3294,7 @@ def _matched_frame_summed(
                 ),
             )
         except RollupNotSummableError:
-            # Under `code_index` the groupby does not sum this frame.
+            # Under `dfo_data_tools.indexes.code_index` the groupby does not sum this frame.
             continue
         if collapsed is not None and _is_own_frame(version, frame_sha256=collapsed):
             return FrameSummedOutcome.SUMMED

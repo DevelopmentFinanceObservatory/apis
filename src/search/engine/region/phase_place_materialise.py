@@ -3025,7 +3025,7 @@ class _FacetReads:
     """The part's graph, keeping the facets each `observation_facets_batch` read returns for
     each `StatVar`, place and date need, and passing every other call through. A view that
     `serves` answers a read of pairs all cached from its earlier reads, with no request, as the
-    live client's observation cache does (`dc_graph.GraphClient.observation_facets_batch`),
+    live client's observation cache does (`dfo_data_tools.datacommons.graph.client.GraphClient.observation_facets_batch`),
     and reads any other through the graph.
 
     A stand-in's probe reads through a view that keeps without serving: its first read is

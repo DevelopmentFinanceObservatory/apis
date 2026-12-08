@@ -2,7 +2,7 @@
 
 The Datasets API materialises a mint or definition request synchronously whenever it can, and
 routes it to an async operation when it can't. The routing decision comes from an exact cost
-estimate against the published `series_coverage` artefact, computed before any network call.
+estimate against the published `dfo_data_tools.indexes.series_coverage` artefact, computed before any network call.
 
 ## Admission
 
@@ -15,7 +15,7 @@ window years, splits each group into the indicator chunks that materialisation d
 fetch sends them. The estimate is exact when the coverage index has rows for an indicator. It safely
 overestimates a `"latest"` window (coverage has no per-window-kind mode, so it prices the full
 representable year range while the request-size estimate keeps `c[TIME_PERIOD]=LATEST`) and a role
-bound through `dc_sdmx.ContainedIn` (a place-hierarchy filter this module treats as unbound rather
+bound through `dfo_data_tools.datacommons.sdmx.query.ContainedIn` (a place-hierarchy filter this module treats as unbound rather
 than resolving with a graph read). When coverage has no row for an indicator, it returns
 `rows=0`/`requests=0`; coverage then has nothing to say about that request's cost, not that it costs
 nothing. Those members count in `uncovered_requests`, and more than `UNCOVERED_MEMBER_CAP` (700) of

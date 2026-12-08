@@ -8,7 +8,7 @@ unit in the graph shows up as a failure on the next recording.
 
 Requires `SEARCH_GRAPH_BASE`. `SEARCH_GRAPH_TOKEN`, when set, goes as the `x-graph-token`
 header, and a `*.run.app` base also takes a Cloud Run ID token from Application Default
-Credentials (`dc_graph.GraphClient`). The UN System Data Commons needs neither.
+Credentials (`dfo_data_tools.datacommons.graph.client.GraphClient`). The UN System Data Commons needs neither.
 
 Usage:
     uv run --env-file .env python scripts/record_per_n_units.py

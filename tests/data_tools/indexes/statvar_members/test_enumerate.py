@@ -936,7 +936,7 @@ def test_truncated_page_still_confirms_a_dominating_member_inside_the_window():
 class _FewCandidatesTruncatedReader(FakeMemberArcReader):
     """A `FakeMemberArcReader` whose `node_subjects` reports
     `truncated=True` while returning exactly the candidates it was given --
-    the shape `dc_graph.GraphClient.node_subjects` returns
+    the shape `dfo_data_tools.datacommons.graph.client.GraphClient.node_subjects` returns
     when a continuation token survives at or under the page cap, so the
     page holds fewer candidates than the cap. `candidates_considered` is
     then the page's own size, strictly below `candidate_cap`.
@@ -2025,7 +2025,7 @@ class _ProbeBudgetTrackingReader(FakeMemberArcReader):
     """Tracks the `individual_probe_budget` each `node_arcs_many` call
     carries, and how many dcids absent from `arcs` that call resolves --
     capped at the call's own budget, the same way
-    `dc_graph.GraphClient.node_arcs_many`'s own individual-probe
+    `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_many`'s own individual-probe
     phase stops probing a still-empty suspect once its budget is spent and
     lets the group retry's own empty result stand for the rest (see that
     method's own docstring). A dcid present in `arcs` resolves the ordinary

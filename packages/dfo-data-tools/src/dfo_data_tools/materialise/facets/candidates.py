@@ -339,7 +339,7 @@ def bound_roles_for_coverage(
     """Maps declared graph-role bindings to coverage's `donor`/`recipient` labels.
     Returns `None` when `stat_var` has no `RoleNames` entry. `ContainedIn` is unbound because
     its expansion requires a graph read. `Among` binds its members. This copy keeps
-    `materialise` independent of `datasets_api`."""
+    `dfo_data_tools.materialise` independent of `datasets_api`."""
     names = coverage.role_names.get(stat_var)
     if names is None:
         return None

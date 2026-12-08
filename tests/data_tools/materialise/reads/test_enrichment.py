@@ -672,7 +672,7 @@ def test_an_entry_lives_for_its_generation_stamp_s_lifetime(known: bool):
     """A ref stored under a known generation serves until `GRAPH_CACHE_MAX_AGE_SECONDS`
     passes, and one stored under the unknown generation only until the shorter
     `GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS`, as every generation-keyed cache keeps it
-    (`graph_generation.ttu_from_stamp_key`)."""
+    (`dfo_data_tools.platform.generation.stamp.ttu_from_stamp_key`)."""
     reader = FakeGraphReader if known else _UnknownGenerationReader
     graph = reader(arcs={"country/KEN": {"name": ("Kenya",)}})
     clock = [0.0]

@@ -45,7 +45,7 @@ from tests.fixtures import FakeGraph, FakeLLM
 
 # ---------------------------------------------------------------------------
 # Per-pair materialise_preview request construction: real materialise_preview
-# (a FakeGraphReader + dc_sdmx.SdmxClient(transport=httpx.MockTransport(...)),
+# (a FakeGraphReader + dfo_data_tools.datacommons.sdmx.client.SdmxClient(transport=httpx.MockTransport(...)),
 # the same fixture pattern tests/data_tools/materialise/run/test_preview.py uses) or a
 # monkeypatched materialise_preview spy when only _build_observations' own
 # per-pair dispatch/aggregation is under test.

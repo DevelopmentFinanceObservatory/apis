@@ -100,7 +100,7 @@ follows the number by its noun ("Kenyan shillings"), else its unit's label, else
 4217 code ("1.2 million XDR")."""
 
 _NAME_JOINER: Final = " / "
-"""What joins a series' name parts, as `assembler.bind.series_label` joins a legend's."""
+"""What joins a series' name parts, as `dfo_data_tools.assembler.intents.bind.series_label` joins a legend's."""
 
 _FACET_COLUMNS: Final = tuple(
     column for column in FACET_IDENTITY_COLUMNS if column != PROVENANCE_COLUMN

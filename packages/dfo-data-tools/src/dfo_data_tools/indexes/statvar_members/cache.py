@@ -7,7 +7,7 @@ and the key of the generation stamp its reads belong to (`GenerationStamp.key`).
 on the read identity of the call (`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`: the reader's
 `source_key`, that stamp key, the bound catalogue's build id, and whether the build's walk
 table answers for the bound release) and on the query, and expire by
-`graph_generation.ttu_from_stamp_key` applied to the stamp key, so a new graph generation, a
+`dfo_data_tools.platform.generation.stamp.ttu_from_stamp_key` applied to the stamp key, so a new graph generation, a
 new catalogue build, another backend or a release that turns the walk table on or off walks
 afresh, and an unknown generation keeps its entries for the shorter unknown lifetime. The
 origin catalogue's walk table can answer a walk's reads in place of the graph
@@ -385,9 +385,9 @@ def _page_weight(page: _Page) -> int:
 
 def _ttu[K: (_CacheKey, _PageKey)](key: K, value: object, now: float) -> float:
     """The expiry of the generation stamp the key's read identity has."""
-    # Importing `graph_generation` loads httpx, which only the `sdmx` and `generation` extras
+    # Importing `dfo_data_tools.platform.generation` loads httpx, which only the `sdmx` and `generation` extras
     # install. A walk reads a live graph client, which needs httpx too, so the import waits
-    # for the first stored group and `statvar_members` imports without extras.
+    # for the first stored group and `dfo_data_tools.indexes.statvar_members` imports without extras.
     from dfo_data_tools.platform.generation.stamp import ttu_from_stamp_key
 
     return ttu_from_stamp_key((key[0].generation,), value, now)
@@ -503,7 +503,7 @@ class MemberEnumerator:
         full_read_deadline: float | None = None,
         spec_id: str | None = None,
     ) -> MemberGroup:
-        """Return the group `statvar_members.enumerate_members` resolves for the query,
+        """Return the group `dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members` resolves for the query,
         reading `graph` on a miss.
 
         `stamp_key` is the `GenerationStamp.key` of `graph`'s reads. The cache key has the read
@@ -876,7 +876,7 @@ def _served_walk(
     (`dfo_data_tools.indexes.binding.read_identity`), and the bound release's content key
     (`dfo_data_tools.release.serving.service.Release.content_key`). Raises
     `dfo_data_tools.indexes.binding.release.ReleaseNotBound` when no release is bound."""
-    # Imported here, as `_ttu` imports `graph_generation`, so `statvar_members` imports
+    # Imported here, as `_ttu` imports `dfo_data_tools.platform.generation`, so `dfo_data_tools.indexes.statvar_members` imports
     # without the release and catalogue packages.
     from dfo_data_tools.indexes.binding.catalogue import current_catalogue
     from dfo_data_tools.indexes.binding.read_identity import read_identity

@@ -90,7 +90,7 @@ _TOTAL_KIND = "total"
 
 YEARS_DIMENSION = "years"
 """The coverage dimension counting a frame's distinct leading years
-(`materialise.columnar.coverage`)."""
+(`dfo_data_tools.materialise.frames.columnar.coverage`)."""
 
 TRACE_KEY = "party_totals_left_out"
 """The trace key of the totals a version left out (`PartyTotalsCut.trace_entries`)."""

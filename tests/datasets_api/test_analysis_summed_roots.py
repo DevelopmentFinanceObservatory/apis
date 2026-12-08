@@ -179,7 +179,7 @@ def _rig(
     """A client over a minted dataset of two StatVars (one with `sole`), each 2020 value of one
     recipient, its version store, and the root naming that version with no enrichment. With
     `two_axes` its StatVars decode a second summable axis (`_two_axis_code_index`, unless
-    `code_index` is given). `operation_store` and `artifact_store` build the client's operation
+    `dfo_data_tools.indexes.code_index` is given). `operation_store` and `artifact_store` build the client's operation
     and artifact stores over the version store, and `task_client` and `task_creates` are its task
     client and task create pool. `release` is the client's release service."""
     store = FakeVersionRecordDatasetStore()

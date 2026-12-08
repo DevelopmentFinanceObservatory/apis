@@ -121,7 +121,7 @@ logger = logging.getLogger(__name__)
 
 _STAT_VAR_REF_PREFIX = "dcid:"
 """Matches `MaterialisationRequest.stat_var`'s precondition in
-`materialise.generation._STAT_VAR_REF_PREFIX` and `region/observations/fetch.py`."""
+`dfo_data_tools.materialise.run.served_rows._STAT_VAR_REF_PREFIX` and `region/observations/fetch.py`."""
 
 
 def survivor_declared_roles(mat_result: Materialised) -> tuple[str, ...]:

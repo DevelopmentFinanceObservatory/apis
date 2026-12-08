@@ -9,7 +9,7 @@ thousands of members builds each answer once. A reader of a `FrozenArcs` keeps w
 derives from it on the answer itself (`FrozenArcs.derived`), so it parses each answer once
 too.
 
-The answer keeps the wire shape `dc_graph.GraphClient.node_arcs_batch` returns, as
+The answer keeps the wire shape `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns, as
 `dict` and `list` subclasses, so every reader of a live answer reads it unchanged. It
 refuses every mutation, since one answer is shared by every request of its snapshot.
 """

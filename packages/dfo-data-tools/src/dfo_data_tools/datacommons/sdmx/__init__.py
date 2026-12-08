@@ -4,6 +4,6 @@
 SDMX-JSON structure 2.0.0. The client exposes row and Arrow-batch readers,
 plus typed query, transport, HTTP, response, and cap errors.
 
-The package depends only on `dc_sdmx`, so Search and other consumers can use it
+The package depends only on `dfo_data_tools.datacommons.sdmx`, so Search and other consumers can use it
 without importing Search-only dependencies.
 """

@@ -28,7 +28,7 @@ indicator emits. ONE Data Climate Finance declares
 `unit` always take the ranking below.
 
 `GraphReader.default_facet_policy` reads the arc
-(`dc_graph.declared_facet_policy`). The origin client
+(`dfo_data_tools.datacommons.graph.wire.facets.declared_facet_policy`). The origin client
 (`dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`) answers a variable the
 catalogue has in its arc tables from those rows, without a graph request,
 so the arc takes effect at the first catalogue build after the graph
@@ -234,7 +234,7 @@ requests a currency only a base facet is native in, gets that base facet at
 every place it contains, DFO's places included. A spec that binds DFO's
 provenance gets DFO's facet however few places it covers.
 
-On the role-bearing path a candidate comes from the `series_coverage`
+On the role-bearing path a candidate comes from the `dfo_data_tools.indexes.series_coverage`
 index. `obsCount` is the index's observation count for the bound roles,
 and `earliest_date` and `latest_date` are its first and last covered
 years, so the window step tests both ends of the covered range.
@@ -245,7 +245,7 @@ A request whose identity binds no entity is probed and fetched over every
 entity that contains data, and the probe and the fetch read the same source.
 
 - A role-bearing indicator (one with provider and recipient roles) reads the
-  `series_coverage` index. An unbound role matches every row, so the
+  `dfo_data_tools.indexes.series_coverage` index. An unbound role matches every row, so the
   candidates count every provider and recipient pair, and the fetch sends the
   index's exhaustive filter (`CoverageIndex.exhaustive_single_axis_filter`),
   which lists every covered entity on the smaller role axis.
@@ -276,7 +276,7 @@ The probe groups requests by declared roles and entity scope
 (`dfo_data_tools.materialise.facets.candidates.request_scope_key`), and the fetch groups by the
 same key plus origin and window, so a role-bearing member and a
 subject-only member that both bind no entity are probed and fetched
-separately. A place list that exceeds the URL size limit is read in slices (`dc_sdmx.place_slices`), one request after another, with
+separately. A place list that exceeds the URL size limit is read in slices (`dfo_data_tools.datacommons.sdmx.query.place_slices`), one request after another, with
 the row guard counting the rows of every slice together.
 
 The places are discovered at each mint and stay outside `spec_id`, which

@@ -562,7 +562,7 @@ off."""
 
 COMMIT_HEADER = "x-dfo-commit"
 """Response header carrying the running image's own build commit (see
-`dfo_platform.build.build_commit`), on every response including one marked
+`dfo_data_tools.platform.runtime.build.build_commit`), on every response including one marked
 shared-cacheable. The value is constant for the process's whole lifetime,
 so a cache replaying it to a later request still replays the correct
 value, the same reasoning `HSTS_HEADER` above carries."""

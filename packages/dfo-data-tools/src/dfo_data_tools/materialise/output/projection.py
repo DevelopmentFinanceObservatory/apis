@@ -78,7 +78,7 @@ _STATUS_COLUMN = "status"
 _UNIT_COLUMN = "unit"
 _AXIS_SOURCE_PREFIX = f"{_STAT_VAR_COLUMN}_"
 """Decode names each code-system column `stat_var_<code_system>`
-(`materialise.reshape.decode_columns`)."""
+(`dfo_data_tools.materialise.output.pivot.decode_columns`)."""
 
 _LABEL_SUFFIX = "_label"
 

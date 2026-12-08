@@ -1,6 +1,6 @@
 """A graph client over two Data Commons: our mixer and the UN System Data Commons.
 
-`OriginGraphClient` uses our `dc_graph.GraphClient`, which serves DFO and
+`OriginGraphClient` uses our `dfo_data_tools.datacommons.graph.client.GraphClient`, which serves DFO and
 base Data Commons, and a UN one. It routes each read by dcid: a dcid goes to
 the UN when it starts with `undata/`, or is a UN property (`undataAge`).
 Everything else goes to our mixer. Batch methods split their dcids, read
@@ -372,7 +372,7 @@ class OriginGraphClient:
 
     def arcs_complete(self, dcid: str) -> bool:
         """Whether the bound catalogue's tables answer `dcid`'s arcs (`arcs_mirrored`), so a
-        read of them drops none (`statvar_members.CompleteArcReads`)."""
+        read of them drops none (`dfo_data_tools.indexes.statvar_members.types.CompleteArcReads`)."""
         return arcs_mirrored(dcid, catalogue=current_catalogue())
 
     def node_names_many(
@@ -563,7 +563,7 @@ class OriginGraphClient:
 
     def default_facet_policy(self, *, stat_var: str, axis: str) -> FacetDefaultPolicy | None:
         """The default `stat_var` declares for `axis` on its `DEFAULT_FACET_ARCS` arc
-        (`dc_graph.declared_facet_policy`), read through `node_arc_values`. A variable the
+        (`dfo_data_tools.datacommons.graph.wire.facets.declared_facet_policy`), read through `node_arc_values`. A variable the
         catalogue's tables have answers with no graph request, and any other reads its
         backend. Every DFO, base and UN variable listed by the catalogue is known present."""
         arc = DEFAULT_FACET_ARCS.get(axis)
@@ -577,7 +577,7 @@ class OriginGraphClient:
         self, stat_vars: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, dict[str, FacetDefaultPolicy]]:
         """The defaults each of `stat_vars`, bare dcids, declares
-        (`dc_graph.declared_facet_policies`), read through one `node_arcs_batch`. The
+        (`dfo_data_tools.datacommons.graph.wire.facets.declared_facet_policies`), read through one `node_arcs_batch`. The
         variables the catalogue's tables have answer with no graph request, and the rest go
         to their backend in one batch by `deadline`."""
         dcids = list(dict.fromkeys(stat_vars))

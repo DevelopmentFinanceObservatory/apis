@@ -4,7 +4,7 @@ the same runs regardless of the read window.
 A read excludes two kinds of years unless its window's `include` names them
 (`dfo_data_tools.indexes.source_facts.held_back`):
 
-- `partial`: a source's partly reported period (`origin_catalogue.partial_period_of`). The
+- `partial`: a source's partly reported period (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.partial_period_of`). The
   run starts at that period's year and ends at the newest year of any served actual facet of the source (`Facet.latest_date`).
   Omit a source whose served facets end before the partial period.
 - `projected`: the years a projection facet (`member_folds.is_projection`) continues a

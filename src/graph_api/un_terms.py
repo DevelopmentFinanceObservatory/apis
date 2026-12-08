@@ -1,7 +1,7 @@
 """Build the list of the Classes and Properties the UN System Data Commons declares.
 
 `build_un_terms` reads `Class <-typeOf` and then `Property <-typeOf` from the UN deployment's
-`dc_graph.GraphClient`, page by page through its `post`, one listing after the other, so the
+`dfo_data_tools.datacommons.graph.client.GraphClient`, page by page through its `post`, one listing after the other, so the
 build has one request in flight against the UN deployment. Two failures are retried on the
 page they hit, and the pages already read are kept:
 
@@ -14,7 +14,7 @@ page they hit, and the pages already read are kept:
 - The graph sometimes answers a page with a token the listing has already been given. The page
   is requested again after each of `dfo_data_tools.indexes.origin_catalogue.tables.node_reads.REPEATED_PAGE_WAITS_SECONDS`
   (1, 2 and 4 s), while the wait leaves `UN_TERMS_MIN_READ_SECONDS` before the deadline, and
-  then raises `dc_graph.GraphNotAdvancingError`, as does a listing that passes `MAX_PAGES` or
+  then raises `dfo_data_tools.datacommons.graph.errors.GraphNotAdvancingError`, as does a listing that passes `MAX_PAGES` or
   whose pages do not add any subject and no new provenance of a subject for `STALLED_PAGE_LIMIT` pages.
 
 Each wait logs one line. The build's `stop` event, which the Graph lifespan sets at shutdown,
@@ -99,7 +99,7 @@ class UnTermsListingEmptyError(GraphReadError):
 
 
 class UnTermsReader(Protocol):
-    """The `/v2/node` POST of the UN deployment's `dc_graph.GraphClient`."""
+    """The `/v2/node` POST of the UN deployment's `dfo_data_tools.datacommons.graph.client.GraphClient`."""
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 

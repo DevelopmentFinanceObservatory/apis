@@ -301,7 +301,7 @@ class DefinitionDeps:
     capability_version: str
     ceiling: int
     member_concurrency: int
-    # The process's shared member enumerator (`statvar_members.shared_enumerator`).
+    # The process's shared member enumerator (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`).
     enumerator: MemberEnumerator
     # Process-wide country-code and label cache, built with the graph and passed to `ServeDeps`.
     enrichment: EnrichmentLookup
@@ -2164,7 +2164,7 @@ def _fingerprint_changes(
 ) -> tuple[str, ...]:
     """The members of `head`'s dependency fingerprint that differ from the one a run over
     `requests` would record now, read in one graph call, elected from `coverage` and digested
-    under `code_index` (`refreshed_dependencies`). A head with no readable fingerprint differs
+    under `dfo_data_tools.indexes.code_index` (`refreshed_dependencies`). A head with no readable fingerprint differs
     on `schema` and reads nothing."""
     stored = decode_dependencies(head.dependencies) if head.dependencies is not None else None
     if stored is None:

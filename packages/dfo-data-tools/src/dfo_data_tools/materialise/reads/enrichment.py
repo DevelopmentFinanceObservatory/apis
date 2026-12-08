@@ -88,7 +88,7 @@ class EnrichmentLookup:
     the graph's generation stamp (`GraphReader.generation_stamp`), as the mixer answers a
     place's codes, name and types, and a release serving the same views can follow a DC
     serving revision that changed them. An entry expires with its stamp's lifetime
-    (`graph_generation.ttu_from_stamp_key`), the shorter unknown lifetime for one stored while
+    (`dfo_data_tools.platform.generation.stamp.ttu_from_stamp_key`), the shorter unknown lifetime for one stored while
     the provider's token was unknown, as every generation-keyed cache keeps it.
 
     The lock guards cache access only. Graph calls run unlocked, so concurrent misses may

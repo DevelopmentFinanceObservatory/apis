@@ -911,7 +911,7 @@ def test_term_values_reads_each_distinct_key_once(kind, at_base_year, expected_g
 
 
 def test_conversion_runs_without_numpy() -> None:
-    """`materialise` declares numpy only under the `coverage` extra, and PyArrow's `to_numpy`
+    """`dfo_data_tools.materialise` declares numpy only under the `coverage` extra, and PyArrow's `to_numpy`
     raises `ImportError` where numpy is absent, so a conversion runs in a process that
     cannot import it. A subprocess, since numpy may already be loaded here."""
     code = textwrap.dedent(

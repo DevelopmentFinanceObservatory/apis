@@ -838,7 +838,7 @@ _TABLES = f"{_ROOT}.tables"
 
 
 def _package_imports(module: tuple[str, str]) -> set[tuple[str, str]]:
-    """The `origin_catalogue` modules `module` imports, as `(package, file name)`."""
+    """The `dfo_data_tools.indexes.origin_catalogue` modules `module` imports, as `(package, file name)`."""
     package, name = module
     tree = ast.parse((resources.files(package) / name).read_text())
     return {

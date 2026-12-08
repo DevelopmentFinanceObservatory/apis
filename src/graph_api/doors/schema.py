@@ -409,7 +409,7 @@ class NodeViewMiss(Enum):
     answered the dcid with no arc. `TOO_LARGE`: the centre's `->*` answered past
     `CENTRE_MAX_BYTES`, or a closure or chain edge read past `NODE_VIEW_MAX_BYTES`. `NOT_ADVANCING`: a paged read
     repeated its continuation token or continued after its page cap
-    (`dc_graph.GraphNotAdvancingError`), which a retry pages the same way."""
+    (`dfo_data_tools.datacommons.graph.errors.GraphNotAdvancingError`), which a retry pages the same way."""
 
     NOT_HELD = "not_held"
     TOO_LARGE = "too_large"
@@ -585,7 +585,7 @@ def _build_entry(
 async def _frozen_schema(
     deps: GraphDeps, *, code_index: CodeIndex, deadline: float
 ) -> FrozenSchema:
-    """The built bodies for `code_index` from `deps.schema`, building them on a miss and
+    """The built bodies for `dfo_data_tools.indexes.code_index` from `deps.schema`, building them on a miss and
     waiting until `deadline`. Refresh the generation first, as the documentation route does, so
     the stamp is fresh after an idle gap.
 
@@ -752,7 +752,7 @@ def _freeze_usage(
     coverage: ProvenanceCoverage,
     deadline: float,
 ) -> FrozenJSON:
-    """Read every Provenance node of `code_index` in one batch, confirming each empty answer
+    """Read every Provenance node of `dfo_data_tools.indexes.code_index` in one batch, confirming each empty answer
     alone, and freeze the usage body built from it."""
     nodes = reader.node_arcs_many(
         sorted(code_index.variables_by_provenance),
@@ -1010,7 +1010,7 @@ def _refuse(miss: NodeViewMiss, dcid: str) -> Exception:
 
 def _not_advancing(exc: BaseException) -> bool:
     """Whether `exc` or an exception in its `__cause__` chain is a
-    `dc_graph.GraphNotAdvancingError`."""
+    `dfo_data_tools.datacommons.graph.errors.GraphNotAdvancingError`."""
     cause: BaseException | None = exc
     while cause is not None:
         if isinstance(cause, GraphNotAdvancingError):

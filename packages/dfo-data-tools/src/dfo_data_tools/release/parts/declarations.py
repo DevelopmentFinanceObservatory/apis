@@ -97,11 +97,11 @@ _MODULE_TABLES: Final[tuple[tuple[ModuleType, str], ...]] = (
     (scope_conventions, "SECTOR_GROUPINGS"),
 )
 """The tables read from their modules rather than passed as arguments, each with its module: the
-`code_index.declarations` tables `code_index.export` reads, the composites
-`code_index.composites` serves (`COMPOSITES`), the totals `search` binds on an open flow side (`CONTAINING_TOTALS`), the datasets that read the
+`dfo_data_tools.indexes.code_index.model.declarations` tables `dfo_data_tools.indexes.code_index.exchange.export` reads, the composites
+`dfo_data_tools.indexes.code_index.model.composites` serves (`COMPOSITES`), the totals `search` binds on an open flow side (`CONTAINING_TOTALS`), the datasets that read the
 DAC's developing countries as every recipient they hold (`DAC_RECIPIENT_LIST_DATASETS`), the
-graph type `code_index.multilaterals` reads a multilateral by, and the
-`code_index.scope_conventions` tables `search.scope` reads. Every name is
+graph type `dfo_data_tools.indexes.code_index.model.multilaterals` reads a multilateral by, and the
+`dfo_data_tools.indexes.code_index.model.scope_conventions` tables `search.scope` reads. Every name is
 unique across modules, since `declarations_json` keys each table by its name alone."""
 
 
@@ -150,7 +150,7 @@ class Declarations:
 
     def declarations_json(self) -> bytes:
         """Every declaration as JSON with sorted keys: the code-index declarations under
-        `code_index`, keyed by their constant names in lower case, then `role_axes`,
+        `dfo_data_tools.indexes.code_index`, keyed by their constant names in lower case, then `role_axes`,
         `import_added_constraint_properties`, `authored` and, where datasets are withheld,
         `withheld`. Declarations withholding nothing serialise as they did before `withheld`
         existed, so their hash is unchanged."""

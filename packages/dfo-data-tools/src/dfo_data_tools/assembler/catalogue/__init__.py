@@ -63,7 +63,7 @@ class CatalogueRelease:
     chart_max_series: int = field(init=False)
     """Series a `line_chart` or `bar_chart` component can hold, the `maxItems` of its
     component schema's `series`. Derived on construction; a release whose two schemas name
-    different caps, or a cap below `assembler.limits.COMPONENT_SERIES_LIMIT`'s, fails
+    different caps, or a cap below `dfo_data_tools.assembler.catalogue.limits.COMPONENT_SERIES_LIMIT`'s, fails
     (`CatalogueShapeError`), so every series the assembler accepts fits the envelope."""
     write_schemas: Mapping[str, Mapping[str, object]] = field(init=False)
     """`intent_schemas` as a write validates against them: `line_chart`'s without its select

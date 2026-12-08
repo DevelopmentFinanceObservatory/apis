@@ -536,7 +536,7 @@ def test_two_memos_over_different_readers_never_share_a_population():
 
 # ---------------------------------------------------------------------------
 # Generation keying: every entry's own key and lifetime come from the
-# `graph_generation.GenerationProvider` stamp captured for that call.
+# `dfo_data_tools.platform.generation.protocol.GenerationProvider` stamp captured for that call.
 # ---------------------------------------------------------------------------
 
 

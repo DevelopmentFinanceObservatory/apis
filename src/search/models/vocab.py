@@ -72,7 +72,7 @@ PipelineStepName = Literal["extract", "recall", "shape", "bind", "materialise", 
 DataCommonsId = Literal["dfo", "base", "un_system"]
 """The Data Commons a provenance's data comes from: the Development Finance
 Observatory's own imports, Data Commons by Google, or the UN System Data
-Commons. Mirrors `origin_catalogue.origins.OriginId`."""
+Commons. Mirrors `dfo_data_tools.indexes.origin_catalogue.tables.origins.OriginId`."""
 SourceRefKind = Literal["provenance", "dataset", "source"]
 """What a source reference names: one provenance, a catalogue Dataset (`dc/d/*`) and the
 provenances that are part of it, or a publishing Source and every provenance it
@@ -392,12 +392,12 @@ PartyKind = Literal["party", "total", "residual"]
 """What one party of a flow is beside the other parties on its side: a `party` holds figures
 of its own, a `total` holds other parties' figures ("Africa, Total", the G7), so a sum across a
 flow role that counts it counts its members twice, and a `residual` holds figures no other party
-does ("Africa, unallocated by country"). Mirrors `code_index.types.PartyKind` one-for-one."""
+does ("Africa, unallocated by country"). Mirrors `dfo_data_tools.indexes.code_index.model.types.PartyKind` one-for-one."""
 PartyClass = Literal["official", "private", "residual"]
 """Whose money a flow party's figures count: `private` for a private provider of development
 finance, `official` for any other party, and `residual` for a residual. A whole population
 covers classes (`EntityGroup.whole_of`): "Official Donors, Total" covers every `official`
-donor. Mirrors `code_index.types.PartyClass` one-for-one."""
+donor. Mirrors `dfo_data_tools.indexes.code_index.model.types.PartyClass` one-for-one."""
 SlotOptionRelation = Literal["child", "parent", "root"]
 """Where a level-scoped `SlotOption` sits in its slot's menu. On a bound slot,
 `"child"`/`"parent"` narrow or widen one step from the bound value in a
@@ -405,5 +405,5 @@ hierarchical code system's taxonomy, and a bound root's menu adds every other ro
 as `"root"`. On an unbound hierarchical slot, `"root"`
 is a classification root and `"child"` one of its children, named by
 `SlotOption.parent`. Every value of a flat code system
-(`code_index.types.CodeSystemDeclaration.hierarchical` is `False`) is `"root"`.
-Mirrors `code_index.types.LevelOption.relation`'s own vocabulary one-for-one."""
+(`dfo_data_tools.indexes.code_index.model.types.CodeSystemDeclaration.hierarchical` is `False`) is `"root"`.
+Mirrors `dfo_data_tools.indexes.code_index.model.types.LevelOption.relation`'s own vocabulary one-for-one."""

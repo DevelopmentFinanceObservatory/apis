@@ -164,7 +164,7 @@ def make_response(
 
     This is the sole engine constructor, keeping the sentence and plan in sync.
     `include_skills` preserves the request option when parts have no Specs.
-    `skills_index` shares the generation used by part builders.
+    `dfo_data_tools.indexes.skills_index` shares the generation used by part builders.
     """
     composed = compose_envelope_sentence(parts)
     rendered_sentence, sentence_plan = composed if composed is not None else (None, None)

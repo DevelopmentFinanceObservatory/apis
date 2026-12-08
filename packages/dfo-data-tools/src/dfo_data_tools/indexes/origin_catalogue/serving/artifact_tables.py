@@ -89,7 +89,7 @@ DEFAULT_MAX_RESIDENT_BYTES = 384 * 1024 * 1024
 """The memory budget for one loaded build, against the size its manifest records for its
 tables, its UN tables, its arc tables, its family tables and its walk pages together
 (`budget_bytes`). The serving loader refuses a build past it, and the job takes walk
-families out of a build until it fits (`origin_catalogue.job.fit_walk_to_budget`). The
+families out of a build until it fits (`dfo_data_tools.indexes.origin_catalogue.build.job.fit_walk_to_budget`). The
 dfo-dev apis service runs one process in a 4 GiB container. Loading a build adds about 1.64
 times its recorded size to the resident set (the dev build `20261012T084113Z-21663d22`
 records 240.8 MiB and adds 383 to 403 MiB on macOS), and two builds are resident during a

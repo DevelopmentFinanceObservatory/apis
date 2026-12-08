@@ -5,7 +5,7 @@ The hash covers four inputs:
 
 1. The capability document, excluding `capability_version` (self-reference),
    `build` (redeploys can change it without changing behaviour), and the
-   content-derived `code_index`, `decode_code_systems`, `summable_axes`, and
+   content-derived `dfo_data_tools.indexes.code_index`, `decode_code_systems`, `summable_axes`, and
    `groupby_level_axes`.
    Every other field, including caps, liveness flags, and sync budgets,
    affects the token.

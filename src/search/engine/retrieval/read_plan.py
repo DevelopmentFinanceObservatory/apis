@@ -290,8 +290,8 @@ def year_window(year: int, years: PlanYears) -> TimeWindow:
 def _absent_readings() -> Mapping[str, AbsentReading]:
     """Map each code system to its `absent_reading` for `enumerate_members`.
 
-    Read from the in-memory CodeIndex on each call. This keeps `statvar_members` independent
-    of `code_index`.
+    Read from the in-memory CodeIndex on each call. This keeps `dfo_data_tools.indexes.statvar_members` independent
+    of `dfo_data_tools.indexes.code_index`.
     """
     return {
         code_system: declaration.absent_reading
@@ -2315,7 +2315,7 @@ def plan_role_read(
     its members declare (`declared`).
 
     `sv_dcids` are the members the role-class election keeps
-    (`role_resolve._elect_role_class`, the mint's `statvar_members.elect_role_class`), and
+    (`role_resolve._elect_role_class`, the mint's `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`), and
     the preview reads each of them at each role pair of `entity_lists`, one list per bound
     role. An observation group is one full role tuple, an open role's members
     included, as the bulk read serves it. The preview mode rule

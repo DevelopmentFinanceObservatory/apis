@@ -469,7 +469,7 @@ _CANONICAL_SELECTION = [
     "provenance",
     "provenance_label",
 ]
-"""`_SELECTION_KEEP` in the long layout's order (`materialise.projection`), each kept code
+"""`_SELECTION_KEEP` in the long layout's order (`dfo_data_tools.materialise.output.projection`), each kept code
 column followed by its name, a party role's by its party kind too, and `unit` by its split."""
 _SELECTION_KEEP = ["value", "time_period", "recipient", "stat_var", "unit", "provenance"]
 """A selection naming its columns out of the frame's order."""

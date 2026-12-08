@@ -1,7 +1,7 @@
 """Independent row oracles for latest-period reduction and facet collapse.
 
 This module is a permanent copy of the row-path logic that the table functions replaced. It
-imports only `dc_sdmx` types and the standard library, so it keeps running after the
+imports only `dfo_data_tools.datacommons.sdmx` types and the standard library, so it keeps running after the
 production row functions are gone. A deliberate change to either rule deletes the differential
 test that compares against it; this module stays as it is.
 """

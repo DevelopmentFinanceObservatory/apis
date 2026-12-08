@@ -762,7 +762,7 @@ def test_a_rebuild_moves_a_cut_frame_to_the_cut_of_the_new_head():
 
 def _totals_alone_rig(*, code_index: CodeIndex, stores_of: _Rig | None = None) -> _Rig:
     """A rig over the party-totals dataset whose DAC total stands alone in 2021, under
-    `code_index`."""
+    `dfo_data_tools.indexes.code_index`."""
     return _rig(
         graph=party_fixture._graph(),
         coverage=selector_fixture._totals_alone_coverage(),

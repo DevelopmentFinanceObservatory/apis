@@ -362,7 +362,7 @@ class CacheScope:
             and request.input.kind in ("raw_text", "parsed")
         )
         self._bundle = trailing
-        # The bound build's refused places, which the key's `origin_catalogue` names.
+        # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
         self._scope = (
             scope_document(

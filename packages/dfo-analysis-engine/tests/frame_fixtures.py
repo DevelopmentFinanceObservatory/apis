@@ -1,5 +1,5 @@
 """Fixture frames: development-finance shapes the verbs need, built the way
-`materialise` builds them -- through `Frame.build` alone, never the bare
+`dfo_data_tools.materialise` builds them -- through `Frame.build` alone, never the bare
 dataclass constructor -- so every fixture already includes the grammar's
 guarantees (NFC normalisation, finite values, row-key uniqueness) rather
 than a hand-assembled shape that merely looks like a `Frame`.

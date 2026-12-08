@@ -1,5 +1,5 @@
 """A mint of each answer's definition serves the members the answer serves. For every
-family the no-total tests build, the Datasets mint's member walk (`statvar_members`) runs
+family the no-total tests build, the Datasets mint's member walk (`dfo_data_tools.indexes.statvar_members`) runs
 over the Spec's identity against a graph holding the same member facts, apart from the
 engine, and states the answer's served series and its served count."""
 

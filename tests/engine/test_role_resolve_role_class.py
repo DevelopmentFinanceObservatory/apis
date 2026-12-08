@@ -2,7 +2,7 @@
 
 `role_resolve.role_members_served` keeps only members the mint's walk can admit
 (`_mint_admits`): a member asserting a constraint whose value node does not resolve fails
-the walk's own test (`statvar_members.constraints_resolve`), so it is dropped before the
+the walk's own test (`dfo_data_tools.indexes.statvar_members.role_elections.constraints_resolve`), so it is dropped before the
 role-class election. A member whose constraints are unknown takes no part in the election
 and is kept. The last test runs the mint's walk over the same members.
 """

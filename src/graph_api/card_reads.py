@@ -111,7 +111,7 @@ _READ_FAILURES = (
 
 @dataclass(frozen=True, slots=True)
 class NodeFacts:
-    """A node's `dc_graph.display_name`, and its types. A node the graph does not have
+    """A node's `dfo_data_tools.datacommons.graph.wire.arcs.display_name`, and its types. A node the graph does not have
     has neither."""
 
     name: str | None

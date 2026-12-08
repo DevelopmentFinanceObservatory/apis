@@ -1,6 +1,6 @@
 """SDMX observation and availability clients for Search.
 
-``LiveSdmxClient`` wraps ``dc_sdmx.SdmxClient`` on the graph deployment's
+``LiveSdmxClient`` wraps ``dfo_data_tools.datacommons.sdmx.client.SdmxClient`` on the graph deployment's
 SDMX endpoint. ``role_series`` returns real Facets filtered by non-empty
 facet-id sets. Oversized OR-lists are split to fit the client's URL budget.
 ``RoleFacetCandidate`` comes from the release's coverage view and includes no
@@ -40,7 +40,7 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxUnsupportedFilterError,
 )
 
-# Reuse dc_sdmx query builders and packing helpers so URL estimates match the wire.
+# Reuse dfo_data_tools.datacommons.sdmx query builders and packing helpers so URL estimates match the wire.
 # Read the budget from the wrapped client to honour per-instance settings.
 from dfo_data_tools.datacommons.sdmx.query import (
     Among,
@@ -500,7 +500,7 @@ def _split_facet_ids_for_request(
     The packer rejects it when that query exceeds the budget with the longest variable.
 
     ``httpx.QueryParams`` measures the encoded facet, variable, entity, and
-    period filters together. The shared ``dc_sdmx`` packer and query helpers
+    period filters together. The shared ``dfo_data_tools.datacommons.sdmx`` packer and query helpers
     keep estimates aligned with the wire. Sorting makes chunk assignment
     deterministic. Row and byte caps are enforced separately per request.
     """
@@ -579,13 +579,13 @@ has no resize method.
 
 ``SEARCH_SDMX_TOTAL_CONCURRENCY`` is the most GETs in flight, the reserve included: an
 explicit 16 means 16 in flight. A default place scope read
-(``materialise.place_scope``) runs its GET under a claim (``dc_sdmx.ClaimedSlots``); see
+(``dfo_data_tools.materialise.reads.place_scope``) runs its GET under a claim (``dfo_data_tools.datacommons.sdmx.slots.ClaimedSlots``); see
 ``total_slots`` for what each kind of GET is admitted to.
 """
 
 
 class LiveSdmxClient:
-    """Synchronous ``EngineSdmxClient`` using one ``dc_sdmx.SdmxClient``.
+    """Synchronous ``EngineSdmxClient`` using one ``dfo_data_tools.datacommons.sdmx.client.SdmxClient``.
 
     Uses the graph client's base URL, token, and timeout. Both Search SDMX
     clients share ``SDMX_TOTAL_SEMAPHORE``.
@@ -713,7 +713,7 @@ class LiveSdmxClient:
         """Return distinct component values. Payload size follows component cardinality.
 
         ``max_values`` and ``max_bytes`` narrow the bound, and ``read_seconds`` bounds the read
-        from when it has its GET slot (``dc_sdmx.SdmxClient.availability``). A UN System Data
+        from when it has its GET slot (``dfo_data_tools.datacommons.sdmx.client.SdmxClient.availability``). A UN System Data
         Commons variable raises ``UpstreamVariableRoutedToSdmx``.
         """
         assert_no_un_variables(method="availability_values", variables=variables)
@@ -753,7 +753,7 @@ class LiveSdmxClient:
         max_bytes: int | None = None,
     ) -> dict[str, dict[str, list[SdmxObservation]]]:
         """Fetch the subject scope with buffered ``data()`` reads naming ``places``, in
-        URL-budget slices (``dc_sdmx.place_slices``) one after another.
+        URL-budget slices (``dfo_data_tools.datacommons.sdmx.query.place_slices``) one after another.
 
         The coverage probe bounds the expected rows to roughly one per entity. ``max_rows``
         bounds the rows of every slice together and ``max_bytes`` each slice's body. A row or

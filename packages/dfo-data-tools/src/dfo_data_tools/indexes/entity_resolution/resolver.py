@@ -391,7 +391,7 @@ def _fallback_name(*, dcid: str, arcs: dict[str, tuple[str, ...]], text: str) ->
 class _Admission:
     """The filter every candidate passes, whichever path found it: one of `kinds` (every kind
     when `None`), and, when `code_system` is set, a code only of that system, by the system
-    `code_index` gives the code. `resolve` refuses a code system on a resolver built without a
+    `dfo_data_tools.indexes.code_index` gives the code. `resolve` refuses a code system on a resolver built without a
     code index."""
 
     kinds: frozenset[EntityKind] | None
@@ -455,7 +455,7 @@ class EntityResolver:
     executor for every graph call. `generation` defaults to
     `UNKNOWN_GENERATION`, so an uninjected instance keys and expires every
     entry under the "unknown" stamp (1h). `codes` serves the `code` kind. A
-    resolver without it refuses a request for that kind. `code_index` returns the index that
+    resolver without it refuses a request for that kind. `dfo_data_tools.indexes.code_index` returns the index that
     gives the kind rule its code systems, codes and parties (`kinds.classify`); pass the one
     the Graph API's node route classes by, so both give a node one kind. Without it no node is
     one of those. Each `resolve` reads it once, on the caller's context, and keys its cache
@@ -562,7 +562,7 @@ class EntityResolver:
 
         Raises:
             ValueError: `code_system` without the `code` kind or on a resolver built without
-                `code_index`, or the `code` kind on a resolver built without `codes`.
+                `dfo_data_tools.indexes.code_index`, or the `code` kind on a resolver built without `codes`.
         """
         kind_filter = None if kinds is None else frozenset(kinds)
         wants_codes = kind_filter is not None and _CODE_KIND in kind_filter

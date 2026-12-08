@@ -102,7 +102,7 @@ def phase(name: str) -> Generator[None]:
 def record_elapsed(name: str, seconds: float) -> None:
     """Add a duration measured elsewhere, in seconds, to the current collector.
     Return without recording when none is bound. Use this for a span measured before
-    this call, such as the profile time returned by `materialise`.
+    this call, such as the profile time returned by `dfo_data_tools.materialise`.
     """
     timings = current.get()
     if timings is None:

@@ -555,7 +555,7 @@ def check_typed_as_statvar(dcid: str, type_of: tuple[str, ...]) -> None:
 
 
 class ExportReader(Protocol):
-    """The graph reads the export makes. `dc_graph.GraphClient` implements them, and so can a
+    """The graph reads the export makes. `dfo_data_tools.datacommons.graph.client.GraphClient` implements them, and so can a
     reader over a release."""
 
     def node_subjects(
@@ -567,25 +567,25 @@ class ExportReader(Protocol):
         max_results: int,
     ) -> SubjectPage:
         """Distinct subjects of `property` arcs into `dcid`, narrowed by `filters`. A page past
-        `max_results` is `truncated`. See `dc_graph.GraphClient.node_subjects`."""
+        `max_results` is `truncated`. See `dfo_data_tools.datacommons.graph.client.GraphClient.node_subjects`."""
         ...
 
     def node_arcs_many(
         self, dcids: Sequence[str], *, properties: Sequence[str]
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         """Each dcid's values per property, `None` for an absent node. See
-        `dc_graph.GraphClient.node_arcs_many`."""
+        `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_many`."""
         ...
 
     def node_arcs_batch(self, dcids: list[str]) -> Mapping[str, dict | None]:
         """Each dcid's forward arcs as the graph sends them, `None` for an absent node. The
         values include the provenance that asserted them, which `export_source_codes` needs.
-        See `dc_graph.GraphClient.node_arcs_batch`."""
+        See `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch`."""
         ...
 
 
 def graph_label(dcid: str, arcs: Mapping[str, tuple[str, ...]]) -> str | None:
-    """The node's label as `GraphClient.node_label` gives it (`dc_graph.label_or_self_name`)."""
+    """The node's label as `GraphClient.node_label` gives it (`dfo_data_tools.datacommons.graph.wire.arcs.label_or_self_name`)."""
     from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
 
     return label_or_self_name(arcs.get("name", ()), dcid)

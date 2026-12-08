@@ -58,7 +58,7 @@ _SPEC_ID = "spec_test"
 
 _RELEASE_READS = ("node_subjects", "node_arcs_many", "node_arcs_batch")
 """The `ReleaseGraphReader` reads a member walk of a family the bound release holds makes in
-place of the caller's graph (`statvar_members.cache._served_walk`)."""
+place of the caller's graph (`dfo_data_tools.indexes.statvar_members.cache._served_walk`)."""
 
 
 @contextmanager

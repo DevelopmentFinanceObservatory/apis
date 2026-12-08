@@ -45,7 +45,7 @@ def classify(
 ) -> Kind:
     """The kind of the node `dcid` whose `typeOf` values are `types`, by the module's rule.
 
-    `code_index` is `None` where no code index is wired, and then no node is a code system,
+    `dfo_data_tools.indexes.code_index` is `None` where no code index is wired, and then no node is a code system,
     code or aggregate party; `membership` is `None` where no policy is, and then no node is a
     group or region."""
     types = tuple(types)

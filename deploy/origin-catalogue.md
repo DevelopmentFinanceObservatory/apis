@@ -1,4 +1,4 @@
-# Origin catalogue (`origin_catalogue`)
+# Origin catalogue (`dfo_data_tools.indexes.origin_catalogue`)
 
 The origin catalogue lists every provenance the platform can serve, with the variables and topics each one holds and the Data Commons it comes from: DFO's own Spanner graph, the base Data Commons behind our mixer, and the UN System Data Commons. The apis service and the datasets worker load it at startup and answer origin questions from memory.
 
@@ -75,7 +75,7 @@ Search groups recalled variables by five-tuple and role class. A group whose mem
 
 - the family key: `population_type`, `measured_property`, `stat_type`, `measurement_qualifier`, `measurement_denominator`, `denominator_unresolved` and `role_bearing`, read from each variable's arcs as search reads them (`search.engine.retrieval.facts.read_five_tuple`), and `un`, true for a family of the admitted UN variables and false for one of the `dfo` and `base` variables;
 - `members`, the member count;
-- `properties` and `values`, each constraint property the members assert and the distinct values they assert for it, in first-seen order over the members in dcid order. A `constraintProperties` target naming an import-added property (`sourceIndicatorCode`, which `dc_graph.dfo_visible` hides) is not a constraint, since no served read shows it;
+- `properties` and `values`, each constraint property the members assert and the distinct values they assert for it, in first-seen order over the members in dcid order. A `constraintProperties` target naming an import-added property (`sourceIndicatorCode`, which `dfo_data_tools.datacommons.graph.visible_arcs.dfo_visible` hides) is not a constraint, since no served read shows it;
 - `shared`, the properties every member asserts at one value;
 - `total` and `total_name`, the first member declaring no constraint, resolved or not, that has a name, and that name, null where the family has none.
 

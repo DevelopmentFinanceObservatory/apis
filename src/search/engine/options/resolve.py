@@ -25,7 +25,7 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **The `StatVar` population**: `options.population.options_population`, the
   server-side derivation seam -- either the release's code index's full
   population for a shape it includes (CRS today), or the mint's graph walk
-  through the shared enumerator (`statvar_members.shared_enumerator`,
+  through the shared enumerator (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`,
   SDG-shaped asks). See that module's docstring for the two-source split
   and its refusals (`population_empty`, `scope_too_broad`,
   `role_signature_incompatible`), which propagate uncaught from here.
@@ -59,9 +59,9 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **Role names by axis**: `_declared_axis_roles`, computed straight off
   `population.declared_roles` -- `options_population` has already settled
   the population's single agreed role signature (both sources elect one
-  role class through `statvar_members.elect_role_class`: an index-sourced
+  role class through `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`: an index-sourced
   population through `dfo_data_tools.indexes.code_index.views.members.index_family`, a graph-sourced one
-  inside `statvar_members.enumerate_members`), so this
+  inside `dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members`), so this
   reads that signature rather than issuing a fresh `graph.node_arcs_batch`
   fetch.
 

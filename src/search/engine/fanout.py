@@ -112,7 +112,7 @@ class PartyReading:
 # The directional role axes ParsedPart's role_text-less generic echo cannot
 # express, derived from `RoleAxis` ("origin"/"destination")
 # rather than hardcoded, so a sibling axis added to that vocabulary is picked
-# up here automatically. RoleAxis is a PEP 695 `type` alias (dfo_platform),
+# up here automatically. RoleAxis is a PEP 695 `type` alias (dfo_data_tools.platform),
 # so its Literal members sit behind __value__ -- get_args(RoleAxis) itself
 # returns (). See _leg_restatement.
 _DIRECTIONAL_ROLES: frozenset[str] = frozenset(get_args(RoleAxis.__value__))

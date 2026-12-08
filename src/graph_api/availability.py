@@ -380,7 +380,7 @@ def build_availability(
     (`read_national_currencies`; an empty map folds nothing), `place_kind` a place's wire kind,
     `None` while the kinds are unread, which leaves `summary.places` and each
     `sources[].places` null, and `labels` the graph names of units and methods. A currency unit
-    reads as its noun with the price basis its unit states (`unit_words.price_basis_phrase`):
+    reads as its noun with the price basis its unit states (`dfo_data_tools.indexes.unit_words.price_basis.price_basis_phrase`):
     "US dollars", "current US dollars", "chained 2017 US dollars"."""
     profile = held.profile
     fold = _counted(held, parties=parties, place_kind=place_kind)

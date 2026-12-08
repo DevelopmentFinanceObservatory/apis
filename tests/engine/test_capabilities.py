@@ -107,7 +107,7 @@ class TestCapabilitiesShape:
 
 
 class TestCodeIndexStamp:
-    """The published `code_index` field must match the process-wide
+    """The published `dfo_data_tools.indexes.code_index` field must match the process-wide
     `CodeIndex` singleton, not a hand-copied value."""
 
     def test_code_index_matches_the_loaded_index(self, capabilities_body):

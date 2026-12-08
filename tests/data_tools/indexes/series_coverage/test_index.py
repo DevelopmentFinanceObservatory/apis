@@ -1860,7 +1860,7 @@ class _ArraySizeSpy:
 
 
 def _coverage_modules() -> list[ModuleType]:
-    """Every module of the `series_coverage` package, imported."""
+    """Every module of the `dfo_data_tools.indexes.series_coverage` package, imported."""
     package = importlib.import_module("dfo_data_tools.indexes.series_coverage")
     names = [package.__name__] + [
         info.name for info in pkgutil.walk_packages(package.__path__, f"{package.__name__}.")
@@ -1870,7 +1870,7 @@ def _coverage_modules() -> list[ModuleType]:
 
 def _spy_on_kernels(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
     """Installs `_ArraySizeSpy` for `np`, `pa` and `pc` on every module of the
-    `series_coverage` package that binds them, so a kernel is watched in
+    `dfo_data_tools.indexes.series_coverage` package that binds them, so a kernel is watched in
     whichever module defines it. Returns the shared `largest` record."""
     largest: dict[str, int] = {}
     for module in _coverage_modules():
@@ -1881,7 +1881,7 @@ def _spy_on_kernels(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
 
 
 def _spy_on_decode(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Replaces the `decode_codes` kernel in every module of the `series_coverage`
+    """Replaces the `decode_codes` kernel in every module of the `dfo_data_tools.indexes.series_coverage`
     package that binds it, recording how many codes each call converts."""
     modules = _coverage_modules()
     (decode,) = {

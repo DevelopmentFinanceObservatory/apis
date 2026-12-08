@@ -6,8 +6,8 @@ under the DFO, base Data Commons and UN System origins, and the coverage variabl
 observation on a facet of an admitted provenance, less the withheld ones. Its unfiltered `total`
 is that count for the catalogue build and graph release the request binds. `complete` speaks for
 that inventory under the builds `built_from` names: the origin catalogue, coverage index and
-code index builds (`origin_catalogue`, `coverage_index`, `code_index`), and the id of the
-graph release whose arcs give the labels (`graph_release`). Search can also admit a base Data
+code index builds (`dfo_data_tools.indexes.origin_catalogue`, `coverage_index`, `dfo_data_tools.indexes.code_index`), and the id of the
+graph release whose arcs give the labels (`dfo_data_tools.release`). Search can also admit a base Data
 Commons indicator through a live lookup, and the inventory does not list such a variable.
 
 Each item, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid

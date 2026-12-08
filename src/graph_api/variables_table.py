@@ -10,8 +10,8 @@ Columns, in order (`TABLE_SCHEMA`):
 The schema's key-value metadata includes:
 
 - `built_from`: a JSON object naming the build of each table the rows read, by
-  `VariablesBuiltFrom`: `origin_catalogue`, `coverage_index` and `code_index` as
-  `/capabilities` names their builds, and `graph_release`, the id of the graph release whose
+  `VariablesBuiltFrom`: `dfo_data_tools.indexes.origin_catalogue`, `coverage_index` and `dfo_data_tools.indexes.code_index` as
+  `/capabilities` names their builds, and `dfo_data_tools.release`, the id of the graph release whose
   arcs gave the labels.
 - `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
   answers with no filter.

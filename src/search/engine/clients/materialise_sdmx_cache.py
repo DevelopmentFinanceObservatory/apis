@@ -1,7 +1,7 @@
 """Generation-keyed cache for the materialise SDMX client's ``stream_data_batches`` reads.
 
-Search reads observations through the shared ``materialise`` core, which streams Arrow batches
-from ``dc_sdmx.SdmxClient.stream_data_batches``. ``CachingMaterialiseSdmxClient`` records the
+Search reads observations through the shared ``dfo_data_tools.materialise`` core, which streams Arrow batches
+from ``dfo_data_tools.datacommons.sdmx.client.SdmxClient.stream_data_batches``. ``CachingMaterialiseSdmxClient`` records the
 batches a read yields and stores them once the consumer exhausts the stream, so every entry is
 a complete read. A read the consumer leaves early, or that raises, stores nothing. A hit replays
 the stored roles and batches without a request. Each entry is weighed once, when it is stored,

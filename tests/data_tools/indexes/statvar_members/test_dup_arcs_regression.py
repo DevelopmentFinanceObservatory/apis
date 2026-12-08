@@ -1,6 +1,6 @@
 """Regression for #698. Identical provenance arcs collapse. Distinct values remain multivalued.
 
-Raw wire arcs pass through `dfo_data_tools.materialise.reads.graph.parse_arcs` before the echo-style reader returns them.
+Raw wire arcs pass through `dfo_data_tools.datacommons.graph.wire.arcs.parse_arcs` before the echo-style reader returns them.
 """
 
 from __future__ import annotations

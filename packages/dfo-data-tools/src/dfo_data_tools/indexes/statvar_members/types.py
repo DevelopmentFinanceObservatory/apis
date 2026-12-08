@@ -17,7 +17,7 @@ from typing import Final, Literal, Protocol, runtime_checkable
 AbsentReading = Literal["not_declared", "aggregate"]
 """`not_declared` treats a missing constraint as distinct. `aggregate` covers every
 value. Unspecified properties default to `aggregate`. Defined here to avoid an
-import dependency on `code_index`."""
+import dependency on `dfo_data_tools.indexes.code_index`."""
 
 EMPTY_READINGS: Final[Mapping[str, AbsentReading]] = MappingProxyType({})
 """Default readings treat every unspecified property as `aggregate`. The immutable

@@ -1,4 +1,4 @@
-"""Compose the API surfaces onto `dfo_platform`.
+"""Compose the API surfaces onto `dfo_data_tools.platform`.
 
 Search always mounts. `DFO_DATASETS_SURFACE`, `DFO_GRAPH_SURFACE`,
 `DFO_PRESENTATION_SURFACE`, and `DFO_SKILLS_SURFACE` gate the other surfaces.

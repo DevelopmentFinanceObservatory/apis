@@ -287,7 +287,7 @@ def _backfill_lines(
     code_index: Any = None,
     budget: int = 1 << 30,
 ) -> list[dict]:
-    """Run the backfill under `overlapping`, else the policy of `code_index`, else the rig's
+    """Run the backfill under `overlapping`, else the policy of `dfo_data_tools.indexes.code_index`, else the rig's
     code index's, and return every line it emitted."""
     codes = (
         code_index

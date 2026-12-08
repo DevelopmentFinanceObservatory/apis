@@ -1,4 +1,4 @@
-"""The one sum rule: how every fold of cells, in the verbs and in `materialise`, totals them.
+"""The one sum rule: how every fold of cells, in the verbs and in `dfo_data_tools.materialise`, totals them.
 
 `dfo_data_tools.materialise.output.reshape` imports `summed_total` from here, so a groupby collapse and a verb's sum
 give the same double for the same addends. `ExactTotal` has a total whose addends arrive in

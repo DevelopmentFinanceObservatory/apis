@@ -450,8 +450,8 @@ class UnGeneration:
 
 
 class UnAvailabilityClient(Protocol):
-    """The UN deployment's SDMX `/availability` read: a `dc_sdmx.SdmxClient` on the UN API
-    root, typed here so this module stays free of `dc_sdmx`'s pyarrow dependency."""
+    """The UN deployment's SDMX `/availability` read: a `dfo_data_tools.datacommons.sdmx.client.SdmxClient` on the UN API
+    root, typed here so this module stays free of `dfo_data_tools.datacommons.sdmx`'s pyarrow dependency."""
 
     def availability_values(
         self,

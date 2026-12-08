@@ -1,6 +1,6 @@
-"""Graph read protocols and re-exports for `materialise`.
+"""Graph read protocols and re-exports for `dfo_data_tools.materialise`.
 
-`dc_graph.GraphClient` and `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`
+`dfo_data_tools.datacommons.graph.client.GraphClient` and `dfo_data_tools.indexes.origin_catalogue.serving.graph.OriginGraphClient`
 implement `GraphReader`. This module re-exports the protocol's graph types
 and errors for existing importers.
 """
@@ -180,7 +180,7 @@ class GraphReader(Protocol):
         individual_probe_budget: int | None = None,
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
-        """See `dc_graph.GraphClient.node_arcs_many` for the full wire
+        """See `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_many` for the full wire
         contract this signature mirrors, including its per-property
         uniqueness guarantee and its `deadline` contract.
         """
@@ -193,13 +193,13 @@ class GraphReader(Protocol):
         properties: Sequence[str],
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[ArcTarget, ...]] | None]:
-        """See `dc_graph.GraphClient.node_arc_targets_many`."""
+        """See `dfo_data_tools.datacommons.graph.client.GraphClient.node_arc_targets_many`."""
         ...
 
     def node_names_many(
         self, dcids: Sequence[str], *, deadline: float | None = None
     ) -> dict[str, tuple[str, ...]]:
-        """See `dc_graph.GraphClient.node_names_many` for the full wire
+        """See `dfo_data_tools.datacommons.graph.client.GraphClient.node_names_many` for the full wire
         contract this signature mirrors, including its uniqueness guarantee
         and its `deadline` contract.
         """

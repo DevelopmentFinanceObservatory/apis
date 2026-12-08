@@ -89,7 +89,7 @@ HEADLINE_SERVED_AS: MeasureBasis = "net"
 """The basis whose shape a part counted on the OECD headline per year (`oecd_headline`)
 elects. Its identity binds that shape and the headline composite as its source
 (`HEADLINE_BINDING`), which serves net flows to 2017 and grant equivalents from 2018 as two
-period components (`code_index.composites`)."""
+period components (`dfo_data_tools.indexes.code_index.model.composites`)."""
 
 HEADLINE_OPTION = measure_basis_option_id("oecd_headline")
 """The measure-basis option of the OECD headline per year."""

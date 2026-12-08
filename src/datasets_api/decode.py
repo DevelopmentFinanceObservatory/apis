@@ -22,19 +22,19 @@ from dfo_data_tools.materialise.output.reshape import TableLike
 from dfo_data_tools.platform.vocabulary.columns import PROVENANCE_COLUMN
 
 _STAT_VAR_COLUMN = "stat_var"
-"""Mirrors `materialise.reshape._STAT_VAR_COLUMN` -- decode is always keyed
+"""Mirrors `dfo_data_tools.materialise.output.reshape.STAT_VAR_COLUMN` -- decode is always keyed
 off the frame's `stat_var` column, never a role column (a code system's
 value is a StatVar-level fact, not a role-level one)."""
 
 
 _STAT_VAR_REF_PREFIX = "dcid:"
-"""Mirrors `materialise.frame_build._STAT_VAR_REF_PREFIX`: every frame's own
+"""Mirrors `dfo_data_tools.materialise.frames.frame_build._STAT_VAR_REF_PREFIX`: every frame's own
 `stat_var` column is canonicalised to this `dcid:`-prefixed spelling
 (`_canonicalize_stat_var_ref`'s own docstring), a StatVar-ref convention
 unrelated to any code system. The code index's own `StatVarRow
 .dcid` is the graph's bare spelling instead -- the same one
 `StatVarRow.constraint_properties`' own values and `CodeRow.dcid` use
-throughout `code_index` -- so this module strips the prefix before matching
+throughout `dfo_data_tools.indexes.code_index` -- so this module strips the prefix before matching
 a table ref against `index.statvars`, the one place these two conventions
 meet."""
 

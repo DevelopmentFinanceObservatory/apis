@@ -164,11 +164,11 @@ class OptionsPopulationMemo:
 
     def stats(self) -> Mapping[str, int]:
         """Hit/miss/eviction counters plus the current entry count, for the
-        `graph_generation` provider to read on registration (elsewhere)."""
+        `dfo_data_tools.platform.generation` provider to read on registration (elsewhere)."""
         return self._cache.stats()
 
     def clear(self) -> None:
         """Drops every stored entry and the bookkeeping for every in-flight slot (never the owner's derivation itself, which always runs
-        to completion). Called by the `graph_generation` provider on a token
+        to completion). Called by the `dfo_data_tools.platform.generation` provider on a token
         change once this memo is registered (elsewhere)."""
         self._cache.clear()

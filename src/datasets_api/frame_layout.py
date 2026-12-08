@@ -7,7 +7,7 @@ The render leaves an enrichment cell empty where the graph or the code index has
 for the place, and the grammar refuses an empty or null role cell, so the reader fills it, by
 the rule of the frame grammar's `fill_empty_enrichment`. An empty `<role>_label` cell reads
 the place's ref, as the graph identifies a node with no display name by its dcid
-(`dc_graph.label_or_self_name`), so a step over the column keeps two places apart. An empty
+(`dfo_data_tools.datacommons.graph.wire.arcs.label_or_self_name`), so a step over the column keeps two places apart. An empty
 `<role>_iso2` or `<role>_iso3` cell reads `untyped`, since a place with no code has none to
 give it. A step keyed on the column whose `untyped` key has more than one place among the
 rows the step keeps refuses `role_ambiguous`, in every keyed verb
@@ -48,7 +48,7 @@ __all__ = ["frame_from_frame_layout", "frame_from_frame_layout_table", "frame_la
 _OPTIONAL_COLUMNS = frozenset({UNIT_COLUMN, "measurementMethod", "provenance"})
 _LABEL_FIELD = "label"
 _CODE_FIELDS = ("iso2", "iso3")
-"""The ISO code fields read from the graph (`materialise.enrichment`)."""
+"""The ISO code fields read from the graph (`dfo_data_tools.materialise.reads.enrichment`)."""
 # The recipe layout has every member a converted cell can include. The frame build narrows
 # a column whose cells have no conversion member to the layout without them.
 _UNIT_TYPE = canonical_frame_schema((UNIT_COLUMN,), recipe=True).field(UNIT_COLUMN).type

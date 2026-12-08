@@ -19,7 +19,7 @@ on a flow role only where `role_takes` says the role takes it, the same rule, so
 a node its resubmit refuses (`place_roles.set_choices`).
 
 The membership policy is built from resolvekit's stores, so the `datasets` extra installs
-dfo-data-tools's `resolve` extra (`tests/datasets_api/test_independence.py`). `entity_resolution`
+dfo-data-tools's `resolve` extra (`tests/datasets_api/test_independence.py`). `dfo_data_tools.indexes.entity_resolution`
 is imported where it is used, so importing `datasets_api` loads no resolvekit.
 """
 
@@ -131,7 +131,7 @@ def _either(phrases: Sequence[str]) -> str:
 
 @per_index
 def role_kinds(code_index: CodeIndex) -> Mapping[RoleAxis, frozenset[Kind]]:
-    """The kinds each flow axis takes, by the module's rule over `code_index`'s parties."""
+    """The kinds each flow axis takes, by the module's rule over `dfo_data_tools.indexes.code_index`'s parties."""
     from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
     from dfo_data_tools.indexes.entity_resolution.types import entity_kind
 

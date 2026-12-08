@@ -1,4 +1,4 @@
-"""Fakes for the BigQuery reader and the GCS client that `artifact_publication` jobs read
+"""Fakes for the BigQuery reader and the GCS client that `dfo_data_tools.platform.publication` jobs read
 and write through. It imports no pytest, so a release published outside pytest
 (`tests.data_tools.release.support`) can use them; the `gs_bucket` fixture lives in
 `tests.data_tools.platform.publication.fixtures`."""

@@ -6,7 +6,7 @@ is stored under the builds its `built_from` names, and the request's builds for 
 it did not read, so a table swapped while the entry was built stores it where only a request
 that sees the new build finds it. `put` stores nothing when the generation's current stamp key is
 different from the cache key, so lookups under the new stamp cannot reach that entry. Entries expire
-with their stamp's lifetime (`graph_generation.ttu_from_stamp_key`).
+with their stamp's lifetime (`dfo_data_tools.platform.generation.stamp.ttu_from_stamp_key`).
 
 Requests call `get` and `put` on the event loop, and the generation provider calls `stats` and
 `clear` on its refresh thread. `TLRUCache.__len__` expires entries, so a read of the size
@@ -34,7 +34,7 @@ from graph_api.node_models import NodeResponse
 class NodeKey(NamedTuple):
     """The generation stamp key, the build of each table a node can read, and the dcid.
     `membership` is the version of the membership authority that has the dcid, `None` where
-    none does. `origin_catalogue` and `coverage_index` are `None` where the surface serves none.
+    none does. `dfo_data_tools.indexes.origin_catalogue` and `coverage_index` are `None` where the surface serves none.
     The table fields include the names `built_from` gives them."""
 
     stamp: str

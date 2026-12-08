@@ -4,7 +4,7 @@ elect.
 A recipient-only debt total and its by-creditor variant share one shape. A place named
 without a direction binds as the recipient, the plain total answers it, and the
 by-creditor rows answer a named creditor. The member election is the mint's
-(`statvar_members.elect_role_class`).
+(`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`).
 """
 
 from __future__ import annotations
@@ -901,7 +901,7 @@ _SERVICE_NODES = {
 }
 """The twins hold one indicator code, as every IDS total and by-creditor pair on the dev
 graph does. The graph read drops `sourceIndicatorCode` from their constraint list
-(`dc_graph.IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so they differ only in roles and the
+(`dfo_data_tools.datacommons.graph.visible_arcs.IMPORT_ADDED_CONSTRAINT_PROPERTIES`), so they differ only in roles and the
 role-twin collapse pairs them."""
 
 

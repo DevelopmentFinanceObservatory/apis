@@ -1,4 +1,4 @@
-"""Shared fixtures and test doubles for the `statvar_members` test suite."""
+"""Shared fixtures and test doubles for the `dfo_data_tools.indexes.statvar_members` test suite."""
 
 from __future__ import annotations
 

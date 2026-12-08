@@ -5,7 +5,7 @@ slot bindings, the role keys it binds entities under, the dataset it names and t
 provenances it may answer from. `identity_family_query` reads it from an identity document and is
 the one reader of the named dataset. `index_family` matches all five scalar fields,
 filters constraint properties, and keeps the rows `elect_dataset` elects: one role class
-(`statvar_members.elect_role_class`, the election graph enumeration runs) of the one
+(`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`, the election graph enumeration runs) of the one
 dataset elected among those publishing the five-tuple. `antichain_minimal_rows` then
 applies the same antichain reduction used by graph enumeration. `listed_group` elects the
 graph walk's members of a family with a listed row (`CodeIndex.listed_statvars`) from the
@@ -199,7 +199,7 @@ class FamilyQuery:
     `destination`, or a declared role name. The entities themselves stay out."""
     open_role_keys: frozenset[str] = frozenset()
     """The flow axes the identity asks every member of (its `open_roles`). Every election
-    reads them softly beside `role_keys` (`statvar_members.electing_role_keys`), and
+    reads them softly beside `role_keys` (`dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`), and
     `DatasetFamily.role_keys` holds the ones that joined."""
     scope: DatasetScope | None = None
     """The provenances the query may answer from, or `None` for every one. An unnamed query
@@ -297,10 +297,10 @@ class DatasetFamily:
     the order given. They declare one role set unless the election tied (`tied`)."""
     role_keys: frozenset[str] = frozenset()
     """The role keys the election ran under: the query's role keys and those of its open
-    ones that joined them (`statvar_members.RoleClassElection.role_keys`). The query's
+    ones that joined them (`dfo_data_tools.indexes.statvar_members.role_elections.RoleClassElection.role_keys`). The query's
     role keys when no row survives."""
     tied: bool = False
-    """Whether the role-class election tied (`statvar_members.RoleClassElection.tied`),
+    """Whether the role-class election tied (`dfo_data_tools.indexes.statvar_members.role_elections.RoleClassElection.tied`),
     which the caller refuses. `rows` then hold every row that places `role_keys`."""
 
 
@@ -447,13 +447,13 @@ def dataset_declares_roles(
 ) -> bool:
     """Whether `dataset` declares `role_keys` in `family`: a row the rows it publishes
     there read with no role key bound, or a row it publishes there with the constraint map
-    of one, its role twin, places every key (`statvar_members.role_class_covers`). With no
+    of one, its role twin, places every key (`dfo_data_tools.indexes.statvar_members.role_elections.role_class_covers`). With no
     key, a row places them when it declares the subject alone. `None` names the family's
     rows no dataset publishes, which form a separate group. False when the group has
     no row of `family`.
 
     The rows read with no key bound are those the shared election elects among the
-    dataset's rows (`statvar_members.admitting_roles`), under the index's absent readings.
+    dataset's rows (`dfo_data_tools.indexes.statvar_members.role_elections.admitting_roles`), under the index's absent readings.
     A role found only in rows outside that reading marks those indicators, not the dataset: DAC1's
     provider totals stand beside two flows to the West Bank and Gaza Strip at other
     constraint values, so DAC1 declares no recipient there, and "aid to Kenya" is not one
@@ -467,7 +467,7 @@ def dataset_declares_roles(
 def _declared_roles(
     index: CodeIndex, family: IndexFamily, dataset: str | None
 ) -> frozenset[tuple[str, ...]]:
-    """The role tuples `dataset` declares in `family` (`statvar_members.admitting_roles`
+    """The role tuples `dataset` declares in `family` (`dfo_data_tools.indexes.statvar_members.role_elections.admitting_roles`
     of the rows it publishes there, with no role key), memoised for a family `index`
     includes."""
     carried = index.families_by_five_tuple.get(family.five_tuple, ())
@@ -630,7 +630,7 @@ def _serving_role_keys(
     role_keys: frozenset[str], elected: Iterable[frozenset[str]]
 ) -> frozenset[str]:
     """The role keys a query's family is read under, given the keys each candidate
-    dataset's election ran under (`statvar_members.RoleClassElection.role_keys`): the
+    dataset's election ran under (`dfo_data_tools.indexes.statvar_members.role_elections.RoleClassElection.role_keys`): the
     largest of them. When candidates ran under two or more different sets of that size, no
     open key outranks another, and the keys are the query's `role_keys` alone, as they are
     with no candidate."""
@@ -733,7 +733,7 @@ def offers_slot(index: CodeIndex, query: FamilyQuery, prop: str) -> bool:
     The datasets that can serve are those of `eligible_datasets` (the named one alone for a
     query that names one) that publish a row matching every other binding of `query`,
     whatever its value of `prop`. The role keys are the largest set those datasets' rows
-    elect under (`_serving_role_keys` of `statvar_members.electing_role_keys`), read once
+    elect under (`_serving_role_keys` of `dfo_data_tools.indexes.statvar_members.role_elections.electing_role_keys`), read once
     over the rows of every value, and of those datasets the ones with a matching row that
     places the keys can serve when any has one. This is a wider test than
     `elect_dataset`'s, which elects per value, drops a tied candidate and reads coverage
@@ -1367,7 +1367,7 @@ def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> Me
     The export reads every `StatVar` of each five-tuple a listed row has and refuses unless
     each is an index row or a listed row (`_verify_listed_five_tuples` in
     `code_index/export.py`), so those rows are the walk's candidates.
-    `statvar_members.group_of_arcs` runs the walk's admission and election over them, so
+    `dfo_data_tools.indexes.statvar_members.enumerate.group_of_arcs` runs the walk's admission and election over them, so
     Search and the Datasets mint elect the walk's members without its reads, which take
     about 50 s for an IDS family on the dev graph. Raises what the walk raises for its
     members: `MemberEnumerationTooLarge`, `MemberRoleDisagreement` and
@@ -1376,7 +1376,7 @@ def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> Me
     if not listed:
         return None
     keys = query.slots.keys()
-    # The walk (`statvar_members`) rejects a `StatVar` declaring a property the query has no
+    # The walk (`dfo_data_tools.indexes.statvar_members`) rejects a `StatVar` declaring a property the query has no
     # slot for; dropping those here saves building their arcs (about 12,000 CRS rows).
     candidates = [
         row

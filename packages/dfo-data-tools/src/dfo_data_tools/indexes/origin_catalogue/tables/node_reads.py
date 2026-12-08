@@ -3,7 +3,7 @@ tables (`dfo_data_tools.indexes.origin_catalogue.tables.un_mirror`) and the arc 
 (`dfo_data_tools.indexes.origin_catalogue.build.arc_reads`) are both read by.
 
 The UN front door refuses some `/v2/node` POSTs by their text, with an HTML 403
-(`dc_graph.FrontDoorRefused`). A body naming three particular topics together is
+(`dfo_data_tools.datacommons.graph.transport.FrontDoorRefused`). A body naming three particular topics together is
 refused, and each topic alone passes. A refused read naming several nodes is
 read again as two halves, each halved again while refused, and a node refused
 alone is an `un_read_refused` fault.
@@ -24,7 +24,7 @@ read. A read that stops is an `un_enumeration_stalled` fault. A read answered
 with HTTP 429 is repeated after a wait, three times at most.
 
 A fault raises `NodeReadFault`. `iter_node_arcs` and `iter_node_labels`, the
-reads of our mixer, raise it as `dc_graph.GraphReadError`.
+reads of our mixer, raise it as `dfo_data_tools.datacommons.graph.errors.GraphReadError`.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ and a variable carries up to about 15."""
 _NODE_PATH: Final[str] = "/v2/node"
 
 _LABEL_NODES_PER_REQUEST: Final[int] = 500
-"""Nodes named in one `NAME_ARC` read, as many as `dc_graph.GraphClient.node_labels_batch`
+"""Nodes named in one `NAME_ARC` read, as many as `dfo_data_tools.datacommons.graph.client.GraphClient.node_labels_batch`
 names in one."""
 
 MAX_PAGES: Final[int] = 400
@@ -84,7 +84,7 @@ type NodeReadFaultKind = Literal["un_enumeration_stalled", "un_node_omitted", "u
 
 
 class NodeGraph(Protocol):
-    """The `/v2/node` POST, which `dc_graph.GraphClient` provides."""
+    """The `/v2/node` POST, which `dfo_data_tools.datacommons.graph.client.GraphClient` provides."""
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
@@ -360,7 +360,7 @@ def _answered_arcs(answer: Mapping | None) -> dict[str, list[dict]]:
 
 def _labels(run: NodeRun, nodes: Sequence[str]) -> dict[str, str | None]:
     """Each node's label from its `name` arcs (`read_arcs` of `NAME_ARC`), as
-    `dc_graph.GraphClient.node_label` picks it (`label_or_self_name`), `None`
+    `dfo_data_tools.datacommons.graph.client.GraphClient.node_label` picks it (`label_or_self_name`), `None`
     for a node a read naming it alone answers with none."""
     found: dict[str, str | None] = {}
     for node, arcs in read_arcs(run, nodes, NAME_ARC).items():
@@ -383,7 +383,7 @@ def iter_node_arcs(
     reread_empty: bool = True,
 ) -> Iterator[tuple[str, dict[str, dict[str, list[dict]]]]]:
     """Each of `nodes` with its `arc` arcs, `->*` by default, each property's
-    `{"nodes": [...]}` as `dc_graph.GraphClient.node_arcs_batch` returns them
+    `{"nodes": [...]}` as `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns them
     and `{}` for a node answered with no arcs, read by `read_arcs`' rules:
     `per_request` nodes a read, `READ_CONCURRENCY` reads in flight, a read
     that includes a `nextToken` or that the front door refuses split in half,
@@ -409,8 +409,8 @@ def iter_node_arcs(
 def iter_node_labels(
     graph: NodeGraph, nodes: Sequence[str], *, deadline: float | None = None
 ) -> Iterator[tuple[str, str | None]]:
-    """Each of `nodes` with the label `dc_graph.GraphClient.node_label`
-    gives it (`dc_graph.label_or_self_name` over its `name` arcs), or
+    """Each of `nodes` with the label `dfo_data_tools.datacommons.graph.client.GraphClient.node_label`
+    gives it (`dfo_data_tools.datacommons.graph.wire.arcs.label_or_self_name` over its `name` arcs), or
     `None` for a node with no name. Nodes are read `_LABEL_NODES_PER_REQUEST` a
     request, as `node_labels_batch` reads them, `READ_CONCURRENCY` reads in
     flight, by `read_arcs`' rules, so a node a read naming several leaves

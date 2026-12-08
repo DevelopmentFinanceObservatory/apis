@@ -341,7 +341,7 @@ def _doubles_read_no_exclusion(request: pytest.FixtureRequest) -> Iterator[None]
 @pytest.fixture(autouse=True)
 def _fresh_member_groups() -> Iterator[None]:
     """Start each test with no member group cached in the process's shared enumerator
-    (`statvar_members.shared_enumerator`), so no test reads a group another test's graph
+    (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), so no test reads a group another test's graph
     double resolved under the same stamp key."""
     shared_enumerator().clear()
     yield

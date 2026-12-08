@@ -64,7 +64,7 @@ SOURCE_CODES_MAX = 50
 """The most publisher codes a `source_codes` list holds, the description schema's bound."""
 DRAWN_VALUES_BUDGET_BYTES = 256 * 1024
 """The most bytes the drawn dimensions' `values` take together, as compact UTF-8 JSON. A
-card's envelope holds at most `assembler.limits.MAX_ENVELOPE_BYTES` (2 MiB). The schema lets
+card's envelope holds at most `dfo_data_tools.assembler.catalogue.limits.MAX_ENVELOPE_BYTES` (2 MiB). The schema lets
 the values reach about 6.5 million definition characters, while a CRS card drawing 24
 series across five dimensions, each value defined by the code index's longest definition
 (940 characters), takes about 130 KB. The budget doubles that and leaves 1.75 MiB for the

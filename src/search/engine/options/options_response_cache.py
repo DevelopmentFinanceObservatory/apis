@@ -324,12 +324,12 @@ class OptionsResponseCache:
 
     def stats(self) -> Mapping[str, int]:
         """Hit/miss/eviction counters plus the current entry count, for the
-        `graph_generation` provider to read on registration (elsewhere)."""
+        `dfo_data_tools.platform.generation` provider to read on registration (elsewhere)."""
         return self._cache.stats()
 
     def clear(self) -> None:
         """Drops every stored entry and every in-flight task's
-        bookkeeping (never the task itself). Called by the `graph_generation`
+        bookkeeping (never the task itself). Called by the `dfo_data_tools.platform.generation`
         provider on a token change once this cache is registered (elsewhere).
         A task already running keeps running to completion regardless. It
         still shields every caller still awaiting it, and its eventual

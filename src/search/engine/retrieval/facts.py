@@ -208,7 +208,7 @@ def union_roles(role_sets: Sequence[tuple[str, ...]]) -> GroupRoles:
     one's order, with no optional role. Role sets that differ, such as a total's and its
     by-creditor breakdown's, give the union in the widest set's order, so input order does
     not change it; roles outside some set are optional, and the role class the query's bound
-    roles elect (`statvar_members.elect_role_class`) picks the members that answer. No role
+    roles elect (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`) picks the members that answer. No role
     set gives ``("observationAbout",)``.
 
     Raises ``RoleSignatureError`` when no single axis mapping covers the group: a

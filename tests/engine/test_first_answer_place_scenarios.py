@@ -131,7 +131,7 @@ EXECUTORS = (
     (grounding, "_LABEL_POOL"),
 )
 # The doubles' methods the live graph client answers without a request
-# (`dc_graph.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
+# (`dfo_data_tools.datacommons.graph.client.GraphClient.default_facet_policy`, `default_facet_policies`, `generation_stamp`,
 # `observation_read_groups`, `source_key`, `un_availability`), which take no tick of the
 # virtual clock: the origin client reads a held variable's declarations from the catalogue.
 FREE_CALLS = frozenset(

@@ -360,7 +360,7 @@ def implied_groupby(
     in its version, `stat_vars` as bare dcids (`LiveRootSource._contributing`), and the words
     the steps over it name: none when the words name `stat_var` or there are fewer than two
     statistical variables, else `{by, op: "sum"}`, `by` `time_period` and the summable axes those statistical variables
-    decode (`code_index` declarations) that the words name, as the axis or as its
+    decode (`dfo_data_tools.indexes.code_index` declarations) that the words name, as the axis or as its
     `stat_var_<axis>` column, sorted as `mint_options` sorts a stated `by`: the groupby a
     caller following the refusal's summed read states. The datasets door sums every other
     summable axis away, and `stat_var` with them (conformance C120).

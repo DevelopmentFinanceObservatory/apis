@@ -1,6 +1,6 @@
 """The process-wide graph generation the datasets graph clients key their caches on.
 
-Search and the datasets doors acquire the same `graph_generation` provider, so a stamp key, and
+Search and the datasets doors acquire the same `dfo_data_tools.platform.generation` provider, so a stamp key, and
 with it a default-scope memo entry (`dfo_data_tools.materialise.reads.place_scope`), agrees across them in one process.
 """
 

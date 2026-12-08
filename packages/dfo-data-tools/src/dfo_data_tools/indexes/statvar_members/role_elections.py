@@ -409,7 +409,7 @@ def _binding_allows(binding: SlotBinding, value: str) -> bool:
 
 def declared_roles(stat_var: str, observation_properties: tuple[str, ...]) -> tuple[str, ...]:
     """Mirrors `dfo_data_tools.platform.vocabulary.declared_roles.declared_roles`'s contract exactly
-    (defined here to keep this package independent of `materialise`)."""
+    (defined here to keep this package independent of `dfo_data_tools.materialise`)."""
     if not observation_properties:
         return (OBSERVATION_ABOUT,)
     if OBSERVATION_ABOUT in observation_properties:

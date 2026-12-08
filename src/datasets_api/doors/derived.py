@@ -289,7 +289,7 @@ def derived_manifest_model(
     read_facts: bool = True,
 ) -> DerivedManifest:
     """The `DerivedManifest` `GET /api/datasets/derived/{id}/{content_version}` answers, read
-    now under the overlap policy of `code_index`, the request's code index, validated once, for
+    now under the overlap policy of `dfo_data_tools.indexes.code_index`, the request's code index, validated once, for
     a caller that dumps it inside its body. With `read_facts` false its `move_facts` is
     left unread, null, for a caller that states a record it read.
 

@@ -36,7 +36,7 @@ with no member and an excluded indicator no variable names each return an
 say the UN deployment's answer is incomplete (`UnMirrorFault.incomplete`),
 which another run may read whole. The last two are a registry entry naming an
 indicator absent from the agency or unnamed by the UN deployment. A read the UN
-deployment fails raises `dc_graph.GraphReadError`. A read it answers with HTTP
+deployment fails raises `dfo_data_tools.datacommons.graph.errors.GraphReadError`. A read it answers with HTTP
 429 is repeated after a wait, three times at most.
 
 Every `/v2/node` read follows `dfo_data_tools.indexes.origin_catalogue.tables.node_reads`' rules: a read
@@ -159,7 +159,7 @@ class UnArc:
 
 
 def wire_arcs(arcs: Iterable[UnArc]) -> dict[str, dict[str, list[dict]]]:
-    """`arcs` as `dc_graph.GraphClient.node_arcs_batch` returns them: each
+    """`arcs` as `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns them: each
     property's `nodes`, in the order given, each node with the keys it has."""
     wire: dict[str, dict[str, list[dict]]] = {}
     for arc in arcs:
@@ -177,8 +177,8 @@ def wire_arcs(arcs: Iterable[UnArc]) -> dict[str, dict[str, list[dict]]]:
 
 
 def import_added(arc: UnArc) -> bool:
-    """Whether `dc_graph.dfo_visible` hides `arc`, which every served read then leaves out
-    (`dc_graph.GraphClient.node_arcs_batch` live, `dfo_data_tools.indexes.origin_catalogue.serving.graph` from the tables)."""
+    """Whether `dfo_data_tools.datacommons.graph.visible_arcs.dfo_visible` hides `arc`, which every served read then leaves out
+    (`dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` live, `dfo_data_tools.indexes.origin_catalogue.serving.graph` from the tables)."""
     return not dfo_visible(arc.property, arc.dcid)
 
 
@@ -192,7 +192,7 @@ class UnVariable:
     arcs: tuple[UnArc, ...]
 
     def wire_arcs(self) -> dict[str, dict[str, list[dict]]]:
-        """The arcs as `dc_graph.GraphClient.node_arcs_batch` returns them."""
+        """The arcs as `dfo_data_tools.datacommons.graph.client.GraphClient.node_arcs_batch` returns them."""
         return wire_arcs(self.arcs)
 
 
@@ -320,7 +320,7 @@ def registry_exclusions(registry: Registry) -> dict[str, str]:
 
 
 class UnMirrorGraph(Protocol):
-    """The UN deployment's `/v2/node` POST, which `dc_graph.GraphClient` provides."""
+    """The UN deployment's `/v2/node` POST, which `dfo_data_tools.datacommons.graph.client.GraphClient` provides."""
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict: ...
 
@@ -493,7 +493,7 @@ class _Run(NodeRun):
 
 def _compact(run: _Run, arcs: Mapping[str, list[dict]]) -> tuple[UnArc, ...]:
     """The arcs as shared `UnArc` rows, ordered by property. A target another
-    provenance repeats is kept once, as `dc_graph` keeps it."""
+    provenance repeats is kept once, as `dfo_data_tools.datacommons.graph` keeps it."""
     compact: dict[UnArc, None] = {}
     for property in sorted(arcs):
         seen: set[str | None] = set()

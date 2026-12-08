@@ -218,7 +218,7 @@ def run(monkeypatch, llm=None):
 
 def _independent_digest_via_enumerate_members() -> str:
     """The same two dcids, resolved from scratch through
-    statvar_members.enumerate_members rather than search's own resolve
+    dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members rather than search's own resolve
     machinery: a FakeMemberArcReader fed the two real dcids' own real arcs
     (read off the fixture index, mirroring _sv_arcs_from_real_row above),
     queried with the identical FiveTuple, the identical four "value"

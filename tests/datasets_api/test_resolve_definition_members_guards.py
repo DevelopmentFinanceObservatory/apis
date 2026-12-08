@@ -832,7 +832,7 @@ def test_multi_valued_constraint_refuses_member_not_resolvable(
 ):
     # `ODAGrantsAmount` asserts two bound values for its own `slots`-covered
     # constraint property -- `Member.constraints` can only ever carry one,
-    # so `statvar_members.MultiValuedConstraint` fires inside enumeration
+    # so `dfo_data_tools.indexes.statvar_members.member_groups.MultiValuedConstraint` fires inside enumeration
     # itself, before this candidate could ever become a `Member`. A value the graph could
     # not resolve is graph content a read under the same generation returns again, so that
     # refusal is final too.
@@ -969,7 +969,7 @@ def test_member_role_disagreement_refuses_role_signature_incompatible():
     # `ODAGrantsAmount` declares `recipient`, `ODALoansAmount` declares
     # `provider` -- both survive the antichain (same size-1 constraint set),
     # but disagree on `declared_roles`, caught inside `enumerate_members`
-    # itself (`statvar_members.MemberRoleDisagreement`) before either ever
+    # itself (`dfo_data_tools.indexes.statvar_members.member_groups.MemberRoleDisagreement`) before either ever
     # becomes a `StatVarShape`.
     graph = FakeMintGraphReader(
         arcs={

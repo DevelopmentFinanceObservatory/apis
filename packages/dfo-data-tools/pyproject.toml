@@ -23,7 +23,7 @@ dependencies = [
     # bundle's JSON Schema files at runtime (draft 2020-12), not at test time
     # only -- a base dependency, not an extra. assembler is the one module
     # a bare install (no extras) needs to import: `presentation_api`/
-    # `presentation_store` pull in `assembler` directly, and nothing else
+    # `presentation_store` pull in `dfo_data_tools.assembler` directly, and nothing else
     # this package ships is a core dependency of theirs.
     "jsonschema>=4.20",
     # dfo_data_tools.assembler.core.write_token hashes a keyed create request as RFC 8785 canonical JSON.
@@ -36,11 +36,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# materialise's and dc_sdmx's own direct dependencies: dfo_data_tools.datacommons.sdmx.client talks
+# materialise's and dfo_data_tools.datacommons.sdmx's own direct dependencies: dfo_data_tools.datacommons.sdmx.client talks
 # SDMX over HTTP (httpx); dfo_data_tools.datacommons.sdmx.results and several materialise modules
 # (columnar, generation, formats, ...) hold observation rows as pyarrow
 # tables/RecordBatches. Named for the wire protocol both packages read,
-# not either module -- one extra, since nothing imports dc_sdmx without
+# not either module -- one extra, since nothing imports dfo_data_tools.datacommons.sdmx without
 # also needing materialise's own pyarrow usage or vice versa in this repo.
 # dfo_data_tools.platform.cloud_run_auth, which both clients send requests through, mints
 # Cloud Run ID tokens with google-auth over its requests transport.
@@ -73,9 +73,9 @@ generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
 # dfo_data_tools.indexes.origin_catalogue.build.job reads Spanner through over the BigQuery federation
 # connection, imports google-cloud-bigquery lazily, so no offline test or
 # serving-path install needs it. Kept named `coverage` (not
-# `series_coverage`) as an extra -- only the importable package name
+# `dfo_data_tools.indexes.series_coverage`) as an extra -- only the importable package name
 # collides with coverage.py (pytest-cov). dfo_data_tools.indexes.series_coverage.index plans its
-# estimates with dc_sdmx's request planner, so `coverage` carries `sdmx`'s
+# estimates with dfo_data_tools.datacommons.sdmx's request planner, so `coverage` carries `sdmx`'s
 # own dependencies too.
 coverage = [
     "numpy>=2.0",

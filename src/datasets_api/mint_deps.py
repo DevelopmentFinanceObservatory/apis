@@ -48,7 +48,7 @@ class MintDeps:
     capability_version: str
     ceiling: int
     member_concurrency: int
-    # The process's shared enumerator (`statvar_members.shared_enumerator`), which has no
+    # The process's shared enumerator (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`), which has no
     # graph. Direct kind resolvers use it.
     enumerator: MemberEnumerator
     # Shares `graph` and caches country-code and label lookups for the process lifetime.

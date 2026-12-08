@@ -126,7 +126,7 @@ slowest reply sets the window: 4.4 to 10.6 s at 32 and 4.5 to 5.1 s at 56, with 
 up to 379 KB and 654 KB and a resident bound that grows with the target. At 32 that mint's
 estimate also falls to 39 requests, inside the sync budget of 40
 (`DatasetsBuildSettings.sync_budget_requests`), so it would run inline. The URL byte budget
-(`dc_sdmx.client._DEFAULT_URL_BUDGET_BYTES`) splits any chunk whose StatVar list overruns
+(`dfo_data_tools.datacommons.sdmx.query.DEFAULT_URL_BUDGET_BYTES`) splits any chunk whose StatVar list overruns
 it, so the target sets no URL length; sixteen CRS StatVars take about 2.3 KB of its 7.8 KB."""
 
 

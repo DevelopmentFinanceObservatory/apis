@@ -146,7 +146,7 @@ def datasets_doors(
     publish_allowed_principals: frozenset[str] | None = None,
 ) -> tuple[DoorContribution, ...]:
     """Every Datasets door over `deps`, in route order, as `datasets_surface` composes them.
-    `code_index` is the index every request reads, `None` for `get_index()` per request. The
+    `dfo_data_tools.indexes.code_index` is the index every request reads, `None` for `get_index()` per request. The
     doors read the code index as they are built, so call this under a bound release."""
     return (
         build_meta_door(deps=deps, settings=settings, code_index=code_index),
@@ -218,7 +218,7 @@ def datasets_surface(
     `head_writer` is the head store. `task_creates` defaults to a `TaskCreatePool` the lifespan
     builds and drains. `now` is the clock every door reads.
 
-    A given `code_index` serves every request. Left out, each request reads `get_index()`,
+    A given `dfo_data_tools.indexes.code_index` serves every request. Left out, each request reads `get_index()`,
     which can change between requests. The index is read here, under the served release as a
     request reads it, so a release without one fails construction. `coverage` defaults to the
     bound release's coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`).

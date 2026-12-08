@@ -64,7 +64,7 @@ class TestLiveGraphClientFromSearchSettings:
             client.close()
 
     def test_max_attempts_defaults_to_one_no_retry(self, search_settings):
-        # Search sets one attempt; `dc_graph.GraphClient` defaults to three.
+        # Search sets one attempt; `dfo_data_tools.datacommons.graph.client.GraphClient` defaults to three.
         search_settings(graph_base="http://localhost:9999")
 
         client = LiveGraphClient.from_search_settings()
@@ -74,11 +74,11 @@ class TestLiveGraphClientFromSearchSettings:
             client.close()
 
     def test_a_transport_failure_raises_an_error_in_both_families(self, search_settings):
-        """`dc_graph.GraphClient`'s own read failure, substituted through
+        """`dfo_data_tools.datacommons.graph.client.GraphClient`'s own read failure, substituted through
         `read_error_cls`/`deadline_error_cls` (see `graph_client.py`'s own
         module docstring), must be an instance of Search's own
         `GraphInfraError` (every search fail-open `except GraphInfraError`
-        site) AND `dc_graph.GraphReadError` (every `materialise`-driven
+        site) AND `dfo_data_tools.datacommons.graph.errors.GraphReadError` (every `dfo_data_tools.materialise`-driven
         `except GraphReadError` site sharing this same client), never one
         family at the other's expense."""
         search_settings(graph_base="http://localhost:9999")

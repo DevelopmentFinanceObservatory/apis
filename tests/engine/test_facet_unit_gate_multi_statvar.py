@@ -135,7 +135,7 @@ def _member_arcs(node_arcs: dict) -> dict[str, tuple[str, ...]]:
     """This fixture's own `{"prop": {"nodes": [{"dcid"|"value": ...}, ...]}}`
     node-arc shape (as posted to `FakeGraph(nodes=...)` above), flattened into
     the `{property: (dcid_or_value, ...)}` tuple form
-    `statvar_members.MemberArcReader` (and `FakeGraphReader`'s own `arcs=`)
+    `dfo_data_tools.indexes.statvar_members.types.MemberArcReader` (and `FakeGraphReader`'s own `arcs=`)
     expect -- the SAME real graph state `graph` and `materialise_graph` both
     read, materialise_double_from_obs' own facets-only constructor just
     doesn't populate this half of it."""

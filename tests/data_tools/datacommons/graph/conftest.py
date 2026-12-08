@@ -1,4 +1,4 @@
-"""Shared fixtures for the `dc_graph` test suite."""
+"""Shared fixtures for the `dfo_data_tools.datacommons.graph` test suite."""
 
 from __future__ import annotations
 
