@@ -735,6 +735,11 @@ class FrameStructuralViewResponse(BaseModel):
             "be read from the frame's rows"
         )
     )
+    labels: dict[str, str] = Field(
+        description=(
+            "the label of each listed value that has one, by value; a value with no label is absent"
+        ),
+    )
 
 
 class FrameDimensionValuesResponse(BaseModel):
@@ -754,6 +759,11 @@ class FrameDimensionValuesResponse(BaseModel):
         description="how many values this dimension carries, or how many match `query` when "
         "it is given"
     )
+    labels: dict[str, str] = Field(
+        description=(
+            "the label of each listed value that has one, by value; a value with no label is absent"
+        ),
+    )
 
 
 class FrameFilteredViewResponse(BaseModel):
@@ -769,6 +779,11 @@ class FrameFilteredViewResponse(BaseModel):
     period_grain: str = Field(description="this frame's own period grain")
     coverage: tuple[str, str] | None = Field(
         description="this frame's own [start, end] period coverage, null if it has none"
+    )
+    labels: dict[str, str] = Field(
+        description=(
+            "the label of each listed value that has one, by value; a value with no label is absent"
+        ),
     )
 
 

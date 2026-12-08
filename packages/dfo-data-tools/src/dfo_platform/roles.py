@@ -70,6 +70,45 @@ def role_key_axis(role: str) -> RoleAxis | None:
     return role if role in AXIS_LABELS else axis_for_role(role)
 
 
+# The prepositions that state a place's direction ("aid to Kenya", "loans from China").
+ROLE_PREPOSITIONS: frozenset[str] = frozenset({"from", "to"})
+
+# English caller role words, prepositions among them, and declared graph role names, each
+# mapped to the flow axis it names (`role_axis_for_text`). A request's `role_text` and
+# `open_roles` take these words.
+ROLE_TEXT_AXES: Mapping[str, RoleAxis] = MappingProxyType(
+    {
+        "from": "origin",
+        "origin": "origin",
+        "donor": "origin",
+        "provider": "origin",
+        "funder": "origin",
+        "source": "origin",
+        "creditor": "origin",
+        "lender": "origin",
+        "exporter": "origin",
+        "financingprovider": "origin",
+        "financingextender": "origin",
+        "to": "destination",
+        "recipient": "destination",
+        "beneficiary": "destination",
+        "destination": "destination",
+        "debtor": "destination",
+        "borrower": "destination",
+        "importer": "destination",
+        "target": "destination",
+        "financingrecipient": "destination",
+    }
+)
+
+
+def role_axis_for_text(role_text: str | None) -> RoleAxis | None:
+    """Map recognised role text to its axis. Unknown text is undirected."""
+    if role_text is None:
+        return None
+    return ROLE_TEXT_AXES.get(role_text.casefold())
+
+
 def declared_role_for(role_key: str, declared_roles: tuple[str, ...]) -> str | None:
     """Resolves a raw declared role or its `origin`/`destination` alias.
 

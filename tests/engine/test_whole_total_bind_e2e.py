@@ -881,6 +881,10 @@ def test_an_alternate_match_states_the_total_its_reading_lists_beside(
             {"total": _OFFICIAL, "total_label": "official donors (DAC)", "whole_of": "official"},
         )
     ]
+    assert [w.message for w in answer.warnings if w.code == "whole_total_available"] == [
+        'The source also publishes a total for all official donors, "official donors (DAC)". '
+        "Adding up the listed donors gives a different figure."
+    ]
 
 
 _BLOOMBERG = "BloombergPhilanthropies"

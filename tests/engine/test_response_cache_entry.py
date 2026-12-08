@@ -217,21 +217,42 @@ _UNRESOLVED_PLACEHOLDER = NoDataPart(
 def test_is_storable_true_for_a_clean_complete_response():
     base = _base_response()
     assert (
-        is_storable(base, timed_out=False, degraded_leg=False, refused_at_build=frozenset()) is True
+        is_storable(
+            base,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
+        is True
     )
 
 
 def test_is_storable_false_when_timed_out():
     base = _base_response()
     assert (
-        is_storable(base, timed_out=True, degraded_leg=False, refused_at_build=frozenset()) is False
+        is_storable(
+            base,
+            timed_out=True,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
+        is False
     )
 
 
 def test_is_storable_false_when_a_leg_degraded():
     base = _base_response()
     assert (
-        is_storable(base, timed_out=False, degraded_leg=True, refused_at_build=frozenset()) is False
+        is_storable(
+            base,
+            timed_out=False,
+            degraded_leg=True,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
+        is False
     )
 
 
@@ -247,7 +268,32 @@ def test_is_storable_false_on_skills_index_unavailable_warning():
     tainted = base.model_copy(update={"diagnostics": tainted_diagnostics})
 
     assert (
-        is_storable(tainted, timed_out=False, degraded_leg=False, refused_at_build=frozenset())
+        is_storable(
+            tainted,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
+        is False
+    )
+
+
+def test_is_storable_false_for_any_answer_read_from_an_index_that_may_omit_skills():
+    """An answer that matched no skill carries no `skills_index_incomplete` warning, yet a
+    skill the cold-start index left out might have matched it. The cache key names no index
+    build, so the index's state, and not the warning, keeps such an answer out."""
+    base = _base_response()
+    assert not any(w.code == "skills_index_incomplete" for w in base.diagnostics.warnings)
+
+    assert (
+        is_storable(
+            base,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=True,
+        )
         is False
     )
 
@@ -255,7 +301,6 @@ def test_is_storable_false_on_skills_index_unavailable_warning():
 @pytest.mark.parametrize(
     "code",
     [
-        "skills_index_incomplete",
         "role_declaration_unverified",
         "option_coverage_probe_failed",
         "option_coverage_timed_out",
@@ -277,7 +322,13 @@ def test_is_storable_false_on_a_failed_or_timed_out_read_warning_on_a_part(code)
     tainted = base.model_copy(update={"parts": [tainted_part]})
 
     assert (
-        is_storable(tainted, timed_out=False, degraded_leg=False, refused_at_build=frozenset())
+        is_storable(
+            tainted,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
         is False
     )
 
@@ -287,7 +338,13 @@ def test_is_storable_false_when_an_unresolved_placeholder_sits_alongside_a_resol
     mixed = base.model_copy(update={"parts": [*base.parts, _UNRESOLVED_PLACEHOLDER]})
 
     assert (
-        is_storable(mixed, timed_out=False, degraded_leg=False, refused_at_build=frozenset())
+        is_storable(
+            mixed,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
         is False
     )
 
@@ -301,7 +358,11 @@ def test_is_storable_true_for_a_genuine_single_variable_no_data_answer():
 
     assert (
         is_storable(
-            only_placeholder, timed_out=False, degraded_leg=False, refused_at_build=frozenset()
+            only_placeholder,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
         )
         is True
     )
@@ -311,7 +372,11 @@ def test_is_storable_true_for_a_genuine_single_variable_no_data_answer():
 def test_is_storable_true_for_a_clean_part_less_answer(kind):
     assert (
         is_storable(
-            _scoped_answer(kind), timed_out=False, degraded_leg=False, refused_at_build=frozenset()
+            _scoped_answer(kind),
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
         )
         is True
     )
@@ -321,7 +386,11 @@ def test_is_storable_true_for_a_clean_part_less_answer(kind):
 def test_is_storable_false_for_a_part_less_answer_that_timed_out(kind):
     assert (
         is_storable(
-            _scoped_answer(kind), timed_out=True, degraded_leg=False, refused_at_build=frozenset()
+            _scoped_answer(kind),
+            timed_out=True,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
         )
         is False
     )
@@ -332,6 +401,12 @@ def test_is_storable_false_for_a_part_less_answer_with_an_unavailable_warning(ki
     warning = Warning(code="un_system_unavailable", severity="warn", message="down")
     answer = _scoped_answer(kind, warnings=[warning])
     assert (
-        is_storable(answer, timed_out=False, degraded_leg=False, refused_at_build=frozenset())
+        is_storable(
+            answer,
+            timed_out=False,
+            degraded_leg=False,
+            refused_at_build=frozenset(),
+            skills_index_incomplete=False,
+        )
         is False
     )

@@ -23,8 +23,9 @@ Parties are named by the role wording of the roles a step's parameters group by 
 ["recipient"]` reads "recipients"), else by what a count counts ("entities"). Periods are named
 by the version's grain ("year"), else "period". Counts come from `kept`, `left_out` and the
 coverage members only: "38 of 54" is the kept count plus the entities left out. A count of a
-pooled role's parties stays out of that total and is named by the role's noun ("left out
-1 provider that totals other providers").
+pooled role's parties stays out of that total: party totals read as group totals ("left out
+1 group total"), residuals in Search's words ("25 unallocated amounts"), any other count by
+the role's noun.
 
 A reference no label names is served without one and named in `gaps`, as is an operation or a
 reason the templates cannot describe. Neither raises.
@@ -53,7 +54,7 @@ from description.steps import (
 )
 from description.stored import LONG_TEXT_MAX_LENGTH, clipped
 from description.vocabulary import UNIT_PLURALS, Vocabulary
-from dfo_platform.roles import FlowFamily, RoleNoun, role_key_axis
+from dfo_platform.roles import FlowFamily, RoleNoun, residual_members_text, role_key_axis
 from unit_words.currency_nouns import CURRENCY_NOUNS
 
 type _Json = dict[str, Any]
@@ -77,7 +78,8 @@ class DescribedSteps:
     or `None` when the record has no steps. `gaps` has the dotted description paths of what
     could not be worded: `steps` when there are none, `steps.<id>.op` for an operation the
     templates cannot describe, `steps.<id>.left_out.<n>.reason` for an unknown reason,
-    `steps.<id>.left_out.<n>.role` for a pooled role no flow axis names,
+    `steps.<id>.left_out.<n>.role` for a pooled count other than a group total on a role no
+    flow axis names,
     `steps.<id>.params.description` for a source pipeline step recorded without its
     description, and the `label` path of each reference no label names.
     """
@@ -238,13 +240,24 @@ class StepLeftOut:
 
     `operation` names the step ("the division"), `singular` and `plural` its parties
     ("recipient", "recipients"), and `reasons` each count of entities it left out with the
-    phrase its sentence gives the reason ("with no gross national income figure").
+    phrase its sentence gives the reason ("with no gross national income figure"). `pooled`
+    gives each count of a pooled role's parties it left out with its words in the step's
+    sentence (14, "14 group totals"). On a rank, `unranked` counts the members of the party
+    totals it left out of a role it ranks that have no rank, as a number and in words with
+    their noun (5, "5 providers"), or is `None` where no total counts any;
+    `undeclared_totals` counts those totals whose members are not known; and
+    `unchecked_totals` counts those totals the rank left out without counting either
+    (`LeftOut`).
     """
 
     operation: str
     singular: str
     plural: str
     reasons: list[tuple[int, str]]
+    pooled: list[tuple[int, str]] = field(default_factory=list)
+    unranked: tuple[int, str] | None = None
+    undeclared_totals: int = 0
+    unchecked_totals: int = 0
 
 
 def left_out_of(
@@ -262,6 +275,7 @@ def left_out_of(
         if step.id != step_id:
             continue
         left_out = step.left_out if step.left_out is not MISSING else []
+        ranked_totals = _ranked_totals(step, left_out)
         return StepLeftOut(
             operation=operation.noun
             if (operation := _OPERATIONS.get(step.op)) is not None
@@ -273,11 +287,58 @@ def left_out_of(
                 for index, gap in enumerate(left_out)
                 if gap.of == "entities"
             ],
+            pooled=[
+                (gap.count, _pooled_parties_text(words, index, gap))
+                for index, gap in enumerate(left_out)
+                if gap.of == "pooled_entities" and gap.role is not MISSING
+            ],
+            unranked=_unranked_text(words, ranked_totals),
+            undeclared_totals=sum(
+                gap.undeclared_totals
+                for gap in ranked_totals
+                if gap.undeclared_totals is not MISSING
+            ),
+            unchecked_totals=sum(
+                gap.count for gap in ranked_totals if gap.unranked_members is MISSING
+            ),
         )
     return None
 
 
+def _ranked_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut]:
+    """The entries of `left_out` that count the party totals rank `step` left out of a role
+    it ranks (`rank_by`): the totals whose members a ranking checks against what it ranks."""
+    if step.op != "rank":
+        return []
+    ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
+    if not isinstance(ranked, list):
+        return []
+    return [
+        gap
+        for gap in left_out
+        if gap.reason == _PARTY_TOTAL and gap.of == "pooled_entities" and gap.role in ranked
+    ]
+
+
+def _unranked_text(words: _Words, ranked_totals: Sequence[LeftOut]) -> tuple[int, str] | None:
+    """The members of a rank's left-out totals that have no rank (`LeftOut.unranked_members`),
+    as a number and counted with their role's noun (5, "5 providers"), or `None` where no
+    total counts any."""
+    counts: dict[str, int] = {}
+    for gap in ranked_totals:
+        if gap.unranked_members is MISSING or not gap.unranked_members or gap.role is MISSING:
+            continue
+        counts[gap.role] = counts.get(gap.role, 0) + gap.unranked_members
+    if not counts:
+        return None
+    return sum(counts.values()), series_text(
+        [counted(count, *words.pooled_parties(role)) for role, count in counts.items()]
+    )
+
+
 _DCID_PREFIX: Final = "dcid:"
+_PARTY_TOTAL: Final = "party_total"
+_PARTY_RESIDUAL: Final = "party_residual"
 
 
 def bound_entities(step: Step) -> list[str]:
@@ -687,18 +748,35 @@ def _left_out_clause(words: _Words, gaps: Sequence[tuple[int, LeftOut]], *, impl
 
 
 def _pooled_clause(words: _Words, role: str, gaps: Sequence[tuple[int, LeftOut]]) -> str:
-    """The parties of one pooled role left out, named by the role's noun: "left out 1 provider
-    that totals other providers". A role no flow axis names reads "parties", with a gap."""
+    """The parties of one pooled role left out, each count worded by `_pooled_parties_text`:
+    "left out 14 group totals and 25 unallocated amounts". A count the role's noun words, on a
+    role no flow axis names, reads "parties", with a gap."""
     if words.role_noun(role) is None:
-        words.gaps.extend(f"steps.{words.step.id}.left_out.{index}.role" for index, _ in gaps)
-    singular, plural = words.pooled_parties(role)
-    total = sum(gap.count for _, gap in gaps)
-    subject = counted(total, singular, plural)
-    phrases = [_reason_phrase(words, index, gap) for index, gap in gaps]
-    if len(phrases) == 1:
-        return f"left out {subject} {phrases[0]}"
-    reasons = [f"{gap.count} {phrase}" for (_, gap), phrase in zip(gaps, phrases, strict=True)]
-    return f"left out {subject}, {series_text(reasons)}"
+        words.gaps.extend(
+            f"steps.{words.step.id}.left_out.{index}.role"
+            for index, gap in gaps
+            if gap.reason != _PARTY_TOTAL
+        )
+    return (
+        f"left out {series_text([_pooled_parties_text(words, index, gap) for index, gap in gaps])}"
+    )
+
+
+def _pooled_parties_text(words: _Words, index: int, gap: LeftOut) -> str:
+    """One count of a pooled role's parties left out: party totals as "14 group totals", the
+    noun dfo-ai's get_data lead gives them, residuals in the words Search gives them, "25
+    unallocated amounts" on the destination axis and "1 unspecified creditor" on the origin
+    axis (`dfo_platform.roles.residual_members_text`), and any other count by the role's noun
+    with its reason."""
+    assert gap.role is not MISSING
+    if gap.reason == _PARTY_TOTAL:
+        return counted(gap.count, "group total", "group totals")
+    noun = words.role_noun(gap.role)
+    axis = role_key_axis(gap.role)
+    if gap.reason == _PARTY_RESIDUAL and noun is not None and axis is not None:
+        return residual_members_text(axis, gap.count, noun)
+    singular, plural = words.pooled_parties(gap.role)
+    return f"{counted(gap.count, singular, plural)} {_reason_phrase(words, index, gap)}"
 
 
 def _reason_phrase(words: _Words, index: int, gap: LeftOut) -> str:
@@ -725,11 +803,10 @@ def _reason_phrase(words: _Words, index: int, gap: LeftOut) -> str:
             return f"where {other} is zero" if other else "where the denominator is zero"
         case "unit_unbound", _:
             return "that declare no unit"
-        case "party_total", "pooled_entities" if gap.role is not MISSING:
-            verb = "totals" if gap.count == 1 else "total"
-            return f"that {verb} other {words.pooled_parties(gap.role)[1]}"
         case "party_total", _:
             return f"that total other {words.entities()}"
+        case "party_residual", _:
+            return "that the source publishes for amounts no single party reports"
         case "endpoint_missing", _:
             start, end = _params(words.step).get("start"), _params(words.step).get("end")
             if isinstance(start, str) and isinstance(end, str):

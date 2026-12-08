@@ -462,7 +462,7 @@ def test_left_out_series_are_named_once_ahead_of_the_frame_warnings(write):
 
     assert _warnings(reply) == [
         {"kind": "coverage_gap", "detail": "2 series have no 2024 value: Kenya, Chad"},
-        {"kind": "provisional", "detail": "No revision endpoint."},
+        {"kind": "provisional", "code": "revision_unavailable", "detail": "No revision endpoint."},
     ]
     assert len(_component(reply)["series"]) == 4
 

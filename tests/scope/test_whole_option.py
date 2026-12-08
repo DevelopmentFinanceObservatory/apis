@@ -14,6 +14,7 @@ import dataclasses
 from collections.abc import Mapping, Sequence
 from datetime import date
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -744,8 +745,15 @@ def test_a_donor_outside_the_dac_over_the_part_s_years_has_no_dac_total_whole(mo
     assert group is not None
 
     class Dated:
+        """The policy, with Korea's DAC membership dated. Every read but `get` answers as the
+        policy does, among them `members`, which `region.policy_members` reads when no earlier
+        test cached the group."""
+
         def __contains__(self, ref: str) -> bool:
             return ref in policy
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(policy, name)
 
         def get(self, ref: str):
             held = policy.get(ref)

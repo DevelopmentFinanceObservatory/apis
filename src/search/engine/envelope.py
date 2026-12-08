@@ -6,7 +6,7 @@ The module has no dependency on the pipeline, so core and conjoin can import it.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 
 from dfo_platform.trace import get_trace_id
 from search.engine.events import (
@@ -152,6 +152,39 @@ def _skills_map(
     return skills
 
 
+SKILLS_INDEX_INCOMPLETE = "skills_index_incomplete"
+
+
+def _skills_index_incomplete_msg() -> str:
+    return (
+        "Skills were requested and matches were returned, but the index generation "
+        "those matches were read from may omit skills the platform publishes, because "
+        "a read stopped at a budget or bound, the build's content budget ran out "
+        "before a skill's turn, or a build step failed, so the "
+        "matches are not a complete account of which skills apply."
+    )
+
+
+def skills_index_incomplete_warning(
+    *, skills: Mapping[str, Skill] | None, skills_index: SkillsIndex | None
+) -> Warning | None:
+    """Warn when the response's skill matches come from an index that may omit published
+    skills.
+
+    `skills` is the response's skills map (`_skills_map`). Return ``None`` when skills were
+    not requested, none matched, or the snapshot's ``may_omit_published_skills`` flag is
+    false. A request made before the index's first build gets ``skills_index_unavailable``
+    from its handler instead.
+    """
+    if skills and skills_index is not None and skills_index.may_omit_published_skills:
+        return Warning(
+            code=SKILLS_INDEX_INCOMPLETE,
+            severity="warn",
+            message=_skills_index_incomplete_msg(),
+        )
+    return None
+
+
 def make_response(
     echo: QueryEcho,
     diag: Diagnostics,
@@ -164,17 +197,23 @@ def make_response(
 
     This is the sole engine constructor, keeping the sentence and plan in sync.
     `include_skills` preserves the request option when parts have no Specs.
-    `skills_index` shares the generation used by part builders.
+    `skills_index` shares the generation used by part builders. Skill matches read from
+    an index that may omit published skills add ``skills_index_incomplete`` to `diag`'s
+    warnings, once for the response.
     """
     composed = compose_envelope_sentence(parts)
     rendered_sentence, sentence_plan = composed if composed is not None else (None, None)
+    skills = _skills_map(parts, include_skills=include_skills, index=skills_index)
+    incomplete = skills_index_incomplete_warning(skills=skills, skills_index=skills_index)
+    if incomplete is not None:
+        diag = diag.model_copy(update={"warnings": [*diag.warnings, incomplete]})
     return Resolution(
         query_echo=echo,
         diagnostics=diag,
         parts=parts,
         rendered_sentence=rendered_sentence,
         sentence_plan=sentence_plan,
-        skills=_skills_map(parts, include_skills=include_skills, index=skills_index),
+        skills=skills,
     )
 
 
