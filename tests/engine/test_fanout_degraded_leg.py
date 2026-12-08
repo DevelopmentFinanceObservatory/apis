@@ -162,7 +162,7 @@ def test_a_leg_whose_region_stands_on_less_than_it_read_sets_degraded_leg():
 def test_an_unsettled_presence_read_no_answer_uses_notes_nothing() -> None:
     presence = DefaultPresence(countries=(), scopes={}, unsettled=frozenset({_SERVED}))
     with (
-        patch("search.engine.place.place_scope.read_default_presence", return_value=presence),
+        patch("search.engine.place.default_presence.read_default_presence", return_value=presence),
         recording_degraded_reads() as lost,
     ):
         read_default_presence(graph=FakeGraph(), sdmx=FakeSdmxClient(), stat_vars=[], consulted=[])
