@@ -41,7 +41,7 @@ from datasets_api.manifest_models import ArtifactEntryModel, FactsKey, Manifest,
 from datasets_api.mint_models import MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.operation_store import LiveOperationStore, OperationBacklogFull
-from datasets_api.operations import move_facts_refill
+from datasets_api.operations import move_facts_refill, move_facts_sweep
 from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsUnread,
@@ -2129,6 +2129,7 @@ def test_a_door_joins_a_listing_s_refill_queue_and_none_of_its_bookkeeping(
     nothing due joins nothing."""
     _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
     move_facts_refill.forget_read_marks()
+    move_facts_sweep.forget_ensured_stamps()
     if not due:
         monkeypatch.setattr(move_facts_refill, "refill_due", lambda _artifact: False)
     done: list[str] = []
@@ -2186,3 +2187,37 @@ def test_the_read_marks_a_process_remembers_are_bounded(monkeypatch: pytest.Monk
     assert first == [["sha256:a"]] * 5
     assert remembered == 3
     assert (mark("spec_4"), mark("spec_0")) == ([], ["sha256:a"])
+
+
+def test_a_process_offers_a_stamp_s_sweep_recovery_at_most_once_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every due listing after a stamp move would read the sweep's row; a process offers the
+    recovery once per `SWEEP_RECOVER_INTERVAL_SECONDS` a stamp, whatever it knows of the row."""
+    _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
+    move_facts_sweep.forget_ensured_stamps()
+    clock = [0.0]
+    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    recovered: list[str] = []
+    monkeypatch.setattr(
+        move_facts_refill, "recover_sweep", lambda queue: recovered.append(queue.facts_stamp)
+    )
+
+    def list_once() -> None:
+        with offering_creates() as offered, bound_release(later):
+            move_facts_refill.offer_served_refills(
+                deps,
+                task_creates=_EmptyContextTaskCreates(),
+                subject_id=minted["definition"]["spec_id"],
+                content_version=minted["content_version"],
+                artifacts=[artifact],
+            )
+            offered.close()
+
+    list_once()
+    clock[0] += move_facts_sweep.SWEEP_RECOVER_INTERVAL_SECONDS - 1
+    list_once()
+    clock[0] += 1
+    list_once()
+
+    assert recovered == [deps.facts_stamp] * 2

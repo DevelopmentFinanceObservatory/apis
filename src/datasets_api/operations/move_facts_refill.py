@@ -121,7 +121,11 @@ from datasets_api.operations.head_check import (
     HEAD_CHECK_HEADROOM_SHARE,
     HEAD_CHECK_OPTIONS,
 )
-from datasets_api.operations.move_facts_sweep import recover_sweep
+from datasets_api.operations.move_facts_sweep import (
+    claim_recovery,
+    recover_sweep,
+    release_recovery,
+)
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.operations.task_create_pool import OfferedCreates, TaskCreates, offered_creates
 from datasets_api.origin import catalogue_build_id
@@ -529,7 +533,8 @@ def offer_served_refills(
 
     A queue offered also offers the recovery of the serving stamp's sweep
     (`move_facts_sweep.recover_sweep`) as one more pool job, after the queue and never joined,
-    since the request needs none of it. A job that outlives the response may wait for the
+    since the request needs none of it, at most once a minute a process
+    (`move_facts_sweep.claim_recovery`). A job that outlives the response may wait for the
     process's next request to run, and one a full pool refuses runs at a later listing. The
     listing's read of each file is offered apart (`offer_listed_reads`).
 
@@ -573,13 +578,14 @@ def offer_served_refills(
         due=due,
         stamp=stamp,
     )
-    if outcome is not RefillOffer.NO_STORE:
+    if outcome is not RefillOffer.NO_STORE and claim_recovery(stamp):
 
         def recover() -> None:
             with _logged_failure(subject_id):
                 recover_sweep(deps)
 
-        task_creates.offer(recover)
+        if task_creates.offer(recover) is None:
+            release_recovery(stamp)
     for artifact in due:
         logger.info(
             "%s subject_id=%s content_version=%s artifact_digest=%s stamp=%s offer=%s: %s",

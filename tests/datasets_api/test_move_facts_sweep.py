@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
@@ -16,7 +17,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from google.api_core.exceptions import Forbidden, ServiceUnavailable
+from google.auth.exceptions import TransportError
 
+from dataset_store.pool import PoolTimeoutError
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.operation_store import LiveOperationStore, Operation
@@ -26,12 +30,12 @@ from datasets_api.operations.move_facts_refill import (
     REFILL_MARKER,
     FactsNamesUnread,
     FactsPastBudget,
-    FactsUnread,
     FactsUnreadable,
     RefillOutcome,
 )
 from datasets_api.operations.move_facts_sweep import (
     SWEEP_DEFERRED_MAX,
+    SWEEP_HELD_TRIES,
     SWEEP_INDEX_WAIT,
     SWEEP_REFUSED_RETRY_SECONDS,
     SWEEP_RESET_INTERVAL_SECONDS,
@@ -277,12 +281,12 @@ def test_a_worker_on_another_index_hands_the_sweep_back_then_fails_it_retryable(
     assert rig.sweep().state == "done"
 
 
-def test_a_file_that_ends_without_facts_costs_the_sweep_one_try_across_requeues(
+def test_a_file_at_fault_costs_the_sweep_one_try_across_requeues(
     rig: _Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rig.add_file("spec_a", "sha256:a", "rk_a")
     rig.add_file("spec_b", "sha256:b", "rk_b")
-    rig.raises["sha256:a"] = FactsUnread("the facts' deadline passed")
+    rig.raises["sha256:a"] = FactsUnreadable("gone")
     ensure_sweep(rig.queue())
     # A mint waits once the first file is read.
     waits = iter([False, True])
@@ -314,8 +318,12 @@ class _NotAFrame(ValueError):
         pytest.param(FactsUnreadable("gone"), True, SweptFileClass.OWN, id="gone"),
         pytest.param(FactsUnreadable("over_ledger"), True, SweptFileClass.OWN, id="over-ledger"),
         pytest.param(FactsUnreadable("fold_ceiling"), True, SweptFileClass.OWN, id="fold-ceiling"),
-        pytest.param(_NotAFrame("not a frame"), True, SweptFileClass.OWN, id="unclassified"),
-        pytest.param(_SLOW, True, SweptFileClass.BUDGET, id="budget"),
+        pytest.param(_NotAFrame("not a frame"), True, SweptFileClass.HELD, id="unclassified"),
+        pytest.param(_SLOW, True, SweptFileClass.HELD, id="budget"),
+        pytest.param(Forbidden("storage.objects.get"), True, SweptFileClass.HELD, id="gcs-403"),
+        pytest.param(ServiceUnavailable("backend"), True, SweptFileClass.HELD, id="gcs-503"),
+        pytest.param(TransportError("reset"), True, SweptFileClass.HELD, id="transport"),
+        pytest.param(PoolTimeoutError("no connection"), True, SweptFileClass.HELD, id="pool"),
         pytest.param(_STORE_OUT, True, SweptFileClass.ENVIRONMENT, id="store"),
         pytest.param(_GRAPH_OUT, True, SweptFileClass.ENVIRONMENT, id="graph"),
         pytest.param(_LEDGER_FULL, True, SweptFileClass.ENVIRONMENT, id="ledger"),
@@ -334,13 +342,13 @@ def test_each_way_a_file_s_read_ends_has_one_class(
         pytest.param(FactsUnreadable("gone"), id="gone"),
         pytest.param(FactsUnreadable("over_ledger"), id="over-ledger"),
         pytest.param(FactsUnreadable("fold_ceiling"), id="fold-ceiling"),
-        pytest.param(_NotAFrame("not a frame"), id="unclassified"),
     ],
 )
-def test_files_that_end_for_reasons_of_their_own_are_passed_after_one_try_each(
+def test_files_at_fault_are_passed_after_one_try_each(
     rig: _Rig, failure: Exception | None, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """However many in a row, and at the tail: each costs one try, and the sweep finishes."""
+    """However many in a row, and at the tail: each costs one try, and the sweep finishes,
+    though it stored nothing, since it held none of the files it passed."""
     for index in range(6):
         rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
         if failure is None:
@@ -480,6 +488,107 @@ def test_a_slow_store_backs_off_and_never_finishes_a_sweep_that_stored_nothing(
         f"spec_{index}" for index in range(files)
     )
     assert (rig.sweep().state, (rig.sweep().resume_state or {}).get("stored")) == ("done", files)
+
+
+def _run_until_settled(rig: _Rig, *, runs: int = 60) -> int:
+    """Run the sweep, each requeue `SWEEP_RETRY_SECONDS` later, until a run ends it, and
+    return how many runs it took."""
+    for count in range(1, runs + 1):
+        try:
+            rig.run()
+        except OperationRequeued:
+            rig.now += timedelta(seconds=SWEEP_RETRY_SECONDS)
+            continue
+        return count
+    raise AssertionError(f"the sweep still ran after {runs} runs")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(Forbidden("storage.objects.get denied"), id="gcs-403"),
+        pytest.param(ServiceUnavailable("backend error"), id="gcs-503"),
+        pytest.param(TransportError("connection reset"), id="transport"),
+    ],
+)
+def test_a_failure_nobody_listed_on_every_file_never_finishes_the_sweep(
+    rig: _Rig, failure: Exception
+) -> None:
+    """Each file is held and tried `SWEEP_HELD_TRIES` times; the sweep reaches the end having
+    stored nothing, so it fails retryable with its cursor back at the start."""
+    for index in range(3):
+        rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
+        rig.raises[f"sha256:{index}"] = failure
+    ensure_sweep(rig.queue())
+
+    _run_until_settled(rig)
+
+    swept = rig.sweep()
+    assert (swept.state, swept.retryable) == ("failed", True)
+    progress = swept.resume_state or {}
+    assert (progress.get("cursor"), progress.get("files"), progress.get("deferred")) == (
+        None,
+        0,
+        [],
+    )
+    assert Counter(refill[0] for refill in rig.refills) == {
+        f"spec_{index}": SWEEP_HELD_TRIES for index in range(3)
+    }
+
+
+def test_nine_large_files_are_tried_at_most_three_times_each_and_the_sweep_ends(
+    rig: _Rig,
+) -> None:
+    rig.add_file("spec_small", "sha256:small", "rk_small")
+    for index in range(SWEEP_DEFERRED_MAX + 1):
+        rig.add_file(f"spec_{index}", f"sha256:{index}", f"rk_{index}")
+        rig.raises[f"sha256:{index}"] = _SLOW
+    ensure_sweep(rig.queue())
+
+    _run_until_settled(rig)
+
+    tries = Counter(refill[0] for refill in rig.refills)
+    assert tries.pop("spec_small") == 1
+    assert set(tries) == {f"spec_{index}" for index in range(SWEEP_DEFERRED_MAX + 1)}
+    assert max(tries.values()) <= SWEEP_HELD_TRIES
+    assert rig.sweep().state == "done"
+
+
+def test_a_file_always_past_its_budget_after_the_files_that_stored_is_passed(
+    rig: _Rig,
+) -> None:
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    rig.add_file("spec_b", "sha256:b", "rk_b")
+    rig.add_file("spec_large", "sha256:large", "rk_large")
+    rig.raises["sha256:large"] = _SLOW
+    ensure_sweep(rig.queue())
+
+    _run_until_settled(rig)
+
+    assert Counter(refill[0] for refill in rig.refills) == {
+        "spec_a": 1,
+        "spec_b": 1,
+        "spec_large": SWEEP_HELD_TRIES,
+    }
+    assert rig.sweep().state == "done"
+
+
+def test_a_store_failure_checking_for_waiting_work_backs_off(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.add_file("spec_a", "sha256:a", "rk_a")
+    ensure_sweep(rig.queue())
+
+    def out(**_: object) -> bool:
+        raise _STORE_OUT
+
+    monkeypatch.setattr(rig.store, "foreground_waiting", out)
+
+    with pytest.raises(OperationRequeued):
+        rig.run(is_final_attempt=True)
+
+    assert (rig.sweep().state, rig.sweep().submission_attempts) == ("pending", 0)
+    assert rig.refills == []
 
 
 def test_a_sweep_pages_its_selection_and_reads_every_page(

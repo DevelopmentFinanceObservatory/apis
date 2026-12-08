@@ -90,7 +90,6 @@ from datasets_api.operations.move_facts_refill import (
     REFILL_BUDGET_S,
     REFILL_MARKER,
     FactsNamesUnread,
-    FactsPastBudget,
     FactsUnread,
     FactsUnreadable,
     RefillOutcome,
@@ -100,6 +99,7 @@ from datasets_api.operations.move_facts_refill import (
 )
 from datasets_api.operations.move_facts_sweep import (
     SWEEP_DEFERRED_MAX,
+    SWEEP_HELD_TRIES,
     SWEEP_INDEX_WAIT,
     SWEEP_MARKER,
     SWEEP_MAX_FILES,
@@ -697,17 +697,22 @@ operation is a mint, an export or a head check (`operation_kind`)."""
 
 class SweptFileClass(StrEnum):
     """How a sweep's read of one file ended, which decides what the sweep does next
-    (`swept_file_class`). `STORED`: it stored the file's facts, or that it has none. `OWN`: it
-    ended without facts for a reason of the file's own, so the sweep passes the file and leaves
-    it to the lazy refill. `BUDGET`: it ran past its budget, which a large file and a slow
-    artefact store both cause, so the sweep holds the file for a second try
-    (`SweepProgress.deferred`). `ENVIRONMENT`: a store, graph or ledger failed or declined,
-    which says nothing of the file, so the sweep backs off with the file still ahead of it."""
+    (`swept_file_class`). `STORED`: it stored the file's facts, or that it has none. `OWN`: an
+    outcome that proves the file itself is at fault, so the sweep passes the file and leaves it
+    to the lazy refill. `ENVIRONMENT`: a store, graph or ledger failed or declined, which says
+    nothing of the file, so the sweep backs off with the file still ahead of it. `HELD`: any
+    other end, a read past its budget and every exception the taxonomy does not name among
+    them, which a large file and a store failing in a way nobody listed both cause, so the sweep
+    holds the file for another try (`SweepProgress.deferred`)."""
 
     STORED = "stored"
     OWN = "own"
-    BUDGET = "budget"
     ENVIRONMENT = "environment"
+    HELD = "held"
+
+
+_OWN_REASONS = frozenset({"gone", "over_ledger", "fold_ceiling"})
+"""The `FactsUnreadable` reasons that prove the file itself is at fault."""
 
 
 def swept_file_class(failure: Exception | None, *, stored: bool = True) -> SweptFileClass:
@@ -715,30 +720,35 @@ def swept_file_class(failure: Exception | None, *, stored: bool = True) -> Swept
     and `stored` its facts or found nothing to read (`RefillOutcome.NOTHING`). The one
     taxonomy of a swept file's outcome:
 
+    - `OWN`, a closed list: the file is gone, prices past the ledger or folds past the
+      ceiling (`FactsUnreadable`), or there is nothing to read.
     - `ENVIRONMENT`: a store failure (`DatasetsStoreUnavailable`), a failed read of the names
       the facts ask (`FactsNamesUnread`), as when the graph is out, and a declined ledger
       reservation (`MintBackpressure`).
-    - `BUDGET`: the read ran past its budget or the run's deadline (`FactsPastBudget`).
-    - `OWN`: the file is gone, prices past the ledger or folds past the ceiling
-      (`FactsUnreadable`), there is nothing to read, and any other exception.
+    - `HELD`: everything else, a read past its budget (`FactsPastBudget`) and any exception
+      not named above, as a storage 403 or 503, a transport error or a pool timeout.
     """
     if failure is None:
         return SweptFileClass.STORED if stored else SweptFileClass.OWN
+    if isinstance(failure, FactsUnreadable) and failure.reason in _OWN_REASONS:
+        return SweptFileClass.OWN
     if isinstance(failure, DatasetsStoreUnavailable | FactsNamesUnread | MintBackpressure):
         return SweptFileClass.ENVIRONMENT
-    if isinstance(failure, FactsPastBudget):
-        return SweptFileClass.BUDGET
-    return SweptFileClass.OWN
+    return SweptFileClass.HELD
 
 
 class SweepOutcome(StrEnum):
     """How a sweep run ended. `FINISHED`: it passed every selected file and settled every held
-    one. `YIELDED`: a mint, export or head check waited, so it handed its slot back.
-    `BACKOFF`: a store, graph or ledger failed or ran slow, so it handed its slot back with
-    the file still ahead of it. `DEADLINE`: too little of its work deadline remained for
-    another file. `OTHER_INDEX`: the worker serves another stamp, so it read nothing."""
+    one, having stored a file or held none it passed. `UNPROVEN`: it reached the end that way
+    having stored nothing while it passed held files, so nothing shows the files were at
+    fault. `YIELDED`: a mint, export or head check waited, so it handed its slot back.
+    `BACKOFF`: a store, graph or ledger failed, or a held file failed again with nothing
+    stored since, so it handed its slot back with the file still ahead of it or held.
+    `DEADLINE`: too little of its work deadline remained for another file. `OTHER_INDEX`: the
+    worker serves another stamp, so it read nothing."""
 
     FINISHED = "finished"
+    UNPROVEN = "unproven"
     YIELDED = "yielded"
     BACKOFF = "backoff"
     DEADLINE = "deadline"
@@ -748,7 +758,7 @@ class SweepOutcome(StrEnum):
 @dataclasses.dataclass(frozen=True)
 class SweepResult:
     """A sweep run's outcome, the progress it stopped at, what it did to the files it reached
-    (stored their facts, left them to the lazy refill, held them for a second try), and, for a
+    (stored their facts, left them to the lazy refill, held them for another try), and, for a
     backoff, the name of what failed (`cause`)."""
 
     outcome: SweepOutcome
@@ -779,14 +789,15 @@ def sweep_move_facts(
     release `deps` serve. See `operations.move_facts_sweep`.
 
     What each file's read does next follows its class (`swept_file_class`). A `STORED` or
-    `OWN` file is passed, an `OWN` one logged with what ended it. A `BUDGET` file is passed and
-    held for a second try (`SweepProgress.deferred`). The held files are tried again once the
-    selection ends, and before a file would be held past `SWEEP_DEFERRED_MAX`. A second try
-    that runs past its budget again leaves a file slow on its own, which is passed, when the
-    sweep has stored a file since it held it, so the artefact store answers in time; with no
-    such file it says the store is slow, and the run backs off. An `ENVIRONMENT` read, or a
-    selection the store fails, ends the run with `BACKOFF`, the cursor still before the
-    file."""
+    `OWN` file is passed, an `OWN` one logged with what ended it. A `HELD` file is passed and
+    held for another try (`SweepProgress.deferred`). The held files are tried again once the
+    selection ends, and before a new file is read while `SWEEP_DEFERRED_MAX` are held. A held
+    file whose read is held again is passed when the sweep has stored a file since it was
+    held, which shows the stores answer, or once it has been tried `SWEEP_HELD_TRIES` times;
+    else the run backs off, its tries counted. An `ENVIRONMENT` read, or a store failure of
+    the selection, of `waiting` or of `record`, ends the run with `BACKOFF`, the cursor still
+    before the file. A run that reaches the end having stored nothing in the whole sweep while
+    it passed held files ends `UNPROVEN`."""
     if stamp != deps.facts_stamp:
         return SweepResult(outcome=SweepOutcome.OTHER_INDEX, progress=progress)
     refilled = unread = deferred = 0
@@ -817,59 +828,76 @@ def sweep_move_facts(
             verdict, reason = _read_swept_file(held.file, stamp=stamp, deps=deps)
             if verdict is SweptFileClass.ENVIRONMENT:
                 return result(SweepOutcome.BACKOFF, reason)
-            if verdict is SweptFileClass.BUDGET and progress.stored == held.stored:
-                # No file stored since the first try, so nothing shows the store answers.
-                return result(SweepOutcome.BACKOFF, reason)
-            if verdict is SweptFileClass.STORED:
+            if verdict is SweptFileClass.HELD:
+                again = progress.retried(held)
+                if progress.stored == held.stored and again.tries < SWEEP_HELD_TRIES:
+                    # Nothing stored since it was held, so nothing shows the stores answer.
+                    progress = progress.holding(held, again)
+                    record(progress)
+                    return result(SweepOutcome.BACKOFF, reason)
+                unread += 1
+                _log_swept_file(
+                    held.file, f"left to the lazy refill after {again.tries} tries ({reason})"
+                )
+                progress = progress.settled(held, stored=False, held_passed=True)
+            elif verdict is SweptFileClass.STORED:
                 refilled += 1
+                progress = progress.settled(held, stored=True)
             else:
                 unread += 1
-                _log_swept_file(held.file, f"left to the lazy refill on its second try ({reason})")
-            progress = progress.settled(held, stored=verdict is SweptFileClass.STORED)
+                _log_swept_file(held.file, f"left to the lazy refill ({reason})")
+                progress = progress.settled(held, stored=False)
             record(progress)
         return None
 
-    selected_all = swept_files is None
-    while not selected_all:
-        limit = min(SWEEP_PAGE_FILES, SWEEP_MAX_FILES - progress.files)
-        if limit <= 0:
-            break
-        assert swept_files is not None
-        try:
+    def sweep() -> SweepResult:
+        nonlocal progress, refilled, unread, deferred
+        selected_all = swept_files is None
+        while not selected_all:
+            limit = min(SWEEP_PAGE_FILES, SWEEP_MAX_FILES - progress.files)
+            if limit <= 0:
+                break
+            assert swept_files is not None
             files = swept_files.select(
                 stamp=stamp,
                 since=deps.now() - SWEEP_WINDOW,
                 after=progress.cursor,
                 limit=limit,
             )
-        except DatasetsStoreUnavailable as exc:
-            return result(SweepOutcome.BACKOFF, type(exc).__name__)
-        selected_all = len(files) < limit
-        for file in files:
-            if (stop := stopping()) is not None:
-                return result(stop)
-            verdict, reason = _read_swept_file(file, stamp=stamp, deps=deps)
-            if verdict is SweptFileClass.ENVIRONMENT:
-                return result(SweepOutcome.BACKOFF, reason)
-            if verdict is SweptFileClass.BUDGET:
+            selected_all = len(files) < limit
+            for file in files:
                 if len(progress.deferred) >= SWEEP_DEFERRED_MAX and (ended := settle_held()):
                     return ended
-                deferred += 1
-                _log_swept_file(file, f"held for a second try ({reason})")
-            elif verdict is SweptFileClass.STORED:
-                refilled += 1
-            else:
-                unread += 1
-                _log_swept_file(file, f"left to the lazy refill ({reason})")
-            progress = progress.passed(
-                file,
-                stored=verdict is SweptFileClass.STORED,
-                deferred=verdict is SweptFileClass.BUDGET,
-            )
-            record(progress)
-    if (ended := settle_held()) is not None:
-        return ended
-    return result(SweepOutcome.FINISHED)
+                if (stop := stopping()) is not None:
+                    return result(stop)
+                verdict, reason = _read_swept_file(file, stamp=stamp, deps=deps)
+                if verdict is SweptFileClass.ENVIRONMENT:
+                    return result(SweepOutcome.BACKOFF, reason)
+                if verdict is SweptFileClass.HELD:
+                    deferred += 1
+                    _log_swept_file(file, f"held for another try ({reason})")
+                elif verdict is SweptFileClass.STORED:
+                    refilled += 1
+                else:
+                    unread += 1
+                    _log_swept_file(file, f"left to the lazy refill ({reason})")
+                progress = progress.passed(
+                    file,
+                    stored=verdict is SweptFileClass.STORED,
+                    held=verdict is SweptFileClass.HELD,
+                )
+                record(progress)
+        if (ended := settle_held()) is not None:
+            return ended
+        if progress.stored == 0 and progress.held_passed > 0:
+            return result(SweepOutcome.UNPROVEN)
+        return result(SweepOutcome.FINISHED)
+
+    try:
+        return sweep()
+    except DatasetsStoreUnavailable as exc:
+        # The selection, the check for waiting work or a write of the progress failed.
+        return result(SweepOutcome.BACKOFF, type(exc).__name__)
 
 
 def _read_swept_file(
@@ -877,12 +905,13 @@ def _read_swept_file(
 ) -> tuple[SweptFileClass, str]:
     """Read and store the facts of `file` (`_refill_file`), and return the read's class
     (`swept_file_class`) and what ended it, for the log: the reason of a `FactsUnreadable`,
-    else the name of the exception, or `nothing to read`."""
+    else the name of the exception, or `nothing to read`. An exception the taxonomy does not
+    name is logged with its traceback."""
     try:
         stored = _refill_file(file, stamp=stamp, deps=deps)
     except Exception as exc:
         verdict = swept_file_class(exc)
-        if verdict is SweptFileClass.OWN and not isinstance(exc, FactsUnreadable | FactsUnread):
+        if not isinstance(exc, FactsUnreadable | FactsUnread | DatasetsStoreUnavailable):
             logger.warning(
                 "Datasets move facts sweep: %r %r file %r failed",
                 file.subject_id,
@@ -951,9 +980,16 @@ def _run_move_facts_sweep(
     `SWEEP_RETRY_SECONDS` ahead, or at once after a deadline. The time a yield or a backoff
     waits counts against `SWEEP_YIELD_BUDGET`; a backoff once it is spent, and a sweep of
     another stamp than the worker's older than `SWEEP_INDEX_WAIT`, fail the row retryable,
-    which the next listing of a due file resets (`move_facts_sweep.recover_sweep`). A failure
-    outside a file's read, as a store write of the progress, takes the transient path, and on
-    the last attempt fails the row retryable the same way."""
+    which the next listing of a due file resets (`move_facts_sweep.recover_sweep`). A sweep
+    that ends `UNPROVEN`, having stored nothing while it passed held files, records a new
+    sweep's progress and fails the row retryable, so the next reset sweeps every file again. A
+    failure the sweep does not classify, as a resubmit the store refuses, takes the transient
+    path, and on the last attempt fails the row retryable the same way.
+
+    A foreground row that counts as waiting but whose task is gone, until the operation
+    deadline stops counting it, makes each run yield at once, so it can spend the whole yield
+    budget with no file read. The budget bounds that to an hour; past it the sweep reads on
+    and only stops yielding."""
 
     def record(progress: SweepProgress) -> None:
         if (
@@ -1023,6 +1059,11 @@ def _run_move_facts_sweep(
     if outcome is SweepOutcome.FINISHED:
         if store.finish(operation.id, attempt=operation.attempt_count) is None:
             raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
+        return
+    if outcome is SweepOutcome.UNPROVEN:
+        # Nothing shows the held files were at fault, so the next reset sweeps them all again.
+        record(result.progress.restarted())
+        _fail_sweep(operation, store=store)
         return
     if (outcome is SweepOutcome.BACKOFF and not may_yield) or (
         outcome is SweepOutcome.OTHER_INDEX
