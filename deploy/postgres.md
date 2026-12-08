@@ -365,7 +365,7 @@ is a fourth tenant on that same budget, alongside `website`, `datasets`, and
 
 A presentation-enabled deployable holds TWO connection pools at once, not
 one: `LiveFrameStore` resolves a frame by reading `datasets`' version/artifact
-tables through the `dataset_store` persistence layer (`dfo_apis.stores.database.snapshot`), so
+tables through the `dataset_store` persistence layer (`dfo_apis.stores.dataset_records.snapshot`), so
 any process that mounts the presentation surface also opens a
 `dataset_store.shared_pool()` alongside its own `presentation_store.shared_pool()`.
 Per instance the dataset store pool is 10 (`DATASET_STORE_POOL_SIZE`) and the

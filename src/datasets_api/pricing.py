@@ -111,7 +111,7 @@ from datasets_api.config import (
 )
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from dfo_analysis_engine.spec.op_spec import Verb
-from dfo_apis.stores.database.snapshot import StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 
 

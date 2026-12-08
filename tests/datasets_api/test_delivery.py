@@ -22,7 +22,7 @@ from datasets_api.delivery import (
 )
 from datasets_api.doors import snapshot as snapshot_door
 from datasets_api.manifest_models import Manifest
-from dfo_apis.stores.database.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,

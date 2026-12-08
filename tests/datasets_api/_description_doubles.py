@@ -19,7 +19,7 @@ import httpx
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import ArtifactStore, LiveArtifactInventory
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

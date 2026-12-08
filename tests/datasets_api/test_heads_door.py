@@ -31,7 +31,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
-from dfo_apis.stores.database.snapshot import StoredVersion, VersionState
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion, VersionState
 from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release

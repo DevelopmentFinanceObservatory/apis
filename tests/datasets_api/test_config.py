@@ -45,7 +45,7 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.pricing import class_cap, facts_refill, stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
-from dfo_apis.stores.database.snapshot import StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.indexes.binding.release import bound_release

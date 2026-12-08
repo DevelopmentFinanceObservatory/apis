@@ -62,7 +62,7 @@ from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
 from dfo_apis.stores.artifacts import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.database import LiveDatasetStore, close_shared_pool, shared_pool
 from dfo_apis.stores.database.clock import Clock, utc_now
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     ArtifactReferenceWriter,
     LiveSnapshotReader,
@@ -155,7 +155,7 @@ class Deps:
     def serving(self) -> Deps:
         """This bundle as the request it is read in serves it: its `snapshot_reader` reads the
         move facts rows of the request's facts stamp alone (`move_facts.serving_facts_stamp`,
-        `dfo_apis.stores.database.snapshot.stamped_reader`), the stamp of the request's code index and
+        `dfo_apis.stores.dataset_records.snapshot.stamped_reader`), the stamp of the request's code index and
         bound release. The view is built once per request context and release.
 
         Raises:

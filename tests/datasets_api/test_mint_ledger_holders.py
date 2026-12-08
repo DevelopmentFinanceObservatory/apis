@@ -40,7 +40,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import pair
 from dfo_apis.stores.artifacts import LiveArtifactInventory, StoredArtifact, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
-from dfo_apis.stores.database.snapshot import LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult

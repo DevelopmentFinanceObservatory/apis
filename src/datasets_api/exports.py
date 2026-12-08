@@ -147,7 +147,7 @@ from datasets_api.subject_ids import served_subject_ids
 from datasets_api.timings import phase
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ServableVersion,
     SnapshotRevoked,
     StoredArtifactLocation,

@@ -24,7 +24,7 @@ from datasets_api.warning_backfill import (
 )
 from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
+from dfo_apis.stores.dataset_records.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )

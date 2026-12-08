@@ -31,7 +31,7 @@ from datasets_api.render import (
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     ArtifactNotFound,
     LiveSnapshotReader,

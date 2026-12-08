@@ -28,7 +28,7 @@ from datasets_api.retention import version_retention
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
 from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

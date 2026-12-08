@@ -41,7 +41,7 @@ from datasets_api.description_record import (
 )
 from datasets_api.version_descriptions import mint_title
 from datasets_api.versions import VersionRecord
-from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

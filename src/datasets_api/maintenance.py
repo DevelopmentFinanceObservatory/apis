@@ -109,7 +109,7 @@ exits 1. It reads only the runtime database settings.
 
 `rewrite-warnings` runs on every deploy run whose target image serves, after `settle`. It
 rewrites the stored warnings that name refs in an old format
-(`dfo_apis.stores.database.warning_formats.rewrite_old_formats`), in the column and the body, each from its
+(`dfo_apis.stores.dataset_records.warning_formats.rewrite_old_formats`), in the column and the body, each from its
 value. It scans `datasets.version_record` on every run, a page of rows per transaction, so
 a failure keeps the pages committed before it, and the next run, which scans from the start,
 finds only the rows still with an old format. It leaves the member sentences, which
@@ -938,7 +938,8 @@ from dfo_apis.stores.database import DatasetStore, Transaction
 from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     FrameLineage,
@@ -954,8 +955,7 @@ from dfo_apis.stores.database.snapshot import (
     select_servable_locations,
     working_tier_expired,
 )
-from dfo_apis.stores.database.store import LiveDatasetStore
-from dfo_apis.stores.database.warning_formats import rewrite_old_formats
+from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
 from dfo_apis.stores.specs import LiveSpecReader, recompute_identity
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.reader import SpecReader

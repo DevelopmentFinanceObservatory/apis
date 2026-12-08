@@ -35,7 +35,7 @@ from datasets_api.manifest import (
 from datasets_api.manifest_models import ArtifactEntryModel, Manifest, WarningModel
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import VersionRecord
-from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp

@@ -8,8 +8,8 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.stores.database import snapshot
-from dfo_apis.stores.database.snapshot import SharedVersionReads, SnapshotReader
+from dfo_apis.stores.dataset_records import snapshot
+from dfo_apis.stores.dataset_records.snapshot import SharedVersionReads, SnapshotReader
 
 
 class _CountingReader:
