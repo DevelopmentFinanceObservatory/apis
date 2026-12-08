@@ -1493,7 +1493,7 @@ def _resolve_teachers_in_nauru(bind_catalogue):
 
 def _settle_queued_presence_reads() -> None:
     """Wait for every availability read the presence read queued to settle."""
-    while flights := [flight for flight in place_scope._flights.values() if not flight.done()]:
+    while flights := [flight for flight in place_scope.flights.values() if not flight.done()]:
         wait(flights, timeout=10)
 
 
@@ -1538,13 +1538,13 @@ def test_a_held_family_s_served_members_settle_on_a_cold_request_past_the_cold_r
         resolve={},
     )
     submitted: list[object] = []
-    submit = default_presence._submit
+    submit = default_presence.submit
 
     def spy(read) -> None:
         submitted.append(read.key)
         submit(read)
 
-    monkeypatch.setattr(default_presence, "_submit", spy)
+    monkeypatch.setattr(default_presence, "submit", spy)
 
     def ask():
         return asyncio.run(

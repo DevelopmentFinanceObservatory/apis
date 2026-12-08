@@ -63,7 +63,7 @@ def encode_series_conversions(
     conversions: Mapping[SeriesKey, SeriesConversion],
 ) -> list[Mapping[str, object]]:
     """Encode one entry per key in `conversions`, sorted by key. Each entry contains
-    `stat_var`, `roles` and the fields from `_record_entry`. Role pairs and fallback pairs
+    `stat_var`, `roles` and the fields from `record_entry`. Role pairs and fallback pairs
     are JSON lists. Entries with equal records reuse the same
     field values.
     """
@@ -71,12 +71,12 @@ def encode_series_conversions(
     encoded: list[Mapping[str, object]] = []
     for (stat_var, roles), conversion in sorted(conversions.items()):
         if (record := fields.get(conversion)) is None:
-            record = fields[conversion] = _record_entry(conversion)
+            record = fields[conversion] = record_entry(conversion)
         encoded.append({"stat_var": stat_var, "roles": [list(pair) for pair in roles], **record})
     return encoded
 
 
-def _record_entry(conversion: SeriesConversion) -> dict[str, object]:
+def record_entry(conversion: SeriesConversion) -> dict[str, object]:
     """`conversion`'s fields as a JSON object, fallback pairs as JSON lists."""
     return {
         "recipe_id": conversion.recipe_id,

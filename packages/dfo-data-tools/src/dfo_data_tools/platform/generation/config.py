@@ -13,7 +13,7 @@ from pydantic_settings import BaseSettings
 from dfo_data_tools.platform.runtime.config import env_validation_error_message
 
 
-class _GraphGenerationSettings(BaseSettings):
+class GraphGenerationSettings(BaseSettings):
     # Cache lifetime for entries with a known generation token. At most one day, the lifetime of
     # the UN backend's generation (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`), because caches keyed
     # on our generation also cache answers built from UN reads.
@@ -46,7 +46,7 @@ class _GraphGenerationSettings(BaseSettings):
 
 
 try:
-    _settings = _GraphGenerationSettings()
+    _settings = GraphGenerationSettings()
 except ValidationError as exc:
     raise ValueError(env_validation_error_message(exc, env_prefix="")) from exc
 

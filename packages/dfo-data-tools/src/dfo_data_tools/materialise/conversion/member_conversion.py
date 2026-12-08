@@ -89,7 +89,7 @@ _STAT_VAR_REF_PREFIX = "dcid:"
 
 
 def _is_iso_currency(currency: str) -> bool:
-    """Independent copy of `facets._is_iso_currency`: whether `currency` is
+    """Independent copy of `facets.is_iso_currency`: whether `currency` is
     an upper-case ISO 4217 alpha code, as opposed to a spec role key.
     """
     return len(currency) == 3 and currency.isalpha() and currency.isupper()
@@ -381,7 +381,7 @@ def plan_member_conversion(
     deflator_table: RateTable | None = None
     if decision.uniform_target is not None:
         assert decision.recipe is not None  # non-native: `MemberConversionDecision` guarantees it
-        exchange_rate_table, deflator_table = _load_tables(
+        exchange_rate_table, deflator_table = load_tables(
             recipe=decision.recipe,
             prices=decision.unit_request.prices,
             graph=graph,
@@ -410,7 +410,7 @@ def plan_member_conversion(
     )
 
 
-def _load_tables(
+def load_tables(
     *,
     recipe: ConversionRecipe,
     prices: str,
@@ -635,7 +635,7 @@ def _apply_role_shaped(
         spec_role=spec_role, currency_by_entity=dict(currencies.currency_by_entity)
     )
 
-    exchange_rate_table, deflator_table = _load_tables(
+    exchange_rate_table, deflator_table = load_tables(
         recipe=recipe,
         prices=plan.unit_request.prices,
         graph=plan.graph,
@@ -832,7 +832,7 @@ def require_decision_coverage(
     coverage = DecisionCoverage(survives=bool(blocks) or unchecked > 0, omitted_entities=omitted)
     if not served_any:
         return coverage
-    exchange_rate_table, deflator_table = _load_tables(
+    exchange_rate_table, deflator_table = load_tables(
         recipe=recipe,
         prices=decision.unit_request.prices,
         graph=graph,

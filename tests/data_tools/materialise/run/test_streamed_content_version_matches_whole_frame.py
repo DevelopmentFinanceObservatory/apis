@@ -61,7 +61,7 @@ def _run(
 ) -> tuple[str, tuple[tuple[object, ...], ...], int]:
     """Runs a fresh group fetch and returns its version, concatenated rows, and chunk count."""
     if target_rows is not None:
-        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(facets={(bare, _ENTITY): [_SHARED_FACET] for bare, _, _ in _MEMBERS})
     sdmx, _requests = _sdmx_client_for(_bodies())
     requests = [

@@ -86,7 +86,7 @@ def judge(
     try:
         mark = partial_mark(catalogue, source)
     except Undocumented:
-        _warn_undocumented(source)
+        warn_undocumented(source)
         return _UNKNOWN
     if mark is None:
         return None
@@ -97,7 +97,7 @@ def judge(
 
 
 @cache
-def _warn_undocumented(source: str) -> None:
+def warn_undocumented(source: str) -> None:
     """Logs, once per process, that rows of `source` are served unjudged: the catalogue
     documents no such source, so its partial period is unknown."""
     _log.warning(

@@ -100,7 +100,7 @@ def _sdmx_transport(
     """`bodies_by_stat_var` is keyed on the bare dcid. `sdmx.data` sends
     `c[variableMeasured]` bare, so that is what a real request's own query
     value matches against. `c[variableMeasured]` may name more than one
-    stat_var at once (`dfo_data_tools.materialise.run.generation._generate_chunk`'s combined
+    stat_var at once (`dfo_data_tools.materialise.run.generation.generate_chunk`'s combined
     SDMX request for a group whose members share an identical entity
     scope, `_SCOPE` below). Each requested stat_var's own data rows are
     concatenated under one header, splitting the combined query value back
@@ -206,10 +206,10 @@ def test_single_member_far_over_raw_guard_refuses_over_ceiling_without_reading_t
     stat_var = "dcid:BoundsTestFarOverCeiling"
     ceiling = 5
     raw_guard = 20 * ceiling
-    from dfo_data_tools.datacommons.sdmx.response import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
 
     one_row = _csv_row(stat_var=stat_var, year="2000")
-    num_rows = -(-10 * _STREAM_BATCH_BLOCK_SIZE // len(one_row))
+    num_rows = -(-10 * STREAM_BATCH_BLOCK_SIZE // len(one_row))
     requests: list[httpx.Request] = []
 
     sdmx = SdmxClient(
@@ -255,13 +255,13 @@ def test_counted_early_refusal_wire_shape_matches_the_raw_guard_refusal(
     guard. The 80-block body exceeds pyarrow's read-ahead window and lets the test verify an
     early stop. Coverage supplies the facet, so SDMX handles one fetch.
     """
-    from dfo_data_tools.datacommons.sdmx.response import _STREAM_BATCH_BLOCK_SIZE
+    from dfo_data_tools.datacommons.sdmx.response import STREAM_BATCH_BLOCK_SIZE
     from tests.data_tools.datacommons.sdmx.conftest import StreamingTransport
 
     stat_var = "dcid:BoundsTestCountedEarlyRefusal"
     ceiling = 5
     one_row = _csv_row(stat_var=stat_var, year="2000")
-    num_rows = -(-80 * _STREAM_BATCH_BLOCK_SIZE // len(one_row))  # well over the read-ahead window
+    num_rows = -(-80 * STREAM_BATCH_BLOCK_SIZE // len(one_row))  # well over the read-ahead window
     csv_body = _csv_body(stat_var=stat_var, num_rows=num_rows).encode()
     transport = StreamingTransport(body=csv_body, chunk_size=4096)
     sdmx = SdmxClient(base_url=_BASE_URL, transport=transport)

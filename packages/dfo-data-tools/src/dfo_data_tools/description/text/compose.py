@@ -58,7 +58,7 @@ MAX_GAPS: int = description_schema()["properties"]["gaps"]["maxItems"]
 """The most paths a description's `gaps` holds, the kit's `description.schema.json` cap. A
 description holding more fails the schema, and the mint refuses it."""
 
-_OVER_CAP_WARNED: set[tuple[str, str]] = set()
+OVER_CAP_WARNED: set[tuple[str, str]] = set()
 """The versions, by id and content version, whose description `describe_version` has logged
 at WARNING for holding more than `MAX_GAPS` gaps in this process."""
 
@@ -354,12 +354,12 @@ def _log_over_cap(
     if once:
         version = (record.id, str(record.content_version))
         with _OVER_CAP_LOCK:
-            if version in _OVER_CAP_WARNED:
+            if version in OVER_CAP_WARNED:
                 level = logging.DEBUG
             else:
-                if len(_OVER_CAP_WARNED) >= _OVER_CAP_WARNED_MAX:
-                    _OVER_CAP_WARNED.clear()
-                _OVER_CAP_WARNED.add(version)
+                if len(OVER_CAP_WARNED) >= _OVER_CAP_WARNED_MAX:
+                    OVER_CAP_WARNED.clear()
+                OVER_CAP_WARNED.add(version)
     label_gaps = sum(gap.endswith(".label") for gap in gaps)
     logger.log(
         level,

@@ -1078,7 +1078,7 @@ class Units:
         return array_kernel("is_in", self.codes, value_set=pa.array(wanted, type=pa.int64()))
 
 
-def _resolve_facets(table: pa.Table, *, unit: UnitCell | None) -> ResolvedUnitAndFacets:
+def resolve_facets(table: pa.Table, *, unit: UnitCell | None) -> ResolvedUnitAndFacets:
     """The facet resolution `narrow_and_resolve` describes, over `table`,
     whose unit is already resolved to `unit`."""
     warnings: list[str] = []
@@ -1205,19 +1205,19 @@ def narrow_and_resolve(
             side=side,
         )
         table = table.filter(selected)
-        return table, _resolve_facets(table, unit=pinned_unit), exclusions
+        return table, resolve_facets(table, unit=pinned_unit), exclusions
 
     if len(declared) > 1:
         raise UnitHeterogeneousError(declared)
     unit = declared[0] if declared else None
-    resolved = _resolve_facets(table, unit=unit)
+    resolved = resolve_facets(table, unit=unit)
     if exclude_unitless and unit is not None and None in units.cells:
         unbound = units.mask(None)
         exclusions = record_exclusion(
             exclusions, frame=frame, reason="unit_unbound", dropped=table.filter(unbound), side=side
         )
         table = table.filter(array_kernel("invert", unbound))
-        resolved = _resolve_facets(table, unit=unit)
+        resolved = resolve_facets(table, unit=unit)
 
     return table, resolved, exclusions
 

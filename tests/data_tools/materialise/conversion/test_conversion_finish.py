@@ -19,8 +19,8 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import RateCoverageGapError
 from dfo_data_tools.materialise.run.finish import (
-    _conversion_trace,
-    _sorted_converted_members,
+    conversion_trace,
+    sorted_converted_members,
 )
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
@@ -557,7 +557,7 @@ def test_finish_group_raises_when_converted_members_disagree_on_recipe():
     }
 
     with pytest.raises(MaterialisationUsageError):
-        _sorted_converted_members(records)
+        sorted_converted_members(records)
 
 
 # ---------------------------------------------------------------------------
@@ -1219,7 +1219,7 @@ def _record(
 def test_one_entity_falling_back_across_two_years_is_not_truncated():
     record = _record(fallback_count=2, fallback_examples=(("country/FRA", "DACCountriesTotal"),))
 
-    (conversion,) = _conversion_trace([(_STAT_VAR, record)])
+    (conversion,) = conversion_trace([(_STAT_VAR, record)])
 
     assert conversion["fallback"] == {
         "count": 2,
@@ -1232,7 +1232,7 @@ def test_eleven_distinct_projected_entities_are_truncated_at_ten():
     examples = tuple(f"country/C{i:02d}@2022" for i in range(11))
     record = _record(projected_count=11, projected_examples=examples)
 
-    (conversion,) = _conversion_trace([(_STAT_VAR, record)])
+    (conversion,) = conversion_trace([(_STAT_VAR, record)])
 
     assert conversion["projected"]["count"] == 11
     assert len(conversion["projected"]["examples"]) == 10
@@ -1314,7 +1314,7 @@ def test_conversion_trace_groups_members_by_recipe_and_table_versions():
     """Members sharing a recipe and both table versions share an entry; a different deflator
     version under the same recipe gets its own. Entries sort by recipe then table versions,
     members by StatVar, and counts sum within an entry only."""
-    trace = _conversion_trace(
+    trace = conversion_trace(
         [
             ("dcid:Z", _record(recipe_id=_IDS_RECIPE, projected_count=3)),
             ("dcid:B", _record(deflator_table_version="d2", fallback_count=1)),
@@ -1342,13 +1342,13 @@ def test_conversion_trace_groups_members_by_recipe_and_table_versions():
 
 
 def test_conversion_trace_is_absent_when_no_member_converted():
-    assert _conversion_trace([]) is None
+    assert conversion_trace([]) is None
 
 
 def test_conversion_trace_lists_a_shared_stat_var_once_and_counts_every_record():
     """Records over one StatVar and native unit name that member once. Each record counts its
     own rows, so the counts sum over every record."""
-    (entry,) = _conversion_trace(
+    (entry,) = conversion_trace(
         [
             (_STAT_VAR, _record(fallback_count=1, fallback_examples=(("KEN", "2020"),))),
             (_STAT_VAR, _record(fallback_count=2, fallback_examples=(("UGA", "2020"),))),
@@ -1375,7 +1375,7 @@ def test_conversion_trace_members_do_not_depend_on_arrival_order():
         (_STAT_VAR, _record()),
     ]
 
-    assert _conversion_trace(records) == _conversion_trace(list(reversed(records)))
+    assert conversion_trace(records) == conversion_trace(list(reversed(records)))
 
 
 # ---------------------------------------------------------------------------

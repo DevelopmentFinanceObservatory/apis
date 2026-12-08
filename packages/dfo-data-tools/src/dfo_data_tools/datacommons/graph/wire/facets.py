@@ -27,7 +27,7 @@ _GRAPH_DECLARED_SELECTION_REASON: Final[str] = "graph_declared"
 """`FacetDefaultPolicy.selection_reason` of every arc-declared default."""
 
 
-_CONFLICTING_DECLARATIONS_LOGGED: Final[LruMemo[tuple[str, str], bool]] = LruMemo(4_096)
+CONFLICTING_DECLARATIONS_LOGGED: Final[LruMemo[tuple[str, str], bool]] = LruMemo(4_096)
 """The `(stat_var, arc)` pairs `declared_facet_policy` has logged as declaring several values,
 the most recent kept, so each logs once per process however often it is read."""
 
@@ -77,7 +77,7 @@ class Facet:
     values: tuple[float | None, ...] = ()
     dates_complete: bool = True
     # True when the dates are coverage's years rather than the graph's dates: they are bare
-    # years whatever the facet's cadence (`dfo_data_tools.materialise.facets.candidates._facet_from_coverage_candidate`,
+    # years whatever the facet's cadence (`dfo_data_tools.materialise.facets.candidates.facet_from_coverage_candidate`,
     # `search.engine.retrieval.role_scope.facet_from_coverage`).
     dates_coarsened: bool = False
     annual_evidence: bool | None = None
@@ -136,8 +136,8 @@ def declared_facet_policy(
     if not refs:
         return None
     if len(refs) > 1:
-        if _CONFLICTING_DECLARATIONS_LOGGED.get((stat_var, arc)) is None:
-            _CONFLICTING_DECLARATIONS_LOGGED.put((stat_var, arc), True)
+        if CONFLICTING_DECLARATIONS_LOGGED.get((stat_var, arc)) is None:
+            CONFLICTING_DECLARATIONS_LOGGED.put((stat_var, arc), True)
             logger.error(
                 "%s declares %d values on %s, so no default applies: %s",
                 stat_var,
@@ -177,18 +177,18 @@ def declared_facet_policies(
     return declared
 
 
-def _parse_ordered_facets(
+def parse_ordered_facets(
     ordered_facets: list[dict], top_facets_map: dict, *, with_dates: bool
 ) -> list[Facet]:
     """Build one pair's `orderedFacets` blocks and merge those sharing a `facet_id`.
     `with_dates` says whether the read selected dates.
     """
     return _merge_facets_by_id(
-        [_build_facet(raw, top_facets_map, with_dates=with_dates) for raw in ordered_facets]
+        [build_facet(raw, top_facets_map, with_dates=with_dates) for raw in ordered_facets]
     )
 
 
-def _build_facet(raw: dict, top_facets_map: dict, *, with_dates: bool) -> Facet:
+def build_facet(raw: dict, top_facets_map: dict, *, with_dates: bool) -> Facet:
     """Build one `orderedFacets` block, joining its metadata from the top-level `facets` map.
     Observations without a date are left out of `dates` and `values`.
     """

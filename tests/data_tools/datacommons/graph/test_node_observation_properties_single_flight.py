@@ -8,7 +8,7 @@ import threading
 import time
 
 from dfo_data_tools.datacommons.graph.client import (
-    _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
+    DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
     GraphClient,
 )
 from dfo_data_tools.datacommons.graph.reads.node_arcs import (
@@ -18,7 +18,7 @@ from dfo_data_tools.datacommons.graph.transport import (
     GraphTransport,
 )
 
-_CHUNK_SIZE = _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
+_CHUNK_SIZE = DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
 
 def _fake_post_body(dcids: list[str]) -> dict:

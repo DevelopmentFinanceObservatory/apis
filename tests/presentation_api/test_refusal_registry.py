@@ -98,9 +98,9 @@ def test_every_presentation_refusal_goes_out_at_its_registered_status(
 def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
     monkeypatch: pytest.MonkeyPatch, release_registry: FakeReleaseRegistry
 ):
-    real = codes._problem_statuses
+    real = codes.problem_statuses
     monkeypatch.setattr(
-        codes, "_problem_statuses", lambda code: {} if code == "write_refused" else real(code)
+        codes, "problem_statuses", lambda code: {} if code == "write_refused" else real(code)
     )
 
     with pytest.raises(LookupError):

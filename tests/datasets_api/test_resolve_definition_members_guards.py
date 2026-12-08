@@ -917,7 +917,7 @@ def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_ret
     not retryable."""
     if reprobe_budget is not None:
         monkeypatch.setattr(
-            "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+            "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
         )
     arcs = _root_and_gendered_arcs()
     arcs["Count_Person_Female"]["gender"] = ("Female", "Male")

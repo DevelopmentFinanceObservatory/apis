@@ -357,7 +357,7 @@ def _isolated(
     `ProfileGap.FAILED`; any other error is a defect, `ProfileGap.DEFECT`, logged as an error
     with the variable."""
     try:
-        return _profile(
+        return stat_var_profile(
             stat_var,
             probe(),
             policies=dataset_policies(
@@ -380,7 +380,7 @@ def _isolated(
         return ProfileUnavailable(stat_var=stat_var, gap=ProfileGap.DEFECT)
 
 
-def _profile(
+def stat_var_profile(
     stat_var: str,
     probe: MemberProbe,
     *,

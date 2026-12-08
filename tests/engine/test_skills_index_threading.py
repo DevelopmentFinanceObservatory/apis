@@ -203,7 +203,7 @@ class TestSkillsIndexIncompleteOnEnvelope:
         """A valid skill left out under skills_corpus_budget_exhausted is one
         search cannot match, so a real index built off a corpus that trips the
         budget reaches the envelope with skills_index_incomplete."""
-        monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+        monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
         monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
         graph = FakeSkillsGraph(
             subjects={("AgentSkill", "typeOf"): ["skill/skill-a", "skill/skill-b"]},

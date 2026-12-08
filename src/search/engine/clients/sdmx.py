@@ -46,11 +46,11 @@ from dfo_data_tools.datacommons.sdmx.query import (
     Among,
     ContainedIn,
     EntityFilter,
-    _entity_params,
-    _or_list,
-    _pack_variable_chunks,
-    _time_period_param,
+    entity_params,
+    or_list,
+    pack_variable_chunks,
     place_slices,
+    time_period_param,
 )
 from dfo_data_tools.datacommons.sdmx.results import (
     SdmxObservation,
@@ -504,14 +504,14 @@ def _split_facet_ids_for_request(
     keep estimates aligned with the wire. Sorting makes chunk assignment
     deterministic. Row and byte caps are enforced separately per request.
     """
-    fixed_params: dict[str, str] = dict(_entity_params(entities))
+    fixed_params: dict[str, str] = dict(entity_params(entities))
     if time_period is not None:
-        fixed_params["c[TIME_PERIOD]"] = _time_period_param(time_period)
+        fixed_params["c[TIME_PERIOD]"] = time_period_param(time_period)
     fixed_len = len(str(httpx.QueryParams(fixed_params)))
     headroom = budget - fixed_len
 
     def _single_variable_len(variable: str) -> int:
-        params = {"c[variableMeasured]": _or_list("variableMeasured", [variable])}
+        params = {"c[variableMeasured]": or_list("variableMeasured", [variable])}
         return len(str(httpx.QueryParams(params)))
 
     longest_variable = max(variables, key=_single_variable_len, default=None)
@@ -524,9 +524,9 @@ def _split_facet_ids_for_request(
     extra = reservation - longest_variable_len
 
     def _joint_len(chunk: Sequence[str]) -> int:
-        params: dict[str, str] = {"c[facetId]": _or_list("facetId", chunk)}
+        params: dict[str, str] = {"c[facetId]": or_list("facetId", chunk)}
         if longest_variable is not None:
-            params["c[variableMeasured]"] = _or_list("variableMeasured", [longest_variable])
+            params["c[variableMeasured]"] = or_list("variableMeasured", [longest_variable])
         params.update(fixed_params)
         return len(str(httpx.QueryParams(params)))
 
@@ -536,7 +536,7 @@ def _split_facet_ids_for_request(
             length += extra
         return length
 
-    return _pack_variable_chunks(
+    return pack_variable_chunks(
         sorted(facet_ids),
         budget=budget,
         query_len=_query_len,

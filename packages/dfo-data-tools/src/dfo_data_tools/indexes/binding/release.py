@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 URI_ENV_VAR = "GRAPH_RELEASE_URI"
 
-_BOUND: ContextVar[Release | None] = ContextVar("graph_release", default=None)
+BOUND: ContextVar[Release | None] = ContextVar("graph_release", default=None)
 
 
 class _ReleaseEnv(BaseSettings):
@@ -62,21 +62,21 @@ class ReleaseNotBound(RuntimeError):
 def bind_release(release: Release) -> Token[Release | None]:
     """Binds `release` to the current context. Pass the token to
     `unbind_release` to restore the previous binding."""
-    return _BOUND.set(release)
+    return BOUND.set(release)
 
 
 def unbind_release(token: Token[Release | None]) -> None:
-    _BOUND.reset(token)
+    BOUND.reset(token)
 
 
 @contextmanager
 def bound_release(release: Release) -> Generator[Release]:
     """Binds `release` for the body of the `with` block."""
-    token = _BOUND.set(release)
+    token = BOUND.set(release)
     try:
         yield release
     finally:
-        _BOUND.reset(token)
+        BOUND.reset(token)
 
 
 def bound_served_release(service: ReleaseService) -> AbstractContextManager[Release]:
@@ -87,12 +87,12 @@ def bound_served_release(service: ReleaseService) -> AbstractContextManager[Rele
 def bound_release_or_none() -> Release | None:
     """The bound release, or `None` when none is bound. For work that includes
     its caller's binding into a context."""
-    return _BOUND.get()
+    return BOUND.get()
 
 
 def current_release() -> Release:
     """The bound release. Raises `ReleaseNotBound` when none is bound."""
-    release = _BOUND.get()
+    release = BOUND.get()
     if release is None:
         raise ReleaseNotBound(
             "no graph release is bound to this context; bind one at request entry, or "

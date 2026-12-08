@@ -9,10 +9,10 @@ import pyarrow as pa
 
 from dfo_data_tools.indexes.series_coverage.kernels.bits import popcount64
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _SERIES_COLUMNS,
-    _codes,
-    _decode,
-    _key_values,
+    SERIES_COLUMNS,
+    decode_codes,
+    dictionary_codes,
+    key_values,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
     FACET_COLUMN,
@@ -62,7 +62,7 @@ class SeriesYears:
 
     def keys(self) -> list[tuple[str, str, str]]:
         """Each observation group's `(variable, recipient, donor)`, in order."""
-        columns = (_key_values(self.key_rows[column]) for column in _SERIES_COLUMNS)
+        columns = (key_values(self.key_rows[column]) for column in SERIES_COLUMNS)
         return list(zip(*columns, strict=True))
 
     def year_bits(self) -> list[int]:
@@ -76,7 +76,7 @@ class SeriesYears:
 
 
 @dataclass(frozen=True, slots=True)
-class _SeriesRead:
+class SeriesRead:
     """The one-chunk `rows` an observation group read keeps (`CoverageIndex._series_read`), and per
     `(variable, recipient, donor)` observation group, in key order, its `(series, mask_words)` year
     `masks` and the position in `rows` of its first row (`firsts`)."""
@@ -132,12 +132,13 @@ def kept_facets(
     facet_column = cast("pa.DictionaryArray", rows[FACET_COLUMN].chunk(0))
     width = len(facet_column.dictionary)
     pairs = np.unique(
-        _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(rows[FACET_COLUMN])
+        dictionary_codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width
+        + dictionary_codes(rows[FACET_COLUMN])
     )
     by_variable: dict[str, set[str]] = {}
     for variable, facet in zip(
-        _decode(variable_column.dictionary, pairs // width),
-        _decode(facet_column.dictionary, pairs % width),
+        decode_codes(variable_column.dictionary, pairs // width),
+        decode_codes(facet_column.dictionary, pairs % width),
         strict=True,
     ):
         by_variable.setdefault(variable, set()).add(facet)

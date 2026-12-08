@@ -363,10 +363,10 @@ def _variable_batches(
 ) -> Iterator[pa.RecordBatch]:
     for variable, series in kept.items():
         _check_deadline(deadline)
-        yield _variable_batch(variable, series, latest=latest)
+        yield variable_batch(variable, series, latest=latest)
 
 
-def _variable_batch(
+def variable_batch(
     variable: str, series: Sequence[tuple[str, Facet]], *, latest: bool
 ) -> pa.RecordBatch:
     """One variable's rows, in `series` order, newest period first. Each distinct provenance

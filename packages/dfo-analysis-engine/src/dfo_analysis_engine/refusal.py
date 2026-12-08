@@ -164,7 +164,7 @@ _PIN_ONE_UNIT = (
 )
 
 
-def _deflated_apart(left: UnitCell, right: UnitCell) -> bool:
+def deflated_apart(left: UnitCell, right: UnitCell) -> bool:
     """Whether two converted units share a currency, price basis and base year and state
     different deflation bases.
 
@@ -623,7 +623,7 @@ class Refusal:
                 "another unit measure different things, and no unit pin turns one into the "
                 "other. Retry with two sides of the same kind."
             )
-        elif _deflated_apart(left_unit, right_unit):
+        elif deflated_apart(left_unit, right_unit):
             retry = (
                 "The two sides are on different deflation bases, so their "
                 "constant-price amounts measure different things. Call get_data for both "

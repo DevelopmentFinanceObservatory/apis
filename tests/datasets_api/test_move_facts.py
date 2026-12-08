@@ -677,9 +677,9 @@ def test_a_render_whose_summed_read_passes_the_fold_ceiling_defers_its_facts() -
 @pytest.mark.parametrize(
     ("slowed", "step_s", "steps"),
     [
-        pytest.param((groupby_codes._Encoder, "add"), 0.1, 3, id="slice"),
-        pytest.param((groupby_codes, "_fold_stage"), 0.3, 1, id="stage"),
-        pytest.param((groupby_codes, "_fold_stage"), 0.15, 2, id="last-stage"),
+        pytest.param((groupby_codes.Encoder, "add"), 0.1, 3, id="slice"),
+        pytest.param((groupby_codes, "fold_stage"), 0.3, 1, id="stage"),
+        pytest.param((groupby_codes, "fold_stage"), 0.15, 2, id="last-stage"),
     ],
 )
 def test_a_slow_summed_read_ends_within_one_step_of_the_facts_deadline(
@@ -737,13 +737,13 @@ def test_facts_taking_longer_than_two_seconds_stay_in_place_within_the_budget(
     leaves nothing unread for the worker."""
     clock = [1_000.0]
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
-    stage = groupby_codes._fold_stage
+    stage = groupby_codes.fold_stage
 
     def slow(*args: Any, **kwargs: Any) -> Any:
         clock[0] += 3.0
         return stage(*args, **kwargs)
 
-    monkeypatch.setattr(groupby_codes, "_fold_stage", slow)
+    monkeypatch.setattr(groupby_codes, "fold_stage", slow)
     monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
     index, stat_vars, provenance_refs, _refusal = _CASES["passes"]
 
@@ -764,7 +764,7 @@ def test_a_tap_reading_past_the_render_deadline_less_the_margin_defers_the_facts
     ends before its deadline, and the file's facts are unread."""
     clock = [1_000.0]
     monkeypatch.setattr(render, "_monotonic", lambda: clock[0])
-    monkeypatch.setattr(formats, "_PARQUET_ROW_GROUP_ROWS", 1)
+    monkeypatch.setattr(formats, "PARQUET_ROW_GROUP_ROWS", 1)
     add_cells = move_facts.MoveFactsTap._add_cells
     reads: list[float] = []
 

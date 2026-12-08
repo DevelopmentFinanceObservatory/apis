@@ -83,12 +83,12 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest
 from dfo_data_tools.indexes.origin_catalogue.tables.topic_walk import walk_topics
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _enumerate_resolved,
+    enumerate_resolved,
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     MultiValuedConstraint,
-    _candidate_properties,
+    candidate_properties,
 )
 from dfo_data_tools.indexes.statvar_members.types import EMPTY_READINGS, FiveTuple
 from dfo_data_tools.materialise.reads.arc_memo import MemoGraphReader
@@ -1004,7 +1004,7 @@ def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definitio
 ) -> None:
     """Dev's base table holds `Count_Person_15OrMoreYears_Female_Unmarried` as one `memberOf`
     arc. The member walk reads only the arcs that define a StatVar and its slots
-    (`_candidate_properties`), so its read is a held body with every requested arc empty, not
+    (`candidate_properties`), so its read is a held body with every requested arc empty, not
     an absence, and the tables answer it whole (`arcs_complete`), with no request."""
     stub = "Count_Person_15OrMoreYears_Female_Unmarried"
     group = "dc/g/Person_Gender-Female_MaritalStatus-Unmarried"
@@ -1012,7 +1012,7 @@ def test_a_node_held_with_only_member_of_reads_as_a_whole_body_with_no_definitio
         dfo={}, base={stub: {"memberOf": {"nodes": [{"dcid": group}]}}}, schema={}
     )
     bind_catalogue(_catalogue(arcs=arcs))
-    properties = _candidate_properties({"gender": ("unbound",), "maritalStatus": ("unbound",)})
+    properties = candidate_properties({"gender": ("unbound",), "maritalStatus": ("unbound",)})
 
     assert client.node_arcs_many([stub], properties=properties) == {
         stub: dict.fromkeys(properties, ())
@@ -1279,7 +1279,7 @@ def test_a_walk_over_the_table_meets_both_values_of_a_two_valued_constraint(
     bind_catalogue(_walk_catalogue(truncated=False))
 
     with pytest.raises(MultiValuedConstraint) as refused:
-        _enumerate_resolved(
+        enumerate_resolved(
             FiveTuple(
                 population_type="Person", measured_property=_COUNT, stat_type="measuredValue"
             ),

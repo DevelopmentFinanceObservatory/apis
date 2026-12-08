@@ -19,7 +19,7 @@ from dfo_data_tools.indexes.binding.release import served_origin_key
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import UnitHold
 
-_BOUND: ContextVar[Catalogue | None] = ContextVar("origin_catalogue", default=None)
+BOUND: ContextVar[Catalogue | None] = ContextVar("origin_catalogue", default=None)
 
 
 class CatalogueNotBound(RuntimeError):
@@ -29,21 +29,21 @@ class CatalogueNotBound(RuntimeError):
 def bind_catalogue(catalogue: Catalogue) -> Token[Catalogue | None]:
     """Binds `catalogue` to the current context. Pass the token to
     `unbind_catalogue` to restore the previous binding."""
-    return _BOUND.set(catalogue)
+    return BOUND.set(catalogue)
 
 
 def unbind_catalogue(token: Token[Catalogue | None]) -> None:
-    _BOUND.reset(token)
+    BOUND.reset(token)
 
 
 @contextmanager
 def bound_catalogue(catalogue: Catalogue) -> Generator[Catalogue]:
     """Binds `catalogue` for the body of the `with` block."""
-    token = _BOUND.set(catalogue)
+    token = BOUND.set(catalogue)
     try:
         yield catalogue
     finally:
-        _BOUND.reset(token)
+        BOUND.reset(token)
 
 
 def scoped_reads(allowed: frozenset[str] | None) -> AbstractContextManager[object]:
@@ -62,7 +62,7 @@ def pinned_reads(allowed: frozenset[str] | None) -> AbstractContextManager[objec
     filter (`unit_held_reads`). A read under it admits what a Datasets mint pinning `allowed`
     admits. With `allowed` None and no catalogue bound it binds nothing, as there is no
     scope to clear. With `allowed` set and none bound it raises `CatalogueNotBound`."""
-    if allowed is None and _BOUND.get() is None:
+    if allowed is None and BOUND.get() is None:
         return nullcontext()
     catalogue = current_catalogue().unscoped()
     return bound_catalogue(catalogue if allowed is None else catalogue.scoped(allowed))
@@ -93,7 +93,7 @@ def unit_lifted_reads() -> AbstractContextManager[object]:
     the `with` block, keeping its source scope, so a read under it sees every unit the scope
     admits, as the unit menu lists them. Binds nothing when no catalogue is bound or the
     bound one has no unit."""
-    catalogue = _BOUND.get()
+    catalogue = BOUND.get()
     if catalogue is None or catalogue.unit_hold is None:
         return nullcontext()
     return bound_catalogue(catalogue.holding_unit(None))
@@ -101,7 +101,7 @@ def unit_lifted_reads() -> AbstractContextManager[object]:
 
 def current_catalogue() -> Catalogue:
     """The bound catalogue. Raises `CatalogueNotBound` when none is bound."""
-    catalogue = _BOUND.get()
+    catalogue = BOUND.get()
     if catalogue is None:
         raise CatalogueNotBound(
             "no origin catalogue is bound to this context; bind one at request entry, or "
@@ -112,7 +112,7 @@ def current_catalogue() -> Catalogue:
 
 def current_build_id(*, default: Callable[[], str]) -> str:
     """The bound catalogue's build id, or `default()` where none is bound."""
-    catalogue = _BOUND.get()
+    catalogue = BOUND.get()
     return default() if catalogue is None else catalogue.build_id
 
 
@@ -128,14 +128,14 @@ def current_words_build() -> str:
 def current_source_scope() -> frozenset[str] | None:
     """The bound catalogue's source scope (`Catalogue.scope`), or `None` where it has none
     or none is bound."""
-    catalogue = _BOUND.get()
+    catalogue = BOUND.get()
     return None if catalogue is None else catalogue.scope
 
 
 def current_unit_hold() -> UnitHold | None:
     """The bound catalogue's unit filter (`Catalogue.unit_hold`), or `None` where it has none
     or none is bound."""
-    catalogue = _BOUND.get()
+    catalogue = BOUND.get()
     return None if catalogue is None else catalogue.unit_hold
 
 

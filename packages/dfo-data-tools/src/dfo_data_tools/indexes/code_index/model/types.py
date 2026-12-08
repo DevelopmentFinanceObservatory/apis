@@ -721,7 +721,7 @@ class Concept:
     assistance, so `oda` lists `dac2bAidType`. A code system neither a member binds nor
     `absent` names is undeclared for the concept. The export gives the codes of the members
     binding one code with relation `exact` each other's labels and synonyms as synonyms
-    (`dfo_data_tools.indexes.code_index.exchange.export_codes._apply_concept_groups`)."""
+    (`dfo_data_tools.indexes.code_index.exchange.export_codes.apply_concept_groups`)."""
 
     id: str
     members: tuple[ConceptMember, ...]
@@ -1039,11 +1039,11 @@ def party_ancestors(dcid: str, *, parties: Mapping[str, PartyRow]) -> tuple[str,
 
 def _component_datasets(datasets: Collection[str]) -> frozenset[str]:
     """`datasets` with each declared composite replaced by its component tables."""
-    return _component_tables(frozenset(datasets))
+    return component_tables(frozenset(datasets))
 
 
 @functools.lru_cache(maxsize=1024)
-def _component_tables(datasets: frozenset[str]) -> frozenset[str]:
+def component_tables(datasets: frozenset[str]) -> frozenset[str]:
     """`_component_datasets` for one set of datasets, built once: a frame reads the same few
     provenances on every row."""
     reads = declared_composite_reads()

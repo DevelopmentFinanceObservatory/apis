@@ -13,9 +13,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from dfo_data_tools.platform.web.app import (
     Surface,
     SurfaceConfigurationError,
-    _matching_surface,
-    _within_prefix,
     create_app,
+    matching_surface,
+    within_prefix,
 )
 from dfo_data_tools.platform.web.version import PLATFORM_CAPABILITY_VERSION
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, CodeCollision
@@ -519,12 +519,12 @@ def test_surface_declaring_both_base_and_subclass_handlers_prefers_the_subclass(
 
 
 def test_within_prefix_respects_segment_boundaries():
-    assert _within_prefix("/api/search", "/api/search")
-    assert _within_prefix("/api/search/resolve", "/api/search")
-    assert _within_prefix("/api/search/resolve", "/api/search/")
+    assert within_prefix("/api/search", "/api/search")
+    assert within_prefix("/api/search/resolve", "/api/search")
+    assert within_prefix("/api/search/resolve", "/api/search/")
     # The shared string prefix has no segment boundary.
-    assert not _within_prefix("/api/search-admin/purge", "/api/search")
-    assert not _within_prefix("/api/searc", "/api/search")
+    assert not within_prefix("/api/search-admin/purge", "/api/search")
+    assert not within_prefix("/api/searc", "/api/search")
 
 
 def test_create_app_refuses_a_route_outside_its_prefix_by_segment_boundary():
@@ -603,10 +603,10 @@ def test_matching_surface_still_picks_the_longest_genuine_match():
         capability_version="v-narrow",
         codes={},
     )
-    assert _matching_surface("/api/alpha/inner/resolve", [broad, narrow]) is narrow
-    assert _matching_surface("/api/alpha/inner/resolve", [narrow, broad]) is narrow
-    assert _matching_surface("/api/alpha/other", [broad, narrow]) is broad
-    assert _matching_surface("/unrelated", [broad, narrow]) is None
+    assert matching_surface("/api/alpha/inner/resolve", [broad, narrow]) is narrow
+    assert matching_surface("/api/alpha/inner/resolve", [narrow, broad]) is narrow
+    assert matching_surface("/api/alpha/other", [broad, narrow]) is broad
+    assert matching_surface("/unrelated", [broad, narrow]) is None
 
 
 def test_create_app_refuses_an_empty_surface_list():

@@ -222,7 +222,7 @@ def test_the_composite_digest_moves_with_the_population(monkeypatch: pytest.Monk
 
 # The variables DAC2a's population reads in the fixture index: the 206 and imputed 106
 # totals a component binding its destinations binds.
-_POPULATION_VARIABLES = composites_module._population_variables(_INDEX, DAC2A)
+_POPULATION_VARIABLES = composites_module.population_variables(_INDEX, DAC2A)
 
 
 def _coverage(recipients: list[str], *, metadata: FacetMetadata | None = None):
@@ -335,7 +335,7 @@ def test_dropping_a_code_index_frees_its_check_memo_while_a_coverage_index_lives
     index = _parse()
     coverage = _coverage([_KENYA])
     population_check(index, coverage)
-    memo = weakref.ref(composites_module._checks(index))
+    memo = weakref.ref(composites_module.index_population_checks(index))
 
     del index
     gc.collect()

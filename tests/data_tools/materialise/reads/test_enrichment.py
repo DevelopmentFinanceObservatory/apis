@@ -633,7 +633,7 @@ def test_concurrent_lookups_of_the_same_uncached_refs_are_all_correct_then_cache
 
 
 def test_cache_evicts_the_least_recently_used_ref_at_the_ceiling(monkeypatch):
-    monkeypatch.setattr(enrichment_module, "_CACHE_CEILING", 2)
+    monkeypatch.setattr(enrichment_module, "CACHE_CEILING", 2)
     graph = FakeGraphReader(
         arcs={
             "country/KEN": {"name": ("Kenya",)},
@@ -689,7 +689,7 @@ def test_an_entry_lives_for_its_generation_stamp_s_lifetime(known: bool):
 
 
 def test_lookup_larger_than_the_ceiling_returns_every_requested_ref(monkeypatch):
-    monkeypatch.setattr(enrichment_module, "_CACHE_CEILING", 2)
+    monkeypatch.setattr(enrichment_module, "CACHE_CEILING", 2)
     graph = FakeGraphReader(
         arcs={
             "country/KEN": {"name": ("Kenya",)},
@@ -712,7 +712,7 @@ def test_lookup_larger_than_the_ceiling_returns_every_requested_ref(monkeypatch)
 def test_refs_evicted_by_a_concurrent_store_are_still_returned(monkeypatch):
     # A concurrent store evicts fetched refs before this call returns. The
     # result must come from this call's fetched values, not the cache.
-    monkeypatch.setattr(enrichment_module, "_CACHE_CEILING", 2)
+    monkeypatch.setattr(enrichment_module, "CACHE_CEILING", 2)
     graph = FakeGraphReader(
         arcs={
             "country/KEN": {"name": ("Kenya",)},
@@ -753,7 +753,7 @@ def test_refs_evicted_by_a_concurrent_store_are_still_returned(monkeypatch):
 def test_budget_bounds_individual_probes_and_the_graph_logs_the_unprobed_count(monkeypatch, caplog):
     # Both absent refs remain suspects after the batch retry. With budget 1,
     # only AAA gets an individual probe; the graph logs BBB as unprobed.
-    monkeypatch.setattr(enrichment_module, "_INDIVIDUAL_PROBE_BUDGET", 1)
+    monkeypatch.setattr(enrichment_module, "INDIVIDUAL_PROBE_BUDGET", 1)
     responses = [
         json.dumps({"data": {"country/AAA": {}, "country/BBB": {}}}),  # initial batch
         json.dumps({"data": {"country/AAA": {}, "country/BBB": {}}}),  # group retry

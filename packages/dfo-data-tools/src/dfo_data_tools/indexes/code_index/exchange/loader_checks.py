@@ -45,13 +45,13 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, FlowAccount
 
-_ABSENT_OBSERVATION_VALUES: frozenset[AbsentObservation] = frozenset({"zero", "unknown"})
+ABSENT_OBSERVATION_VALUES: frozenset[AbsentObservation] = frozenset({"zero", "unknown"})
 
 
-_FLOW_ACCOUNTS: frozenset[FlowAccount] = frozenset(get_args(FlowAccount.__value__))
+FLOW_ACCOUNTS: frozenset[FlowAccount] = frozenset(get_args(FlowAccount.__value__))
 
 
-_HOUSE_DEFAULT_CASES: frozenset[HouseDefaultCase] = frozenset(get_args(HouseDefaultCase))
+HOUSE_DEFAULT_CASES: frozenset[HouseDefaultCase] = frozenset(get_args(HouseDefaultCase))
 
 
 _LEGACY_PARTY_KEYS = frozenset({"datasets", "axes"})
@@ -107,7 +107,7 @@ def check_content_hash(document: Mapping[str, object], *, source: object = "<doc
         raise ContentHashMismatch(stated=stated, computed=computed, source=source)
 
 
-def _with_code_system_rules(
+def with_code_system_rules(
     declarations: Sequence[CodeSystemDeclaration], code_systems: Sequence[CodeSystemConfig]
 ) -> list[CodeSystemDeclaration]:
     """`declarations`, each with the `table_local` flag and `nested_within` pairs its system's
@@ -123,7 +123,7 @@ def _with_code_system_rules(
     ]
 
 
-def _check_quantities(
+def check_quantities(
     quantities: Sequence[Quantity], datasets: Sequence[DatasetDeclaration]
 ) -> tuple[Quantity, ...]:
     """`quantities`, each with only the datasets `datasets` declares, less any left with
@@ -161,7 +161,7 @@ def _check_quantities(
     return tuple(served)
 
 
-def _check_composites(
+def check_composites(
     composites: Sequence[CompositeDeclaration],
     datasets: Sequence[DatasetDeclaration],
     statvars: Sequence[StatVarRow],
@@ -209,7 +209,7 @@ def _check_declared_read(composite: CompositeDeclaration) -> None:
 
 
 def _check_composite_declaration(composite: CompositeDeclaration, declared: set[str]) -> None:
-    """Refuse a malformed composite declaration (`_check_composites`)."""
+    """Refuse a malformed composite declaration (`check_composites`)."""
     name = composite.provenance
     if name in declared:
         raise IndexFormatError(f"composite {name!r} is also declared as a dataset")
@@ -252,7 +252,7 @@ def _check_spliced_periods(composite: CompositeDeclaration) -> None:
             )
 
 
-def _parse_shape_slot_default(row: Mapping) -> ShapeSlotDefault:
+def parse_shape_slot_default(row: Mapping) -> ShapeSlotDefault:
     return ShapeSlotDefault(
         population_type=row["population_type"],
         property_dcid=row["property"],
@@ -260,7 +260,7 @@ def _parse_shape_slot_default(row: Mapping) -> ShapeSlotDefault:
     )
 
 
-def _parse_broad_reading(row: Mapping) -> BroadReading:
+def parse_broad_reading(row: Mapping) -> BroadReading:
     return BroadReading(
         property_dcid=row["property"],
         value_dcid=row["value"],
@@ -271,7 +271,7 @@ def _parse_broad_reading(row: Mapping) -> BroadReading:
     )
 
 
-def _parse_partly_stated_value(row: Mapping) -> PartlyStatedValue:
+def parse_partly_stated_value(row: Mapping) -> PartlyStatedValue:
     return PartlyStatedValue(
         provenance=row["provenance"],
         property_dcid=row["property"],
@@ -279,7 +279,7 @@ def _parse_partly_stated_value(row: Mapping) -> PartlyStatedValue:
     )
 
 
-def _parse_implied_value(row: Mapping) -> ImpliedValue:
+def parse_implied_value(row: Mapping) -> ImpliedValue:
     return ImpliedValue(
         population_type=row["population_type"],
         measured_property=row["measured_property"],
@@ -288,7 +288,7 @@ def _parse_implied_value(row: Mapping) -> ImpliedValue:
     )
 
 
-def _parse_measure_class(row: Mapping) -> MeasureClassDeclaration:
+def parse_measure_class(row: Mapping) -> MeasureClassDeclaration:
     """One `measure_classes` row, its pattern compiled, refusing a pattern that does not
     compile and a `fallback` that is not a boolean."""
     try:
@@ -303,7 +303,7 @@ def _parse_measure_class(row: Mapping) -> MeasureClassDeclaration:
     return MeasureClassDeclaration(measure_class=row["class"], pattern=pattern, fallback=fallback)
 
 
-def _parse_stat_type_word(row: Mapping) -> StatTypeWordDeclaration:
+def parse_stat_type_word(row: Mapping) -> StatTypeWordDeclaration:
     """One `stat_type_words` row, its pattern compiled, refusing a pattern that does not
     compile."""
     try:
@@ -315,7 +315,7 @@ def _parse_stat_type_word(row: Mapping) -> StatTypeWordDeclaration:
     return StatTypeWordDeclaration(pattern=pattern, stat_type=row["stat_type"])
 
 
-def _parse_variable_aliases(payload: Mapping) -> dict[str, str]:
+def parse_variable_aliases(payload: Mapping) -> dict[str, str]:
     """The `variable_aliases` block, refusing an alias that is not a non-empty lowercase
     string and an empty expansion."""
     aliases = dict(payload)
@@ -330,7 +330,7 @@ def _parse_variable_aliases(payload: Mapping) -> dict[str, str]:
     return aliases
 
 
-def _parse_slot_plain_names(payload: Mapping) -> dict[str, str]:
+def parse_slot_plain_names(payload: Mapping) -> dict[str, str]:
     """The `slot_plain_names` block, refusing a name that is not a non-empty string without
     surrounding space."""
     names = dict(payload)
@@ -340,7 +340,7 @@ def _parse_slot_plain_names(payload: Mapping) -> dict[str, str]:
     return names
 
 
-def _parse_party_types(rows: Sequence[Mapping]) -> dict[str, PartyKind | None]:
+def parse_party_types(rows: Sequence[Mapping]) -> dict[str, PartyKind | None]:
     """Each `party_types` row's type and kind, refusing a kind outside `PartyKind` other than
     `null` and a type declared twice."""
     kinds: dict[str, PartyKind | None] = {}
@@ -356,7 +356,7 @@ def _parse_party_types(rows: Sequence[Mapping]) -> dict[str, PartyKind | None]:
     return kinds
 
 
-def _parse_party(row: Mapping) -> PartyRow:
+def parse_party(row: Mapping) -> PartyRow:
     """One `parties` row, refusing a row without `published` or `types`, or with the
     `datasets` and `axes` keys of release format 1, a kind outside `PartyKind`, an axis outside
     the flow axes, a `totals` or `residuals` on a party that is not a total, and a false
@@ -579,7 +579,7 @@ def _declared_class(row: Mapping) -> PartyClass | None:
     return override.party_class
 
 
-def _parse_stamp(payload: Mapping) -> IndexStamp:
+def parse_stamp(payload: Mapping) -> IndexStamp:
     return IndexStamp(
         graph_endpoint=payload["graph_endpoint"],
         code_counts=dict(payload["code_counts"]),
@@ -589,7 +589,7 @@ def _parse_stamp(payload: Mapping) -> IndexStamp:
     )
 
 
-def _parse_declared_defaults(
+def parse_declared_defaults(
     code_system: str, rows: Sequence[Mapping]
 ) -> tuple[DeclaredDefault, ...]:
     """Parses a declaration's `defaults` list in order, refusing a default that fires on

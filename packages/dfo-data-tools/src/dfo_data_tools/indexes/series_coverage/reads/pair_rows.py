@@ -12,15 +12,15 @@ import pyarrow.compute as pc
 from dfo_data_tools.indexes.series_coverage.coverage_types import Role
 from dfo_data_tools.indexes.series_coverage.kernels.bits import popcount64
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _ROLE_COLUMNS,
-    _codes,
-    _decode,
-    _int_values,
-    _key_is_in,
-    _key_values,
-    _run,
+    ROLE_COLUMNS,
+    code_run,
+    decode_codes,
+    dictionary_codes,
+    int_values,
+    key_is_in,
+    key_values,
 )
-from dfo_data_tools.indexes.series_coverage.kernels.year_masks import _window_words
+from dfo_data_tools.indexes.series_coverage.kernels.year_masks import window_words
 from dfo_data_tools.indexes.series_coverage.schema import (
     ABSENT_ENTITY,
     DONOR_COLUMN,
@@ -90,7 +90,7 @@ class PairRows:
             return self
         key = (role, dcids)
         if (kept := self._excluding.get(key)) is None:
-            mask = pc.invert(_key_is_in(self._table[_ROLE_COLUMNS[role]], dcids))
+            mask = pc.invert(key_is_in(self._table[ROLE_COLUMNS[role]], dcids))
             kept = self._excluding[key] = PairRows(
                 self._table.filter(mask).combine_chunks(),
                 horizon=self._horizon,
@@ -131,7 +131,12 @@ class PairRows:
         # Arrow's `group_by` states no output order. The index's dictionaries are sorted
         # (`_dictionary_encode_keys`), so ordering by codes orders by value.
         grouped = grouped.take(
-            np.lexsort((_codes(grouped[FACET_COLUMN]), _codes(grouped[VARIABLE_COLUMN])))
+            np.lexsort(
+                (
+                    dictionary_codes(grouped[FACET_COLUMN]),
+                    dictionary_codes(grouped[VARIABLE_COLUMN]),
+                )
+            )
         )
         donor_names = cast("list[str]", donor.dictionary.to_pylist())
         recipient_names = cast("list[str]", recipient.dictionary.to_pylist())
@@ -147,10 +152,10 @@ class PairRows:
                 recipients=frozenset(recipient_names[i] for i in recipients) - {ABSENT_ENTITY},
             )
             for variable, facet_id, count, last_year, donors, recipients in zip(
-                _key_values(grouped[VARIABLE_COLUMN]),
-                _key_values(grouped[FACET_COLUMN]),
-                _int_values(grouped[f"{LAST_YEAR_COLUMN}_count"]),
-                _int_values(grouped[f"{LAST_YEAR_COLUMN}_max"]),
+                key_values(grouped[VARIABLE_COLUMN]),
+                key_values(grouped[FACET_COLUMN]),
+                int_values(grouped[f"{LAST_YEAR_COLUMN}_count"]),
+                int_values(grouped[f"{LAST_YEAR_COLUMN}_max"]),
                 donor_ids,
                 recipient_ids,
                 strict=True,
@@ -163,10 +168,10 @@ class PairRows:
         copy raises, avoiding row-sized allocations.
         """
         return _RowViews(
-            variables=_codes(self._table[VARIABLE_COLUMN]),
-            facets=_codes(self._table[FACET_COLUMN]),
-            donors=_codes(self._table[DONOR_COLUMN]),
-            recipients=_codes(self._table[RECIPIENT_COLUMN]),
+            variables=dictionary_codes(self._table[VARIABLE_COLUMN]),
+            facets=dictionary_codes(self._table[FACET_COLUMN]),
+            donors=dictionary_codes(self._table[DONOR_COLUMN]),
+            recipients=dictionary_codes(self._table[RECIPIENT_COLUMN]),
             n_obs=self._table[N_OBS_COLUMN].chunk(0).to_numpy(),
             year_masks=tuple(
                 self._table[name].chunk(0).to_numpy() for name in self._horizon.mask_columns
@@ -188,8 +193,8 @@ class PairRows:
         if variable_code is None or facet_code is None or self._table.num_rows == 0:
             return None
         views = self._views
-        low, high = _run(views.variables, variable_code)
-        start, stop = _run(views.facets[low:high], facet_code)
+        low, high = code_run(views.variables, variable_code)
+        start, stop = code_run(views.facets[low:high], facet_code)
         return slice(low + start, low + stop) if start < stop else None
 
     def _counts(self, rows: slice, *, first_year: int | None, last_year: int | None) -> np.ndarray:
@@ -198,7 +203,7 @@ class PairRows:
         views = self._views
         if first_year is None and last_year is None:
             return views.n_obs[rows]
-        wmasks = _window_words(self._horizon, first_year=first_year, last_year=last_year)
+        wmasks = window_words(self._horizon, first_year=first_year, last_year=last_year)
         counts = popcount64(views.year_masks[0][rows] & wmasks[0])
         for word, wmask in zip(views.year_masks[1:], wmasks[1:], strict=True):
             counts += popcount64(word[rows] & wmask)
@@ -226,8 +231,8 @@ class PairRows:
         return [
             (donor or None, recipient or None, n_obs)
             for donor, recipient, n_obs in zip(
-                _decode(views.donor_dictionary, views.donors[rows]),
-                _decode(views.recipient_dictionary, views.recipients[rows]),
+                decode_codes(views.donor_dictionary, views.donors[rows]),
+                decode_codes(views.recipient_dictionary, views.recipients[rows]),
                 cast("list[int]", counts.tolist()),
                 strict=True,
             )
@@ -295,7 +300,7 @@ class PairRows:
         rows = self._group(variable, facet_id)
         if rows is None:
             return None
-        wmasks = _window_words(self._horizon, first_year=first_year, last_year=last_year)
+        wmasks = window_words(self._horizon, first_year=first_year, last_year=last_year)
         words = [
             int(np.bitwise_or.reduce(masks[rows] & wmask)) if rows.stop > rows.start else 0
             for masks, wmask in zip(self._views.year_masks, wmasks, strict=True)
@@ -334,7 +339,7 @@ class PairRows:
             if member_is_donor
             else (views.recipients[rows], views.recipient_dictionary)
         )
-        return frozenset(_decode(names, np.unique(codes[counts > 0]))) - {ABSENT_ENTITY}
+        return frozenset(decode_codes(names, np.unique(codes[counts > 0]))) - {ABSENT_ENTITY}
 
     def head_pairs(
         self,
@@ -381,7 +386,7 @@ class PairRows:
             return [
                 (name, None, n)
                 for name, n in zip(
-                    _decode(member_names, head_codes[:limit]),
+                    decode_codes(member_names, head_codes[:limit]),
                     cast("list[int]", summed[:limit].tolist()),
                     strict=True,
                 )
@@ -401,8 +406,8 @@ class PairRows:
         return [
             (member_name, opposite_name or None, n)
             for member_name, opposite_name, n in zip(
-                _decode(member_names, member_codes[order]),
-                _decode(opposite_names, opposite_codes[order]),
+                decode_codes(member_names, member_codes[order]),
+                decode_codes(opposite_names, opposite_codes[order]),
                 cast("list[int]", counts[order].tolist()),
                 strict=True,
             )
@@ -427,7 +432,7 @@ class PairRows:
         if rows is None:
             return []
         views = self._views
-        wmasks = _window_words(self._horizon, first_year=first_year, last_year=last_year)
+        wmasks = window_words(self._horizon, first_year=first_year, last_year=last_year)
         words = np.stack(
             [masks[rows] & wmask for masks, wmask in zip(views.year_masks, wmasks, strict=True)],
             axis=1,
@@ -454,12 +459,14 @@ class PairRows:
             tuple((years[i], int(row[i])) for i in np.flatnonzero(row)) for row in counts[kept]
         ]
         opposites = (
-            _decode(opposite_names, opposite_codes[kept]) if has_opposite else [""] * len(by_row)
+            decode_codes(opposite_names, opposite_codes[kept])
+            if has_opposite
+            else [""] * len(by_row)
         )
         return [
             (member, opposite or None, year_counts)
             for member, opposite, year_counts in zip(
-                _decode(member_names, member_codes[kept]), opposites, by_row, strict=True
+                decode_codes(member_names, member_codes[kept]), opposites, by_row, strict=True
             )
         ]
 

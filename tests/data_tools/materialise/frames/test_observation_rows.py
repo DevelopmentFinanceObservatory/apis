@@ -182,13 +182,13 @@ def test_rows_past_the_cap_raise_the_sdmx_cap_error_before_any_batch_is_built(
     graph: OriginGraphClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     built: list[str] = []
-    build = observation_rows._variable_batch
+    build = observation_rows.variable_batch
 
     def recording_build(variable, series, *, latest):
         built.append(variable)
         return build(variable, series, latest=latest)
 
-    monkeypatch.setattr(observation_rows, "_variable_batch", recording_build)
+    monkeypatch.setattr(observation_rows, "variable_batch", recording_build)
 
     with pytest.raises(SdmxCapExceededError) as excinfo:
         _table(graph, ["country/KEN", "country/GHA"], max_rows=6)

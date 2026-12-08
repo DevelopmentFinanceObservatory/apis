@@ -12,8 +12,8 @@ from dfo_frame_grammar import FrameError
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from dfo_data_tools.materialise.frames import columnar
 from dfo_data_tools.materialise.frames.facet_collapse import (
-    _facet_id_sort_key,
     collapse_duplicate_identity_facets_table,
+    facet_id_sort_key,
 )
 from dfo_data_tools.materialise.frames.frame_build import build_frame_from_table
 from tests.data_tools.materialise._table_support import table_from_observations
@@ -415,12 +415,12 @@ def test_huge_facet_id_does_not_raise():
 
 
 def test_facet_id_sort_key_handles_none_and_oversized_ids_without_raising():
-    assert _facet_id_sort_key(None) == (1, "")
-    assert _facet_id_sort_key("²") == (1, "²")
-    assert _facet_id_sort_key("9" * 4301) == (1, "9" * 4301)
-    assert _facet_id_sort_key("42") == (0, 42, "42")
+    assert facet_id_sort_key(None) == (1, "")
+    assert facet_id_sort_key("²") == (1, "²")
+    assert facet_id_sort_key("9" * 4301) == (1, "9" * 4301)
+    assert facet_id_sort_key("42") == (0, 42, "42")
     # A real 19-digit Data Commons facet id sorts numerically.
-    assert _facet_id_sort_key("7825127397789950237") == (
+    assert facet_id_sort_key("7825127397789950237") == (
         0,
         7825127397789950237,
         "7825127397789950237",

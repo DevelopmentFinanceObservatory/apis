@@ -3227,7 +3227,7 @@ def query_members(shape: ShapeDraft, query: FamilyQuery) -> tuple[dict[str, Memb
 def _matches_query_slots(member: MemberFacts, slots: Mapping[str, SlotBinding]) -> bool:
     """Whether `member` is one the graph walk confirms for `slots`: every constraint it
     asserts has a slot key specifying an allowed value, and it asserts every bound slot
-    (`dfo_data_tools.indexes.statvar_members.role_elections._confirm_member`)."""
+    (`dfo_data_tools.indexes.statvar_members.role_elections.confirm_member`)."""
     asserted = asserted_constraint_properties(member)
     if asserted is None or not asserted <= slots.keys():
         return False

@@ -23,21 +23,21 @@ from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
 )
 from dfo_data_tools.materialise.facets.group_facets import (
-    _group_pool,
     elect_group,
+    group_pool,
     select_group_facets,
 )
 from dfo_data_tools.materialise.facets.selection import (
     joint_dispatch_facet_ids,
 )
 from dfo_data_tools.materialise.run.generation import (
-    _generate_chunk,
-    _MemberFetchPlan,
-    _plan_collection_chunks,
+    MemberFetchPlan,
+    generate_chunk,
+    plan_collection_chunks,
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.run.served_rows import (
-    _RawRowBudget,
+    RawRowBudget,
 )
 from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
@@ -219,7 +219,7 @@ def test_group_selection_ranks_by_summed_obs_count_not_a_single_members_local_ma
     assert facets_by_axis["provenance"]["dispatch_facet_id"] == "facetShared"
     assert result.coverage.rows == 2
     # Both members bind the same entity scope and window kind, and
-    # `member_concurrency=1` above (`_plan_collection_chunks`'s own lane
+    # `member_concurrency=1` above (`plan_collection_chunks`'s own lane
     # target is `ceil(2 / 1) == 2`. The default `4` would split them
     # into singletons) puts them in one shared chunk. One combined
     # One `stream_data_batches` call serves both members.
@@ -1134,7 +1134,7 @@ def test_group_shares_a_facet_even_when_each_members_own_currency_native_candida
     selections = select_group_facets(
         requests, candidates, graph=FakeGraphReader()
     ).election.selections
-    shared_candidates, _holders = _group_pool(
+    shared_candidates, _holders = group_pool(
         candidates, bindings=requests[0].facet_bindings, index_sourced=False
     )
     (shared_facet,) = shared_candidates
@@ -1768,7 +1768,7 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
     window_kind: str,
 ):
     # The mock serves one body to the probe and the fetch, so call
-    # `_generate_chunk` directly, under each window, with
+    # `generate_chunk` directly, under each window, with
     # B's dispatch ids empty while its body contains the selected facet and a row
     # naming no facet. A role-bearing member's rows pass the admission mask, so the
     # chunk skips a member that dispatches nothing.
@@ -1835,9 +1835,9 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
     }
     sdmx, _requests = _sdmx_client_for(bodies)
     chunk_requests = [("0", request_a), ("1", request_b)]
-    (chunk,) = _plan_collection_chunks(chunk_requests, places=[(), ()])
+    (chunk,) = plan_collection_chunks(chunk_requests, places=[(), ()])
     plans = [
-        _MemberFetchPlan(
+        MemberFetchPlan(
             selections=selections,
             dispatch_ids=("facetShared",),
             admission=CoverageAdmission(),
@@ -1845,7 +1845,7 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
         ),
         # B's probe found no candidate, an empty dispatch set, even
         # though its real body above carries a matching row.
-        _MemberFetchPlan(
+        MemberFetchPlan(
             selections=selections,
             dispatch_ids=(),
             admission=CoverageAdmission(),
@@ -1853,14 +1853,14 @@ def test_group_generate_chunk_role_bearing_member_with_empty_dispatch_ids_report
         ),
     ]
 
-    result = _generate_chunk(
+    result = generate_chunk(
         chunk,
         chunk_requests,
         plans,
         sdmx=sdmx,
         graph=FakeGraphReader(),
         ceiling=100,
-        raw_budget=_RawRowBudget(100),
+        raw_budget=RawRowBudget(100),
     )
 
     assert result[0].table.num_rows == 1

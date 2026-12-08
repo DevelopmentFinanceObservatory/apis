@@ -20,7 +20,7 @@ _SERVICE = "projects/p/locations/l/services/s"
 def _isolated_singleton(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION", "fixed-test-token")
     monkeypatch.setattr(config_module, "DFO_GRAPH_GENERATION_SERVICE", "")
-    with shared_module._singleton.isolated():
+    with shared_module.singleton.isolated():
         yield
 
 

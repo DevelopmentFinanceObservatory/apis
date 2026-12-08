@@ -32,7 +32,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.conversion.convert import ConversionRecord
 from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
-    _probe_provenance_refresh,
+    probe_provenance_refresh,
 )
 from dfo_data_tools.materialise.facets.facets import (
     probe_collection_facets,
@@ -614,7 +614,7 @@ def test_a_declared_dataset_is_stale_when_a_member_moves_or_its_membership_chang
         stored = build_dependencies(
             [request],
             source_refs=[source],
-            provenance_refresh=_probe_provenance_refresh([source], graph=graph(before)),
+            provenance_refresh=probe_provenance_refresh([source], graph=graph(before)),
             conversion_records=(),
             latest_years={},
             candidate_provenances=(),
@@ -659,7 +659,7 @@ def test_a_stored_fingerprint_with_no_member_sets_key_does_not_know_the_member_s
         stored = build_dependencies(
             [request],
             source_refs=[LEDGER],
-            provenance_refresh=_probe_provenance_refresh([LEDGER], graph=graph(before)),
+            provenance_refresh=probe_provenance_refresh([LEDGER], graph=graph(before)),
             conversion_records=(),
             latest_years={},
             candidate_provenances=(),

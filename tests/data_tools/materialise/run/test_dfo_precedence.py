@@ -40,7 +40,7 @@ from dfo_data_tools.materialise.run.pipeline import (
 from dfo_data_tools.materialise.run.request import (
     MaterialisationRequest,
 )
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
@@ -131,7 +131,7 @@ def _request(
 
 @pytest.mark.usefixtures("overlap")
 def test_a_dfo_facet_as_broad_as_the_base_selects_dfo_over_more_base_observations():
-    selections = _select_member_facets(
+    selections = select_member_facets(
         _request(_VARIABLE), _candidates(_VARIABLE), graph=_graph(_VARIABLE)
     ).selections
 
@@ -214,7 +214,7 @@ def test_a_variable_outside_the_overlap_set_keeps_the_count_ranking():
 def test_the_permissive_test_catalogue_leaves_ranking_unchanged():
     # The suite-wide `FakeCatalogue` lists every variable under one origin, so no fixture's
     # selection, and so no content version, moves.
-    assert _select_member_facets(
+    assert select_member_facets(
         _request(_VARIABLE), _candidates(_VARIABLE), graph=_graph(_VARIABLE)
     ).selections["provenance"].ref == (_BASE_PROVENANCE)
 

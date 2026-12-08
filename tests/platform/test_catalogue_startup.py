@@ -53,7 +53,7 @@ _FACTORIES = pytest.mark.parametrize(
 @pytest.fixture(autouse=True)
 def _no_catalogue_service() -> Iterator[None]:
     """Replace the session's fake service with none, so each build loads its own."""
-    with catalogue_service_module._singleton.isolated():
+    with catalogue_service_module.singleton.isolated():
         yield
 
 

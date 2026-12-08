@@ -31,7 +31,7 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
 )
 from dfo_data_tools.materialise.facets.candidates import (
     FacetBinding,
-    _probe_provenance_refresh,
+    probe_provenance_refresh,
     read_as_datasets,
 )
 from dfo_data_tools.materialise.facets.facets import (
@@ -242,7 +242,7 @@ def test_an_undocumented_member_adds_no_mark_and_is_logged(caplog: pytest.LogCap
     South as a member judged without its mark."""
     crs = dev_provenance_nodes()["provenance/OECDCreditorReportingSystem"]
     north = {**crs, "partialObservationDate": ("2025",)}
-    member_folds._warn_undocumented_member.cache_clear()
+    member_folds.warn_undocumented_member.cache_clear()
 
     with caplog.at_level("WARNING", logger=member_folds.__name__):
         marks = partial_marks(documenting({NORTH: north}), LEDGER)
@@ -280,7 +280,7 @@ def test_a_dataset_is_as_fresh_as_the_newest_of_its_node_and_its_members(dates, 
         arcs={dcid: {"lastDataRefreshDate": (date,)} for dcid, date in dates.items()}
     )
 
-    refresh = _probe_provenance_refresh([ref], graph=graph)
+    refresh = probe_provenance_refresh([ref], graph=graph)
 
     assert refresh[ref].last_data_refresh_date == token
     assert len(graph.node_arcs_many_calls) == 1

@@ -12,7 +12,7 @@ import dfo_data_tools.datacommons.graph.client as graph_module
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.transport import GraphTransport
 
-_CHUNK_SIZE = graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
+_CHUNK_SIZE = graph_module.DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE
 
 
 def _fake_post_body(dcids: list[str]) -> dict:

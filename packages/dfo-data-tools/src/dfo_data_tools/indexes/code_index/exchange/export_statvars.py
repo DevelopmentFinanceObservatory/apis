@@ -9,20 +9,20 @@ from types import MappingProxyType
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
 from dfo_data_tools.indexes.code_index.exchange.export_codes import (
-    _CODE_ARC_PROPERTIES,
-    _DEFAULT_MAX_RESULTS,
-    _MAX_PARTITION_DEPTH,
-    _SOURCE_CODE,
-    _STATVAR_SHAPE_PROPERTIES,
+    CODE_ARC_PROPERTIES,
+    DEFAULT_MAX_RESULTS,
+    MAX_PARTITION_DEPTH,
+    SOURCE_CODE,
+    STATVAR_SHAPE_PROPERTIES,
     ExportReader,
     ExportRefused,
-    _build_code_row,
-    _capped,
-    _check_single_valued,
-    _declared_parent_row,
-    _fetch_arcs_many,
-    _first_or_none,
-    _reject_cross_system_parents,
+    build_code_row,
+    capped,
+    check_single_valued,
+    declared_parent_row,
+    fetch_arcs_many,
+    first_or_none,
+    reject_cross_system_parents,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import CodeSystemConfig
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -53,17 +53,17 @@ def _reject_shared_declared_children(config: CodeSystemConfig) -> None:
     if shared:
         raise ExportRefused(
             f"{config.code_system} declares more than one parent of one child: "
-            f"{_capped(shared)} -- give each child one parent in "
+            f"{capped(shared)} -- give each child one parent in "
             "CodeSystemConfig.declared_parents"
         )
 
 
 def export_code_system(
-    reader: ExportReader, config: CodeSystemConfig, *, max_results: int = _DEFAULT_MAX_RESULTS
+    reader: ExportReader, config: CodeSystemConfig, *, max_results: int = DEFAULT_MAX_RESULTS
 ) -> tuple[dict, list[dict]]:
     """Return a declaration and rows for `config`'s code system.
 
-    Add the parent codes DFO declares (`_declared_parent_row`). Derive `hierarchical` from
+    Add the parent codes DFO declares (`declared_parent_row`). Derive `hierarchical` from
     parent arcs and reject disagreement with the configured value or parents outside the
     enumerated system.
     """
@@ -82,7 +82,7 @@ def export_code_system(
         )
     dcids = sorted(set(page.dcids))
 
-    arcs_by_dcid = _fetch_arcs_many(reader, dcids, properties=_CODE_ARC_PROPERTIES)
+    arcs_by_dcid = fetch_arcs_many(reader, dcids, properties=CODE_ARC_PROPERTIES)
     rows = []
     for dcid in dcids:
         arcs = arcs_by_dcid.get(dcid)
@@ -91,12 +91,12 @@ def export_code_system(
                 f"{dcid} was enumerated via <-typeOf on {config.enum_dcid} but the graph "
                 "holds no node for it"
             )
-        rows.append(_build_code_row(config, dcid, arcs))
-    _reject_cross_system_parents(config, set(dcids), rows)
+        rows.append(build_code_row(config, dcid, arcs))
+    reject_cross_system_parents(config, set(dcids), rows)
     _reject_shared_declared_children(config)
     rows_by_dcid = {row["dcid"]: row for row in rows}
     declared = (
-        _declared_parent_row(config, parent, rows_by_dcid) for parent in config.declared_parents
+        declared_parent_row(config, parent, rows_by_dcid) for parent in config.declared_parents
     )
     rows.extend(row for row in declared if row is not None)
     rows.sort(key=lambda row: row["dcid"])
@@ -149,7 +149,7 @@ def _declared_default_to_dict(default: DeclaredDefault) -> dict:
     }
 
 
-def _validate_declared_defaults(
+def validate_declared_defaults(
     code_systems: Sequence[CodeSystemConfig], code_rows_by_system: dict[str, list[dict]]
 ) -> None:
     """Validate each default against exported rows, raising `ExportRefused` on invalid entries.
@@ -176,7 +176,7 @@ def _validate_declared_defaults(
 def _validate_declared_default(
     config: CodeSystemConfig, default: DeclaredDefault, dcids_by_system: Mapping[str, set[str]]
 ) -> None:
-    """One default of `config` checked as `_validate_declared_defaults` describes."""
+    """One default of `config` checked as `validate_declared_defaults` describes."""
     if default.code not in dcids_by_system.get(config.code_system, set()):
         raise ExportRefused(
             f"{config.code_system}: declared default code {default.code!r} is not a row "
@@ -212,7 +212,7 @@ def _validate_declared_default(
 
 
 @dataclass(frozen=True)
-class _PartitionAxis:
+class PartitionAxis:
     """A filter axis and its split values.
 
     `None` uses the run-wide observed-value pool.
@@ -229,7 +229,7 @@ def _complete_systems(
     return [config for config in code_systems if dataset.id in config.declared_by_every_statvar_of]
 
 
-def _choose_spine(
+def choose_spine(
     dataset: DatasetDeclaration,
     code_systems: Sequence[CodeSystemConfig],
     code_rows_by_system: dict[str, list[dict]],
@@ -246,17 +246,17 @@ def _choose_spine(
     return max(eligible, key=lambda config: len(code_rows_by_system[config.code_system]))
 
 
-def _partition_axes(
+def partition_axes(
     spine: CodeSystemConfig,
     dataset: DatasetDeclaration,
     code_systems: Sequence[CodeSystemConfig],
     code_rows_by_system: dict[str, list[dict]],
-) -> tuple[_PartitionAxis, ...]:
+) -> tuple[PartitionAxis, ...]:
     """Return `dataset`'s other complete code systems by descending size, then observed
     `populationType`."""
     code_axes = sorted(
         (
-            _PartitionAxis(
+            PartitionAxis(
                 property=config.code_system,
                 values=tuple(
                     sorted(row["dcid"] for row in code_rows_by_system[config.code_system])
@@ -268,7 +268,7 @@ def _partition_axes(
         key=lambda axis: len(axis.values or ()),
         reverse=True,
     )
-    return (*code_axes, _PartitionAxis(property="populationType", values=None))
+    return (*code_axes, PartitionAxis(property="populationType", values=None))
 
 
 def _observe_axis_values(
@@ -278,16 +278,16 @@ def _observe_axis_values(
     sample = sorted(set(dcids))
     if not sample:
         return ()
-    arcs_by_dcid = _fetch_arcs_many(reader, sample, properties=(property,))
+    arcs_by_dcid = fetch_arcs_many(reader, sample, properties=(property,))
     values = {value for arcs in arcs_by_dcid.values() if arcs for value in arcs.get(property, ())}
     return tuple(sorted(values))
 
 
-class _ObservedAxisPool:
+class ObservedAxisPool:
     """Pool observed axis values across one `StatVar` enumeration.
 
     Truncated leaf samples are arbitrary prefixes, so a leaf can use values found by earlier
-    reads. `used()` records split values for `_verify_axis_coverage` against exported rows.
+    reads. `used()` records split values for `verify_axis_coverage` against exported rows.
     """
 
     def __init__(self) -> None:
@@ -315,13 +315,13 @@ def _format_filter_path(base_property: str, base_dcid: str, filters: Mapping[str
     return ", ".join(parts)
 
 
-def _read_partitioned(
+def read_partitioned(
     reader: ExportReader,
     base_property: str,
     base_dcid: str,
     filters: dict[str, str],
-    remaining_axes: tuple[_PartitionAxis, ...],
-    pool: _ObservedAxisPool,
+    remaining_axes: tuple[PartitionAxis, ...],
+    pool: ObservedAxisPool,
     *,
     max_results: int,
     max_depth: int,
@@ -378,7 +378,7 @@ def _read_partitioned(
 
     dcids: set[str] = set()
     for value in values:
-        dcids |= _read_partitioned(
+        dcids |= read_partitioned(
             reader,
             base_property,
             base_dcid,
@@ -392,7 +392,7 @@ def _read_partitioned(
     return dcids
 
 
-def _verify_spine_coverage(
+def verify_spine_coverage(
     reader: ExportReader,
     enumerated: set[str],
     spines: Sequence[CodeSystemConfig],
@@ -446,7 +446,7 @@ def _verify_spine_coverage(
 _AXIS_ROW_FIELD = {"populationType": "population_type"}
 
 
-def _verify_axis_coverage(
+def verify_axis_coverage(
     statvars: Sequence[dict], observed_axis_usage: Mapping[str, tuple[str, ...]]
 ) -> None:
     """Require every exported value on a used observed axis to appear in its partition filters.
@@ -466,7 +466,7 @@ def _verify_axis_coverage(
                 )
 
 
-# Row fields in the order of `_STATVAR_SHAPE_PROPERTIES`.
+# Row fields in the order of `STATVAR_SHAPE_PROPERTIES`.
 _ROW_SHAPE_FIELDS = (
     "population_type",
     "measured_property",
@@ -477,20 +477,20 @@ _ROW_SHAPE_FIELDS = (
 
 
 # A refusal names at most this many missing statistical variables, then the total.
-_MISSING_STATVAR_NAME_CAP = 20
+MISSING_STATVAR_NAME_CAP = 20
 
 
 type _FiveTuple = tuple[str | None, ...]
 
 
-def _row_five_tuple(row: Mapping) -> _FiveTuple:
+def row_five_tuple(row: Mapping) -> _FiveTuple:
     return tuple(row[field] for field in _ROW_SHAPE_FIELDS)
 
 
-def _read_five_tuple_subjects(
+def read_five_tuple_subjects(
     reader: ExportReader,
     five_tuple: _FiveTuple,
-    axes: tuple[_PartitionAxis, ...],
+    axes: tuple[PartitionAxis, ...],
     *,
     max_results: int,
     max_depth: int,
@@ -499,16 +499,16 @@ def _read_five_tuple_subjects(
 
     Filters on the tuple's other set fields and splits first on every value of the first axis,
     since an unsplit read of a CRS five-tuple does not finish inside a request. A read still
-    truncated after the last axis raises `ExportRefused` through `_read_partitioned`.
+    truncated after the last axis raises `ExportRefused` through `read_partitioned`.
     """
-    shape = dict(zip(_STATVAR_SHAPE_PROPERTIES, five_tuple, strict=True))
+    shape = dict(zip(STATVAR_SHAPE_PROPERTIES, five_tuple, strict=True))
     measured_property = shape.pop("measuredProperty")
     if measured_property is None:
         raise ExportRefused(f"five-tuple {five_tuple!r} has no measuredProperty to read from")
     filters = {prop: value for prop, value in shape.items() if value is not None}
-    pool = _ObservedAxisPool()
+    pool = ObservedAxisPool()
     if not axes:
-        return _read_partitioned(
+        return read_partitioned(
             reader,
             "measuredProperty",
             measured_property,
@@ -521,7 +521,7 @@ def _read_five_tuple_subjects(
     first, *rest = axes
     subjects: set[str] = set()
     for value in first.values or ():
-        subjects |= _read_partitioned(
+        subjects |= read_partitioned(
             reader,
             "measuredProperty",
             measured_property,
@@ -534,7 +534,7 @@ def _read_five_tuple_subjects(
     return subjects
 
 
-def _minimal_system_sets(
+def minimal_system_sets(
     key_sets: set[frozenset[str]], code_rows_by_system: Mapping[str, list[dict]]
 ) -> list[frozenset[str]]:
     """Return the code systems each key set of one five-tuple declares, keeping only sets with no proper subset.
@@ -552,14 +552,14 @@ def _minimal_system_sets(
     )
 
 
-def _verify_five_tuple_completeness(
+def verify_five_tuple_completeness(
     reader: ExportReader,
     statvars: Sequence[dict],
     code_rows_by_system: Mapping[str, list[dict]],
     spine_systems: frozenset[str],
     *,
-    max_results: int = _DEFAULT_MAX_RESULTS,
-    max_depth: int = _MAX_PARTITION_DEPTH,
+    max_results: int = DEFAULT_MAX_RESULTS,
+    max_depth: int = MAX_PARTITION_DEPTH,
 ) -> None:
     """Refuse an export that misses a `StatVar` the index would decide.
 
@@ -572,7 +572,7 @@ def _verify_five_tuple_completeness(
 
     A decided `StatVar` includes every code system of the exported row it covers. Each five-tuple
     gets one reverse read per minimal set of code systems its rows declare
-    (`_minimal_system_sets`), split on those systems' enum codes, smallest non-spine system first
+    (`minimal_system_sets`), split on those systems' enum codes, smallest non-spine system first
     and spine systems last, so the reads reach statistical variables the spine enumeration did not. Values
     come from the enum, since exported rows would hide a value no row shows. The forward read of
     each unexported subject confirms its five-tuple, including the denominator, and its key set.
@@ -583,14 +583,12 @@ def _verify_five_tuple_completeness(
     """
     key_sets: dict[_FiveTuple, set[frozenset[str]]] = {}
     for row in statvars:
-        key_sets.setdefault(_row_five_tuple(row), set()).add(
-            frozenset(row["constraint_properties"])
-        )
+        key_sets.setdefault(row_five_tuple(row), set()).add(frozenset(row["constraint_properties"]))
     exported = {row["dcid"] for row in statvars}
 
     unexported: set[str] = set()
     for five_tuple, keys in key_sets.items():
-        for systems in _minimal_system_sets(keys, code_rows_by_system):
+        for systems in minimal_system_sets(keys, code_rows_by_system):
             ordered = sorted(
                 systems,
                 key=lambda system: (
@@ -600,13 +598,13 @@ def _verify_five_tuple_completeness(
                 ),
             )
             axes = tuple(
-                _PartitionAxis(
+                PartitionAxis(
                     property=system,
                     values=tuple(sorted(row["dcid"] for row in code_rows_by_system[system])),
                 )
                 for system in ordered
             )
-            subjects = _read_five_tuple_subjects(
+            subjects = read_five_tuple_subjects(
                 reader, five_tuple, axes, max_results=max_results, max_depth=max_depth
             )
             unexported |= subjects - exported
@@ -614,8 +612,8 @@ def _verify_five_tuple_completeness(
         return
 
     candidates = sorted(unexported)
-    arcs_by_dcid = _fetch_arcs_many(
-        reader, candidates, properties=("constraintProperties", *_STATVAR_SHAPE_PROPERTIES)
+    arcs_by_dcid = fetch_arcs_many(
+        reader, candidates, properties=("constraintProperties", *STATVAR_SHAPE_PROPERTIES)
     )
     missing = []
     for dcid in candidates:
@@ -625,12 +623,12 @@ def _verify_five_tuple_completeness(
                 f"{dcid} is a <-measuredProperty subject of an exported five-tuple but the "
                 "graph holds no node for it"
             )
-        five_tuple = tuple(_first_or_none(arcs.get(prop, ())) for prop in _STATVAR_SHAPE_PROPERTIES)
+        five_tuple = tuple(first_or_none(arcs.get(prop, ())) for prop in STATVAR_SHAPE_PROPERTIES)
         declared = frozenset(arcs.get("constraintProperties", ()))
         if key_sets_cover(key_sets, five_tuple, declared):
             missing.append(dcid)
     if missing:
-        named = missing[:_MISSING_STATVAR_NAME_CAP]
+        named = missing[:MISSING_STATVAR_NAME_CAP]
         more = f" and {len(missing) - len(named)} more" if len(missing) > len(named) else ""
         raise ExportRefused(
             f"{len(missing)} StatVar(s) on an exported five-tuple carry the constraint "
@@ -698,8 +696,8 @@ def _check_source_code_units(
     unheld = sorted(key for key in pins if key not in members)
     if unheld:
         raise ExportRefused(
-            f"SOURCE_CODE_UNITS pins codes the provenance's {_SOURCE_CODE} arcs do not hold: "
-            f"{_capped(unheld)} (provenance, code)",
+            f"SOURCE_CODE_UNITS pins codes the provenance's {SOURCE_CODE} arcs do not hold: "
+            f"{capped(unheld)} (provenance, code)",
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=unheld,
         )
@@ -714,7 +712,7 @@ def _check_source_code_units(
     if unmeasured:
         raise ExportRefused(
             "SOURCE_CODE_UNITS pins a unit no StatVar of the code has a facet in under the "
-            f"provenance: {_capped(unmeasured)} (provenance, code, unit)",
+            f"provenance: {capped(unmeasured)} (provenance, code, unit)",
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=unmeasured,
         )
@@ -733,7 +731,7 @@ def _check_source_code_units(
     if unclear:
         raise ExportRefused(
             "SOURCE_CODE_UNITS pins some codes of a StatVar and leaves another unpinned or "
-            f"pins two to one unit: {_capped(unclear)} (provenance, StatVar, codes)",
+            f"pins two to one unit: {capped(unclear)} (provenance, StatVar, codes)",
             code=SOURCE_CODE_UNIT_PINS_INCOMPLETE,
             rows=unclear,
         )
@@ -810,7 +808,7 @@ def _check_national_currency_pins(
         raise ExportRefused(
             "SOURCE_CODE_UNITS pins each place's national currency on a code none of whose "
             "StatVars has a facet in a currency its sibling codes do not pin: "
-            f"{_capped(unnative)} (provenance, code)",
+            f"{capped(unnative)} (provenance, code)",
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=unnative,
         )
@@ -818,7 +816,7 @@ def _check_national_currency_pins(
         raise ExportRefused(
             "SOURCE_CODE_UNITS pins each place's national currency on a code none of whose "
             "StatVars has, at any place, a facet in that place's own currency "
-            f"(`nationalCurrencyOf`): {_capped(nowhere_native)} (provenance, code)",
+            f"(`nationalCurrencyOf`): {capped(nowhere_native)} (provenance, code)",
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=nowhere_native,
         )
@@ -826,7 +824,7 @@ def _check_national_currency_pins(
         raise ExportRefused(
             "SOURCE_CODE_UNITS pins each place's national currency on a StatVar that declares "
             f"a role besides {_SUBJECT_ROLE}, or whose roles were not read: "
-            f"{_capped(role_bearing)} "
+            f"{capped(role_bearing)} "
             "(provenance, code, StatVar)",
             code=SOURCE_CODE_UNIT_DRIFT,
             rows=role_bearing,
@@ -867,7 +865,7 @@ def export_source_codes(
     members: dict[tuple[str, str], set[str]] = defaultdict(set)
     uncoded: list[str] = []
     for dcid in dcids:
-        values = ((arcs.get(dcid) or {}).get(_SOURCE_CODE) or {}).get("nodes", ())
+        values = ((arcs.get(dcid) or {}).get(SOURCE_CODE) or {}).get("nodes", ())
         if not values:
             uncoded.append(dcid)
             continue
@@ -875,15 +873,15 @@ def export_source_codes(
             provenance, code = value.get("provenanceId"), (value.get("value") or "").strip()
             if not provenance or not code:
                 raise ExportRefused(
-                    f"{dcid}'s {_SOURCE_CODE} arc carries {value!r}, which names no provenance "
+                    f"{dcid}'s {SOURCE_CODE} arc carries {value!r}, which names no provenance "
                     "or no code -- cannot key a series code on it"
                 )
             members[provenance, code.upper()].add(dcid)
     if uncoded:
-        named = uncoded[:_MISSING_STATVAR_NAME_CAP]
+        named = uncoded[:MISSING_STATVAR_NAME_CAP]
         more = f" and {len(uncoded) - len(named)} more" if len(uncoded) > len(named) else ""
         raise ExportRefused(
-            f"{len(uncoded)} listed StatVar(s) carry no {_SOURCE_CODE}: {named!r}{more} -- "
+            f"{len(uncoded)} listed StatVar(s) carry no {SOURCE_CODE}: {named!r}{more} -- "
             "search could not answer their series code"
         )
     _check_source_code_units(members, pins, units, roles, place_units, national_currencies)
@@ -915,10 +913,10 @@ def export_value_parents(reader: ExportReader, statvars: Sequence[dict]) -> list
     )
     while frontier:
         read.update(frontier)
-        arcs = _fetch_arcs_many(reader, frontier, properties=("specializationOf",))
+        arcs = fetch_arcs_many(reader, frontier, properties=("specializationOf",))
         for dcid in frontier:
             parents = (arcs.get(dcid) or {}).get("specializationOf", ())
-            _check_single_valued(dcid, "specializationOf", parents)
+            check_single_valued(dcid, "specializationOf", parents)
             if parents:
                 parent_of[dcid] = parents[0]
         frontier = sorted({parent_of[d] for d in frontier if d in parent_of} - read)

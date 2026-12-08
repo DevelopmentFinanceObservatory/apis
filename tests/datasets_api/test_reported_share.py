@@ -213,7 +213,7 @@ def test_a_year_total_that_is_nan_states_no_share() -> None:
 
 
 def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("dfo_data_tools.materialise.frames.reported_share._MAX_FOLD_ROWS", 2)
+    monkeypatch.setattr("dfo_data_tools.materialise.frames.reported_share.MAX_FOLD_ROWS", 2)
     fold = YearTotalsFold()
     fold.add(build_frame(role_keys=("recipient",), rows=[_row(_AID, "MWI", 2024, 1.0)]).table)
 
@@ -225,7 +225,7 @@ def test_a_table_past_the_exact_sum_bound_is_refused(monkeypatch: pytest.MonkeyP
 def test_observations_past_the_exact_sum_bound_cap_their_pairs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("dfo_data_tools.materialise.frames.reported_share._MAX_FOLD_ROWS", 2)
+    monkeypatch.setattr("dfo_data_tools.materialise.frames.reported_share.MAX_FOLD_ROWS", 2)
     rows = pa.table(
         {
             "recipient": ["MWI", "KEN"],

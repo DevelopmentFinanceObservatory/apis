@@ -117,7 +117,7 @@ _GROUP_TYPES: frozenset[str] = frozenset({"geo.organization", "geo.continental_u
 _CacheKey = tuple[str, str, str | None, str, frozenset[EntityKind] | None, str | None, bool]
 
 # Derive cache expiry from the generation stamp key. `Admission` uses the same rule.
-_ttu = ttu_from_stamp_key
+ttu = ttu_from_stamp_key
 
 # A confirmed candidate with the listed text it matched.
 _Candidate = tuple[Entity, Matched | None]
@@ -127,7 +127,7 @@ _LEADING_ARTICLE_RE = re.compile(r"^\s*the\s+", re.IGNORECASE)
 _TRAILING_PUNCTUATION_RE = re.compile(r"[.,;:!?]+$")
 
 
-def _without_article_and_punctuation(text: str) -> str:
+def without_article_and_punctuation(text: str) -> str:
     """Strip a leading `the` and trailing punctuation for a retry after a miss.
 
     Names such as `the Gambia` reach the primary pass intact. Return `text` unchanged when
@@ -142,7 +142,7 @@ def _without_article_and_punctuation(text: str) -> str:
 # miss or read differently. `DAC countries` reads as the DAC itself, and `low-income
 # countries (LICs)` names its group by an acronym no record lists. Texts without an alias pass
 # through unchanged.
-_QUERY_ALIASES: dict[str, QueryAlias] = load_query_aliases()
+QUERY_ALIASES: dict[str, QueryAlias] = load_query_aliases()
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,7 +156,7 @@ class _GroupHit:
 
 
 @dataclass(frozen=True, slots=True)
-class _GateOutcome:
+class GateOutcome:
     """Gate survivors, rejected-candidate suggestions, how each survivor listed the text (by
     entity id), the registry group the top survivor names, and the text's reading.
 
@@ -200,7 +200,7 @@ def _unconfirmed_kind(
     return candidate_kind(candidate.entity_type) if kind == _UNCLASSED_KIND else kind
 
 
-def _near_matches(
+def near_matches(
     candidates: Sequence[CandidateSummary],
     survivors: Sequence[CandidateSummary],
     policy: MembershipPolicy,
@@ -235,7 +235,7 @@ def _listed(text: str, survivors: Sequence[tuple[CandidateSummary, MatchedAs]]) 
     return tuple((candidate, Matched(text=text, matched_as=how)) for candidate, how in survivors)
 
 
-def _resolve_text_survivors(
+def resolve_text_survivors(
     shared: ResolverPack, text: str, context: ResolutionContext
 ) -> tuple[_Listed, tuple[CandidateSummary, ...], Reading]:
     """Apply query aliases, resolve, add alias owners, and gate candidates.
@@ -247,7 +247,7 @@ def _resolve_text_survivors(
     as an alias."""
     resolver = shared.resolver
     key = _normalize_key(text)
-    alias = _QUERY_ALIASES.get(key)
+    alias = QUERY_ALIASES.get(key)
     if alias is None and (wording := shared.group_wordings.aliases.get(key)) is not None:
         alias = QueryAlias(name=wording.name, members=wording.members)
     query_text = text if alias is None else alias.name
@@ -263,7 +263,7 @@ def _resolve_text_survivors(
     return _listed(text, survivors), candidates, "entity"
 
 
-def _group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | None:
+def group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit | None:
     """The registry group `candidate` names, or `None` when the registry has no such group."""
     try:
         membership = shared.groups.by_entity_id(candidate.entity_id)
@@ -286,29 +286,29 @@ def _group_hit(shared: ResolverPack, candidate: CandidateSummary) -> _GroupHit |
     )
 
 
-def _resolve_batch_job(
+def resolve_batch_job(
     shared: ResolverPack, code_index: KindIndex | None, texts: Sequence[str]
-) -> list[_GateOutcome]:
+) -> list[GateOutcome]:
     """Resolve and gate the batch on the shared resolver's single worker.
 
     Retry each miss once with a leading article and trailing punctuation stripped, so "the EU"
     and "the G7 countries." resolve as "EU" and "G7 countries". A top survivor the group
     registry has includes the registry's group. Any other text follows ordinary hit assembly."""
     context = ResolutionContext(entity_types=ADMITTED_TYPES)
-    outcomes: list[_GateOutcome] = []
+    outcomes: list[GateOutcome] = []
     for text in texts:
-        survivors, raw_candidates, reading = _resolve_text_survivors(shared, text, context)
+        survivors, raw_candidates, reading = resolve_text_survivors(shared, text, context)
         if not survivors:
-            retry_text = _without_article_and_punctuation(text)
+            retry_text = without_article_and_punctuation(text)
             if retry_text and retry_text != text:
-                survivors, _, reading = _resolve_text_survivors(shared, retry_text, context)
+                survivors, _, reading = resolve_text_survivors(shared, retry_text, context)
         candidates = tuple(candidate for candidate, _ in survivors)
         outcomes.append(
-            _GateOutcome(
+            GateOutcome(
                 survivors=candidates,
-                near_matches=_near_matches(raw_candidates, candidates, shared.policy, code_index),
+                near_matches=near_matches(raw_candidates, candidates, shared.policy, code_index),
                 matched={candidate.entity_id: matched for candidate, matched in survivors},
-                group=_group_hit(shared, candidates[0]) if candidates else None,
+                group=group_hit(shared, candidates[0]) if candidates else None,
                 reading=reading,
             )
         )
@@ -335,14 +335,14 @@ class _GroupNodes:
     names: Mapping[str, str]
 
 
-def _group_nodes_job(shared: ResolverPack) -> _GroupNodes:
+def group_nodes_job(shared: ResolverPack) -> _GroupNodes:
     """The dcids `Group.entity` can return, for every group resolvekit knows: the group
     id as a dcid, and each organisation that survives the gate beside it
     (`EntityResolver._assemble_group`). A region the membership policy has is left out,
     since the policy answers its members ("Africa (DAC)" resolves to `africa`).
 
     Each dcid takes the first registered name that resolves to its group alone: a name whose
-    top survivor is a group the registry has (`_group_hit`), which `resolve` answers as
+    top survivor is a group the registry has (`group_hit`), which `resolve` answers as
     that `Group` whatever else survives. A name whose top survivor the registry does not
     has registered is an ordinary hit, which can be ambiguous, so its dcids take a later name or none.
     Runs on the shared resolver's single worker."""
@@ -350,11 +350,11 @@ def _group_nodes_job(shared: ResolverPack) -> _GroupNodes:
     dcids: set[str] = set()
     names: dict[str, str] = {}
     for name in shared.resolver.known_groups():
-        listed, _, _ = _resolve_text_survivors(shared, name, context)
+        listed, _, _ = resolve_text_survivors(shared, name, context)
         survivors = [candidate for candidate, _ in listed]
         if not survivors or survivors[0].entity_type not in _GROUP_TYPES:
             continue
-        alone = _group_hit(shared, survivors[0]) is not None
+        alone = group_hit(shared, survivors[0]) is not None
         nodes = [survivors[0]] + [c for c in survivors[1:] if c.entity_type == _ORG_ENTITY_TYPE]
         for node in nodes:
             dcid = identity_to_dcid(node.entity_id)
@@ -482,7 +482,7 @@ class EntityResolver:
         self._code_index = code_index
         # Generation refresh clears this cache on a background thread. Guard every cache access.
         self._cache_lock = threading.Lock()
-        self._cache: TLRUCache[_CacheKey, Resolution] = TLRUCache(maxsize=cache_size, ttu=_ttu)
+        self._cache: TLRUCache[_CacheKey, Resolution] = TLRUCache(maxsize=cache_size, ttu=ttu)
         self._hits = 0
         self._misses = 0
         self._group_nodes: dict[str, _GroupNodes] = {}
@@ -535,7 +535,7 @@ class EntityResolver:
         found = self._group_nodes.get(pack.digest)
         if found is None:
             found = await asyncio.get_running_loop().run_in_executor(
-                self._shared.executor, _group_nodes_job, pack
+                self._shared.executor, group_nodes_job, pack
             )
             self._group_nodes = {pack.digest: found}
         return found
@@ -652,7 +652,7 @@ class EntityResolver:
             for index in pending_texts
         }
         admission = _Admission(kinds=kinds, code_system=code_system, code_index=code_index)
-        outcomes: dict[int, _GateOutcome] = {}
+        outcomes: dict[int, GateOutcome] = {}
         # A request for codes alone runs no resolvekit job and no fallback ladder.
         if kinds is None or kinds - {_CODE_KIND}:
             pending_indices = list(pending_texts)
@@ -661,7 +661,7 @@ class EntityResolver:
                 self._shared.executor,
                 _unless_expired,
                 deadline,
-                _resolve_batch_job,
+                resolve_batch_job,
                 pack,
                 code_index,
                 ordered_texts,
@@ -811,7 +811,7 @@ class EntityResolver:
     def _assemble_hit(
         self,
         candidate_hits: list[tuple[CandidateSummary, str]],
-        outcome: _GateOutcome,
+        outcome: GateOutcome,
         confirmed: dict[str, dict[str, tuple[str, ...]] | None],
         admission: _Admission,
         codes: list[_Candidate],
@@ -869,7 +869,7 @@ class EntityResolver:
         self,
         group: _GroupHit,
         candidate_hits: list[tuple[CandidateSummary, str]],
-        outcome: _GateOutcome,
+        outcome: GateOutcome,
         confirmed: dict[str, dict[str, tuple[str, ...]] | None],
         codes: list[_Candidate],
         *,

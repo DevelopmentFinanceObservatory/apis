@@ -115,56 +115,56 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import (
-    _ALL_FILES,
-    _ARC_ROWS_SCHEMA,
-    _ARC_TABLE_TARGETS_SCHEMA,
-    _ARC_TABLES_FILES,
-    _ARC_TARGETS_SCHEMA,
-    _BASE_VARIABLES_SCHEMA,
-    _FAMILY_FILES,
-    _FILES,
-    _PROVENANCE_PLACES_SCHEMA,
-    _SUPERSEDED_VARIABLES_SCHEMA,
-    _TOPICS_SCHEMA,
-    _UN_EXCLUDED_VARIABLES_SCHEMA,
-    _UN_FACTS_FORMAT,
-    _UN_MIRROR_FILES,
-    _UN_VARIABLES_SCHEMA,
-    _VARIABLE_SCHEMA,
-    _WALK_FILES,
+    ALL_FILES,
+    ARC_ROWS_SCHEMA,
+    ARC_TABLE_TARGETS_SCHEMA,
+    ARC_TABLES_FILES,
+    ARC_TARGETS_SCHEMA,
+    BASE_VARIABLES_SCHEMA,
+    FAMILY_FILES,
+    FILES,
+    PROVENANCE_PLACES_SCHEMA,
+    SUPERSEDED_VARIABLES_SCHEMA,
+    TOPICS_SCHEMA,
+    UN_EXCLUDED_VARIABLES_SCHEMA,
+    UN_FACTS_FORMAT,
+    UN_MIRROR_FILES,
+    UN_VARIABLES_SCHEMA,
+    VARIABLE_SCHEMA,
+    WALK_FILES,
     BuildUnTables,
     CatalogueArtifactError,
     CatalogueTooLargeError,
     EncodedBuild,
-    _arc_row_counts,
-    _bitset_width,
-    _check_arc_scope,
-    _check_walk_pages,
-    _checked_walk_bytes,
-    _encode_arc_tables,
-    _encode_base_variables,
-    _encode_dataset_facts,
-    _encode_families,
-    _encode_parquet,
-    _encode_provenance_places,
-    _encode_provenances,
-    _encode_scan,
-    _encode_source_documentation,
-    _encode_un_mirror,
-    _encode_variables,
-    _encode_walk_pages,
-    _family_row_counts,
-    _row_counts,
-    _rows,
-    _un_entries,
-    _un_row_counts,
-    _walk_pages_from,
-    _walk_row_counts,
+    arc_row_counts,
+    bitset_width,
     budget_bytes,
+    check_arc_scope,
+    check_walk_pages,
+    checked_walk_bytes,
     decode_family_tables,
     decode_walk_pages,
+    encode_arc_tables,
+    encode_base_variables,
+    encode_dataset_facts,
+    encode_families,
+    encode_parquet,
+    encode_provenance_places,
+    encode_provenances,
+    encode_scan,
+    encode_source_documentation,
+    encode_un_mirror,
+    encode_variables,
+    encode_walk_pages,
+    family_row_counts,
     format_root,
+    parquet_rows,
     resident_bytes,
+    row_counts,
+    un_entries,
+    un_row_counts,
+    walk_pages_from,
+    walk_row_counts,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
     BaseVariable,
@@ -289,62 +289,62 @@ def encode_build(
     next is decoded, so one decoded copy is alive at a time beside the tables
     being encoded. The manifest records each file's SHA-256. Refuses, with
     `CatalogueArtifactError`, arc tables that disagree with the variables
-    `tables` lists (`_check_arc_scope`) and walk pages whose subjects the arc
-    tables do not contain (`_check_walk_pages`)."""
+    `tables` lists (`check_arc_scope`) and walk pages whose subjects the arc
+    tables do not contain (`check_walk_pages`)."""
     if built_at.tzinfo is None:
         raise ValueError(f"built_at {built_at!r} has no UTC offset")
     label = f"build {build_id!r} before publication"
-    _check_arc_scope(tables, arcs, label=label)
-    _check_walk_pages(arcs, walk_pages, label=label)
+    check_arc_scope(tables, arcs, label=label)
+    check_walk_pages(arcs, walk_pages, label=label)
     families = family_tables(dfo=arcs.dfo, base=arcs.base, un=un_mirror)
     files = {
-        PROVENANCES_FILE: _encode_provenances(tables.provenances),
-        DFO_VARIABLES_FILE: _encode_variables(tables.dfo_variables),
-        BASE_VARIABLES_FILE: _encode_base_variables(tables),
-        PROVENANCE_PLACES_FILE: _encode_provenance_places(tables),
-        WITHHELD_VARIABLES_FILE: _encode_variables(tables.withheld_variables),
-        TOPICS_FILE: _encode_parquet(
+        PROVENANCES_FILE: encode_provenances(tables.provenances),
+        DFO_VARIABLES_FILE: encode_variables(tables.dfo_variables),
+        BASE_VARIABLES_FILE: encode_base_variables(tables),
+        PROVENANCE_PLACES_FILE: encode_provenance_places(tables),
+        WITHHELD_VARIABLES_FILE: encode_variables(tables.withheld_variables),
+        TOPICS_FILE: encode_parquet(
             pa.table(
                 {
                     "topic": sorted(tables.topics),
                     "leaves": [list(tables.topics[t]) for t in sorted(tables.topics)],
                 },
-                schema=_TOPICS_SCHEMA,
+                schema=TOPICS_SCHEMA,
             )
         ),
-        SCAN_FILE: _encode_scan(tables),
+        SCAN_FILE: encode_scan(tables),
         UN_FILE: json.dumps(
             {"blocked_places": sorted(tables.un_blocked_places)}, sort_keys=True
         ).encode("utf-8"),
-        DATASET_FACTS_FILE: _encode_dataset_facts(tables.dataset_facts),
-        SOURCE_DOCUMENTATION_FILE: _encode_source_documentation(tables.source_documentation),
-        SUPERSEDED_VARIABLES_FILE: _encode_parquet(
+        DATASET_FACTS_FILE: encode_dataset_facts(tables.dataset_facts),
+        SOURCE_DOCUMENTATION_FILE: encode_source_documentation(tables.source_documentation),
+        SUPERSEDED_VARIABLES_FILE: encode_parquet(
             pa.table(
                 {
                     "variable": sorted(tables.superseded),
                     "successor": [tables.superseded[v] for v in sorted(tables.superseded)],
                 },
-                schema=_SUPERSEDED_VARIABLES_SCHEMA,
+                schema=SUPERSEDED_VARIABLES_SCHEMA,
             )
         ),
-        **_encode_un_mirror(un_mirror),
-        **_encode_arc_tables(arcs),
-        FAMILIES_FILE: _encode_families(families),
-        WALK_PAGES_FILE: _encode_walk_pages(walk_pages),
+        **encode_un_mirror(un_mirror),
+        **encode_arc_tables(arcs),
+        FAMILIES_FILE: encode_families(families),
+        WALK_PAGES_FILE: encode_walk_pages(walk_pages),
     }
     tables_bytes = resident_bytes(_decode_tables(files, label=label))
     un_bytes = _checked_un_bytes(files, un_mirror, label=label)
     arc_bytes = _checked_arc_bytes(files, arcs, label=label)
     family_bytes = _checked_family_bytes(files, families, label=label)
-    walk_bytes = _checked_walk_bytes(files, walk_pages, label=label)
-    manifest_files = _ALL_FILES
+    walk_bytes = checked_walk_bytes(files, walk_pages, label=label)
+    manifest_files = ALL_FILES
     manifest = CatalogueManifest(
         build_id=build_id,
         built_at=built_at,
         build_seconds=build_seconds,
         identity_inputs=dict(identity_inputs),
         registry_hash=registry_hash,
-        row_counts=_row_counts(tables),
+        row_counts=row_counts(tables),
         resident_bytes=tables_bytes,
         overlaps=tuple(sorted(tables.dfo_variables & tables.base_variables.keys())),
         files=manifest_files,
@@ -354,20 +354,20 @@ def encode_build(
         },
         un_carried_forward=un_carried_forward,
         un_mirror=UnMirrorManifest(
-            row_counts=_un_row_counts(un_mirror),
+            row_counts=un_row_counts(un_mirror),
             agencies=dict(un_mirror.agencies),
             resident_bytes=un_bytes,
         ),
         arc_tables=ArcTablesManifest(
-            row_counts=_arc_row_counts(arcs),
+            row_counts=arc_row_counts(arcs),
             resident_bytes=arc_bytes,
             index_presence=index_presence,
         ),
         families=FamilyTablesManifest(
-            row_counts=_family_row_counts(families), resident_bytes=family_bytes
+            row_counts=family_row_counts(families), resident_bytes=family_bytes
         ),
         walk_pages=WalkPagesManifest(
-            row_counts=_walk_row_counts(walk_pages),
+            row_counts=walk_row_counts(walk_pages),
             resident_bytes=walk_bytes,
             selection=walk_selection,
         ),
@@ -382,8 +382,8 @@ def arc_resident_bytes(arcs: ArcTables, walk_pages: WalkPages) -> int:
     time. The other parts of a manifest do not read the `walk` table, so when only the walk
     families change, a build's total changes by the change in this value."""
     label = "arc tables being measured"
-    arc_bytes = resident_bytes(decode_arc_tables(_encode_arc_tables(arcs), label=label))
-    walk_files = {WALK_PAGES_FILE: _encode_walk_pages(walk_pages)}
+    arc_bytes = resident_bytes(decode_arc_tables(encode_arc_tables(arcs), label=label))
+    walk_files = {WALK_PAGES_FILE: encode_walk_pages(walk_pages)}
     return arc_bytes + resident_bytes(decode_walk_pages(walk_files, label=label))
 
 
@@ -430,12 +430,12 @@ def load_catalogue(
     disagree with the manifest's, a file whose SHA-256 the manifest does not
     record, arc tables whose row counts disagree with the manifest's, that list
     a node outside their scope or that have no row for a listed variable
-    (`_check_arc_scope`), tables breaking
+    (`check_arc_scope`), tables breaking
     `CatalogueTables`', `UnMirror`'s or `ArcTables`' invariants, family
     tables `decode_family_tables` refuses or whose row counts disagree with the
     manifest's, walk pages `decode_walk_pages` refuses, whose row counts disagree
     with the manifest's or that name a subject no arc table has
-    (`_check_walk_pages`), and a successor the UN tables do not admit. Refuses with
+    (`check_walk_pages`), and a successor the UN tables do not admit. Refuses with
     `CatalogueTooLargeError`, before reading any table, a build whose
     `resident_bytes`, `un_mirror.resident_bytes`, `arc_tables.resident_bytes`,
     `families.resident_bytes` and `walk_pages.resident_bytes` together exceed
@@ -446,17 +446,17 @@ def load_catalogue(
     `max_resident_bytes` does not count.
     """
     prefix, manifest = _read_build_manifest(base_uri, max_resident_bytes=max_resident_bytes)
-    files = _read_files(prefix, manifest, _ALL_FILES)
+    files = _read_files(prefix, manifest, ALL_FILES)
     # Each group's bytes leave `files` as the group is decoded, so no group's raw bytes
     # outlive its decode.
-    tables = _tables_from(prefix, manifest, _take(files, _FILES))
-    mirror = _un_mirror_from(prefix, manifest, _take(files, _UN_MIRROR_FILES))
-    arcs = _arc_tables_from(prefix, manifest, _take(files, _ARC_TABLES_FILES))
-    families = _family_tables_from(prefix, manifest, _take(files, _FAMILY_FILES))
-    walk_pages = _walk_pages_from(prefix, manifest, _take(files, _WALK_FILES))
+    tables = _tables_from(prefix, manifest, _take(files, FILES))
+    mirror = _un_mirror_from(prefix, manifest, _take(files, UN_MIRROR_FILES))
+    arcs = _arc_tables_from(prefix, manifest, _take(files, ARC_TABLES_FILES))
+    families = _family_tables_from(prefix, manifest, _take(files, FAMILY_FILES))
+    walk_pages = walk_pages_from(prefix, manifest, _take(files, WALK_FILES))
     label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
-    _check_arc_scope(tables, arcs, label=label)
-    _check_walk_pages(arcs, walk_pages, label=label)
+    check_arc_scope(tables, arcs, label=label)
+    check_walk_pages(arcs, walk_pages, label=label)
     unheld = unheld_successors(tables.superseded, mirror)
     if unheld:
         raise CatalogueArtifactError(
@@ -485,7 +485,7 @@ def load_tables(
     `load_catalogue` refuses of the pointer, the manifest, the budget and
     these tables."""
     prefix, manifest = _read_build_manifest(base_uri, max_resident_bytes=max_resident_bytes)
-    return manifest, _tables_from(prefix, manifest, _read_files(prefix, manifest, _FILES))
+    return manifest, _tables_from(prefix, manifest, _read_files(prefix, manifest, FILES))
 
 
 def _read_build_manifest(
@@ -496,7 +496,7 @@ def _read_build_manifest(
     root = format_root(base_uri)
     uri = join_uri(root, POINTER_FILE)
     try:
-        pointer = CataloguePointer.from_json(_read(uri))
+        pointer = CataloguePointer.from_json(read_artifact_bytes(uri))
     except ValueError as exc:
         raise CatalogueArtifactError(f"current.json at {uri!r} is malformed: {exc}") from exc
     prefix = join_uri(root, VERSIONS_PREFIX, pointer.build_id)
@@ -525,7 +525,7 @@ def _tables_from(
 ) -> CatalogueTables:
     label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
     tables = _decode_tables(files, label=label)
-    counts = _row_counts(tables)
+    counts = row_counts(tables)
     if counts != dict(manifest.row_counts):
         raise CatalogueArtifactError(
             f"{label} has row counts {counts!r}, but its manifest records "
@@ -545,13 +545,13 @@ def read_un_mirror(base_uri: str, manifest: CatalogueManifest) -> UnMirror:
     `CatalogueArtifactError`, a missing or malformed file, tables breaking
     `UnMirror`'s invariants, and tables whose row counts or agency counts
     disagree with the manifest's."""
-    return _read_un_mirror(
+    return read_un_mirror_files(
         join_uri(format_root(base_uri), VERSIONS_PREFIX, manifest.build_id), manifest
     )
 
 
-def _read_un_mirror(prefix: str, manifest: CatalogueManifest) -> UnMirror:
-    return _un_mirror_from(prefix, manifest, _read_files(prefix, manifest, _UN_MIRROR_FILES))
+def read_un_mirror_files(prefix: str, manifest: CatalogueManifest) -> UnMirror:
+    return _un_mirror_from(prefix, manifest, _read_files(prefix, manifest, UN_MIRROR_FILES))
 
 
 def _un_mirror_from(
@@ -565,9 +565,9 @@ def _un_mirror_from(
             f"e.g. {foreign[:3]!r}"
         )
     recorded = manifest.un_mirror
-    if _un_row_counts(mirror) != dict(recorded.row_counts) or mirror.agencies != recorded.agencies:
+    if un_row_counts(mirror) != dict(recorded.row_counts) or mirror.agencies != recorded.agencies:
         raise CatalogueArtifactError(
-            f"{label} has UN row counts {_un_row_counts(mirror)!r} and agencies "
+            f"{label} has UN row counts {un_row_counts(mirror)!r} and agencies "
             f"{dict(mirror.agencies)!r}, but its manifest records {recorded!r}"
         )
     return mirror
@@ -593,13 +593,13 @@ def read_build_un_tables(build_uri: str) -> BuildUnTables:
     manifest's."""
     uri = join_uri(build_uri, MANIFEST_FILE)
     try:
-        payload = json.loads(_read(uri))
+        payload = json.loads(read_artifact_bytes(uri))
         build_id = _string(payload["build_id"])
         format_version = int(payload["format_version"])
         files = {str(logical): str(name) for logical, name in dict(payload["files"]).items()}
         checksums = (
             {str(k): str(v) for k, v in dict(payload["file_sha256"]).items()}
-            if format_version >= _UN_FACTS_FORMAT
+            if format_version >= UN_FACTS_FORMAT
             else {}
         )
         recorded = UnMirrorManifest(
@@ -617,7 +617,7 @@ def read_build_un_tables(build_uri: str) -> BuildUnTables:
     def read(logical: str) -> bytes:
         if logical not in files:
             raise CatalogueArtifactError(f"manifest at {uri!r} names no {logical!r} file")
-        return _read(join_uri(build_uri, files[logical]))
+        return read_artifact_bytes(join_uri(build_uri, files[logical]))
 
     def read_checked(logical: str) -> bytes:
         raw = read(logical)
@@ -630,7 +630,7 @@ def read_build_un_tables(build_uri: str) -> BuildUnTables:
         return raw
 
     label = f"catalogue build {build_id!r} at {build_uri!r}"
-    required = format_version >= _UN_FACTS_FORMAT
+    required = format_version >= UN_FACTS_FORMAT
     read_files = read_checked if required else read
     try:
         un_rows = _provenance_rows(
@@ -643,17 +643,17 @@ def read_build_un_tables(build_uri: str) -> BuildUnTables:
         )
         refs = {entry_ref(row) for row in un_rows.values()}
         dataset_facts = _decode_dataset_facts(
-            _un_entries(read_files, "dataset_facts", files, refs, required=required, label=label)
+            un_entries(read_files, "dataset_facts", files, refs, required=required, label=label)
         )
         documentation = _decode_source_documentation(
-            _un_entries(
+            un_entries(
                 read_files, "source_documentation", files, refs, required=required, label=label
             )
         )
     except (ValueError, KeyError, TypeError) as exc:
         raise CatalogueArtifactError(f"{label}: {exc!r}") from exc
     mirror = decode_un_mirror(
-        {name: read_files(logical) for logical, name in _UN_MIRROR_FILES.items()},
+        {name: read_files(logical) for logical, name in UN_MIRROR_FILES.items()},
         label=label,
     )
     if foreign := foreign_variables(mirror):
@@ -661,9 +661,9 @@ def read_build_un_tables(build_uri: str) -> BuildUnTables:
             f"{label} holds {len(foreign)} UN variable(s) no agency's id prefix starts, "
             f"e.g. {foreign[:3]!r}"
         )
-    if _un_row_counts(mirror) != dict(recorded.row_counts) or mirror.agencies != recorded.agencies:
+    if un_row_counts(mirror) != dict(recorded.row_counts) or mirror.agencies != recorded.agencies:
         raise CatalogueArtifactError(
-            f"{label} has UN row counts {_un_row_counts(mirror)!r} and agencies "
+            f"{label} has UN row counts {un_row_counts(mirror)!r} and agencies "
             f"{dict(mirror.agencies)!r}, but its manifest records {recorded!r}"
         )
     return BuildUnTables(
@@ -688,7 +688,7 @@ def read_arc_tables(base_uri: str, manifest: CatalogueManifest) -> ArcTables:
 
 
 def _read_arc_tables(prefix: str, manifest: CatalogueManifest) -> ArcTables:
-    return _arc_tables_from(prefix, manifest, _read_files(prefix, manifest, _ARC_TABLES_FILES))
+    return _arc_tables_from(prefix, manifest, _read_files(prefix, manifest, ARC_TABLES_FILES))
 
 
 def _arc_tables_from(
@@ -696,7 +696,7 @@ def _arc_tables_from(
 ) -> ArcTables:
     label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
     arcs = decode_arc_tables(files, label=label)
-    counts = _arc_row_counts(arcs)
+    counts = arc_row_counts(arcs)
     if counts != dict(manifest.arc_tables.row_counts):
         raise CatalogueArtifactError(
             f"{label} has arc table row counts {counts!r}, but its manifest records "
@@ -710,7 +710,7 @@ def _family_tables_from(
 ) -> FamilyTables:
     label = f"catalogue build {manifest.build_id!r} at {prefix!r}"
     families = decode_family_tables(files, label=label)
-    counts = _family_row_counts(families)
+    counts = family_row_counts(families)
     if counts != dict(manifest.families.row_counts):
         raise CatalogueArtifactError(
             f"{label} has family row counts {counts!r}, but its manifest records "
@@ -729,8 +729,8 @@ def decode_arc_tables(files: Mapping[str, bytes], *, label: str) -> ArcTables:
         strings: dict[str, str] = {}
         targets: list[UnArc] = []
         labels: dict[str, str | None] = {}
-        for property, dcid, value, name, kinds, target_label in _rows(
-            files[ARC_TARGETS_FILE], _ARC_TABLE_TARGETS_SCHEMA
+        for property, dcid, value, name, kinds, target_label in parquet_rows(
+            files[ARC_TARGETS_FILE], ARC_TABLE_TARGETS_SCHEMA
         ):
             targets.append(
                 UnArc(
@@ -748,7 +748,7 @@ def decode_arc_tables(files: Mapping[str, bytes], *, label: str) -> ArcTables:
         tables: list[dict[str, tuple[UnArc, ...]]] = []
         for file_name in (DFO_ARCS_FILE, BASE_ARCS_FILE, SCHEMA_ARCS_FILE, WALK_ARCS_FILE):
             table: dict[str, tuple[UnArc, ...]] = {}
-            for node, rows in _rows(files[file_name], _ARC_ROWS_SCHEMA):
+            for node, rows in parquet_rows(files[file_name], ARC_ROWS_SCHEMA):
                 if node in table:
                     raise CatalogueTableError(f"node {node!r} appears twice in {file_name}")
                 if any(not 0 <= row < len(targets) for row in rows):
@@ -779,13 +779,13 @@ def decode_un_mirror(files: Mapping[str, bytes], *, label: str) -> UnMirror:
                 name=name,
                 types=tuple(types.setdefault(kind, kind) for kind in kinds),
             )
-            for property, dcid, value, name, kinds in _rows(
-                files[UN_ARCS_FILE], _ARC_TARGETS_SCHEMA
+            for property, dcid, value, name, kinds in parquet_rows(
+                files[UN_ARCS_FILE], ARC_TARGETS_SCHEMA
             )
         ]
         series_ids: dict[str, str] = {}
         variables: dict[str, UnVariable] = {}
-        for variable, series, rows in _rows(files[UN_VARIABLES_FILE], _UN_VARIABLES_SCHEMA):
+        for variable, series, rows in parquet_rows(files[UN_VARIABLES_FILE], UN_VARIABLES_SCHEMA):
             if variable in variables:
                 raise CatalogueTableError(f"UN variable {variable!r} appears twice")
             if any(not 0 <= row < len(arcs) for row in rows):
@@ -795,8 +795,8 @@ def decode_un_mirror(files: Mapping[str, bytes], *, label: str) -> UnMirror:
             )
         excluded_series: dict[str, str] = {}
         excluded: dict[str, str] = {}
-        for variable, series in _rows(
-            files[UN_EXCLUDED_VARIABLES_FILE], _UN_EXCLUDED_VARIABLES_SCHEMA
+        for variable, series in parquet_rows(
+            files[UN_EXCLUDED_VARIABLES_FILE], UN_EXCLUDED_VARIABLES_SCHEMA
         ):
             if variable in excluded:
                 raise CatalogueTableError(f"excluded UN variable {variable!r} appears twice")
@@ -829,14 +829,14 @@ def _decode_un_topics(
     """The UN topic table, each leaf sharing its string with `variables`' key."""
     ids = {variable: variable for variable in variables}
     topics: dict[str, tuple[str, ...]] = {}
-    for topic, leaves in _rows(raw, _TOPICS_SCHEMA):
+    for topic, leaves in parquet_rows(raw, TOPICS_SCHEMA):
         if topic in topics:
             raise CatalogueTableError(f"UN topic {topic!r} appears twice")
         topics[topic] = tuple(ids.setdefault(leaf, leaf) for leaf in leaves)
     return topics
 
 
-def _read(uri: str) -> bytes:
+def read_artifact_bytes(uri: str) -> bytes:
     try:
         return read_uri_bytes(uri)
     except FileNotFoundError as exc:
@@ -845,7 +845,7 @@ def _read(uri: str) -> bytes:
 
 def _read_manifest(prefix: str) -> CatalogueManifest:
     uri = join_uri(prefix, MANIFEST_FILE)
-    raw = _read(uri)
+    raw = read_artifact_bytes(uri)
     try:
         format_version = json.loads(raw).get("format_version")
     except (ValueError, AttributeError) as exc:
@@ -878,7 +878,7 @@ def _read_files(
         file_name = manifest.files.get(logical_name)
         try:
             uri = join_uri(prefix, _manifest_file(manifest, logical_name))
-            raw = _read(uri)
+            raw = read_artifact_bytes(uri)
             recorded = manifest.file_sha256.get(logical_name)
             if recorded is None or hashlib.sha256(raw).hexdigest() != recorded:
                 raise CatalogueArtifactError(
@@ -951,7 +951,7 @@ def _decode_tables(files: Mapping[str, bytes], *, label: str) -> CatalogueTables
         return CatalogueTables(
             provenances=provenances,
             dfo_variables=frozenset(
-                _read_columns(files[DFO_VARIABLES_FILE], _VARIABLE_SCHEMA)["variable"]
+                _read_columns(files[DFO_VARIABLES_FILE], VARIABLE_SCHEMA)["variable"]
             ),
             base_variables=_decode_base_variables(
                 files[BASE_VARIABLES_FILE], provenances=provenances, places=len(scan_places)
@@ -960,7 +960,7 @@ def _decode_tables(files: Mapping[str, bytes], *, label: str) -> CatalogueTables
                 files[PROVENANCE_PLACES_FILE], places=len(scan_places)
             ),
             withheld_variables=frozenset(
-                _read_columns(files[WITHHELD_VARIABLES_FILE], _VARIABLE_SCHEMA)["variable"]
+                _read_columns(files[WITHHELD_VARIABLES_FILE], VARIABLE_SCHEMA)["variable"]
             ),
             topics=_decode_topics(files[TOPICS_FILE]),
             scan_places=scan_places,
@@ -981,7 +981,7 @@ def _decode_tables(files: Mapping[str, bytes], *, label: str) -> CatalogueTables
 
 def _decode_superseded(raw: bytes) -> dict[str, str | None]:
     """The superseded variables, each with its successor or `None`."""
-    schema = _SUPERSEDED_VARIABLES_SCHEMA
+    schema = SUPERSEDED_VARIABLES_SCHEMA
     table = pq.read_table(io.BytesIO(raw)).select(schema.names).cast(schema)
     variables = table.column("variable")
     if variables.null_count:
@@ -1093,8 +1093,8 @@ def _decode_source_documentation(items: Iterable[Any]) -> dict[str, SourceDocume
 def _decode_base_variables(
     raw: bytes, *, provenances: Mapping[str, ProvenanceRow], places: int
 ) -> dict[str, BaseVariable]:
-    columns = _read_columns(raw, _BASE_VARIABLES_SCHEMA)
-    width = _bitset_width(places)
+    columns = _read_columns(raw, BASE_VARIABLES_SCHEMA)
+    width = bitset_width(places)
     # Rows share provenance ids and, mostly, whole provenance lists. Reusing one
     # object for each makes the table's memory scale with its distinct values.
     canonical_ids = {pid: pid for pid in provenances}
@@ -1119,8 +1119,8 @@ def _decode_base_variables(
 
 
 def _decode_provenance_places(raw: bytes, *, places: int) -> dict[str, int]:
-    columns = _read_columns(raw, _PROVENANCE_PLACES_SCHEMA)
-    width = _bitset_width(places)
+    columns = _read_columns(raw, PROVENANCE_PLACES_SCHEMA)
+    width = bitset_width(places)
     out: dict[str, int] = {}
     for provenance, bitset in zip(columns["provenance"], columns["places"], strict=True):
         if len(bitset) != width:
@@ -1135,7 +1135,7 @@ def _decode_provenance_places(raw: bytes, *, places: int) -> dict[str, int]:
 
 
 def _decode_topics(raw: bytes) -> dict[str, tuple[str, ...]]:
-    columns = _read_columns(raw, _TOPICS_SCHEMA)
+    columns = _read_columns(raw, TOPICS_SCHEMA)
     # About 100,000 leaves name about 30,000 variables, so each variable shares one string.
     canonical: dict[str, str] = {}
     topics: dict[str, tuple[str, ...]] = {}

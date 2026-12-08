@@ -26,7 +26,7 @@ from tests.data_tools.indexes.skills_index.conftest import FakeSkillsGraph, skil
 
 @pytest.fixture(autouse=True)
 def _isolated_singleton():
-    with shared_module._singleton.isolated():
+    with shared_module.singleton.isolated():
         yield
 
 
@@ -614,7 +614,7 @@ class _SkillReadFailingOnceGraph(FakeSkillsGraph):
 
 
 def test_a_build_with_failed_reads_retries_until_a_clean_build(monkeypatch):
-    monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
+    monkeypatch.setattr(build_module, "FRONT_MATTER_CHUNK_SIZE", 1)
 
     async def scenario() -> None:
         fake_sleep, calls = _recording_sleep()

@@ -29,20 +29,20 @@ from dfo_data_tools.materialise.conversion.series_conversion import (
     series_key,
 )
 from dfo_data_tools.materialise.facets.candidates import (
-    _SUBJECT_ROLE_ONLY,
     FACET_AXES,
+    SUBJECT_ROLE_ONLY,
     FacetBinding,
     MemberProbe,
     RowAdmission,
     VariableBreadth,
-    _bound_roles_for_coverage,
     admitted_candidates,
+    bound_roles_for_coverage,
     dataset_candidates,
     read_as_datasets,
     role_bearing_facet_candidates,
 )
 from dfo_data_tools.materialise.facets.facets import cadences_by_member, declared_default_policies
-from dfo_data_tools.materialise.facets.group_facets import _as_issue
+from dfo_data_tools.materialise.facets.group_facets import as_issue
 from dfo_data_tools.materialise.facets.held_runs import HeldRun
 from dfo_data_tools.materialise.facets.national_currency import (
     CoverageGap,
@@ -51,7 +51,7 @@ from dfo_data_tools.materialise.facets.national_currency import (
 from dfo_data_tools.materialise.facets.selection import (
     FacetElection,
     FacetSelection,
-    _alternatives,
+    capped_alternatives,
     continued_election,
     facet_election,
     joint_matches,
@@ -105,17 +105,17 @@ def bare_stat_var_ref(stat_var: str) -> str:
 # histories, so survivor limits cannot bound responses whose filters retain
 # few rows. Latest reads fetch one row per matched observation group, then reduce again
 # to the member's one period. A member read again at the year it elected
-# (`_with_elected_year`) returns at most one row per observation group the first read had.
+# (`with_elected_year`) returns at most one row per observation group the first read had.
 #
 # A single-member fetch gets its 20 x limit. Group chunks share one
 # 20 x `ceiling` total across workers. The total bounds
 # cumulative rows, not peak memory. Each stream also has `max_rows=total`.
 # Checks run after each batch, so the total can overshoot by one batch per
 # active chunk.
-_RAW_FETCH_ROWS_GUARD_MULTIPLIER = 20
+RAW_FETCH_ROWS_GUARD_MULTIPLIER = 20
 
 
-class _RawRowBudget:
+class RawRowBudget:
     """Thread-safe `20 * ceiling` row budget shared by all group chunks.
 
     It bounds cumulative rows, while peak memory depends on in-flight chunks.
@@ -123,7 +123,7 @@ class _RawRowBudget:
     """
 
     def __init__(self, ceiling: int) -> None:
-        self.total = _RAW_FETCH_ROWS_GUARD_MULTIPLIER * ceiling
+        self.total = RAW_FETCH_ROWS_GUARD_MULTIPLIER * ceiling
         self._used = 0
         self._lock = threading.Lock()
 
@@ -141,11 +141,11 @@ type Grains = frozenset[Literal["year", "month", "day"]]
 """The period grains a read of one year asks for (`_time_period_for_window`)."""
 
 
-_YEAR_GRAIN: Grains = frozenset({"year"})
+YEAR_GRAIN: Grains = frozenset({"year"})
 
 
-def _time_period_for_window(
-    window: RequestedWindow, *, year: int | None = None, grains: Grains = _YEAR_GRAIN
+def time_period_for_window(
+    window: RequestedWindow, *, year: int | None = None, grains: Grains = YEAR_GRAIN
 ) -> Literal["LATEST"] | list[str] | None:
     """Uses server-side `LATEST` for latest windows and no time filter otherwise. With
     `year`, a year a latest read's member reads again, every period of that year at each of
@@ -156,7 +156,7 @@ def _time_period_for_window(
     its four digits, the period a yearly facet dates it by. A member elects a year only
     when no facet of its states a period finer than a year, so an election reads the year
     alone. A partial cut reads a sub-annual observation group's year at its grain
-    (`_without_held_back`).
+    (`without_held_back`).
     """
     if year is not None:
         periods = [str(year)] if "year" in grains else []
@@ -172,18 +172,18 @@ def _time_period_for_window(
     return "LATEST" if window.kind == "latest" else None
 
 
-type _YearRead = Callable[[int, Grains], pa.Table]
+type YearRead = Callable[[int, Grains], pa.Table]
 """A `latest` read of one member's rows again at one year, at the given period grains."""
 
 
-type _Election = Callable[[Sequence[tuple[str, str]]], int | None]
+type Election = Callable[[Sequence[tuple[str, str]]], int | None]
 """The year a `latest` read of one member elected, None when it elects none. It is given
 the `(graph role, entity)` rows a conversion leaves out of the member's rows, since the
 year is counted over the series the read keeps."""
 
 
 @dataclass(frozen=True)
-class _ElectedRead:
+class ElectedRead:
     """How a `latest` read of one member learns the year it elected (`elect`) and reads the
     member's rows at a year (`read`), which hands them over as the `LATEST` rows arrived:
     under the member's dispatched facets and the read's row filters. `counted` gives
@@ -191,8 +191,8 @@ class _ElectedRead:
     a conversion's omissions among them are known before it elects. None for an election
     that leaves its omissions out, as Search's plan does."""
 
-    elect: _Election
-    read: _YearRead
+    elect: Election
+    read: YearRead
     counted: Callable[[str], Sequence[str]] | None = None
 
 
@@ -324,17 +324,17 @@ def _election_scope(
         request.window.kind != "latest"
         or coverage is None
         or not facet_ids
-        or request.declared_roles == _SUBJECT_ROLE_ONLY
+        or request.declared_roles == SUBJECT_ROLE_ONLY
     ):
         return None
     names = coverage.role_names.get(stat_var)
-    bound = _bound_roles_for_coverage(request.role_bindings, coverage=coverage, stat_var=stat_var)
+    bound = bound_roles_for_coverage(request.role_bindings, coverage=coverage, stat_var=stat_var)
     if names is None or bound is None:
         return None
     return stat_var, names, bound
 
 
-def _omitted_rows(
+def omitted_rows(
     conversion_plan: MemberConversionPlan | None,
     currencies: EntityCurrencies | None,
     *,
@@ -349,7 +349,7 @@ def _omitted_rows(
     return tuple((role, entity) for entity in sorted({*currencies.unmapped, *also}))
 
 
-def _read_series(
+def read_series(
     dispatch_ids: Sequence[str], continuing_ids: Sequence[str], omitted: Sequence[tuple[str, str]]
 ) -> ReadSeries:
     """The observation group a member's read has of its selection: those of `dispatch_ids` less the
@@ -363,7 +363,7 @@ def _read_series(
     )
 
 
-def _served_series(table: pa.Table, roles: Sequence[str]) -> pa.Table:
+def served_series(table: pa.Table, roles: Sequence[str]) -> pa.Table:
     """The observation group `table`, the rows a `latest` read of one `StatVar` serves after every
     filter deciding what it serves, contains: distinct rows on the columns in `roles`,
     found in Arrow without decoding any dcid."""
@@ -374,7 +374,7 @@ def _served_series(table: pa.Table, roles: Sequence[str]) -> pa.Table:
     return keys.group_by(present, use_threads=False).aggregate([])
 
 
-def _latest_years(
+def latest_years(
     request: MaterialisationRequest,
     *,
     elected: int | None,
@@ -399,7 +399,7 @@ def _latest_years(
 
 
 @dataclass(frozen=True)
-class _MemberOutcome:
+class MemberOutcome:
     """One member's frame and summary, consumed by `dfo_data_tools.materialise.run.finish` after revision reads.
 
     `coverage` and `served_entities_by_role` replace the survivor table to
@@ -408,18 +408,18 @@ class _MemberOutcome:
     native or non-request unit. A conversion plan resolves it before fetch.
     `default_scope` is the member's default place scope (`MemberProbe.scope`), for a
     request that binds no entity. `series_conversions` has each converted observation group's record
-    (`_convert_by_series`). `probe_empty` is true when the member's probe returned zero
+    (`convert_by_series`). `probe_empty` is true when the member's probe returned zero
     candidate, and the outcome then has no row and no selection. `provenance_refresh` records
     the dispatched provenance's refresh dates, read before the fetch (`_dispatch_refresh`).
     `candidate_provenances` has the provenance of every candidate its election ranked.
     `coverage_gaps` has the places a national-currency unit binding serves no row at
-    (`_national_currency_probe`). `latest_years` has the member's year under a `latest`
-    window (`_latest_years`), and `read_series` the observation group its read has under any window.
+    (`national_currency_probe`). `latest_years` has the member's year under a `latest`
+    window (`latest_years`), and `read_series` the observation group its read has under any window.
     `year_totals` has the year sums a partial year's reported share is read from
-    (`_share_totals`), whatever the window opts in to. `held_runs` lists the runs of partial and projected years the member's sources mark beyond
+    (`share_totals`), whatever the window opts in to. `held_runs` lists the runs of partial and projected years the member's sources mark beyond
     its served actual years, whatever its
     window (`held_runs.read_runs`). `latest_served` records, under a `latest` window, the
-    observation group in the member's served rows (`_served_series`), the cross-section its
+    observation group in the member's served rows (`served_series`), the cross-section its
     `missing_year` is counted against (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`), and
     `served_period` their newest period (`columnar.newest_period`).
     """
@@ -446,7 +446,7 @@ class _MemberOutcome:
 
 
 @dataclass(frozen=True)
-class _GroupOutcome:
+class GroupOutcome:
     """One aggregate group result, consumed by `dfo_data_tools.materialise.run.finish` after revision reads.
 
     The frame is rebuilt on demand from in-memory canonical Parquet, one row
@@ -457,21 +457,21 @@ class _GroupOutcome:
     `None` when no arithmetic ran. Recipe IDs are `None` for ref/unbound or
     native-satisfied units. `default_scope` is the group's default place
     scope, for members that bind no entity. `series_conversions` has every
-    member's converted observation group's records (`_convert_by_series`). `off_cadence_members`,
+    member's converted observation group's records (`convert_by_series`). `off_cadence_members`,
     `out_of_window_members` and `unserved_members` are `_GroupPlan`'s. `probe_empty` is true
     when no member's probe returned a candidate, and the outcome then has no row and no
     selection. `provenance_refresh` is
-    `_MemberOutcome.provenance_refresh` for the group's shared selection, and
-    `candidate_provenances` every member's as `_MemberOutcome.candidate_provenances` has it. `method_periods`
+    `MemberOutcome.provenance_refresh` for the group's shared selection, and
+    `candidate_provenances` every member's as `MemberOutcome.candidate_provenances` has it. `method_periods`
     maps each `measurementMethod` the rows name to the earliest and latest period in its rows
     (`frame_build.fold_method_periods`). `latest_years` has each member's year under
-    a `latest` window (`_latest_years`), and `read_series` identifies the observation group each member's read includes
-    under any window. `year_totals` is every member's `_MemberOutcome.year_totals`, and
-    `held_runs` every member's `_MemberOutcome.held_runs`, merged per kind and source.
+    a `latest` window (`latest_years`), and `read_series` identifies the observation group each member's read includes
+    under any window. `year_totals` is every member's `MemberOutcome.year_totals`, and
+    `held_runs` every member's `MemberOutcome.held_runs`, merged per kind and source.
     `member_provenances` maps each member's `stat_var` to the provenances of its probe's
     candidates, which an absent member's zero reads (`absent_zero_members`). A `latest`
     group states each member's served observation group in `latest_served`, one row of its role
-    columns each (`_served_series`), for the coverage index to count the rest against
+    columns each (`served_series`), for the coverage index to count the rest against
     (`dfo_data_tools.indexes.series_coverage.reads.latest.missing_year`).
     """
 
@@ -503,7 +503,7 @@ class _GroupOutcome:
     latest_served: Mapping[str, pa.Table] = field(default_factory=dict)
 
 
-def _admitted(probe: MemberProbe, candidate_filter: Callable[[Facet], bool] | None) -> MemberProbe:
+def admitted(probe: MemberProbe, candidate_filter: Callable[[Facet], bool] | None) -> MemberProbe:
     """`probe` with its candidates read as their datasets' (`facets.read_as_datasets`) and only
     those the request's facet filter admits (`admitted_candidates`), which every election,
     dispatch and the read that accounts for exclusions then takes. Its row admission is kept."""
@@ -511,7 +511,7 @@ def _admitted(probe: MemberProbe, candidate_filter: Callable[[Facet], bool] | No
     return replace(probe, candidates=tuple(admitted_candidates(candidates, candidate_filter)))
 
 
-def _national_currency_probe(
+def national_currency_probe(
     request: MaterialisationRequest,
     probe: MemberProbe,
     *,
@@ -529,7 +529,7 @@ def _national_currency_probe(
     )
 
 
-def _select_member_facets(
+def select_member_facets(
     request: MaterialisationRequest,
     candidates: Sequence[Facet],
     *,
@@ -601,10 +601,10 @@ def _select_member_facets(
         except NonCurrencyUnitError as exc:
             unit_error = exc
             codes_seen.add(exc.code)
-            issues.append(_as_issue(axis, exc))
+            issues.append(as_issue(axis, exc))
         except MaterialisationError as exc:
             codes_seen.add(exc.code)
-            issues.append(_as_issue(axis, exc))
+            issues.append(as_issue(axis, exc))
     if unit_error is not None and len(issues) == 1:
         raise unit_error
     if issues:
@@ -624,9 +624,9 @@ def _select_member_facets(
         dispatchable = [c for c in candidates if c.facet_id is not None]
         coherence_issues: list[MaterialisationIssue] = []
         for axis in FACET_AXES:
-            alternatives, truncated = _alternatives(dispatchable, axis, graph)
+            alternatives, truncated = capped_alternatives(dispatchable, axis, graph)
             coherence_issues.append(
-                _as_issue(
+                as_issue(
                     axis,
                     FacetNotAvailableError(
                         facet_pointer=f"/facets/{axis}",
@@ -653,7 +653,7 @@ def _select_member_facets(
     return continued_election(election, [candidates], window=request.window, breadth=breadth)
 
 
-def _validate_empty_member_probe(
+def validate_empty_member_probe(
     request: MaterialisationRequest,
     *,
     coverage: CoverageIndex | None,
@@ -677,10 +677,10 @@ def _validate_empty_member_probe(
         coverage=coverage,
     )
     if candidates:
-        _select_member_facets(request, candidates, graph=graph)
+        select_member_facets(request, candidates, graph=graph)
 
 
-def _raw_fetch_guard_error(
+def raw_fetch_guard_error(
     request: MaterialisationRequest, exc: SdmxCapExceededError, *, raw_guard: int, ceiling: int
 ) -> OverCeilingError:
     """Builds the raw-fetch `OverCeilingError` for a single member.
@@ -709,9 +709,7 @@ def _raw_fetch_guard_error(
     )
 
 
-def _split_by_roles(
-    table: pa.Table, roles: Sequence[str]
-) -> list[tuple[tuple[str, ...], pa.Table]]:
+def split_by_roles(table: pa.Table, roles: Sequence[str]) -> list[tuple[tuple[str, ...], pa.Table]]:
     """`table`'s rows grouped by their dcids on `roles`, in first-seen order: one group per
     observation group of a read that leaves those roles open."""
     columns = [table[role].to_pylist() for role in roles]
@@ -721,7 +719,7 @@ def _split_by_roles(
     return [(key, table.take(pa.array(rows, type=pa.int64()))) for key, rows in rows_by_key.items()]
 
 
-def _convert_by_series(
+def convert_by_series(
     plan: MemberConversionPlan | None,
     table: pa.Table,
     *,
@@ -758,7 +756,7 @@ def _convert_by_series(
     )
 
 
-def _admitted_series_rows(
+def admitted_series_rows(
     table: pa.Table, roles: Sequence[str], allowed: frozenset[tuple[str, ...]] | None
 ) -> pa.Table:
     """Keep only planned open-role tuples before omissions and latest reduction."""
@@ -768,7 +766,7 @@ def _admitted_series_rows(
     return table.filter(pa.array([key in allowed for key in keys], type=pa.bool_()))
 
 
-def _most_recent_rows(table: pa.Table, limit: int) -> pa.Table:
+def most_recent_rows(table: pa.Table, limit: int) -> pa.Table:
     """`table`'s `limit` rows with the greatest `TIME_PERIOD` string, in period order, or
     `table` itself when it has no more. Null periods sort first, so they are cut first, and
     a tie at the boundary period keeps the later rows in `table`'s order. A row-index column
@@ -785,8 +783,8 @@ def _most_recent_rows(table: pa.Table, limit: int) -> pa.Table:
     return indexed.take(order[-limit:]).drop_columns(["_row_index"])
 
 
-def _with_elected_year(
-    table: pa.Table, *, year: int, admission: RowAdmission, read: _YearRead
+def with_elected_year(
+    table: pa.Table, *, year: int, admission: RowAdmission, read: YearRead
 ) -> pa.Table:
     """`table`, the rows a `LATEST` read includes for one member in its elected `year`.
 
@@ -803,7 +801,7 @@ def _with_elected_year(
     if bounds is None or bounds[1] <= year:
         return table
 
-    again = read(year, _YEAR_GRAIN)
+    again = read(year, YEAR_GRAIN)
     return pa.concat_tables(
         [
             table.filter(pc.invert(columnar.year_mask(table, year=year))),
@@ -812,7 +810,7 @@ def _with_elected_year(
     )
 
 
-def _apply_latest_reduction(
+def apply_latest_reduction(
     table: pa.Table,
     *,
     window: RequestedWindow,
@@ -838,14 +836,14 @@ def _apply_latest_reduction(
     )
 
 
-def _without_held_back(
+def without_held_back(
     table: pa.Table,
     *,
     window: RequestedWindow,
     selections: Mapping[str, FacetSelection],
     admission: RowAdmission,
-    elected: _ElectedRead | None,
-) -> tuple[pa.Table, _ElectedRead | None]:
+    elected: ElectedRead | None,
+) -> tuple[pa.Table, ElectedRead | None]:
     """A `latest` read excludes rows the window cuts (`columnar.held_back_mask`). The rows
     `elected` reads for a year are cut by the same rule.
 
@@ -884,7 +882,7 @@ def _without_held_back(
     if through is None or elected is None:
         return table, elected
     grains = columnar.period_grains(served_held)
-    years = (through,) if grains == _YEAR_GRAIN else (through, through + 1)
+    years = (through,) if grains == YEAR_GRAIN else (through, through + 1)
     for year in years:
         again = elected.read(year, grains)
         table = pa.concat_tables(
@@ -896,7 +894,7 @@ def _without_held_back(
     return table, elected
 
 
-def _row_pass_mask(
+def row_pass_mask(
     table: pa.Table,
     *,
     selections: Mapping[str, FacetSelection],
@@ -910,7 +908,7 @@ def _row_pass_mask(
     share is counted whether or not the read serves the year. The second mask is `None` with
     no origin catalogue bound, when no share is counted. Only the first mask's rows are
     served, counted against the ceiling or warned over; the second's go to their buffer
-    (`_ShareRows`). `observed` is `columnar.observed_mask(table)`, computed here when not
+    (`ShareRows`). `observed` is `columnar.observed_mask(table)`, computed here when not
     given."""
     if observed is None:
         observed = columnar.observed_mask(table)
@@ -944,11 +942,11 @@ def _window_mask(table: pa.Table, *, window: RequestedWindow) -> pa.BooleanArray
 
 
 @dataclass
-class _ShareRows:
-    """One member's rows read only to count a partial year's reported share (`_row_pass_mask`),
+class ShareRows:
+    """One member's rows read only to count a partial year's reported share (`row_pass_mask`),
     kept apart from the rows it serves. It has at most `cap` rows, the mint's row ceiling.
     Past the cutoff it releases the retained rows and keeps only the `provenance` cells of every row
-    it was given, `dropped`, whose pairs then state no share (`_share_totals`)."""
+    it was given, `dropped`, whose pairs then state no share (`share_totals`)."""
 
     cap: int
     tables: list[pa.Table] = field(default_factory=list)
@@ -985,12 +983,12 @@ _UNCUT: Final = RequestedWindow(kind="all", include=frozenset({"partial", "proje
 
 
 @dataclass
-class _ReadLog:
-    """A member's read at a year (`_ElectedRead.read`) that keeps the rows each call read, as
+class ReadLog:
+    """A member's read at a year (`ElectedRead.read`) that keeps the rows each call read, as
     they arrived, by year, so a `latest` read's share counts the year before its partial year
-    from the read after the exclusion filter (`_without_held_back`)."""
+    from the read after the exclusion filter (`without_held_back`)."""
 
-    read: _YearRead
+    read: YearRead
     tables: dict[int, pa.Table] = field(default_factory=dict)
 
     def __call__(self, year: int, grains: Grains) -> pa.Table:
@@ -999,14 +997,14 @@ class _ReadLog:
         return table
 
 
-def _share_totals(
+def share_totals(
     request: MaterialisationRequest,
     rows: pa.Table,
     *,
-    share: _ShareRows | None,
+    share: ShareRows | None,
     selections: Mapping[str, FacetSelection],
     admission: RowAdmission,
-    reads: _ReadLog | None,
+    reads: ReadLog | None,
 ) -> dict[tuple[str | None, str], YearTotals]:
     """The year sums a partial year's reported share is read from
     (`reported_share.fold_observations`), over the rows a member read of its sources' partial
@@ -1015,7 +1013,7 @@ def _share_totals(
     any window or exclusion filter.
 
     A range or `all` read's `rows` are the rows its row pass serves, and `share` the rows it
-    read only to count the share (`_row_pass_mask`). When `share` let its rows go past the
+    read only to count the share (`row_pass_mask`). When `share` let its rows go past the
     mint's row ceiling, each pair of a provenance it let go of is marked `capped`, so it
     states no share (`reported_share.reported_share`). A `latest` read's `rows` have each
     observation group's newest row, so the year before a partial year comes from `reads`, the member's
@@ -1053,7 +1051,7 @@ def _share_totals(
 
 
 def _latest_prior_rows(
-    rows: pa.Table, *, window: RequestedWindow, reads: _ReadLog | None
+    rows: pa.Table, *, window: RequestedWindow, reads: ReadLog | None
 ) -> tuple[int, pa.Table] | None:
     """The newest year before the partial periods a `latest` read's `rows` reach
     (`columnar.held_back_through`) and the read's rows of it, from `reads`; `None` when they
@@ -1070,12 +1068,12 @@ def _latest_prior_rows(
     if through not in reads.tables:
         if "partial" not in window.include:
             return None
-        reads(through, _YEAR_GRAIN)
+        reads(through, YEAR_GRAIN)
     prior = reads.tables[through]
     return through, prior.filter(columnar.year_mask(prior, year=through))
 
 
-def _holding_a_value(
+def holding_a_value(
     currencies: EntityCurrencies | None,
     conversion_plan: MemberConversionPlan | None,
     *tables: pa.Table,
@@ -1108,7 +1106,7 @@ def _counts_after_conversion(conversion_plan: MemberConversionPlan | None) -> bo
     )
 
 
-def _streaming_ceiling(
+def streaming_ceiling(
     conversion_plan: MemberConversionPlan | None,
     selections: Mapping[str, FacetSelection],
     ceiling: int,
@@ -1117,10 +1115,10 @@ def _streaming_ceiling(
     or None for a selection a method continues or a conversion that omits rows. A continuing
     method's rows serve only past each observation group's last served period
     (`columnar.continuation_mask`), known only once every row has arrived, so its rows are
-    counted once filtered and before conversion (`_check_servable_ceiling`). A role-shaped
+    counted once filtered and before conversion (`check_servable_ceiling`). A role-shaped
     conversion omits the rows of entities no single currency names (`_servable_rows`), known
     only once every row has arrived, so its survivors are counted after omission and before
-    conversion (`_check_servable_ceiling`). A constant-price conversion omits rows a deflator
+    conversion (`check_servable_ceiling`). A constant-price conversion omits rows a deflator
     lacks, so its rows are counted after conversion (`_counts_after_conversion`).
     `over_ceiling` therefore precedes every conversion refusal on a filtered window of a
     current-price member: a rate or recipe gap, which conversion raises, and a failed
@@ -1136,7 +1134,7 @@ def _streaming_ceiling(
     return ceiling
 
 
-def _check_servable_ceiling(
+def check_servable_ceiling(
     request: MaterialisationRequest,
     table: pa.Table,
     *,
@@ -1145,11 +1143,11 @@ def _check_servable_ceiling(
     ceiling: int,
 ) -> None:
     """Raises `OverCeilingError` when the servable rows (`_servable_rows`) of a member whose
-    rows skipped the check as they streamed (`_streaming_ceiling`) pass `ceiling`, before
+    rows skipped the check as they streamed (`streaming_ceiling`) pass `ceiling`, before
     `apply_member_conversion` runs: a selection a method continues, or a role-shaped
     current-price conversion. Every other plan was checked as its rows arrived, and a
     constant-price plan is checked on its converted rows (`_counts_after_conversion`)."""
-    if _streaming_ceiling(
+    if streaming_ceiling(
         conversion_plan, selections, ceiling
     ) is not None or _counts_after_conversion(conversion_plan):
         return
@@ -1162,7 +1160,7 @@ def _check_servable_ceiling(
     )
 
 
-def _dispatch_entities_and_roles(
+def dispatch_entities_and_roles(
     *,
     role_bindings: Mapping[str, EntityFilter],
     declared_roles: tuple[str, ...],
@@ -1183,7 +1181,7 @@ def _dispatch_entities_and_roles(
     a member's window are dropped as batches arrive. Without coverage or role
     names, SDMX raises its required-entity-filter error.
     """
-    if declared_roles == _SUBJECT_ROLE_ONLY:
+    if declared_roles == SUBJECT_ROLE_ONLY:
         return role_bindings, None
     if role_bindings or coverage is None or not bare_stat_vars:
         return role_bindings, declared_roles
@@ -1196,7 +1194,7 @@ def _dispatch_entities_and_roles(
     return exhaustive, declared_roles
 
 
-def _check_role_divergence(roles: tuple[str, ...], request: MaterialisationRequest) -> None:
+def check_role_divergence(roles: tuple[str, ...], request: MaterialisationRequest) -> None:
     """Raises `UpstreamResponseError` naming both sets when the SDMX
     response's header roles disagree with `request.declared_roles` as
     sets. The two are minted at different times over the same `StatVar`
@@ -1215,7 +1213,7 @@ def _check_role_divergence(roles: tuple[str, ...], request: MaterialisationReque
         )
 
 
-def _flatten_bound_entities(role_bindings: Mapping[str, EntityFilter]) -> tuple[str, ...]:
+def flatten_bound_entities(role_bindings: Mapping[str, EntityFilter]) -> tuple[str, ...]:
     """Every plain dcid across every `Sequence[str]`-bound role, deduped
     (first-seen order). A `ContainedIn`-bound role is skipped fully (its
     expansion isn't known upfront), a documented limitation shared with

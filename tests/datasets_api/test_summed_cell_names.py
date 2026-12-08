@@ -63,7 +63,7 @@ def _flipped(value: float) -> float:
 def _flip_a_total(monkeypatch: pytest.MonkeyPatch) -> None:
     """From now on, the first total of every fold stage has its last bit flipped, and so does
     every total of the whole-table row engine."""
-    totals = groupby_codes._totals
+    totals = groupby_codes.group_totals
 
     def flipping(*args: Any, **kwargs: Any) -> tuple[pa.Array, pa.Array | None]:
         sums, held_null = totals(*args, **kwargs)
@@ -72,7 +72,7 @@ def _flip_a_total(monkeypatch: pytest.MonkeyPatch) -> None:
         return pa.array(cells, pa.float64()), held_null
 
     summed_total = reshape.summed_total
-    monkeypatch.setattr(groupby_codes, "_totals", flipping)
+    monkeypatch.setattr(groupby_codes, "group_totals", flipping)
     monkeypatch.setattr(reshape, "summed_total", lambda values: _flipped(summed_total(values)))
 
 

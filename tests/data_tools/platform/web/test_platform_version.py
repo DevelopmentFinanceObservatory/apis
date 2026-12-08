@@ -1,6 +1,6 @@
 """PLATFORM_CAPABILITY_VERSION: the token's exact value, determinism, its
 distinctness from a mounted surface's own token, and sensitivity to every
-input _compute_platform_capability_version actually reads.
+input compute_platform_capability_version actually reads.
 """
 
 from __future__ import annotations
@@ -21,11 +21,11 @@ import pytest
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from dfo_data_tools.platform.telemetry.trace import _current as _trace_current
+from dfo_data_tools.platform.telemetry.trace import current as _trace_current
 from dfo_data_tools.platform.web import refusal, version
 from dfo_data_tools.platform.web.version import (
     PLATFORM_CAPABILITY_VERSION,
-    _compute_platform_capability_version,
+    compute_platform_capability_version,
 )
 from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE
@@ -56,7 +56,7 @@ def test_platform_capability_version_is_stable_across_processes():
         env={**os.environ, "PYTHONHASHSEED": "12345"},
         check=True,
     )
-    assert result.stdout.strip() == _compute_platform_capability_version()
+    assert result.stdout.strip() == compute_platform_capability_version()
 
 
 def test_importing_version_leaves_no_trace_id_bound():
@@ -80,8 +80,8 @@ def test_no_trace_id_bound_after_calling_compute_directly():
     """Direct token computation must leave the caller's trace context unbound."""
     token = _trace_current.set(None)
     try:
-        _compute_platform_capability_version()
-        _compute_platform_capability_version()
+        compute_platform_capability_version()
+        compute_platform_capability_version()
         assert _trace_current.get() is None
     finally:
         _trace_current.reset(token)
@@ -89,84 +89,84 @@ def test_no_trace_id_bound_after_calling_compute_directly():
 
 def test_digest_moves_when_a_status_code_entry_changes():
     """A change to the status-to-code policy changes the digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     perturbed_policy = copy.deepcopy(refusal.as_canonical_data())
     status_code_map = cast(dict[str, str], perturbed_policy["status_code_map"])
     status_code_map["404"] = "something_else"
-    perturbed = _compute_platform_capability_version(refusal_policy=perturbed_policy)
+    perturbed = compute_platform_capability_version(refusal_policy=perturbed_policy)
     assert perturbed != baseline
 
 
 def test_digest_moves_when_a_retryable_value_flips():
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     perturbed_policy = copy.deepcopy(refusal.as_canonical_data())
     timeout_default = cast(dict[str, object], perturbed_policy["timeout_default"])
     timeout_default["retryable"] = False
-    perturbed = _compute_platform_capability_version(refusal_policy=perturbed_policy)
+    perturbed = compute_platform_capability_version(refusal_policy=perturbed_policy)
     assert perturbed != baseline
 
 
 def test_digest_moves_when_a_catalogue_entry_title_changes():
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     perturbed_codes = dict(PLATFORM_CODE_CATALOGUE)
     title, detail = perturbed_codes["internal_error"]
     perturbed_codes["internal_error"] = (f"{title} (reworded)", detail)
-    perturbed = _compute_platform_capability_version(platform_codes=perturbed_codes)
+    perturbed = compute_platform_capability_version(platform_codes=perturbed_codes)
     assert perturbed != baseline
 
 
 def test_digest_is_unaffected_by_a_reworded_field_description():
     """Field descriptions appear in JSON Schema, so rewording one leaves the wire digest unchanged."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     reworded_schema = copy.deepcopy(ProblemDetails.model_json_schema())
     reworded_schema["properties"]["detail"]["description"] = "a totally different description"
-    perturbed = _compute_platform_capability_version(problem_details_schema=reworded_schema)
+    perturbed = compute_platform_capability_version(problem_details_schema=reworded_schema)
     assert perturbed == baseline
 
 
 def test_digest_moves_when_the_title_field_is_retyped():
     """`title` is a `ProblemDetails` field as well as an annotation keyword; retyping the field
     must move the digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     retyped_schema = copy.deepcopy(ProblemDetails.model_json_schema())
     retyped_schema["properties"]["title"] = {"type": "integer"}
-    perturbed = _compute_platform_capability_version(problem_details_schema=retyped_schema)
+    perturbed = compute_platform_capability_version(problem_details_schema=retyped_schema)
     assert perturbed != baseline
 
 
 def test_digest_moves_when_the_code_not_found_refusal_status_changes():
     """The `/codes/{code}` miss response contributes its status to the platform digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     perturbed_policy = copy.deepcopy(refusal.as_canonical_data())
     code_not_found_default = cast(dict[str, object], perturbed_policy["code_not_found_default"])
     code_not_found_default["status"] = 400
-    perturbed = _compute_platform_capability_version(refusal_policy=perturbed_policy)
+    perturbed = compute_platform_capability_version(refusal_policy=perturbed_policy)
     assert perturbed != baseline
 
 
 def test_digest_moves_when_code_for_status_logic_changes(monkeypatch):
     """Changing `code_for_status` alone must change the digest, alongside its policy data."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     monkeypatch.setattr(refusal, "code_for_status", lambda status: "internal_error")
-    perturbed = _compute_platform_capability_version()
+    perturbed = compute_platform_capability_version()
     assert perturbed != baseline
 
 
 def test_digest_moves_when_render_timeout_refusal_logic_changes(monkeypatch):
     """Changing timeout rendering logic alone must change the digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
 
     def _different_timeout_refusal():
         return ProblemSpec(status=504, code="timeout", retryable=False)
 
     monkeypatch.setattr(refusal, "render_timeout_refusal", _different_timeout_refusal)
-    perturbed = _compute_platform_capability_version()
+    perturbed = compute_platform_capability_version()
     assert perturbed != baseline
 
 
 def test_digest_moves_when_render_http_exception_refusal_detail_handling_changes(monkeypatch):
     """Changing HTTP-exception detail handling alone must change the digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
 
     def _always_none_detail(*, status, detail, headers):
         return ProblemSpec(
@@ -178,29 +178,29 @@ def test_digest_moves_when_render_http_exception_refusal_detail_handling_changes
         )
 
     monkeypatch.setattr(refusal, "render_http_exception_refusal", _always_none_detail)
-    perturbed = _compute_platform_capability_version()
+    perturbed = compute_platform_capability_version()
     assert perturbed != baseline
 
 
 def test_digest_moves_when_a_default_exemplar_is_added(monkeypatch):
     """Adding a default refusal exemplar must change the digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     monkeypatch.setattr(
         refusal,
-        "_DEFAULT_EXEMPLARS",
+        "DEFAULT_EXEMPLARS",
         (
-            *refusal._DEFAULT_EXEMPLARS,
+            *refusal.DEFAULT_EXEMPLARS,
             StarletteHTTPException(status_code=418, detail=None, headers=None),
         ),
     )
-    perturbed = _compute_platform_capability_version()
+    perturbed = compute_platform_capability_version()
     assert perturbed != baseline
 
 
 def test_computing_the_token_emits_no_refusal_logger_records(caplog):
     """A recompute suppresses refusal logger records even when the logger is set to DEBUG."""
     caplog.set_level(logging.DEBUG, logger=refusal.__name__)
-    _compute_platform_capability_version()
+    compute_platform_capability_version()
     assert [r for r in caplog.records if r.name == refusal.__name__] == []
 
 
@@ -208,7 +208,7 @@ def test_refusal_logger_level_restored_after_a_normal_recompute():
     """A normal recompute restores the refusal logger's prior level."""
     refusal_logger = logging.getLogger(refusal.__name__)
     prior_level = refusal_logger.level
-    _compute_platform_capability_version()
+    compute_platform_capability_version()
     assert refusal_logger.level == prior_level
 
 
@@ -216,7 +216,7 @@ def test_refusal_logger_level_restored_to_notset_after_a_normal_recompute():
     """A recompute preserves the refusal logger's `NOTSET` level."""
     refusal_logger = logging.getLogger(refusal.__name__)
     refusal_logger.setLevel(logging.NOTSET)
-    _compute_platform_capability_version()
+    compute_platform_capability_version()
     assert refusal_logger.level == logging.NOTSET
 
 
@@ -230,19 +230,19 @@ def test_refusal_logger_level_restored_after_an_exemplar_render_raises(monkeypat
 
     monkeypatch.setattr(refusal, "render_timeout_refusal", _raise)
     with pytest.raises(RuntimeError, match="boom"):
-        _compute_platform_capability_version()
+        compute_platform_capability_version()
     assert refusal_logger.level == prior_level
 
 
 def test_every_default_exception_type_has_a_matching_default_exemplar():
     """Each declared default exception type has a matching exemplar."""
-    for exception_type in refusal._DEFAULT_EXCEPTION_TYPES:
-        assert any(isinstance(exemplar, exception_type) for exemplar in refusal._DEFAULT_EXEMPLARS)
+    for exception_type in refusal.DEFAULT_EXCEPTION_TYPES:
+        assert any(isinstance(exemplar, exception_type) for exemplar in refusal.DEFAULT_EXEMPLARS)
 
 
 def test_every_default_exemplar_matches_a_declared_default_exception_type():
-    for exemplar in refusal._DEFAULT_EXEMPLARS:
-        if isinstance(exemplar, refusal._DEFAULT_EXCEPTION_TYPES):
+    for exemplar in refusal.DEFAULT_EXEMPLARS:
+        if isinstance(exemplar, refusal.DEFAULT_EXCEPTION_TYPES):
             continue
         # `RuntimeError` represents the catch-all branch.
         assert type(exemplar) is RuntimeError
@@ -267,7 +267,7 @@ def _isinstance_checked_types(func) -> set[type]:
 def test_default_exception_types_matches_default_problems_real_source():
     """The exception types in `default_problem` must match `_DEFAULT_EXCEPTION_TYPES`."""
     assert _isinstance_checked_types(refusal.default_problem) == set(
-        refusal._DEFAULT_EXCEPTION_TYPES
+        refusal.DEFAULT_EXCEPTION_TYPES
     )
 
 
@@ -296,16 +296,16 @@ def test_digest_moves_when_classify_default_branch_order_changes(monkeypatch):
             return refusal.render_timeout_refusal()
         return refusal.render_unhandled_refusal()
 
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     monkeypatch.setattr(refusal, "classify_default", _same_order)
-    assert _compute_platform_capability_version() == baseline
+    assert compute_platform_capability_version() == baseline
     monkeypatch.setattr(refusal, "classify_default", _reordered)
-    assert _compute_platform_capability_version() != baseline
+    assert compute_platform_capability_version() != baseline
 
 
 def test_digest_moves_when_the_codes_success_body_shape_changes(monkeypatch):
     """The successful `/codes/{code}` body contributes to the platform digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
 
     class _PerturbedEntry:
         def __init__(self, *, code, registry_entry, catalogue_entry):
@@ -319,7 +319,7 @@ def test_digest_moves_when_the_codes_success_body_shape_changes(monkeypatch):
         "registry_entry_body",
         lambda **kwargs: _PerturbedEntry(**kwargs),
     )
-    perturbed = _compute_platform_capability_version()
+    perturbed = compute_platform_capability_version()
     assert perturbed != baseline
 
 
@@ -335,13 +335,13 @@ def test_digest_moves_when_the_codes_success_body_shape_changes(monkeypatch):
 )
 def test_digest_moves_when_one_codes_success_body_branch_changes(monkeypatch, branch_function_name):
     """Each successful-code response branch contributes to the platform digest."""
-    baseline = _compute_platform_capability_version()
+    baseline = compute_platform_capability_version()
     monkeypatch.setattr(
         version,
         branch_function_name,
         lambda catalogue: {"perturbed_branch": branch_function_name},
     )
-    perturbed = _compute_platform_capability_version()
+    perturbed = compute_platform_capability_version()
     assert perturbed != baseline
 
 

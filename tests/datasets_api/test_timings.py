@@ -108,9 +108,9 @@ def test_collecting_resets_the_binding_on_exit():
     t = PhaseTimings()
 
     with collecting(t):
-        assert platform_timings._current.get() is t
+        assert platform_timings.current.get() is t
 
-    assert platform_timings._current.get() is None
+    assert platform_timings.current.get() is None
 
 
 def test_collecting_resets_the_binding_on_exit_even_when_the_block_raises():
@@ -119,7 +119,7 @@ def test_collecting_resets_the_binding_on_exit_even_when_the_block_raises():
     with pytest.raises(ValueError, match="boom"), collecting(t):
         raise ValueError("boom")
 
-    assert platform_timings._current.get() is None
+    assert platform_timings.current.get() is None
 
 
 def test_snapshot_returns_an_independent_copy():
@@ -228,7 +228,7 @@ def test_run_with_timings_unbinds_the_collector_on_exit_even_when_fn_raises():
     with pytest.raises(ValueError, match="boom"):
         timings.run_with_timings(_inner, t)
 
-    assert platform_timings._current.get() is None
+    assert platform_timings.current.get() is None
 
 
 def test_door_call_yields_timings_and_renders_server_timing_only_after_exit(

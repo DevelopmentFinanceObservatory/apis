@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from starlette.datastructures import MutableHeaders
 
-from dfo_data_tools.platform.web.cors import _fold_vary
+from dfo_data_tools.platform.web.cors import fold_vary
 
 
 @pytest.mark.parametrize(
@@ -20,6 +20,6 @@ from dfo_data_tools.platform.web.cors import _fold_vary
 def test_vary_lines_fold_into_one_naming_each_header_once(lines: list[str], folded: str) -> None:
     raw = [(b"vary", line.encode()) for line in lines] + [(b"x-other", b"a"), (b"x-other", b"a")]
     headers = MutableHeaders(raw=raw)
-    _fold_vary(headers)
+    fold_vary(headers)
     assert headers.getlist("vary") == [folded]
     assert headers.getlist("x-other") == ["a", "a"]

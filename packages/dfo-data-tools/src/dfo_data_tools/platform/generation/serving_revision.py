@@ -57,7 +57,7 @@ class Credentials(Protocol):
 _CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 
-def _default_credentials_factory() -> Credentials:
+def default_credentials_factory() -> Credentials:
     """ADC scoped to `cloud-platform`. The metadata server scopes Cloud Run's token itself, but
     impersonated ADC, as the local run in `deploy/graph-release.md` uses, asks for a token with
     the scopes it is given and the IAM Credentials API refuses an empty list."""
@@ -83,7 +83,7 @@ class CloudRunAdmin:
         timeout: float = _DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         self._service = service
-        self._credentials_factory = credentials_factory or _default_credentials_factory
+        self._credentials_factory = credentials_factory or default_credentials_factory
         # Create credentials on first read so ADC failures use the contained read path.
         # Refresh credentials whenever `valid` is false.
         self._credentials: Credentials | None = None

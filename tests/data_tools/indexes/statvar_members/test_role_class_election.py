@@ -25,17 +25,17 @@ import pytest
 import dfo_data_tools.indexes.statvar_members.enumerate as enumerate_module
 from dfo_data_tools.indexes.statvar_members import role_elections
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _ROLE_PROBE_BUDGET,
-    _Confirmer,
-    _settle_role_absence,
+    ROLE_PROBE_BUDGET,
+    Confirmer,
     enumerate_members,
+    settle_role_absence,
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
-    _SINGLE_READ_CONCURRENCY,
     CANDIDATE_CAP,
+    SINGLE_READ_CONCURRENCY,
     Member,
     MemberRoleDisagreement,
-    _SingleReads,
+    SingleReads,
 )
 from dfo_data_tools.indexes.statvar_members.role_elections import (
     antichain_minimal_ids,
@@ -628,7 +628,9 @@ def _undisplaced(
     order: list[str],
 ) -> tuple[str, ...]:
     """The ids of `order` the election's twin collapse keeps, in their order."""
-    displaced = role_elections._displaced(role_class_facts(constraints_by_id, roles_by_id), order)
+    displaced = role_elections.displaced_twins(
+        role_class_facts(constraints_by_id, roles_by_id), order
+    )
     return tuple(item_id for item_id in order if item_id not in displaced)
 
 
@@ -983,7 +985,7 @@ def test_role_suspects_past_the_budget_stay_undismissed():
     names the seventeenth rather than answer without it."""
     suspects = {
         f"Service_R{position:02d}": _flow_arcs(_RECIPIENT, flow=f"F{position:02d}")
-        for position in range(_ROLE_PROBE_BUDGET + 1)
+        for position in range(ROLE_PROBE_BUDGET + 1)
     }
     arcs = {**suspects, "Service_Line": _flow_arcs(_PAIR, flow="F00")}
     dropped = dict.fromkeys(suspects, "observationProperties")
@@ -1009,10 +1011,10 @@ def test_a_read_a_re_election_clears_is_not_charged_to_the_role_budget(
     seven, which no election then uses, so they cost the budget nothing, and the walk still
     reads the ninth alone."""
     monkeypatch.setattr(
-        "dfo_data_tools.indexes.statvar_members.enumerate._ROLE_PROBE_BUDGET",
-        _SINGLE_READ_CONCURRENCY,
+        "dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET",
+        SINGLE_READ_CONCURRENCY,
     )
-    names = [f"Service_R{position}" for position in range(_SINGLE_READ_CONCURRENCY + 1)]
+    names = [f"Service_R{position}" for position in range(SINGLE_READ_CONCURRENCY + 1)]
     elections: list[int] = []
 
     def suspects(members, **_kwargs) -> list[str]:
@@ -1020,11 +1022,11 @@ def test_a_read_a_re_election_clears_is_not_charged_to_the_role_budget(
         return names if len(elections) == 1 else [names[0], names[-1]]
 
     monkeypatch.setattr(
-        "dfo_data_tools.indexes.statvar_members.enumerate._role_absence_suspects", suspects
+        "dfo_data_tools.indexes.statvar_members.enumerate.role_absence_suspects", suspects
     )
     reader = FakeMemberArcReader(arcs={name: _arcs(_RECIPIENT) for name in names})
 
-    kept, unsettled = _settle_role_absence(
+    kept, unsettled = settle_role_absence(
         [
             Member(
                 stat_var=name,
@@ -1033,8 +1035,8 @@ def test_a_read_a_re_election_clears_is_not_charged_to_the_role_budget(
             )
             for name in names
         ],
-        single_reads=_SingleReads(reader, properties=tuple(_arcs(()))),
-        confirmer=_Confirmer(five_tuple=_FIVE_TUPLE, slots=_SLOTS),
+        single_reads=SingleReads(reader, properties=tuple(_arcs(()))),
+        confirmer=Confirmer(five_tuple=_FIVE_TUPLE, slots=_SLOTS),
         readings={},
         role_keys=frozenset(),
         open_role_keys=frozenset(),

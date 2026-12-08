@@ -12,24 +12,24 @@ from dfo_data_tools.assembler.core.ports import ResolvedFrame
 from dfo_data_tools.assembler.intents.bind import BoundSeries
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
 from dfo_data_tools.assembler.mint.builders import (
-    _build_bar_chart,
-    _build_line_chart,
-    _build_note_narration,
-    _build_source_card,
-    _build_stat_card,
-    _build_table,
+    build_bar_chart,
+    build_line_chart,
+    build_note_narration,
+    build_source_card,
+    build_stat_card,
+    build_table,
 )
 from dfo_data_tools.assembler.mint.provenance import (
     ChangeLeftOut,
-    _build_all_sources,
-    _build_frameless_provenance,
-    _build_provenance,
-    _build_sources,
+    build_all_sources,
+    build_frameless_provenance,
+    build_provenance,
+    build_sources,
     card_derivation_steps,
     drawn_rows,
 )
 from dfo_data_tools.assembler.mint.source_refs import check_source_refs
-from dfo_data_tools.assembler.mint.validate import COMPONENT_PATH, _validate, component_registry
+from dfo_data_tools.assembler.mint.validate import COMPONENT_PATH, component_registry, validate
 
 
 def _utc_now() -> datetime.datetime:
@@ -44,7 +44,7 @@ class MintedComponent:
     to the entry's id.
     `drawn` is the frame rows the card draws (`provenance.drawn_rows`), `None` for a card that
     binds no observation group and so draws the whole frame. `drawn_periods` is the periods behind those
-    rows, keyed by bound observation group id (`_drawn_periods`). The description's lead is chosen from
+    rows, keyed by bound observation group id (`member_drawn_periods`). The description's lead is chosen from
     them, a stat card's narrowed to its headline period
     (`dfo_data_tools.assembler.mint.card_description.with_card_description`). `change_left_out` is the change a
     stat card's intent asks for and the card leaves out, which its description states as a
@@ -72,8 +72,8 @@ def mint_component(
     if member == "note_narration":
         # No frame, no sources, nothing to pin -- the write-side grammar
         # has no `frame_ref` field for this member.
-        component, _ = _build_note_narration(merged_intent=merged_intent)
-        _validate(
+        component, _ = build_note_narration(merged_intent=merged_intent)
+        validate(
             schema=release.component_schemas[member],
             instance=component,
             at=COMPONENT_PATH,
@@ -87,7 +87,7 @@ def mint_component(
             ),
             registry=component_registry(release),
         )
-        provenance = _build_frameless_provenance(clock=clock)
+        provenance = build_frameless_provenance(clock=clock)
         return MintedComponent(component=component, provenance=provenance)
 
     assert resolved_frame is not None  # every member but note_narration resolves a frame
@@ -96,15 +96,15 @@ def mint_component(
         # Every source the frame's rows include, not only the ones a
         # resolved observation group happened to reference -- source_card binds no
         # observation group.
-        sources, source_id_by_raw_ref = _build_all_sources(resolved_frame=resolved_frame)
+        sources, source_id_by_raw_ref = build_all_sources(resolved_frame=resolved_frame)
     else:
-        sources, source_id_by_raw_ref = _build_sources(
+        sources, source_id_by_raw_ref = build_sources(
             bound_series=bound_series, resolved_frame=resolved_frame
         )
 
     change_left_out: ChangeLeftOut | None = None
     if member == "line_chart":
-        component, observed_periods = _build_line_chart(
+        component, observed_periods = build_line_chart(
             merged_intent=merged_intent,
             resolved_frame=resolved_frame,
             series=series,
@@ -112,7 +112,7 @@ def mint_component(
             source_id_by_raw_ref=source_id_by_raw_ref,
         )
     elif member == "bar_chart":
-        component, observed_periods = _build_bar_chart(
+        component, observed_periods = build_bar_chart(
             merged_intent=merged_intent,
             resolved_frame=resolved_frame,
             series=series,
@@ -120,7 +120,7 @@ def mint_component(
             source_id_by_raw_ref=source_id_by_raw_ref,
         )
     elif member == "table":
-        component, observed_periods = _build_table(
+        component, observed_periods = build_table(
             merged_intent=merged_intent,
             resolved_frame=resolved_frame,
             series=series,
@@ -128,18 +128,18 @@ def mint_component(
             source_id_by_raw_ref=source_id_by_raw_ref,
         )
     elif member == "stat_card":
-        component, observed_periods, change_left_out = _build_stat_card(
+        component, observed_periods, change_left_out = build_stat_card(
             merged_intent=merged_intent,
             resolved_frame=resolved_frame,
             series=series,
             bound_series=bound_series,
         )
     elif member == "source_card":
-        component, observed_periods = _build_source_card(sources=sources)
+        component, observed_periods = build_source_card(sources=sources)
     else:
         raise AssertionError(f"mint_component has no builder for catalogue member {member!r}")
 
-    _validate(
+    validate(
         schema=release.component_schemas[member],
         instance=component,
         at=COMPONENT_PATH,
@@ -151,14 +151,14 @@ def mint_component(
         registry=component_registry(release),
     )
 
-    drawn_periods = _drawn_periods(
+    drawn_periods = member_drawn_periods(
         member=member,
         component=component,
         bound_series=bound_series,
         observed_periods=observed_periods,
     )
     drawn = drawn_rows(series=series, periods=drawn_periods)
-    provenance = _build_provenance(
+    provenance = build_provenance(
         resolved_frame=resolved_frame,
         sources=sources,
         card_steps=card_derivation_steps(component),
@@ -175,7 +175,7 @@ def mint_component(
     )
 
 
-def _drawn_periods(
+def member_drawn_periods(
     *,
     member: str,
     component: Mapping[str, object],
@@ -215,7 +215,7 @@ def stamp_envelope(
     }
     if minted.description is not None:
         envelope["description"] = minted.description
-    _validate(
+    validate(
         schema=release.envelope_schema,
         instance=envelope,
         at=(),

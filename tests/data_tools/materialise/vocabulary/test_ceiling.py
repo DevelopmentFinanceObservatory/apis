@@ -10,7 +10,7 @@ import pytest
 from dfo_data_tools.datacommons.sdmx.results import observation_schema
 from dfo_data_tools.materialise.facets.candidates import CoverageAdmission
 from dfo_data_tools.materialise.facets.selection import FacetSelection
-from dfo_data_tools.materialise.run.generation import _collect_surviving_batches
+from dfo_data_tools.materialise.run.generation import collect_surviving_batches
 from dfo_data_tools.materialise.vocabulary.ceiling import check_ceiling
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, OverCeilingError
 from dfo_data_tools.materialise.vocabulary.window import Coverage, RequestedWindow
@@ -92,7 +92,7 @@ def _counting_batches(
     table: pa.Table, *, batch_size: int
 ) -> tuple[list[int], Iterator[pa.RecordBatch]]:
     """`table.to_batches(max_chunksize=batch_size)` wrapped to record each
-    batch's own row count, in the order `_collect_surviving_batches`
+    batch's own row count, in the order `collect_surviving_batches`
     consumes them, into the returned list (mutated as the iterator is
     pulled, so a caller can inspect it after an exception interrupts the
     loop).
@@ -117,7 +117,7 @@ def test_survivor_ceiling_mid_stream_overshoot_bounded_to_one_batch():
     consumed, batches = _counting_batches(table, batch_size=batch_size)
 
     with pytest.raises(OverCeilingError) as excinfo:
-        _collect_surviving_batches(
+        collect_surviving_batches(
             batches,
             schema=observation_schema(_ROLES),
             window=RequestedWindow(kind="all"),

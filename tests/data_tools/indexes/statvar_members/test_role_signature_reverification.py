@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.statvar_members.enumerate import (
-    _REPROBE_BUDGET,
+    REPROBE_BUDGET,
     enumerate_members,
 )
 from dfo_data_tools.indexes.statvar_members.member_groups import (
@@ -99,14 +99,14 @@ _ROLE_BUDGET_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
         "observationProperties": ("unit",),
         "bucket": (f"Bucket{i:02d}",),
     }
-    for i in range(_REPROBE_BUDGET + 8)
+    for i in range(REPROBE_BUDGET + 8)
 }
 """Eight more distinct bucket members than `_REPROBE_BUDGET`, all surviving reduction and
 declaring `unit`."""
 
 
 def test_role_reverification_respects_the_shared_reprobe_budget():
-    """Of eight more candidates than the re-probe budget, `_REPROBE_BUDGET` fit it.
+    """Of eight more candidates than the re-probe budget, `REPROBE_BUDGET` fit it.
     Their second batch drops `observationProperties`, so single-dcid probes restore `unit`.
     The other 8 are inconsistent, resting on their batch reads, so a later walk can settle
     them."""
@@ -119,10 +119,10 @@ def test_role_reverification_respects_the_shared_reprobe_budget():
         five_tuple=_FIVE_TUPLE,
         slots={"bucket": _UNBOUND},
         graph=reader,
-        member_cap=_REPROBE_BUDGET + 8,
+        member_cap=REPROBE_BUDGET + 8,
     )
 
-    assert len(group.members) == _REPROBE_BUDGET
+    assert len(group.members) == REPROBE_BUDGET
     assert all(member.declared_roles == ("unit",) for member in group.members)
     assert len(group.inconsistent_candidates) == 8
     assert group.undismissed_rereadable
@@ -130,7 +130,7 @@ def test_role_reverification_respects_the_shared_reprobe_budget():
     # individual fallback call per budgeted winner: every budgeted winner's role-signature
     # check disagrees with the batched re-read, unlike the constraint-only budget test where
     # a recovered (grown) constraint set never counts as a shrink.
-    assert reader.calls["node_arcs_many"] == 1 + 1 + _REPROBE_BUDGET
+    assert reader.calls["node_arcs_many"] == 1 + 1 + REPROBE_BUDGET
 
 
 def _root_twin_arcs(roles: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
@@ -144,7 +144,7 @@ def _root_twin_arcs(roles: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
 _ROOT_TWIN_ARCS: dict[str, dict[str, tuple[str, ...]]] = {
     **{
         f"Count_Person_Root{i:03d}": _root_twin_arcs(("recipient",))
-        for i in range(_REPROBE_BUDGET + 7)
+        for i in range(REPROBE_BUDGET + 7)
     },
     "Count_Person_RootZ": _root_twin_arcs(("target",)),
 }
@@ -155,7 +155,7 @@ in antichain order declares a different role, so a stable read refuses the group
 
 def test_a_root_twin_left_unverified_by_the_budget_is_read_alone():
     """The re-verify batch drops every root's `typeOf`, so each needs a single-dcid fallback.
-    The budget covers `_REPROBE_BUDGET`, and `Count_Person_RootZ` is among the 8 left
+    The budget covers `REPROBE_BUDGET`, and `Count_Person_RootZ` is among the 8 left
     unverified. The confirmed roots agree, and the root-twin read finds the one that does
     not."""
     reader = FlakyMemberArcReader(

@@ -9,11 +9,11 @@ import pyarrow.compute as pc
 
 from dfo_data_tools.indexes.series_coverage.coverage_types import Role
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _ROLE_COLUMNS,
-    _codes,
-    _decode,
-    _key_is_in,
-    _key_values,
+    ROLE_COLUMNS,
+    decode_codes,
+    dictionary_codes,
+    key_is_in,
+    key_values,
 )
 from dfo_data_tools.indexes.series_coverage.schema import (
     DONOR_COLUMN,
@@ -47,13 +47,13 @@ def served_row_mask(
         else:
             by_pair.add((key, recipient, donor))
     rows = rows.combine_chunks()
-    keys = _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(
+    keys = dictionary_codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + dictionary_codes(
         rows[FACET_COLUMN]
     ).astype(np.int64)
     mask = np.isin(keys, np.array(any_pair, dtype=np.int64))
     if by_pair:
-        recipients = _key_values(rows[RECIPIENT_COLUMN])
-        donors = _key_values(rows[DONOR_COLUMN])
+        recipients = key_values(rows[RECIPIENT_COLUMN])
+        donors = key_values(rows[DONOR_COLUMN])
         for row, key in enumerate(keys.tolist()):
             if mask[row]:
                 continue
@@ -79,14 +79,14 @@ def excluded_row_mask(
     if not by_role or rows.num_rows == 0:
         return mask
     rows = rows.combine_chunks()
-    variables = _codes(rows[VARIABLE_COLUMN]).astype(np.int64)
+    variables = dictionary_codes(rows[VARIABLE_COLUMN]).astype(np.int64)
     for role, by_variable in by_role.items():
-        column = rows[_ROLE_COLUMNS[role]]
+        column = rows[ROLE_COLUMNS[role]]
         chunk = column.chunk(0) if column.num_chunks == 1 else None
         if chunk is None or not pa.types.is_dictionary(chunk.type) or chunk.null_count:
             for code, dcids in by_variable.items():
                 hit = (
-                    _key_is_in(column, dcids)
+                    key_is_in(column, dcids)
                     .fill_null(pa.scalar(False))
                     .to_numpy(zero_copy_only=False)
                 )
@@ -115,10 +115,12 @@ def admitted_row_mask(rows: pa.Table, admits: Callable[[str, str], bool]) -> np.
     variable_column = cast("pa.DictionaryArray", rows[VARIABLE_COLUMN].chunk(0))
     facet_column = cast("pa.DictionaryArray", rows[FACET_COLUMN].chunk(0))
     width = len(facet_column.dictionary)
-    keys = _codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + _codes(rows[FACET_COLUMN])
+    keys = dictionary_codes(rows[VARIABLE_COLUMN]).astype(np.int64) * width + dictionary_codes(
+        rows[FACET_COLUMN]
+    )
     pairs = np.unique(keys)
-    variables = _decode(variable_column.dictionary, pairs // width)
-    facets = _decode(facet_column.dictionary, pairs % width)
+    variables = decode_codes(variable_column.dictionary, pairs // width)
+    facets = decode_codes(facet_column.dictionary, pairs % width)
     admitted = [
         int(key)
         for key, variable, facet in zip(pairs.tolist(), variables, facets, strict=True)

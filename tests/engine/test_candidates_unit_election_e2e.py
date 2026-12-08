@@ -906,7 +906,7 @@ def test_a_rate_table_that_fails_to_load_leaves_a_carve_out_answer_as_it_was(mon
     def _failing(*_args, **_kwargs):
         raise RateTableInvalidError("the exchange-rate table failed to load")
 
-    monkeypatch.setattr(member_conversion_module, "_load_tables", _failing)
+    monkeypatch.setattr(member_conversion_module, "load_tables", _failing)
 
     result = _sparse_resolve(svs=(_SV_B,), include_observations=False)
 

@@ -415,10 +415,10 @@ def test_role_series_facet_budget_boundary_matches_real_joint_query_cost(monkeyp
 
     def real_joint_len(candidate_facet_id: str) -> int:
         params = {
-            "c[variableMeasured]": sdmx_module._or_list("variableMeasured", [variable]),
-            "c[facetId]": sdmx_module._or_list("facetId", [candidate_facet_id]),
-            **sdmx_module._entity_params(entities),
-            "c[TIME_PERIOD]": sdmx_module._time_period_param(time_period),
+            "c[variableMeasured]": sdmx_module.or_list("variableMeasured", [variable]),
+            "c[facetId]": sdmx_module.or_list("facetId", [candidate_facet_id]),
+            **sdmx_module.entity_params(entities),
+            "c[TIME_PERIOD]": sdmx_module.time_period_param(time_period),
         }
         return len(str(httpx.QueryParams(params)))
 
@@ -482,14 +482,14 @@ def test_role_series_long_facet_fits_with_longest_variable_not_with_half_budget_
     variables = ["Count_Person"]
     budget = 8000
 
-    fixed_params = dict(sdmx_module._entity_params(entities))
-    fixed_params["c[TIME_PERIOD]"] = sdmx_module._time_period_param(time_period)
+    fixed_params = dict(sdmx_module.entity_params(entities))
+    fixed_params["c[TIME_PERIOD]"] = sdmx_module.time_period_param(time_period)
     fixed_len = len(str(httpx.QueryParams(fixed_params)))
     a = budget - fixed_len
     longest_variable_len = len(
         str(
             httpx.QueryParams(
-                {"c[variableMeasured]": sdmx_module._or_list("variableMeasured", variables)}
+                {"c[variableMeasured]": sdmx_module.or_list("variableMeasured", variables)}
             )
         )
     )
@@ -526,11 +526,11 @@ def test_role_series_facet_ids_within_half_budget_of_headroom_pack_into_one_chun
     budget = 8000
     facet_ids = {"facet-alpha", "facet-beta", "facet-gamma"}
 
-    fixed_params = dict(sdmx_module._entity_params(entities))
-    fixed_params["c[TIME_PERIOD]"] = sdmx_module._time_period_param(time_period)
+    fixed_params = dict(sdmx_module.entity_params(entities))
+    fixed_params["c[TIME_PERIOD]"] = sdmx_module.time_period_param(time_period)
     fixed_len = len(str(httpx.QueryParams(fixed_params)))
     a = budget - fixed_len
-    c = len(sdmx_module._or_list("facetId", sorted(facet_ids)))
+    c = len(sdmx_module.or_list("facetId", sorted(facet_ids)))
     assert c <= a // 2, "test fixture must exercise the c <= a/2 regime"
 
     chunks = sdmx_module._split_facet_ids_for_request(

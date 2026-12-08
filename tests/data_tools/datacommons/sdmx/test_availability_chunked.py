@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from dfo_data_tools.datacommons.sdmx.deadline import _DeadlineGuard, _ReadStoppedError
+from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard, ReadStoppedError
 from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError, SdmxHttpError
 from dfo_data_tools.datacommons.sdmx.results import parse_availability_json
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
@@ -375,7 +375,7 @@ class _KeyedBlockingTransport(httpx.BaseTransport):
 
 def test_deadline_aborts_every_in_flight_chunk_under_concurrency():
     # 2 chunks, chunk_concurrency=2: both reach the transport and block
-    # after their own header at once. The shared _DeadlineGuard must abort
+    # after their own header at once. The shared DeadlineGuard must abort
     # both blocked streams when the deadline fires; a guard tracking one
     # armed response would leave the other running past the deadline.
     header = _body({"observationAbout": ["country/USA"]})
@@ -744,7 +744,7 @@ def test_close_keeps_an_already_admitted_availability_call_safe_while_queued(mon
         client.availability(variables=[_VAR_A], component="observationAbout")
 
 
-def _stopped_availability_read(client: SdmxClient, guard: _DeadlineGuard) -> None:
+def _stopped_availability_read(client: SdmxClient, guard: DeadlineGuard) -> None:
     client._fetch_availability_chunk(
         variables=[_VAR_A],
         component="financingProvider",
@@ -755,7 +755,7 @@ def _stopped_availability_read(client: SdmxClient, guard: _DeadlineGuard) -> Non
     )
 
 
-def _stopped_data_read(client: SdmxClient, guard: _DeadlineGuard) -> None:
+def _stopped_data_read(client: SdmxClient, guard: DeadlineGuard) -> None:
     with client._open_data_response(
         variables=[_VAR_A],
         entities={"observationAbout": ["country/USA"]},
@@ -785,10 +785,10 @@ def test_a_stopped_read_that_takes_its_own_slot_leaves_the_slot_count_unchanged(
         base_url=_BASE_URL, transport=httpx.MockTransport(refuse), total_concurrency=2
     )
     assert client._total_semaphore.acquire(blocking=False)
-    guard = _DeadlineGuard(None)
+    guard = DeadlineGuard(None)
     guard.abort()
 
-    with pytest.raises(_ReadStoppedError):
+    with pytest.raises(ReadStoppedError):
         read(client, guard)
 
     # One of the two slots is still taken, so exactly one more can be acquired.

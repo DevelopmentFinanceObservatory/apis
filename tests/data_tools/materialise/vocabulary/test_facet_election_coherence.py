@@ -19,9 +19,9 @@ from dfo_data_tools.materialise.facets.selection import (
     select_facet,
 )
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from dfo_data_tools.materialise.run.generation import _generate_member
+from dfo_data_tools.materialise.run.generation import generate_member
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
@@ -128,7 +128,7 @@ def test_generate_member_recovers_the_native_currency_facet_over_a_higher_ranked
         }
     )
 
-    outcome = _generate_member(
+    outcome = generate_member(
         request,
         sdmx=sdmx,
         graph=graph,
@@ -219,7 +219,7 @@ def test_select_member_facets_refuses_rather_than_degrading_when_a_declared_poli
     request = _request(unit=FacetBinding(state="request", request=UnitRequest("USD", "current")))
 
     with pytest.raises(FacetNotAvailableError) as excinfo:
-        _select_member_facets(request, [_FACET_USD, _FACET_EUR], graph=graph)
+        select_member_facets(request, [_FACET_USD, _FACET_EUR], graph=graph)
 
     assert excinfo.value.code == "facet_not_available"
     assert excinfo.value.issues is not None

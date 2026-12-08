@@ -70,20 +70,20 @@ _SUBJECT_ROLES = ("observationAbout",)
 # `option_families`' rows and families by query less the slot and the slot. Each is a
 # `_LruMemo` keyed by a 32-byte digest (`family_query_digest`), so a key costs the same
 # whatever the query binds. The pins memo has at most `_MEMO_SIZE` entries. The
-# slot-options memo has at most `_SLOT_OPTIONS_REFS` references in all, counted as they
+# slot-options memo has at most `SLOT_OPTIONS_REFS` references in all, counted as they
 # are added: each entry's rows and bucket positions, and the rows of each family it elects.
 # On the dev release's code index one menu of `crsPurpose` over the largest five-tuple has about
 # 50,000, so the bound keeps about 20 such menus, near 16 MiB, where the entry bound alone
 # kept 4,096 of them, about 0.8 MiB each.
 _elected_pins_cache: dict[int, _LruMemo[Mapping[str, str]]] = {}
-_slot_options_cache: dict[int, _LruMemo[_SlotOptions]] = {}
+slot_options_cache: dict[int, _LruMemo[_SlotOptions]] = {}
 _MEMO_SIZE = 4096
-_SLOT_OPTIONS_REFS = 1 << 20
+SLOT_OPTIONS_REFS = 1 << 20
 _memo_lock = threading.Lock()
-# Per-index memo of each five-tuple's role-class facts (`_five_tuple_facts`), at most one
+# Per-index memo of each five-tuple's role-class facts (`five_tuple_facts`), at most one
 # entry per five-tuple the index includes, so it has at most one copy of the index's rows.
 # A five-tuple it does not include is never stored.
-_five_tuple_facts_cache: dict[
+five_tuple_facts_cache: dict[
     int, dict[Hashable, tuple[RoleClassFacts, Mapping[str, StatVarRow]]]
 ] = {}
 # Per-index memo of the roles each dataset declares in each family the index includes
@@ -152,7 +152,7 @@ class _FiveTupleRows:
 
 # Per-index cache of `_FiveTupleRows`, keyed by the `CodeIndex` instance's identity. A
 # weakref finaliser removes each entry before Python can reuse its id.
-_five_tuple_rows_cache: dict[int, _FiveTupleRows] = {}
+five_tuple_rows_cache: dict[int, _FiveTupleRows] = {}
 
 
 class SourceNotInFamily(Exception):
@@ -237,7 +237,7 @@ def pinned_datasets(index: CodeIndex, facets: Mapping[str, Mapping[str, object]]
 def _held_datasets(index: CodeIndex) -> frozenset[str]:
     """Returns the provenances `index`'s rows (`CodeIndex.statvars`) record: the datasets
     whose families it lists, declared (`CodeIndex.datasets`) or not."""
-    return _five_tuple_rows(index).datasets
+    return five_tuple_row_index(index).datasets
 
 
 def identity_family_query(index: CodeIndex, identity: Mapping[str, object]) -> FamilyQuery:
@@ -616,7 +616,7 @@ def elect_dataset(
     # `min` returns the first of equals, so candidates whose roles match alike keep their
     # rank order.
     elected = min(
-        families, key=lambda dataset: not _places_exactly(facts, families[dataset], role_keys)
+        families, key=lambda dataset: not places_exactly(facts, families[dataset], role_keys)
     )
     return DatasetFamily(
         provenance=elected,
@@ -660,12 +660,12 @@ def bind_slot_value(index: CodeIndex, query: FamilyQuery, prop: str, value: str)
 def five_tuple_rows(index: CodeIndex, five_tuple: FiveTuple) -> tuple[StatVarRow, ...]:
     """The rows of `index` on `five_tuple`, in index order, whatever their slots and
     datasets."""
-    return _five_tuple_rows(index).rows.get(five_tuple, ())
+    return five_tuple_row_index(index).rows.get(five_tuple, ())
 
 
-def _five_tuple_rows(index: CodeIndex) -> _FiveTupleRows:
+def five_tuple_row_index(index: CodeIndex) -> _FiveTupleRows:
     key = id(index)
-    cached = _five_tuple_rows_cache.get(key)
+    cached = five_tuple_rows_cache.get(key)
     if cached is None:
         rows: dict[FiveTuple, list[StatVarRow]] = defaultdict(list)
         carried: dict[tuple[str, FiveTuple], set[str]] = defaultdict(set)
@@ -679,8 +679,8 @@ def _five_tuple_rows(index: CodeIndex) -> _FiveTupleRows:
             carried={pair: frozenset(props) for pair, props in carried.items()},
             datasets=frozenset(dataset for dataset, _ in carried),
         )
-        _five_tuple_rows_cache[key] = cached
-        weakref.finalize(index, _five_tuple_rows_cache.pop, key, None)
+        five_tuple_rows_cache[key] = cached
+        weakref.finalize(index, five_tuple_rows_cache.pop, key, None)
     return cached
 
 
@@ -717,7 +717,7 @@ def _slot_open_rows(index: CodeIndex, query: FamilyQuery, prop: str) -> tuple[St
     family = _family(index, query.five_tuple, keys, query.bound | {prop}, query.source)
     if family is None:
         return ()
-    class_of = _five_tuple_facts(index, query.five_tuple)[0].class_of
+    class_of = five_tuple_facts(index, query.five_tuple)[0].class_of
     return tuple(
         row
         for row in family.rows
@@ -788,7 +788,7 @@ def carried_properties(
 ) -> frozenset[str]:
     """Returns the constraint properties the rows of `five_tuple` that `datasets` publish
     include, none for a five-tuple the index does not include."""
-    carried = _five_tuple_rows(index).carried
+    carried = five_tuple_row_index(index).carried
     return frozenset().union(
         *(carried.get((dataset, five_tuple), frozenset()) for dataset in datasets)
     )
@@ -809,7 +809,7 @@ def option_families(
     Raises `SourceNotInFamily` as `elect_dataset` does."""
     if not _decides(index, query.five_tuple, query.slots.keys() | {prop}, query.bound | {prop}):
         return None
-    memo = _per_index(_slot_options_cache, index, lambda: _LruMemo(budget=_SLOT_OPTIONS_REFS))
+    memo = _per_index(slot_options_cache, index, lambda: _LruMemo(budget=SLOT_OPTIONS_REFS))
     key, options = _slot_options(memo, index, query, prop)
     families: dict[str, DatasetFamily] = {}
     for value in values:
@@ -904,7 +904,7 @@ def is_opt_in(index: CodeIndex, dataset: str) -> bool:
     return declaration is not None and declaration.opt_in
 
 
-def _places_exactly(
+def places_exactly(
     facts: RoleClassFacts, rows: Sequence[StatVarRow], role_keys: frozenset[str]
 ) -> bool:
     """Whether every row of `rows` declares exactly the roles `role_keys` place: a provider-only
@@ -963,8 +963,8 @@ def _rows_facts(
     index: CodeIndex, five_tuple: FiveTuple, rows: Sequence[StatVarRow]
 ) -> RoleClassFacts:
     """The role-class facts of `rows`: those of `five_tuple`'s rows in `index`
-    (`_five_tuple_facts`) when `rows` are its rows, else built for `rows`."""
-    facts, own = _five_tuple_facts(index, five_tuple)
+    (`five_tuple_facts`) when `rows` are its rows, else built for `rows`."""
+    facts, own = five_tuple_facts(index, five_tuple)
     if all(own.get(row.dcid) is row for row in rows):
         return facts
     return role_class_facts(
@@ -973,17 +973,17 @@ def _rows_facts(
     )
 
 
-def _five_tuple_facts(
+def five_tuple_facts(
     index: CodeIndex, five_tuple: FiveTuple
 ) -> tuple[RoleClassFacts, Mapping[str, StatVarRow]]:
     """The role-class facts of `five_tuple`'s rows in `index`, built once per index and
     five-tuple the index includes, beside those rows by dcid. A five-tuple the index does
     not include reads empty facts, built each time and never stored, so a client posting
     arbitrary five-tuples cannot grow the memo."""
-    rows = _five_tuple_rows(index).rows.get(five_tuple)
+    rows = five_tuple_row_index(index).rows.get(five_tuple)
     if rows is None:
         return role_class_facts({}, {}), {}
-    by_five_tuple = _per_index(_five_tuple_facts_cache, index, dict)
+    by_five_tuple = _per_index(five_tuple_facts_cache, index, dict)
     cached = by_five_tuple.get(five_tuple)
     if cached is None:
         facts = role_class_facts(
@@ -1195,16 +1195,16 @@ def _memoised[V](
 
 def prepare_member_views(index: CodeIndex) -> None:
     """Builds `index`'s per-index views the member queries read: each five-tuple's rows
-    and included properties (`_five_tuple_rows`) and role-class facts
-    (`_five_tuple_facts`). The first query reading a view builds it otherwise, which on the
+    and included properties (`five_tuple_row_index`) and role-class facts
+    (`five_tuple_facts`). The first query reading a view builds it otherwise, which on the
     dev release's code index costs that query about 60 ms."""
-    for five_tuple in _five_tuple_rows(index).rows:
-        _five_tuple_facts(index, five_tuple)
+    for five_tuple in five_tuple_row_index(index).rows:
+        five_tuple_facts(index, five_tuple)
 
 
 def _per_index[M](cache: dict[int, M], index: CodeIndex, new: Callable[[], M]) -> M:
     """Returns `index`'s memo in `cache`, made by `new` and keyed and finalised as
-    `_five_tuple_rows_cache` is."""
+    `five_tuple_rows_cache` is."""
     memo = cache.get(id(index))
     if memo is None:
         memo = cache[id(index)] = new()
@@ -1380,7 +1380,7 @@ def listed_group(index: CodeIndex, query: FamilyQuery, *, member_cap: int) -> Me
     # slot for; dropping those here saves building their arcs (about 12,000 CRS rows).
     candidates = [
         row
-        for row in (*_five_tuple_rows(index).rows.get(query.five_tuple, ()), *listed)
+        for row in (*five_tuple_row_index(index).rows.get(query.five_tuple, ()), *listed)
         if row.constraint_properties.keys() <= keys
     ]
     group = group_of_arcs(

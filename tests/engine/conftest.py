@@ -43,11 +43,11 @@ def _pin_extract_date():
 @pytest.fixture(autouse=True)
 def _reset_trace_id():
     """Clear the trace ContextVar before direct-call tests."""
-    token = _trace_mod._current.set(None)
+    token = _trace_mod.current.set(None)
     try:
         yield
     finally:
-        _trace_mod._current.reset(token)
+        _trace_mod.current.reset(token)
 
 
 @pytest.fixture(autouse=True)

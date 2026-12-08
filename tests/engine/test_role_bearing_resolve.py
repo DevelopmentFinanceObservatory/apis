@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_data_tools.datacommons.graph.reads.node_arcs import _declared_role_refresh_deadline
+from dfo_data_tools.datacommons.graph.reads.node_arcs import declared_role_refresh_deadline_var
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
@@ -916,7 +916,7 @@ class _DeadlineRecordingGraph(FakeGraph):
         self.observed_deadlines: list[float | None] = []
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
-        self.observed_deadlines.append(_declared_role_refresh_deadline.get())
+        self.observed_deadlines.append(declared_role_refresh_deadline_var.get())
         return super().node_observation_properties_batch(dcids)
 
 

@@ -460,7 +460,7 @@ def test_a_multi_chunk_group_mint_streams_the_canonical_frame_of_its_single_chun
     spec_id, sidecar = _spec_id_and_sidecar()
     frame_digests: list[str] = []
     for target_rows in (100_000, 1):
-        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
         version_store = FakeVersionRecordDatasetStore()
         client = _client(
             graph=_graph(),
@@ -1005,7 +1005,7 @@ def test_a_sum_over_two_member_provenances_of_one_dataset_folds_to_one_total(
 ):
     """The members' rows carry different provenances of one dataset, which agree
     (`render._reshape_groupby_collapse`), so the sum is one row for the recipient."""
-    monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+    monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     spec_id, sidecar = _ledger_spec()
 
     collapsed = _mint(

@@ -262,7 +262,7 @@ def bound_endpoint() -> str | None:
 
 
 @cache
-def _problem_statuses(code: str) -> Mapping[str, frozenset[int]]:
+def problem_statuses(code: str) -> Mapping[str, frozenset[int]]:
     """The statuses the code registry gives `code` on each endpoint's problem details."""
     statuses: dict[str, set[int]] = {}
     for entry in REGISTRY.entries:
@@ -283,7 +283,7 @@ def endpoint_statuses(prefix: str) -> Mapping[str, Mapping[str, tuple[int, ...]]
     for entry in sorted(REGISTRY.entries, key=lambda entry: entry.code):
         if entry.lifecycle != "active":
             continue
-        for endpoint, found in _problem_statuses(entry.code).items():
+        for endpoint, found in problem_statuses(entry.code).items():
             if endpoint.startswith(prefix):
                 statuses.setdefault(endpoint, {})[entry.code] = tuple(sorted(found))
     return {endpoint: statuses[endpoint] for endpoint in sorted(statuses)}
@@ -298,7 +298,7 @@ def registered_status(code: str) -> int:
         LookupError: The registry maps `code` to no status or to more than one on the bound
             endpoint, or, with none bound, to no status or to more than one across endpoints.
     """
-    by_endpoint = _problem_statuses(code)
+    by_endpoint = problem_statuses(code)
     endpoint = _registry_endpoint.get()
     statuses = (
         by_endpoint.get(endpoint, frozenset())

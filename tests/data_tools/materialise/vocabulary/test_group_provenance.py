@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
-from dfo_data_tools.materialise.run.group_generation import _generate_group
+from dfo_data_tools.materialise.run.group_generation import generate_group
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from tests.data_tools.materialise._group_support import (
@@ -112,7 +112,7 @@ def test_group_generation_frame_carries_one_provenance_even_when_a_member_contri
     # own pool is empty, matching the fixtured graph facets above.
     coverage = _coverage_for([(_BARE_A, "facetShared")])
 
-    outcome = _generate_group(
+    outcome = generate_group(
         [request_a, request_b],
         sdmx=sdmx,
         graph=graph,

@@ -54,9 +54,9 @@ class _Member:
 
 
 def _route(batches, *, route_rows: int, monkeypatch, draw=lambda _batch: None):
-    monkeypatch.setattr(generation_module, "_ROUTE_BATCH_ROWS", route_rows)
+    monkeypatch.setattr(generation_module, "ROUTE_BATCH_ROWS", route_rows)
     member = _Member()
-    router = generation_module._BatchRouter(
+    router = generation_module.BatchRouter(
         member.survivors,
         member.admit,
         ceilings=[(0, _CEILING)],
@@ -155,8 +155,8 @@ def test_a_joined_run_replays_only_a_refusal(monkeypatch, error_type, expected):
             raise error_type("joined")
         yield 0, [batch]
 
-    monkeypatch.setattr(generation_module, "_ROUTE_BATCH_ROWS", 100_000)
-    router = generation_module._BatchRouter(
+    monkeypatch.setattr(generation_module, "ROUTE_BATCH_ROWS", 100_000)
+    router = generation_module.BatchRouter(
         survivors, member.admit, ceilings=[(0, _CEILING)], survivor_counts=member.counts
     )
     try:

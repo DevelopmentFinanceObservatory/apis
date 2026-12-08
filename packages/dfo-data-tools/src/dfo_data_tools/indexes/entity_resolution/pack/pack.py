@@ -362,7 +362,7 @@ PACKS_KEPT = 3
 release's and those of the releases it replaced, which requests bound before a swap still read.
 Bounds both `SharedResolver`'s packs and the `StoredNames` `names_of` keeps."""
 
-_names: dict[str, StoredNames] = {}
+names: dict[str, StoredNames] = {}
 _names_lock = threading.Lock()
 
 
@@ -371,16 +371,16 @@ def names_of(entities: ReleaseEntities) -> StoredNames:
     the lock, so reads of other parts never wait on it; two callers that miss together each
     build, and the first to finish is kept."""
     with _names_lock:
-        found = _names.pop(entities.digest, None)
+        found = names.pop(entities.digest, None)
         if found is not None:
-            _names[entities.digest] = found
+            names[entities.digest] = found
             return found
     built = stored_names(entities.records)
     with _names_lock:
-        found = _names.pop(entities.digest, built)
-        _names[entities.digest] = found
-        while len(_names) > PACKS_KEPT:
-            del _names[next(iter(_names))]
+        found = names.pop(entities.digest, built)
+        names[entities.digest] = found
+        while len(names) > PACKS_KEPT:
+            del names[next(iter(names))]
         return found
 
 

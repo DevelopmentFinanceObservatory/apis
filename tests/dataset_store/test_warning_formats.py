@@ -10,7 +10,7 @@ from typing import cast
 import pytest
 
 from dataset_store.warning_formats import MEMBER_SENTENCE, OLD_FORMATS
-from dfo_data_tools.materialise.run.finish import _coverage_below_scope_warning
+from dfo_data_tools.materialise.run.finish import coverage_below_scope_warning
 from tests.dataset_store._warning_refs import (
     COVERAGE_DETAIL,
     MANY_MEMBERS,
@@ -37,7 +37,7 @@ def _current_shapes() -> list[tuple[str, str]]:
             new_coverage(unserved=UNSERVED[:5]),
             new_coverage(unserved=UNSERVED[:1]),
             new_coverage(members=MEMBERS, member_count=4),
-            _coverage_below_scope_warning(
+            coverage_below_scope_warning(
                 UNSERVED,
                 countries_fallback=True,
                 off_cadence=MEMBERS[:1],

@@ -3,7 +3,7 @@
 The block opens on the text's first line with `---` and closes at the next
 line that is `---`. It parses with YAML's base loader, which reads every
 scalar as a string, so `version: 1.10` stays `"1.10"`. A block with an anchor
-or alias, or nesting deeper than `_MAX_NESTING_DEPTH` collections, is refused
+or alias, or nesting deeper than `MAX_NESTING_DEPTH` collections, is refused
 before any value is built: aliases let a few bytes expand into an unbounded
 value, and composing deep nesting recurses once per level. Any other failure
 to parse is also `FrontMatterInvalid`, so a malformed block costs only the
@@ -34,7 +34,7 @@ _FRONT_MATTER_BLOCK = re.compile(
 # `metadata` map, two or three levels deep. 32 leaves wide room for that and
 # stays far below the depth at which PyYAML's recursive composer exhausts
 # CPython's default 1,000-frame limit, a few frames per level.
-_MAX_NESTING_DEPTH = 32
+MAX_NESTING_DEPTH = 32
 
 # The wire model's `frontmatter` field has this type. Validating and dumping
 # through it at build is the check the list door's JSON response repeats.
@@ -61,7 +61,7 @@ class ParsedFrontMatter:
 
 def _refuse_unbounded_events(source: str) -> None:
     """Raises `FrontMatterInvalid` at the first anchor or alias, or at nesting past
-    `_MAX_NESTING_DEPTH`. Reads parser events, which build no values."""
+    `MAX_NESTING_DEPTH`. Reads parser events, which build no values."""
     depth = 0
     for event in yaml.parse(source, Loader=yaml.BaseLoader):
         # An alias event includes the name it refers to in `anchor`.
@@ -69,9 +69,9 @@ def _refuse_unbounded_events(source: str) -> None:
             raise FrontMatterInvalid("front matter uses a YAML anchor or alias")
         if isinstance(event, yaml.CollectionStartEvent):
             depth += 1
-            if depth > _MAX_NESTING_DEPTH:
+            if depth > MAX_NESTING_DEPTH:
                 raise FrontMatterInvalid(
-                    f"front matter nests deeper than {_MAX_NESTING_DEPTH} collections"
+                    f"front matter nests deeper than {MAX_NESTING_DEPTH} collections"
                 )
         elif isinstance(event, yaml.CollectionEndEvent):
             depth -= 1

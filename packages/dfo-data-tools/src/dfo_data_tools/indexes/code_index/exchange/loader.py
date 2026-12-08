@@ -9,24 +9,24 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TypeGuard, cast
 
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import (
-    _ABSENT_OBSERVATION_VALUES,
-    _FLOW_ACCOUNTS,
-    _HOUSE_DEFAULT_CASES,
-    _check_composites,
-    _check_quantities,
-    _parse_broad_reading,
-    _parse_declared_defaults,
-    _parse_implied_value,
-    _parse_measure_class,
-    _parse_partly_stated_value,
-    _parse_party,
-    _parse_party_types,
-    _parse_shape_slot_default,
-    _parse_slot_plain_names,
-    _parse_stamp,
-    _parse_stat_type_word,
-    _parse_variable_aliases,
-    _with_code_system_rules,
+    ABSENT_OBSERVATION_VALUES,
+    FLOW_ACCOUNTS,
+    HOUSE_DEFAULT_CASES,
+    check_composites,
+    check_quantities,
+    parse_broad_reading,
+    parse_declared_defaults,
+    parse_implied_value,
+    parse_measure_class,
+    parse_partly_stated_value,
+    parse_party,
+    parse_party_types,
+    parse_shape_slot_default,
+    parse_slot_plain_names,
+    parse_stamp,
+    parse_stat_type_word,
+    parse_variable_aliases,
+    with_code_system_rules,
 )
 from dfo_data_tools.indexes.code_index.model.declarations import (
     CODE_SYSTEMS,
@@ -130,8 +130,8 @@ def parse_index(
     totals covering the same class on one dataset and axis, and a whole total set its members
     contradict (`_check_whole_totals`). A party without
     a `whole` key is no whole total. The index serves each of `composites` whose component
-    tables it declares, and refuses one `_check_composites` refuses. It serves each of
-    `quantities` with the datasets it declares (`_check_quantities`) and every one of
+    tables it declares, and refuses one `check_composites` refuses. It serves each of
+    `quantities` with the datasets it declares (`check_quantities`) and every one of
     `concepts`, and gives each declaration the `table_local` flag and `nested_within` pairs
     its system's entry of `code_systems` declares, less the concept members and nestings
     naming a code it lacks (`_served_concepts`). A code row without a
@@ -144,26 +144,26 @@ def parse_index(
     alone (`dfo_data_tools.indexes.code_index.views.donor_classes.without_excluded`), so no reader of the index sees a
     private member on DAC2a's provider side."""
     try:
-        stamp = _parse_stamp(payload["stamp"])
+        stamp = parse_stamp(payload["stamp"])
         declarations = [_parse_declaration(row) for row in payload["declarations"]]
         codes = [_parse_code(row) for row in payload["codes"]]
         statvars = [_parse_statvar(row) for row in payload["statvars"]]
         datasets, dataset_members = _parse_datasets(payload["datasets"])
-        party_types = _parse_party_types(payload.get("party_types", ()))
-        parties = [_parse_party(row) for row in payload.get("parties", ())]
+        party_types = parse_party_types(payload.get("party_types", ()))
+        parties = [parse_party(row) for row in payload.get("parties", ())]
         listed_statvars = [_parse_statvar(row) for row in payload.get("listed_statvars", ())]
         shape_slot_defaults = [
-            _parse_shape_slot_default(row) for row in payload.get("shape_slot_defaults", ())
+            parse_shape_slot_default(row) for row in payload.get("shape_slot_defaults", ())
         ]
-        broad_readings = [_parse_broad_reading(row) for row in payload.get("broad_readings", ())]
+        broad_readings = [parse_broad_reading(row) for row in payload.get("broad_readings", ())]
         partly_stated_values = [
-            _parse_partly_stated_value(row) for row in payload.get("partly_stated_values", ())
+            parse_partly_stated_value(row) for row in payload.get("partly_stated_values", ())
         ]
-        implied_values = [_parse_implied_value(row) for row in payload.get("implied_values", ())]
-        measure_classes = [_parse_measure_class(row) for row in payload.get("measure_classes", ())]
-        variable_aliases = _parse_variable_aliases(payload.get("variable_aliases", {}))
-        slot_plain_names = _parse_slot_plain_names(payload.get("slot_plain_names", {}))
-        stat_type_words = [_parse_stat_type_word(row) for row in payload.get("stat_type_words", ())]
+        implied_values = [parse_implied_value(row) for row in payload.get("implied_values", ())]
+        measure_classes = [parse_measure_class(row) for row in payload.get("measure_classes", ())]
+        variable_aliases = parse_variable_aliases(payload.get("variable_aliases", {}))
+        slot_plain_names = parse_slot_plain_names(payload.get("slot_plain_names", {}))
+        stat_type_words = [parse_stat_type_word(row) for row in payload.get("stat_type_words", ())]
         source_codes = [_parse_source_code(row) for row in payload.get("source_codes", ())]
         value_parents = _parse_value_parents(payload.get("value_parents", ()))
         whole_total_sets = [
@@ -177,9 +177,9 @@ def parse_index(
     _check_source_codes(source_codes, [*statvars, *listed_statvars], members=dataset_members)
     _check_partly_stated_values(partly_stated_values, [*statvars, *listed_statvars])
     _check_implied_values(implied_values, declarations, codes, [*statvars, *listed_statvars])
-    served_composites = _check_composites(composites, datasets, statvars)
-    served_quantities = _check_quantities(quantities, datasets)
-    declarations = _with_code_system_rules(declarations, code_systems)
+    served_composites = check_composites(composites, datasets, statvars)
+    served_quantities = check_quantities(quantities, datasets)
+    declarations = with_code_system_rules(declarations, code_systems)
     served_concepts, declarations = _served_concepts(
         concepts, served_quantities, declarations, codes, {dataset.id for dataset in datasets}
     )
@@ -313,7 +313,7 @@ def _parse_declaration(payload: Mapping) -> CodeSystemDeclaration:
         summable=payload["summable"],
         absent_reading=payload["absent_reading"],
         plain_name=payload["plain_name"],
-        defaults=_parse_declared_defaults(payload["code_system"], payload["defaults"]),
+        defaults=parse_declared_defaults(payload["code_system"], payload["defaults"]),
         enum_dcid=payload["enum_dcid"],
         no_vocabulary_terms=_parse_no_vocabulary_terms(payload.get("no_vocabulary_terms", ())),
         house_case=_parse_house_case(payload["code_system"], payload.get("house_case")),
@@ -338,10 +338,10 @@ def _parse_house_case(code_system: str, case: object) -> HouseDefaultCase | None
     reads as none."""
     if case is None:
         return None
-    if case not in _HOUSE_DEFAULT_CASES:
+    if case not in HOUSE_DEFAULT_CASES:
         raise IndexFormatError(
             f"declaration for {code_system!r} carries house_case={case!r}, outside the "
-            f"vocabulary {sorted(_HOUSE_DEFAULT_CASES)!r}"
+            f"vocabulary {sorted(HOUSE_DEFAULT_CASES)!r}"
         )
     return cast(HouseDefaultCase, case)
 
@@ -531,17 +531,17 @@ def _parse_datasets(
             )
         except (KeyError, TypeError, ValueError) as exc:
             raise IndexFormatError(f"malformed datasets row {row!r}: {exc}") from exc
-        if dataset.absent_observation not in _ABSENT_OBSERVATION_VALUES:
+        if dataset.absent_observation not in ABSENT_OBSERVATION_VALUES:
             raise IndexFormatError(
                 f"datasets row for {dataset.id!r} carries "
                 f"absent_observation={dataset.absent_observation!r}, outside the vocabulary "
-                f"{sorted(_ABSENT_OBSERVATION_VALUES)!r}"
+                f"{sorted(ABSENT_OBSERVATION_VALUES)!r}"
             )
-        if dataset.account not in _FLOW_ACCOUNTS:
+        if dataset.account not in FLOW_ACCOUNTS:
             raise IndexFormatError(
                 f"datasets row for {dataset.id!r} carries "
                 f"account={dataset.account!r}, outside the vocabulary "
-                f"{sorted(_FLOW_ACCOUNTS)!r}"
+                f"{sorted(FLOW_ACCOUNTS)!r}"
             )
         if not isinstance(dataset.opt_in, bool):
             raise IndexFormatError(
@@ -567,11 +567,11 @@ def _parse_datasets(
                 f"datasets row for {dataset.id!r} carries rank={dataset.rank!r}, "
                 "which is not an integer"
             )
-        if not set(dataset.house_default_for) <= _HOUSE_DEFAULT_CASES:
+        if not set(dataset.house_default_for) <= HOUSE_DEFAULT_CASES:
             raise IndexFormatError(
                 f"datasets row for {dataset.id!r} carries "
                 f"house_default_for={list(dataset.house_default_for)!r}, outside the "
-                f"vocabulary {sorted(_HOUSE_DEFAULT_CASES)!r}"
+                f"vocabulary {sorted(HOUSE_DEFAULT_CASES)!r}"
             )
         if dataset.ratio_base_axis is not None and dataset.ratio_base_axis not in AXIS_LABELS:
             raise IndexFormatError(

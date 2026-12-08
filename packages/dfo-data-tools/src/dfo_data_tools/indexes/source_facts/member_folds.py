@@ -185,7 +185,7 @@ def partial_marks(catalogue: Catalogue, source: str) -> tuple[str, ...]:
     """The distinct partial marks, sorted, of `source`'s members the read admits
     (`admitted_members`), each as the catalogue documents it
     (`origin_catalogue.partial_period_of`), a member the catalogue does not document adding
-    none and, in a dataset of several members, logged once (`_warn_undocumented_member`).
+    none and, in a dataset of several members, logged once (`warn_undocumented_member`).
     Empty where none is marked.
 
     Raises:
@@ -198,7 +198,7 @@ def partial_marks(catalogue: Catalogue, source: str) -> tuple[str, ...]:
             mark = partial_period_of(catalogue, provenance)
         except Undocumented:
             if len(members) > 1:
-                _warn_undocumented_member(source, provenance)
+                warn_undocumented_member(source, provenance)
             continue
         documented = True
         if mark is not None:
@@ -209,7 +209,7 @@ def partial_marks(catalogue: Catalogue, source: str) -> tuple[str, ...]:
 
 
 @cache
-def _warn_undocumented_member(source: str, member: str) -> None:
+def warn_undocumented_member(source: str, member: str) -> None:
     """Logs, once per process, that the rows of `source` are judged without `member`'s partial
     mark. The catalogue documents no such member, so its partial period is unknown."""
     _log.warning(

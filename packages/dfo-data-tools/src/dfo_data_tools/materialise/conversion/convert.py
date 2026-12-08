@@ -54,7 +54,7 @@ from dfo_data_tools.materialise.frames.columnar import leading_years, observed_v
 from dfo_data_tools.materialise.rates.rate_tables import RateTable
 from dfo_data_tools.materialise.rates.recipe_bodies import ConversionRecipe
 from dfo_data_tools.materialise.rates.recipes import (
-    _MAX_NAMED_ENTITIES,
+    MAX_NAMED_ENTITIES,
     RateCoverageGapError,
     SpecRole,
     graph_role_for_spec_role,
@@ -78,18 +78,18 @@ _UNIT_STRUCT_TYPE = pa.struct(
     ]
 )
 
-_DEFLATOR_UNKEYED = "deflator_unkeyed"
+DEFLATOR_UNKEYED = "deflator_unkeyed"
 """A deflator term with no entity or no year to key it: a row whose deflator-role cell is
 null names no entity a record could list, so it refuses as `deflator_missing`."""
-_GAP_PRIORITY: tuple[str, ...] = (
+GAP_PRIORITY: tuple[str, ...] = (
     "base_year_projected",
     "rate_missing",
-    _DEFLATOR_UNKEYED,
+    DEFLATOR_UNKEYED,
     "deflator_missing",
 )
-_REFUSING_GAPS: tuple[str, ...] = _GAP_PRIORITY[:3]
+_REFUSING_GAPS: tuple[str, ...] = GAP_PRIORITY[:3]
 """The gaps that refuse a conversion. A `deflator_missing` gap leaves its rows out."""
-_RAISED_CAUSE: Mapping[str, str] = {_DEFLATOR_UNKEYED: "deflator_missing"}
+_RAISED_CAUSE: Mapping[str, str] = {DEFLATOR_UNKEYED: "deflator_missing"}
 """The `RateCoverageGapError` cause a gap raises under, where it differs from its name."""
 
 type TermTable = Literal["exchange_rate", "deflator"]
@@ -187,7 +187,7 @@ class ConversionRecord:
     were admitted under, the head-reuse change signal. It is `None` when the exchange-rate and
     deflator tables were admitted under different dates, so the next head recheck rebuilds.
     `projected_count` counts rows priced from at least one projected term. Sorted examples are
-    capped at `_MAX_NAMED_ENTITIES`. Fallback pairs are per entity, and projected keys are
+    capped at `MAX_NAMED_ENTITIES`. Fallback pairs are per entity, and projected keys are
     `currency@year` or `entity@year`. Markers use keys because frame sorting changes row
     positions. `native_currency` is the `Currency<ISO>` rate key the rows convert from.
     `native_unit_ref` is the member's native facet unit, which can be a twin of that key
@@ -240,13 +240,13 @@ def _marked_record(
     projected: Sequence[tuple[int, str]],
 ) -> ConversionRecord:
     """`record` with the fallback and projection fields these markers give: counts of rows,
-    and distinct examples sorted and capped at `_MAX_NAMED_ENTITIES`."""
+    and distinct examples sorted and capped at `MAX_NAMED_ENTITIES`."""
     return replace(
         record,
         fallback_count=len(fallback),
-        fallback_examples=tuple(sorted({pair for _row, pair in fallback})[:_MAX_NAMED_ENTITIES]),
+        fallback_examples=tuple(sorted({pair for _row, pair in fallback})[:MAX_NAMED_ENTITIES]),
         projected_count=len({row for row, _key in projected}),
-        projected_examples=tuple(sorted({key for _row, key in projected})[:_MAX_NAMED_ENTITIES]),
+        projected_examples=tuple(sorted({key for _row, key in projected})[:MAX_NAMED_ENTITIES]),
     )
 
 
@@ -280,7 +280,7 @@ def _trace_key(record: ConversionRecord) -> tuple[str, str, str | None]:
 def merged_record(records: Sequence[ConversionRecord]) -> ConversionRecord | None:
     """One record for rows converted in several parts under one recipe and tables: the
     parts' counts summed, their distinct examples sorted and capped at
-    `_MAX_NAMED_ENTITIES`, every part's omitted entities, sorted, and every part's
+    `MAX_NAMED_ENTITIES`, every part's omitted entities, sorted, and every part's
     deflator omissions, each entity's years joined. None for no part.
 
     Every part must share the recipe and both table versions, the key of one
@@ -300,13 +300,13 @@ def merged_record(records: Sequence[ConversionRecord]) -> ConversionRecord | Non
         fallback_count=sum(record.fallback_count for record in records),
         fallback_examples=tuple(
             sorted({example for record in records for example in record.fallback_examples})[
-                :_MAX_NAMED_ENTITIES
+                :MAX_NAMED_ENTITIES
             ]
         ),
         projected_count=sum(record.projected_count for record in records),
         projected_examples=tuple(
             sorted({example for record in records for example in record.projected_examples})[
-                :_MAX_NAMED_ENTITIES
+                :MAX_NAMED_ENTITIES
             ]
         ),
         omitted_entities=tuple(
@@ -353,7 +353,7 @@ def _distinct_codes(values: pa.Array) -> tuple[pa.Array, list[object]]:
     return encoded.indices.cast(pa.int64()), encoded.dictionary.to_pylist()
 
 
-def _rows_where(mask: pa.Array) -> list[int]:
+def rows_where(mask: pa.Array) -> list[int]:
     """The positions, ascending, of the rows `mask` marks true."""
     return cast("list[int]", array_kernel("indices_nonzero", mask).to_pylist())
 
@@ -391,7 +391,7 @@ def _resolve_targets(
     currencies = array_kernel("take", currency_by_code, codes)
     unmapped = array_kernel("and_not", array_kernel("is_null", currencies), skip)
     if _any(unmapped):
-        entity = entities[_rows_where(unmapped)[0]].as_py()
+        entity = entities[rows_where(unmapped)[0]].as_py()
         raise MaterialisationUsageError(
             f"convert_member_marked's role-shaped target carries no currency for "
             f"entity {entity!r} bound in role {graph_role!r}"
@@ -428,7 +428,7 @@ def _apply_fallback(
     )
     substituted_codes = pa.array([pair is not None for pair in pairs], type=pa.bool_())
     substituted_rows = array_kernel("and_not", array_kernel("take", substituted_codes, codes), skip)
-    rows = _rows_where(substituted_rows)
+    rows = rows_where(substituted_rows)
     row_codes = cast(
         "list[int]", array_kernel("take", codes, pa.array(rows, pa.int64())).to_pylist()
     )
@@ -439,7 +439,7 @@ def _apply_fallback(
 
 
 @dataclass
-class _Terms:
+class Terms:
     """Gap and projection bookkeeping shared by every term lookup of one member.
     `deflator_gap_rows` marks the rows a missing deflator leaves out."""
 
@@ -481,9 +481,9 @@ def _pair_codes(keys: pa.Array, years: pa.Array) -> tuple[pa.Array, list[tuple[o
     return pair_codes, pairs
 
 
-def _term_values(
+def term_values(
     lookup: Mapping[tuple[str, int], tuple[float, str]],
-    terms: _Terms,
+    terms: Terms,
     *,
     keys: pa.Array,
     years: pa.Array,
@@ -495,7 +495,7 @@ def _term_values(
     `terms.converted` (`converted_facets`) are added to `terms.gaps`. The caller raises
     after checking every term. A row missing the deflator of a named entity in a named year
     joins `terms.deflator_gap_rows`, the rows a conversion leaves out; a deflator term with
-    no entity or year refuses (`_DEFLATOR_UNKEYED`), since no record could name the row it
+    no entity or year refuses (`DEFLATOR_UNKEYED`), since no record could name the row it
     would leave out. A converted projected term records its row and key in
     `terms.projected`, in row order."""
     missing_cause = "rate_missing" if kind == "exchange_rate" else "deflator_missing"
@@ -524,7 +524,7 @@ def _term_values(
     is_projected = per_row(
         pa.array([outcome[2] is not None for outcome in outcomes], type=pa.bool_())
     )
-    projected_rows = _rows_where(array_kernel("and_not", is_projected, terms.skip))
+    projected_rows = rows_where(array_kernel("and_not", is_projected, terms.skip))
     if projected_rows:
         row_codes = cast(
             "list[int]",
@@ -543,7 +543,7 @@ type _TermOutcome = tuple[float | None, bool, str | None]
 
 def _term_outcome(
     lookup: Mapping[tuple[str, int], tuple[float, str]],
-    terms: _Terms,
+    terms: Terms,
     *,
     key_entity: str | None,
     year: int | None,
@@ -551,7 +551,7 @@ def _term_outcome(
     missing_cause: str,
     refused_cause: str,
 ) -> _TermOutcome:
-    """The term `_term_values` reads at `key_entity` and `year`, adding its gap to
+    """The term `term_values` reads at `key_entity` and `year`, adding its gap to
     `terms.gaps`: its value, whether a row reading it is left out for a missing deflator, and
     its key when the term is projected."""
     key = f"{key_entity}@{year}"
@@ -561,7 +561,7 @@ def _term_outcome(
             terms.gaps[missing_cause].add(key)
             return None, False, None
         if key_entity is None or year is None:
-            terms.gaps[_DEFLATOR_UNKEYED].add(key)
+            terms.gaps[DEFLATOR_UNKEYED].add(key)
             return None, False, None
         terms.gaps[missing_cause].add(key)
         return None, True, None
@@ -572,7 +572,7 @@ def _term_outcome(
     return value, False, key if facet == "projected" else None
 
 
-def _raise_if_gaps(gaps: Mapping[str, set[str]], *, causes: Sequence[str] = _GAP_PRIORITY) -> None:
+def _raise_if_gaps(gaps: Mapping[str, set[str]], *, causes: Sequence[str] = GAP_PRIORITY) -> None:
     """Raise the gap of the first cause in `causes` order that appears in `gaps`."""
     for cause in causes:
         entities = gaps.get(cause)
@@ -601,7 +601,7 @@ class _GatheredTerms:
     gap bookkeeping. Current prices fill `x_target_t`. Constant prices fill `d_r_b`, `d_r_t`,
     `x_target_b` and `deflation_basis`, whose prices the deflator role's entities are."""
 
-    terms: _Terms
+    terms: Terms
     target_currencies: pa.Array
     x_source_t: pa.Array
     x_target_t: pa.Array | None = None
@@ -635,10 +635,10 @@ def _gather_terms(
             f"{recipe.forecast_policy!r}"
         )
     n = len(years)
-    terms = _Terms(
+    terms = Terms(
         skip=skip,
         converted=converted_facets(recipe.forecast_policy),
-        gaps={cause: set() for cause in _GAP_PRIORITY},
+        gaps={cause: set() for cause in GAP_PRIORITY},
         projected=[],
     )
     keys: dict[TermKey, pa.Array] = {
@@ -662,7 +662,7 @@ def _gather_terms(
         lookups["deflator"] = deflator_table.lookup
     base_years = pa.repeat(pa.scalar(base_year, pa.int64()), n)
     values = {
-        term.name: _term_values(
+        term.name: term_values(
             lookups[term.table],
             terms,
             keys=keys[term.key],
@@ -717,7 +717,7 @@ def require_conversion_coverage(
         deflator_table=deflator_table,
     )
     _raise_if_gaps(gathered.terms.gaps, causes=_REFUSING_GAPS)
-    return frozenset(_rows_where(gathered.terms.left_out()))
+    return frozenset(rows_where(gathered.terms.left_out()))
 
 
 @dataclass(frozen=True)
@@ -779,7 +779,7 @@ def _gather_kept(
     if dropped is None or not _any(dropped):
         return rows, gathered, ()
     assert deflator_entities is not None  # a deflator gap reads a deflator entity
-    # A left-out row reads a keyed deflator term: an unkeyed one refuses (`_DEFLATOR_UNKEYED`).
+    # A left-out row reads a keyed deflator term: an unkeyed one refuses (`DEFLATOR_UNKEYED`).
     omitted_pairs = (
         pa.table(
             {

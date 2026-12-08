@@ -130,7 +130,7 @@ def test_a_swapped_out_release_dies_after_a_request_through_every_surface(
     del served
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
 
-    with service_module._singleton.poisoned_for_test(service), ExitStack() as running:
+    with service_module.singleton.poisoned_for_test(service), ExitStack() as running:
         surfaces = [datasets_surface(), graph_surface(), presentation_surface(), search_surface()]
         for surface in surfaces:
             _request(surface, release_id=first)

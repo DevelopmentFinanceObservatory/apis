@@ -148,14 +148,14 @@ def test_a_selected_render_folds_only_the_selected_rows(monkeypatch):
     """The first fold reads only the selected rows; the render without a selection reads
     every row."""
     folded: list[int] = []
-    fold_stage = groupby_codes._fold_stage
+    fold_stage = groupby_codes.fold_stage
 
     def counted(codes: Any, rows: Any, stage: Any) -> Any:
         if stage.first:
             folded.append(len(rows))
         return fold_stage(codes, rows, stage)
 
-    monkeypatch.setattr(groupby_codes, "_fold_stage", counted)
+    monkeypatch.setattr(groupby_codes, "fold_stage", counted)
     by = ["crsPurpose", "time_period"]
 
     _collapse(_options(by))

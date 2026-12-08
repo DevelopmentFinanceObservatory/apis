@@ -30,7 +30,7 @@ from dfo_data_tools.materialise.facets.group_facets import select_group_facets
 from dfo_data_tools.materialise.facets.selection import joint_dispatch_facet_ids
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
@@ -127,7 +127,7 @@ def _elections(
             role_bindings=request.role_bindings,
             coverage=index,
         )
-        selection = _select_member_facets(
+        selection = select_member_facets(
             request, probe.candidates, graph=FakeGraphReader()
         ).selections
         dispatch_facet_id = selection["provenance"].dispatch_facet_id
@@ -692,7 +692,7 @@ def test_a_plan_and_a_mint_keep_a_member_by_one_dataset_test_before_they_rank():
         window=RequestedWindow(kind="all"),
         dataset=_dataset_member(_ELECTED).read_dataset(),
     )
-    mint = _select_member_facets(request, candidates, graph=FakeGraphReader()).selections
+    mint = select_member_facets(request, candidates, graph=FakeGraphReader()).selections
     assert mint["provenance"].ref == _ELECTED
 
     series = [
@@ -859,7 +859,7 @@ def test_a_member_mint_a_group_mint_and_a_plan_serve_one_declared_method(
     ]
 
     by_member = {
-        _select_member_facets(request, probes[sv].candidates, graph=graph)
+        select_member_facets(request, probes[sv].candidates, graph=graph)
         .selections["measurementMethod"]
         .ref
         for sv, request in zip(declaring, requests[: len(declaring)], strict=True)
@@ -1032,7 +1032,7 @@ def test_a_one_member_plan_serves_the_method_its_member_mint_serves(
         else RequestedWindow(kind="range", start_year=window.start_year, end_year=window.end_year),
         index_sourced=True,
     )
-    minted = _select_member_facets(request, candidates, graph=FakeGraphReader(policies=policies))
+    minted = select_member_facets(request, candidates, graph=FakeGraphReader(policies=policies))
     method = minted.selections["measurementMethod"]
     assert isinstance(plan, plan_type)
     elected = plan.selected if isinstance(plan, BulkPlan) else plan.selections
@@ -1127,7 +1127,7 @@ def test_a_plan_and_a_mint_continue_a_series_with_its_estimates_alike(
         facet_bindings={},
         window=window,
     )
-    election = _select_member_facets(
+    election = select_member_facets(
         request, probe.candidates, graph=FakeGraphReader(), breadth=probe.breadth_in(window)
     )
 

@@ -356,7 +356,7 @@ def component_identities(
     window = cast("Mapping[str, object]", identity.get("requested_window", {"kind": "all"}))
     components: list[ComponentIdentity] = []
     for recipe in declaration.components:
-        clipped = _clipped_window(window, recipe.periods)
+        clipped = clipped_window(window, recipe.periods)
         if clipped is None:
             continue
         derived, populations = _derived_identity(index, identity, recipe, ref=ref)
@@ -669,7 +669,7 @@ class _Checks(dict[int, PopulationCheck]):
 
 
 @per_index
-def _checks(index: CodeIndex) -> _Checks:
+def index_population_checks(index: CodeIndex) -> _Checks:
     """The population checks of `index` built so far (`_Checks`)."""
     return _Checks()
 
@@ -707,7 +707,7 @@ def population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationChe
     service builds it when a release opens (`dfo_data_tools.release.serving.service.build_release_views`), so
     a request reads it from the memo. The mint and Search refuse a composite reading an
     unavailable population (`PopulationCheck.refusal`)."""
-    checks = _checks(index)
+    checks = index_population_checks(index)
     key = id(coverage)
     found = checks.get(key)
     if found is None:
@@ -729,7 +729,7 @@ def _population_check(index: CodeIndex, coverage: CoverageIndex) -> PopulationCh
             continue
         held: set[str] = set()
         unlisted: list[str] = []
-        for variable in _population_variables(index, dataset):
+        for variable in population_variables(index, dataset):
             recipients = _covered_recipients(coverage, variable, dataset)
             if recipients is None:
                 unlisted.append(variable)
@@ -776,7 +776,7 @@ def _published_destinations(index: CodeIndex, dataset: str) -> frozenset[str]:
     )
 
 
-def _population_variables(index: CodeIndex, dataset: str) -> tuple[str, ...]:
+def population_variables(index: CodeIndex, dataset: str) -> tuple[str, ...]:
     """The statistical variables of `dataset` used by a component binding its destinations:
     those with every code that component binds (`ComponentRecipe.bind`)."""
     binds = [
@@ -796,7 +796,7 @@ def _population_variables(index: CodeIndex, dataset: str) -> tuple[str, ...]:
     )
 
 
-def _clipped_window(
+def clipped_window(
     window: Mapping[str, object], periods: YearPeriod | None
 ) -> Mapping[str, object] | None:
     """`window` clipped to `periods`, or `None` when the two do not share any year. A `latest`

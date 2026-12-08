@@ -16,7 +16,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import (
-    _MAX_COLLECTION_PROBE_PAIRS,
+    MAX_COLLECTION_PROBE_PAIRS,
     CollectionFacetProbe,
 )
 from dfo_data_tools.materialise.facets.facets import (
@@ -352,10 +352,10 @@ def test_probe_collection_facets_forwards_deadline_to_every_group_call():
 
 def test_probe_collection_facets_over_pair_cap_raises_before_any_call():
     """A synthetic collection whose partitioned pair count crosses
-    `_MAX_COLLECTION_PROBE_PAIRS` raises `CollectionProbeCeilingExceededError`
+    `MAX_COLLECTION_PROBE_PAIRS` raises `CollectionProbeCeilingExceededError`
     before `observation_facets_batch_many` is ever called.
     """
-    oversized_entities = [f"country/C{i}" for i in range(_MAX_COLLECTION_PROBE_PAIRS + 1)]
+    oversized_entities = [f"country/C{i}" for i in range(MAX_COLLECTION_PROBE_PAIRS + 1)]
     request = MaterialisationRequest(
         stat_var="dcid:CollectionProbeOverCap",
         role_bindings={"observationAbout": oversized_entities},
@@ -368,8 +368,8 @@ def test_probe_collection_facets_over_pair_cap_raises_before_any_call():
     with pytest.raises(CollectionProbeCeilingExceededError) as excinfo:
         probe_collection_facets([request], availability=NO_SCOPE_READ, settle=True, graph=graph)
 
-    assert str(_MAX_COLLECTION_PROBE_PAIRS + 1) in str(excinfo.value)
-    assert str(_MAX_COLLECTION_PROBE_PAIRS) in str(excinfo.value)
+    assert str(MAX_COLLECTION_PROBE_PAIRS + 1) in str(excinfo.value)
+    assert str(MAX_COLLECTION_PROBE_PAIRS) in str(excinfo.value)
     assert graph.calls["observation_facets_batch_many"] == 0
 
 

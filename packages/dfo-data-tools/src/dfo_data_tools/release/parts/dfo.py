@@ -236,7 +236,7 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
         platform = _without_withheld(platform, declarations.withheld)
     coverage = coverage_rows(platform.series, role_map(platform.edges, declarations.role_axes))
     facet_provenances = _facet_provenances(platform.facets)
-    provenances, units, place_units = _variable_facets(
+    provenances, units, place_units = variable_facets(
         platform.series, platform.facets, facet_provenances
     )
     reader = ReleaseGraphReader(edges=platform.edges, nodes=platform.nodes)
@@ -247,7 +247,7 @@ def dfo_inputs(platform: PlatformParts, declarations: Declarations) -> DfoInputs
             listed=declarations.listed_datasets,
             covered=set(facet_provenances.values()),
         )
-        witnesses, conflicts = _member_series(platform.series, facet_provenances, datasets)
+        witnesses, conflicts = member_series(platform.series, facet_provenances, datasets)
         check_member_series(witnesses, datasets.dataset_of, conflicts=conflicts)
     except ExportRefused as exc:
         raise PlatformRefusal(
@@ -353,7 +353,7 @@ def _without_withheld(platform: PlatformParts, withheld: Withheld) -> PlatformPa
 def base_party_ids(inputs: DfoInputs) -> tuple[str, ...]:
     """The parties of the declared and listed datasets absent from the release, sorted. These
     are the ids `read_base_parties` reads."""
-    parties = _parties(inputs, _party_datasets(inputs.declarations))
+    parties = dataset_parties(inputs, _party_datasets(inputs.declarations))
     return tuple(party for party in sorted(parties) if not _release_held(inputs.reader, party))
 
 
@@ -510,7 +510,7 @@ def _code_index_document(
             units=inputs.units,
             place_units=inputs.place_units,
             national_currencies=national_currencies,
-            parties=_parties(inputs, _party_datasets(declarations)),
+            parties=dataset_parties(inputs, _party_datasets(declarations)),
             members=inputs.datasets.members,
         ),
         party_reader=party_reader,
@@ -580,7 +580,7 @@ MEMBER_SERIES_WITNESSES: Final[int] = 100
 `_EXAMPLES`, so a finding shows as many rows as it holds."""
 
 
-def _member_series(
+def member_series(
     series: pa.Table, facet_provenances: Mapping[str, str], datasets: DatasetMembers
 ) -> tuple[list[tuple[tuple[str, ...], str]], int]:
     """The indicator keys of the platform `series` (variable, entities and extra-entities id) that
@@ -695,7 +695,7 @@ def _variable_datasets(inputs: DfoInputs) -> dict[str, tuple[str, ...]]:
     }
 
 
-def _variable_facets(
+def variable_facets(
     series: pa.Table, facets: pa.Table, facet_provenances: Mapping[str, str]
 ) -> tuple[
     dict[str, tuple[str, ...]],
@@ -804,7 +804,7 @@ class PlaceUnits(Mapping[str, Mapping[str, frozenset[tuple[str, str | None]]]]):
         return len(self._variables)
 
 
-def _parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublication]:
+def dataset_parties(inputs: DfoInputs, datasets: set[str]) -> dict[str, PartyPublication]:
     """Every provider and recipient on a row of `datasets`, with each `(dataset, axis)` pair that
     publishes it (`origin` as a provider, `destination` as a recipient) and the first and last
     year each dataset publishes it."""

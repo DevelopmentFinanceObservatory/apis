@@ -1,7 +1,7 @@
 """Renders a stored revision's intent on another frame, appending no revision.
 
 `render_component` reads one stored revision, rebuilds its component from that revision's
-`stored_intent` on a target frame through `_build_candidate`, and stamps the envelope at the
+`stored_intent` on a target frame through `build_candidate`, and stamps the envelope at the
 stored revision's number. Its `provenance.inputs` names the target frame and
 `provenance.refreshed_from` names the stored revision. Its description, where the target
 frame's version has a record, is composed for the request from today's words, and includes
@@ -46,13 +46,13 @@ from dfo_data_tools.assembler.core.ports import (
 from dfo_data_tools.assembler.intents.reply import WriteReply, build_reply
 from dfo_data_tools.assembler.mint.card_description import DescribedRevision
 from dfo_data_tools.assembler.mint.dispatch import MintedComponent, stamp_envelope
-from dfo_data_tools.assembler.mint.provenance import _refreshed_provenance
-from dfo_data_tools.assembler.pipeline.candidate import _build_candidate, _check_envelope_size
+from dfo_data_tools.assembler.mint.provenance import refreshed_provenance
+from dfo_data_tools.assembler.pipeline.candidate import build_candidate, check_envelope_size
 from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
 from dfo_data_tools.assembler.pipeline.write import (
-    _require_release_not_behind,
-    _series_coordinates_for_storage,
-    _utc_now,
+    require_release_not_behind,
+    series_coordinates_for_storage,
+    utc_now,
 )
 
 
@@ -87,7 +87,7 @@ def render_on_frame(
     frame_store: FrameStore,
     release_registry: ReleaseRegistry,
     vocabulary_source: VocabularySource | None = None,
-    clock: Callable[[], datetime.datetime] = _utc_now,
+    clock: Callable[[], datetime.datetime] = utc_now,
 ) -> Rendering:
     """Rebuild `record`'s component from its stored intent on `target_frame`.
 
@@ -107,7 +107,7 @@ def render_on_frame(
             detail=f"a {member} binds no frame, so it has no rendering on another one",
         )
     release = release_registry.pinned()
-    _require_release_not_behind(head=record, release=release)
+    require_release_not_behind(head=record, release=release)
     resolved_frame = frame_store.load(frame_ref=target_frame)
     stored_ref = FrameRef(**cast("Mapping[str, str]", record.stored_intent["frame_ref"]))
 
@@ -124,7 +124,7 @@ def render_on_frame(
 
     # An empty patch merges to the stored intent. `merge_intent` refuses a patch naming the
     # create-only `type` or `frame_ref`, which the stored intent contains.
-    candidate = _build_candidate(
+    candidate = build_candidate(
         patch={},
         current=record,
         is_create=False,
@@ -146,18 +146,18 @@ def render_on_frame(
     )
     minted = dataclasses.replace(
         candidate.minted,
-        provenance=_refreshed_provenance(
+        provenance=refreshed_provenance(
             provenance=candidate.minted.provenance, refreshed_from=record.revision
         ),
     )
-    # `_build_candidate` measured the provenance before it named the revision.
-    _check_envelope_size(minted=minted)
+    # `build_candidate` measured the provenance before it named the revision.
+    check_envelope_size(minted=minted)
     return Rendering(
         release=release,
         stored_intent=candidate.stored_intent,
         resolved_frame=resolved_frame,
         minted=minted,
-        series_coordinates=_series_coordinates_for_storage(series=candidate.series),
+        series_coordinates=series_coordinates_for_storage(series=candidate.series),
     )
 
 
@@ -170,7 +170,7 @@ def render_component(
     revision_store: RevisionStore,
     release_registry: ReleaseRegistry,
     vocabulary_source: VocabularySource | None = None,
-    clock: Callable[[], datetime.datetime] = _utc_now,
+    clock: Callable[[], datetime.datetime] = utc_now,
 ) -> WriteReply:
     """Render revision `revision` of `component_id` on `target_frame`, appending no revision.
 

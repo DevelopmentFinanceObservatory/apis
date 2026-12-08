@@ -11,7 +11,7 @@ from dfo_data_tools.indexes.series_coverage.kernels.bits import (
     lowest_set_bit_index64,
     popcount64,
 )
-from dfo_data_tools.indexes.series_coverage.kernels.key_codes import _codes
+from dfo_data_tools.indexes.series_coverage.kernels.key_codes import dictionary_codes
 from dfo_data_tools.indexes.series_coverage.schema import (
     FACET_COLUMN,
     FIRST_YEAR_COLUMN,
@@ -23,7 +23,7 @@ from dfo_data_tools.indexes.series_coverage.schema import (
 )
 
 
-def _year_counts_from_masks(
+def year_counts_from_masks(
     masks_by_word: Sequence[Sequence[int]], *, horizon: YearHorizon
 ) -> dict[int, int]:
     """Counts rows per represented year across each mask word.
@@ -44,7 +44,7 @@ def _year_counts_from_masks(
     return counts
 
 
-def _mask_matrix(table: pa.Table, horizon: YearHorizon) -> np.ndarray:
+def mask_matrix(table: pa.Table, horizon: YearHorizon) -> np.ndarray:
     """`table`'s year-mask words as an `(rows, mask_words)` uint64 array."""
     if table.num_rows == 0:
         return np.zeros((0, horizon.mask_words), dtype=np.uint64)
@@ -57,7 +57,7 @@ def _mask_matrix(table: pa.Table, horizon: YearHorizon) -> np.ndarray:
 
 
 @dataclass(frozen=True, slots=True)
-class _PairYears:
+class PairYears:
     """The years each `(variable, facet_id)` pair of an index has, in the index's row order:
     `masks` its `(pairs, mask_words)` uint64 year masks, `variable_codes` (non-decreasing) and
     `facet_codes` its codes in the index's key dictionaries (`CoverageIndex.years_held`)."""
@@ -67,16 +67,16 @@ class _PairYears:
     facet_codes: np.ndarray
 
 
-def _pair_year_masks(table: pa.Table, horizon: YearHorizon) -> _PairYears:
-    """The years each `(variable, facet_id)` pair of one-chunk `table` has (`_PairYears`),
+def pair_year_masks(table: pa.Table, horizon: YearHorizon) -> PairYears:
+    """The years each `(variable, facet_id)` pair of one-chunk `table` has (`PairYears`),
     OR-ed over the pair's rows. `table`'s rows sort by `(variable, facet_id)` codes
     (`_group_rows`), so each pair's rows form one run, and one `bitwise_or.reduceat` per mask
     word reads every row once."""
     if table.num_rows == 0:
         empty = np.zeros(0, dtype=np.int64)
-        return _PairYears(np.zeros((0, horizon.mask_words), dtype=np.uint64), empty, empty)
-    variables = _codes(table[VARIABLE_COLUMN])
-    facets = _codes(table[FACET_COLUMN])
+        return PairYears(np.zeros((0, horizon.mask_words), dtype=np.uint64), empty, empty)
+    variables = dictionary_codes(table[VARIABLE_COLUMN])
+    facets = dictionary_codes(table[FACET_COLUMN])
     starts = np.flatnonzero(
         np.r_[True, (variables[1:] != variables[:-1]) | (facets[1:] != facets[:-1])]
     )
@@ -88,10 +88,10 @@ def _pair_year_masks(table: pa.Table, horizon: YearHorizon) -> _PairYears:
             for name in horizon.mask_columns
         ]
     )
-    return _PairYears(masks, variables[starts], facets[starts])
+    return PairYears(masks, variables[starts], facets[starts])
 
 
-def _years_of(words: Sequence[int], horizon: YearHorizon) -> frozenset[int]:
+def years_of(words: Sequence[int], horizon: YearHorizon) -> frozenset[int]:
     """The years whose bits `words`, one year mask on `horizon`, sets."""
     years: list[int] = []
     for word, value in enumerate(words):
@@ -103,7 +103,7 @@ def _years_of(words: Sequence[int], horizon: YearHorizon) -> frozenset[int]:
     return frozenset(years)
 
 
-def _series_holding(masks: np.ndarray, year: int, horizon: YearHorizon) -> int:
+def series_holding(masks: np.ndarray, year: int, horizon: YearHorizon) -> int:
     """How many rows of `(rows, mask_words)` year masks have `year`. Zero for a year outside
     `horizon`. Reads one word column, so no row copy is made."""
     if not horizon.epoch_year <= year <= horizon.max_year:
@@ -112,7 +112,7 @@ def _series_holding(masks: np.ndarray, year: int, horizon: YearHorizon) -> int:
     return int(np.count_nonzero(masks[:, word] & (np.uint64(1) << np.uint64(bit))))
 
 
-def _holds_any(masks: np.ndarray) -> np.ndarray:
+def holds_any(masks: np.ndarray) -> np.ndarray:
     """Whether each row of `(rows, mask_words)` year masks has a year, one word column at
     a time, which reads faster than a reduction across each row."""
     held = masks[:, 0] != 0
@@ -121,7 +121,7 @@ def _holds_any(masks: np.ndarray) -> np.ndarray:
     return held
 
 
-def _window_words(
+def window_words(
     horizon: YearHorizon, *, first_year: int | None, last_year: int | None
 ) -> np.ndarray:
     """`horizon.window_masks` as a uint64 array, one element per word."""
@@ -130,7 +130,7 @@ def _window_words(
     )
 
 
-def _apply_window(
+def apply_window(
     table: pa.Table, *, horizon: YearHorizon, first_year: int | None, last_year: int | None
 ) -> pa.Table:
     """Recomputes masks and year counts within the window, dropping rows with
@@ -142,23 +142,23 @@ def _apply_window(
         return table
     if table.num_rows == 0:
         return table
-    wmasks = _window_words(horizon, first_year=first_year, last_year=last_year)
+    wmasks = window_words(horizon, first_year=first_year, last_year=last_year)
     if not wmasks.any():
         return table.filter(pa.array([False] * table.num_rows))
-    windowed = _mask_matrix(table, horizon) & wmasks
+    windowed = mask_matrix(table, horizon) & wmasks
     nonzero = windowed != 0
     survives = nonzero.any(axis=1)
     windowed = windowed[survives]
     table = table.filter(pa.array(survives))
     if windowed.shape[0] == 0:
         return table
-    return _with_masks(table, windowed, horizon)
+    return with_masks(table, windowed, horizon)
 
 
-def _with_masks(table: pa.Table, masks: np.ndarray, horizon: YearHorizon) -> pa.Table:
+def with_masks(table: pa.Table, masks: np.ndarray, horizon: YearHorizon) -> pa.Table:
     """`table` with each row's year mask from `masks`, plus its observation count and first and last years read from those masks. Each row must have at least one set bit."""
     n_obs = popcount64(masks).sum(axis=1)
-    first_years, last_years = _year_bounds(masks, horizon)
+    first_years, last_years = year_bounds(masks, horizon)
     replacements = {
         N_OBS_COLUMN: pa.array(n_obs, type=pa.uint32()),
         FIRST_YEAR_COLUMN: pa.array(first_years, type=pa.uint16()),
@@ -173,7 +173,7 @@ def _with_masks(table: pa.Table, masks: np.ndarray, horizon: YearHorizon) -> pa.
     return table
 
 
-def _year_bounds(masks: np.ndarray, horizon: YearHorizon) -> tuple[np.ndarray, np.ndarray]:
+def year_bounds(masks: np.ndarray, horizon: YearHorizon) -> tuple[np.ndarray, np.ndarray]:
     """Each row's first and last year with data, from its year-mask bits. Each row must have at least one set bit."""
     nonzero = masks != 0
     rows = np.arange(masks.shape[0])
@@ -187,7 +187,7 @@ def _year_bounds(masks: np.ndarray, horizon: YearHorizon) -> tuple[np.ndarray, n
     )
 
 
-def _latest_year_only(masks: np.ndarray) -> np.ndarray:
+def latest_year_only(masks: np.ndarray) -> np.ndarray:
     """Each row's mask with only its latest year's bit set. Each input row must have a set bit."""
     rows = np.arange(masks.shape[0])
     last_word = masks.shape[1] - 1 - (masks != 0)[:, ::-1].argmax(axis=1)
@@ -197,7 +197,7 @@ def _latest_year_only(masks: np.ndarray) -> np.ndarray:
     return latest
 
 
-def _year_only_words(masks: np.ndarray, year: int, horizon: YearHorizon) -> np.ndarray:
+def year_only_words(masks: np.ndarray, year: int, horizon: YearHorizon) -> np.ndarray:
     """Each row of `(rows, mask_words)` year masks keeping only `year`'s bit: zero for a row
     with no observation in `year`, and for a year outside `horizon`."""
     only = np.zeros_like(masks)
@@ -207,8 +207,8 @@ def _year_only_words(masks: np.ndarray, year: int, horizon: YearHorizon) -> np.n
     return only
 
 
-def _at_variable_latest(masks: np.ndarray, variable_codes: np.ndarray) -> np.ndarray:
-    """Whether each observation group's latest-year-only mask (`_latest_year_only`) has its
+def at_variable_latest(masks: np.ndarray, variable_codes: np.ndarray) -> np.ndarray:
+    """Whether each observation group's latest-year-only mask (`latest_year_only`) has its
     variable's latest year across `masks`. `variable_codes` gives each observation group's variable,
     the observation group grouped by it."""
     words = masks.shape[1]

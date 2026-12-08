@@ -16,7 +16,7 @@ from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 _DEADLINE_EXCEEDED_DETAIL = "the SDMX read exceeded its absolute caller deadline"
 
 
-class _ReadStoppedError(SdmxTransportError):
+class ReadStoppedError(SdmxTransportError):
     """Worker marker for a request stopped by a sibling failure or cap abort.
 
     Coordinators report the earliest genuine failure in chunk-plan order
@@ -27,7 +27,7 @@ class _ReadStoppedError(SdmxTransportError):
         super().__init__("the chunked read was aborted before this chunk's request was served")
 
 
-class _DeadlineGuard:
+class DeadlineGuard:
     """Share one deadline and abort signal across a read's open responses.
 
     httpx times each transport operation separately. This guard bounds the
@@ -106,14 +106,14 @@ class _DeadlineGuard:
         if not active:
             # Close a response that arrives after guard teardown, before reading its body.
             self._abort(response)
-            raise _ReadStoppedError()
+            raise ReadStoppedError()
         if expired:
             self._abort(response)
             raise TimeoutError(_DEADLINE_EXCEEDED_DETAIL)
         if stopped:
             # `abort()` already took its response snapshot. Close this late arrival locally.
             self._abort(response)
-            raise _ReadStoppedError()
+            raise ReadStoppedError()
 
     def disarm(self, response: httpx.Response) -> None:
         """Remove a completed response from the abort set. Safe after expiry or abort."""
@@ -154,7 +154,7 @@ class _DeadlineGuard:
         with self._admission_lock:
             self.check()
             if self.stopped.is_set() or not self._active:
-                raise _ReadStoppedError()
+                raise ReadStoppedError()
 
     def cancel(self) -> None:
         with self._lock:
@@ -196,8 +196,8 @@ class _DeadlineGuard:
             response.close()
 
 
-def _rows_before_deadline(
-    rows: Iterator[SdmxObservation], guard: _DeadlineGuard
+def rows_before_deadline(
+    rows: Iterator[SdmxObservation], guard: DeadlineGuard
 ) -> Iterator[SdmxObservation]:
     """Yield rows while checking the same absolute bound between chunks."""
     while True:
@@ -214,8 +214,8 @@ def _rows_before_deadline(
         yield row
 
 
-def _batches_before_deadline(
-    batches: Iterator[pa.RecordBatch], guard: _DeadlineGuard
+def batches_before_deadline(
+    batches: Iterator[pa.RecordBatch], guard: DeadlineGuard
 ) -> Iterator[pa.RecordBatch]:
     """Check the absolute deadline between batches."""
     while True:

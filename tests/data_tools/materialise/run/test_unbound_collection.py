@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.facets.facets import (
     probe_facets,
 )
 from dfo_data_tools.materialise.reads import default_presence
-from dfo_data_tools.materialise.run.generation import _plan_collection_chunks
+from dfo_data_tools.materialise.run.generation import plan_collection_chunks
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_spec,
@@ -185,7 +185,7 @@ def test_unbound_members_fetch_together_only_when_the_probe_gave_them_the_same_p
         for spec_id, bare in (("s0", _BARE_A), ("s1", _BARE_B), ("s2", _BARE_C))
     ]
 
-    chunks = _plan_collection_chunks(requests, places=[(_KEN, _TGO), ("Earth",), (_KEN, _TGO)])
+    chunks = plan_collection_chunks(requests, places=[(_KEN, _TGO), ("Earth",), (_KEN, _TGO)])
 
     assert [(chunk.bare_stat_vars, chunk.role_bindings) for chunk in chunks] == [
         ((_BARE_A, _BARE_C), {_ABOUT: (_KEN, _TGO)}),

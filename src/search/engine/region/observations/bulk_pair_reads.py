@@ -93,7 +93,7 @@ class PlannedRead:
     def requests(self, period: _Period) -> bool:
         """Whether materialise's read may ask for `period`. Outside `latest` it asks for its
         `periods`. Under `latest` it asks for `LATEST` or the one year its member elected
-        (`dfo_data_tools.materialise.run.served_rows._time_period_for_window`)."""
+        (`dfo_data_tools.materialise.run.served_rows.time_period_for_window`)."""
         if not self.latest:
             return period == self.periods
         if period == "LATEST":

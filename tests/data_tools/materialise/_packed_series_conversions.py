@@ -10,7 +10,7 @@ from dfo_data_tools.materialise.conversion.series_conversion import (
     RoleTuple,
     SeriesConversion,
     SeriesKey,
-    _record_entry,
+    record_entry,
 )
 
 
@@ -34,7 +34,7 @@ def pack_series_conversions(
         "stat_vars": list(positions["stat_vars"]),
         "roles": [[list(pair) for pair in cast(RoleTuple, roles)] for roles in positions["roles"]],
         "records": [
-            _record_entry(cast(SeriesConversion, record)) for record in positions["records"]
+            record_entry(cast(SeriesConversion, record)) for record in positions["records"]
         ],
         "series": series,
     }

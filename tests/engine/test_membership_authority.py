@@ -509,10 +509,10 @@ def test_a_resubmit_whose_walk_leaves_a_candidate_undismissed_refuses_as_the_min
     identity = _run([_TOTAL], member_graph=_walk_reader(_DEBT_NODES)).specs[0].definition.identity
     if budget is not None:
         monkeypatch.setattr(
-            "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", budget
+            "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget
         )
         monkeypatch.setattr(
-            "dfo_data_tools.indexes.statvar_members.enumerate._TWIN_PROBE_BUDGET", budget
+            "dfo_data_tools.indexes.statvar_members.enumerate.TWIN_PROBE_BUDGET", budget
         )
 
     if budget is not None:

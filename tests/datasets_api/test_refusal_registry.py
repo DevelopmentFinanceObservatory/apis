@@ -310,7 +310,7 @@ def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
     """The surface build classifies every door's exemplars with its endpoint bound, so a code
     the registry stops mapping on an endpoint that raises it fails at startup, before a request
     meets it, whatever other endpoints still map it."""
-    real = codes._problem_statuses
+    real = codes.problem_statuses
 
     def dropped(asked: str) -> Mapping[str, frozenset[int]]:
         statuses = real(asked)
@@ -318,7 +318,7 @@ def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
             return statuses
         return {name: found for name, found in statuses.items() if name != endpoint}
 
-    monkeypatch.setattr(codes, "_problem_statuses", dropped)
+    monkeypatch.setattr(codes, "problem_statuses", dropped)
 
     with pytest.raises(LookupError, match=code):
         datasets_surface()

@@ -561,7 +561,7 @@ def test_an_ambiguous_source_offers_each_candidate_and_each_option_resolves_it(
         for publisher in ("Alpha", "Beta")
     ]
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
-    with catalogue_service_module._singleton.poisoned_for_test(service):
+    with catalogue_service_module.singleton.poisoned_for_test(service):
         # A scoped answer reaches bind with a frame no recorded fixture holds.
         client = _fertility_client(_ShapeZeroLLM())
         no_data = _no_data(
@@ -599,7 +599,7 @@ def test_source_choices_omit_a_candidate_removed_by_existing_exclusions(excluded
     ]
     excluded = rows[0].id if excluded_kind == "provenance" else rows[0].source.ref
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
-    with catalogue_service_module._singleton.poisoned_for_test(service):
+    with catalogue_service_module.singleton.poisoned_for_test(service):
         client = _fertility_client(_ShapeZeroLLM())
         no_data = _no_data(
             client,
@@ -633,7 +633,7 @@ def test_a_source_wording_both_included_and_excluded_is_refused():
         for publisher in ("Alpha", "Beta")
     ]
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
-    with catalogue_service_module._singleton.poisoned_for_test(service):
+    with catalogue_service_module.singleton.poisoned_for_test(service):
         response = _fertility_client(_ShapeZeroLLM()).post(
             "/api/search/resolve",
             json={
@@ -687,7 +687,7 @@ def test_a_contradiction_over_two_source_wordings_is_refused_once_one_is_chosen(
         ],
     }
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
-    with catalogue_service_module._singleton.poisoned_for_test(service):
+    with catalogue_service_module.singleton.poisoned_for_test(service):
         client = _fertility_client(_ShapeZeroLLM())
         no_data = _no_data(client, part)
         assert no_data["reason"] == "source_ambiguous"
@@ -1090,7 +1090,7 @@ def _shared_tables_catalogue():
         for publisher in ("Alpha", "Beta")
     ]
     service = fake_catalogue_service(FakeCatalogue(provenances={row.id: row for row in rows}))
-    return catalogue_service_module._singleton.poisoned_for_test(service)
+    return catalogue_service_module.singleton.poisoned_for_test(service)
 
 
 def _flow_client_over(llm: _Closable) -> TestClient:

@@ -32,7 +32,7 @@ from dfo_analysis_engine.verbs.aggregate import (
     StatVarUnresolvedError,
     UnknownGroupByColumnError,
     UnsupportedAggregationError,
-    _reduce,
+    reduce,
     run_aggregate,
 )
 
@@ -326,7 +326,7 @@ def test_output_row_time_period_carries_the_winning_period_under_max() -> None:
 def test_reduce_breaks_a_max_tie_by_the_earliest_period_regardless_of_order(
     periods: tuple[str, str],
 ) -> None:
-    value, value_period = _reduce([10.0, 10.0], list(periods), aggregation="max")
+    value, value_period = reduce([10.0, 10.0], list(periods), aggregation="max")
     assert value == 10.0
     assert value_period == "2020"
 
@@ -337,7 +337,7 @@ def test_reduce_breaks_a_max_tie_by_the_earliest_period_regardless_of_order(
 def test_reduce_breaks_a_min_tie_by_the_earliest_period_regardless_of_order(
     periods: tuple[str, str],
 ) -> None:
-    value, value_period = _reduce([10.0, 10.0], list(periods), aggregation="min")
+    value, value_period = reduce([10.0, 10.0], list(periods), aggregation="min")
     assert value == 10.0
     assert value_period == "2020"
 

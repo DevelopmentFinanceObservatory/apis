@@ -2,7 +2,7 @@
 
 `MemberEnumerator` serves a family's page read to a later query with other seeds, readings or
 role keys (`dfo_data_tools.indexes.statvar_members.cache._Page`). Each case records every read a walk makes through a
-tape, runs `_enumerate_resolved` over the tape for each seed tuple, then runs the enumerator
+tape, runs `enumerate_resolved` over the tape for each seed tuple, then runs the enumerator
 for the same tuple after a walk with other seeds stored the page, over the same tape. Every
 `MemberGroup` field matches, an exception matches by type and message, and the replay makes
 no page read and no read the walk over the tape did not make.
@@ -36,7 +36,7 @@ from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGenera
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPage, WalkPages
 from dfo_data_tools.indexes.origin_catalogue.tables.schema import WalkRequest
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
-from dfo_data_tools.indexes.statvar_members.enumerate import _enumerate_resolved
+from dfo_data_tools.indexes.statvar_members.enumerate import enumerate_resolved
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     CANDIDATE_CAP,
     DEFAULT_MEMBER_CAP,
@@ -275,7 +275,7 @@ def test_a_walk_over_a_stored_page_returns_the_walk_over_that_read(case: str):
     for seeds in seed_tuples:
         reads = _Tape(graph, tape)
         group = _outcome(
-            lambda reads=reads, seeds=seeds: _enumerate_resolved(
+            lambda reads=reads, seeds=seeds: enumerate_resolved(
                 graph=reads, member_cap=DEFAULT_MEMBER_CAP, extra_candidates=seeds, **query
             )
         )
@@ -386,7 +386,7 @@ def test_a_walk_served_from_the_walk_table_returns_the_walk_over_the_graphs_read
     graph, tape, query, seed_tuples = _case(case)
     walked = [
         _outcome(
-            lambda seeds=seeds: _enumerate_resolved(
+            lambda seeds=seeds: enumerate_resolved(
                 graph=_Tape(graph, tape),
                 member_cap=DEFAULT_MEMBER_CAP,
                 extra_candidates=seeds,
@@ -400,7 +400,7 @@ def test_a_walk_served_from_the_walk_table_returns_the_walk_over_the_graphs_read
     with bound_catalogue(_walk_table_of(tape)), _mixer_client(requests) as client:
         served = [
             _outcome(
-                lambda seeds=seeds: _enumerate_resolved(
+                lambda seeds=seeds: enumerate_resolved(
                     graph=client,
                     member_cap=DEFAULT_MEMBER_CAP,
                     extra_candidates=seeds,
@@ -547,7 +547,7 @@ def test_a_walk_over_a_page_drops_it_only_for_an_outcome_a_fresh_read_could_chan
     the page still runs keeps that walk from storing it. Each drop or skipped store logs one
     line."""
     if outcome == "undismissed-past-the-budget":
-        monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", 0)
+        monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", 0)
     caplog.set_level(logging.INFO, logger="dfo_data_tools.indexes.statvar_members.cache")
     reader, first_slots, other_slots, other_seeds = _other_query(outcome)
     enumerator = MemberEnumerator(member_cap=2)
@@ -639,7 +639,7 @@ def test_a_conflict_past_the_role_budget_drops_the_page(monkeypatch: pytest.Monk
     with pytest.raises(MultiValuedConstraint) as excinfo:
         walk()
     assert excinfo.value.stat_var == conflicted
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._ROLE_PROBE_BUDGET", 0)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET", 0)
     over_the_page = walk("Seed_A")
     assert reader.calls["node_subjects"] == 1
     walk("Seed_B")

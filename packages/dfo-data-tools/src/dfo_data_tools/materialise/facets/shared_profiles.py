@@ -163,11 +163,11 @@ type _SourceKey = tuple[ProfileSource, int]
 identity cannot be reused while the key is held."""
 
 _lock = threading.Lock()
-_held: dict[_SourceKey, tuple[SharedProfiles, int]] = {}
+held_profiles: dict[_SourceKey, tuple[SharedProfiles, int]] = {}
 
 
 def _held_sources() -> list[ProfileSource]:
-    return [shared.source for shared, _count in _held.values()]
+    return [shared.source for shared, _count in held_profiles.values()]
 
 
 def acquire_shared_profiles(
@@ -177,12 +177,12 @@ def acquire_shared_profiles(
     first acquire. Callers naming the same roots and generation share one cache."""
     key = (source, id(generation))
     with _lock:
-        held = _held.get(key)
+        held = held_profiles.get(key)
         if held is None:
             shared, count = _build(source=source, generation=generation), 0
         else:
             shared, count = held
-        _held[key] = (shared, count + 1)
+        held_profiles[key] = (shared, count + 1)
         if held is None:
             logger.info("facet profile caches held: %s", _held_sources())
     return shared
@@ -194,7 +194,7 @@ def release_shared_profiles(shared: SharedProfiles) -> None:
     for a stale or extra release."""
     key = (shared.source, id(shared.generation))
     with _lock:
-        held = _held.get(key)
+        held = held_profiles.get(key)
         if held is None or held[0] is not shared:
             raise RuntimeError(
                 "release_shared_profiles() called on a facet profile cache that "
@@ -202,8 +202,8 @@ def release_shared_profiles(shared: SharedProfiles) -> None:
             )
         count = held[1] - 1
         if count:
-            _held[key] = (shared, count)
+            held_profiles[key] = (shared, count)
             return
-        del _held[key]
+        del held_profiles[key]
         logger.info("facet profile caches held: %s", _held_sources())
     _close(shared)

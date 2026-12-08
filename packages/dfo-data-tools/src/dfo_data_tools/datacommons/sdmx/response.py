@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import httpx
 import pyarrow as pa
 
-from dfo_data_tools.datacommons.sdmx.deadline import _DeadlineGuard
+from dfo_data_tools.datacommons.sdmx.deadline import DeadlineGuard
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
@@ -58,13 +58,13 @@ _ERROR_SUBSTRING_MAP: tuple[tuple[tuple[str, ...], type[SdmxHttpError]], ...] = 
 # power of two above the renderers' 32,767-character Excel cell cap.
 # `open_csv()` primes about 34 blocks of read-ahead regardless of threads,
 # bounding early over-read to roughly 2.2 MiB.
-_STREAM_BATCH_BLOCK_SIZE = 1 << 16
+STREAM_BATCH_BLOCK_SIZE = 1 << 16
 
 
-def _raise_for_non_success(
+def raise_for_non_success(
     response: httpx.Response,
     *,
-    guard: _DeadlineGuard | None,
+    guard: DeadlineGuard | None,
     max_bytes: int | None = None,
 ) -> None:
     """Read a non-2xx response and raise its typed error.
@@ -73,7 +73,7 @@ def _raise_for_non_success(
     consumes the bytes collected by the capped reader.
     """
     try:
-        raw_bytes = _CappedByteReader(response, max_bytes=max_bytes, deadline_guard=guard).readall()
+        raw_bytes = CappedByteReader(response, max_bytes=max_bytes, deadline_guard=guard).readall()
     except BaseException as exc:
         if guard is not None:
             guard.raise_if_expired(exc)
@@ -116,13 +116,13 @@ def _unexpected_shape_error(
     )
 
 
-def _stream_rows(
+def stream_rows(
     response: httpx.Response,
     *,
     max_rows: int | None,
     max_bytes: int | None,
-    deadline_guard: _DeadlineGuard | None = None,
-) -> tuple[tuple[str, ...], Iterator[SdmxObservation], _CappedByteReader]:
+    deadline_guard: DeadlineGuard | None = None,
+) -> tuple[tuple[str, ...], Iterator[SdmxObservation], CappedByteReader]:
     """Resolve the header eagerly and return lazy, row-capped streaming output.
 
     Preserve line terminators in `TextIOWrapper` so `csv.reader` can rejoin
@@ -131,7 +131,7 @@ def _stream_rows(
     `SdmxCapExceededError`. The returned reader exposes bytes consumed for
     chunk merging.
     """
-    capped = _CappedByteReader(
+    capped = CappedByteReader(
         response, max_bytes=max_bytes, deadline_guard=deadline_guard, require_line_end=True
     )
     reader = io.TextIOWrapper(capped, encoding="utf-8", newline="")
@@ -165,19 +165,19 @@ def _stream_rows(
             # Attach the response status to lazy row-parse errors.
             raise SdmxResponseError(str(exc), upstream_status=response.status_code) from exc
         finally:
-            # As `_stream_batches` counts them.
+            # As `stream_batches` counts them.
             count("sdmx_rows", read)
 
     return roles, _capped_rows(), capped
 
 
-def _stream_batches(
+def stream_batches(
     response: httpx.Response,
     *,
     max_rows: int | None,
     max_bytes: int | None,
-    deadline_guard: _DeadlineGuard | None = None,
-) -> tuple[tuple[str, ...], Iterator[pa.RecordBatch], _CappedByteReader]:
+    deadline_guard: DeadlineGuard | None = None,
+) -> tuple[tuple[str, ...], Iterator[pa.RecordBatch], CappedByteReader]:
     """Resolve the header eagerly and return lazy, batch-capped Arrow output.
 
     PyArrow reads the capped byte stream directly and reports malformed
@@ -185,10 +185,10 @@ def _stream_batches(
     `SdmxResponseError`. Byte caps apply as chunks arrive. Row caps are
     checked at each batch's end and can overshoot by one batch.
     """
-    source = _CappedByteReader(
+    source = CappedByteReader(
         response, max_bytes=max_bytes, deadline_guard=deadline_guard, require_line_end=True
     )
-    roles, batches = iter_data_csv_batches(source, block_size=_STREAM_BATCH_BLOCK_SIZE)
+    roles, batches = iter_data_csv_batches(source, block_size=STREAM_BATCH_BLOCK_SIZE)
 
     def _capped_batches() -> Iterator[pa.RecordBatch]:
         cumulative = 0
@@ -214,7 +214,7 @@ def _stream_batches(
     return roles, _capped_batches(), source
 
 
-def _check_expected_roles(
+def check_expected_roles(
     roles: tuple[str, ...],
     expected_roles: tuple[str, ...],
     *,
@@ -245,7 +245,7 @@ def _check_expected_roles(
     )
 
 
-def _reproject_batch(batch: pa.RecordBatch, roles: tuple[str, ...]) -> pa.RecordBatch:
+def reproject_batch(batch: pa.RecordBatch, roles: tuple[str, ...]) -> pa.RecordBatch:
     """Rebuild a chunk's batch on the union schema, looking up columns by name.
 
     Missing roles become all-null columns. Name lookup preserves values when
@@ -260,7 +260,7 @@ def _reproject_batch(batch: pa.RecordBatch, roles: tuple[str, ...]) -> pa.Record
     return pa.RecordBatch.from_arrays(arrays, schema=schema)
 
 
-def _rescale_chunk_cap_error(
+def rescale_chunk_cap_error(
     exc: SdmxCapExceededError,
     *,
     max_rows: int | None,
@@ -283,7 +283,7 @@ def _rescale_chunk_cap_error(
     return SdmxCapExceededError(message, cap_kind=exc.cap_kind, cap=cap, observed=observed)
 
 
-def _rescale_worker_byte_cap_error(
+def rescale_worker_byte_cap_error(
     exc: SdmxCapExceededError, *, bytes_so_far: int
 ) -> SdmxCapExceededError:
     """Add already-landed bytes to a worker's byte-cap count.
@@ -299,7 +299,7 @@ def _rescale_worker_byte_cap_error(
     return SdmxCapExceededError(message, cap_kind="bytes", cap=cap, observed=observed)
 
 
-class _CappedByteReader(io.RawIOBase):
+class CappedByteReader(io.RawIOBase):
     """Stream decoded response bytes and enforce `max_bytes` before parsing them.
 
     The counter includes headers and partial records. It is maintained here
@@ -321,7 +321,7 @@ class _CappedByteReader(io.RawIOBase):
         response: httpx.Response,
         *,
         max_bytes: int | None,
-        deadline_guard: _DeadlineGuard | None = None,
+        deadline_guard: DeadlineGuard | None = None,
         require_line_end: bool = False,
     ) -> None:
         self._chunks = response.iter_bytes()
@@ -373,12 +373,12 @@ class _CappedByteReader(io.RawIOBase):
         return len(chunk)
 
 
-def _is_csv(response: httpx.Response) -> bool:
+def is_csv(response: httpx.Response) -> bool:
     return _CSV_CONTENT_TYPE_MARKER in response.headers.get("content-type", "").lower()
 
 
-def _check_csv_content_type(response: httpx.Response) -> None:
-    if _is_csv(response):
+def check_csv_content_type(response: httpx.Response) -> None:
+    if is_csv(response):
         return
     content_type = response.headers.get("content-type", "")
     raise SdmxResponseError(
@@ -388,7 +388,7 @@ def _check_csv_content_type(response: httpx.Response) -> None:
     )
 
 
-def _parse_availability_json_bytes(raw: bytes, *, upstream_status: int) -> dict:
+def parse_availability_json_bytes(raw: bytes, *, upstream_status: int) -> dict:
     """Decode an already byte-capped `/availability` body and require a JSON object."""
     try:
         body = json.loads(raw)

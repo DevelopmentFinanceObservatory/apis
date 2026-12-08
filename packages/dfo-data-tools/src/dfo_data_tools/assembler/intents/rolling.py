@@ -56,7 +56,7 @@ from dfo_data_tools.assembler.core.ports import (
     ResolvedFrame,
     RollingAnchor,
 )
-from dfo_data_tools.assembler.intents.bind import _label, selects_per_period
+from dfo_data_tools.assembler.intents.bind import label, selects_per_period
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries, resolve_selectors
 
 __all__ = [
@@ -281,7 +281,7 @@ def resolve_rolling(
         )
 
     select = cast("Mapping[str, object]", intent["select"])
-    selectors, absent = _without_absent_values(
+    selectors, absent = without_absent_values(
         resolved_frame=resolved_frame,
         selectors=selectors,
         select=select,
@@ -603,7 +603,7 @@ def _anchor_of_selection(
         raise _refusal(exc, pointer=pointer) from exc
     named_by_id = {
         one.id: NamedSeries(
-            label=_label(resolved_frame=resolved_frame, coordinates=dict(one.coordinates)),
+            label=label(resolved_frame=resolved_frame, coordinates=dict(one.coordinates)),
             coordinates={name: value for name, value in one.coordinates if isinstance(value, str)},
         )
         for one in series
@@ -640,7 +640,7 @@ def _admitted(*, anchor: RollingAnchor, select: Mapping[str, object]) -> tuple[L
     )
 
 
-def _without_absent_values(
+def without_absent_values(
     *,
     resolved_frame: ResolvedFrame,
     selectors: Sequence[Mapping[str, object]],

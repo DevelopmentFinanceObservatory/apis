@@ -41,7 +41,7 @@ def _frozen_garbage() -> weakref.ref[_Node]:
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     now = [0.0]
-    monkeypatch.setattr(heap, "_clock", lambda: now[0])
+    monkeypatch.setattr(heap, "clock", lambda: now[0])
     return now
 
 

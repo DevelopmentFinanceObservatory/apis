@@ -74,38 +74,38 @@ __all__ = [
 ]
 
 
-_STATE_FILE = "catalogue_state.json"
+STATE_FILE = "catalogue_state.json"
 
 
-_DEFAULT_CYCLE_SECONDS = 900.0  # Cloud Scheduler's 15-minute cadence.
+DEFAULT_CYCLE_SECONDS = 900.0  # Cloud Scheduler's 15-minute cadence.
 
 
-_USER_AGENT = "dfo-origin-catalogue"
+USER_AGENT = "dfo-origin-catalogue"
 
 
-_MAX_RUN_SECONDS: Final[float] = 7200.0
+MAX_RUN_SECONDS: Final[float] = 7200.0
 """The catalogue Cloud Run Job's maximum runtime, which its job template's
 `timeout` must equal. A lease lapses after it, since Cloud Run has killed
 the run holding it by then, and pruning uses it as its grace period."""
 
 
-_WEEK_SECONDS: Final[float] = 7 * 86_400.0
+WEEK_SECONDS: Final[float] = 7 * 86_400.0
 """How often a new ISO week changes the identity, the longest a healthy job
 goes between publishes."""
 
 
-_PUBLISH_RESERVE_SECONDS: Final[float] = 900.0
+PUBLISH_RESERVE_SECONDS: Final[float] = 900.0
 """Time kept back from the UN stage's deadline: the base topic walk, whose
 reads take no deadline, and the checks and writes that follow the build."""
 
 
-_UN_STAGE_RESERVE_SECONDS: Final[float] = 1800.0
+UN_STAGE_RESERVE_SECONDS: Final[float] = 1800.0
 """Time kept back from the base-table deadline for the UN stage, which
 enumerates every agency in about 7 minutes and waits up to 100 seconds on
 each read the UN front door rate-limits."""
 
 
-_WALK_STAGE_RESERVE_SECONDS: Final[float] = 900.0
+WALK_STAGE_RESERVE_SECONDS: Final[float] = 900.0
 """Time kept back from the arc stage's deadline for the walk stage
 (`origin_catalogue.walk_table`), which runs until the UN stage's reserve
 begins. On dev, a sweep of every base family sent 3,966 reverse reads in
@@ -117,7 +117,7 @@ family the stage cannot finish by its deadline is left out, and the build
 publishes."""
 
 
-_ARC_STAGE_RESERVE_SECONDS: Final[float] = 1500.0
+ARC_STAGE_RESERVE_SECONDS: Final[float] = 1500.0
 """Time kept back from the base-table deadline for the arc stage. A build
 that rebuilds the base tables carries nothing of the arc tables forward, so
 its arc stage reads every base variable's arcs (about 3,400 mixer requests)
@@ -132,21 +132,21 @@ base tables carries the absent subjects too and builds no base tables, so
 this reserve does not bound it."""
 
 
-_MAX_SOURCE_SUBJECTS: Final[int] = 5000
+MAX_SOURCE_SUBJECTS: Final[int] = 5000
 """The most nodes a registered source's `<-source` read may return. A
 source past it refuses the build, since a truncated list would silently
 drop provenances."""
 
 
-_UN_PROBE_VARIABLE: Final[str] = "undata/who/MORT_U5_RATE"
+UN_PROBE_VARIABLE: Final[str] = "undata/who/MORT_U5_RATE"
 """The UN variable the blocked-place probe reads. The UN front door refuses a
 GET by the places it names, whatever the variable."""
 
 
-_COUNTRY_PREFIX = "country/"
+COUNTRY_PREFIX = "country/"
 
 
-_PROVENANCE_PROPERTIES: Final[tuple[str, ...]] = tuple(
+PROVENANCE_PROPERTIES: Final[tuple[str, ...]] = tuple(
     dict.fromkeys(
         (
             "typeOf",
@@ -452,7 +452,7 @@ def un_mirror_key(*, registry_digest: str, week: str, un_mirror_code: str) -> st
     )
 
 
-def _published_un_mirror_key(manifest: CatalogueManifest) -> str | None:
+def published_un_mirror_key(manifest: CatalogueManifest) -> str | None:
     """The published build's `un_mirror_key`, or `None` when it reused its
     UN tables from an earlier build after an unsuccessful refresh, since no enumeration of its week stands behind them."""
     week = manifest.identity_inputs.get("iso_week")
@@ -464,7 +464,7 @@ def _published_un_mirror_key(manifest: CatalogueManifest) -> str | None:
     )
 
 
-def _published_base_tables_key(manifest: CatalogueManifest, tables: CatalogueTables) -> str | None:
+def published_base_tables_key(manifest: CatalogueManifest, tables: CatalogueTables) -> str | None:
     week = manifest.identity_inputs.get("iso_week")
     enumeration_code = manifest.identity_inputs.get("enumeration_code")
     if week is None or enumeration_code is None:
@@ -585,18 +585,18 @@ class ProvenanceStage:
         return frozenset(pid for pid, row in self.rows.items() if row.data_commons == DFO)
 
 
-def _first(arcs: Mapping[str, tuple[str, ...]] | None, prop: str) -> str | None:
+def first(arcs: Mapping[str, tuple[str, ...]] | None, prop: str) -> str | None:
     for value in (arcs or {}).get(prop, ()):
         if value and value != UNRESOLVED_NODE:
             return value
     return None
 
 
-type _ArcsByDcid = Mapping[str, dict[str, tuple[str, ...]] | None]
+type ArcsByDcid = Mapping[str, dict[str, tuple[str, ...]] | None]
 
 
-def _read_parents(
-    graph: CatalogueGraph, arcs: _ArcsByDcid
+def read_parents(
+    graph: CatalogueGraph, arcs: ArcsByDcid
 ) -> dict[str, dict[str, tuple[str, ...]] | None]:
     """The type, name, URL and `isPartOf` of every `isPartOf` parent the nodes
     in `arcs` name, from one batched read."""
@@ -606,7 +606,7 @@ def _read_parents(
     return without_unresolved(graph.node_arcs_many(parents, properties=_PARENT_PROPERTIES))
 
 
-def _dataset(arcs: Arcs | None, parents: _ArcsByDcid) -> DatasetRef | None:
+def provenance_dataset(arcs: Arcs | None, parents: ArcsByDcid) -> DatasetRef | None:
     """The provenance's first `isPartOf` parent typed Dataset
     (`first_dataset_parent`), labelled with its name, else its dcid. `None`
     for an orphan."""
@@ -616,8 +616,8 @@ def _dataset(arcs: Arcs | None, parents: _ArcsByDcid) -> DatasetRef | None:
     return DatasetRef(ref=ref, label=node_label(parent_arcs, ref) or ref)
 
 
-def _title(
-    provenance: str, arcs: Arcs | None, dataset: DatasetRef | None, parents: _ArcsByDcid
+def title(
+    provenance: str, arcs: Arcs | None, dataset: DatasetRef | None, parents: ArcsByDcid
 ) -> str:
     """A provenance's display name, by the chain datasets citations use: its
     parent Dataset's name, else the provenance's name, else its dcid. A Provenance's
@@ -630,7 +630,7 @@ def _title(
 
 
 def _licence_labels(
-    graph: CatalogueGraph, rows: Mapping[str, ProvenanceRow], arcs: _ArcsByDcid
+    graph: CatalogueGraph, rows: Mapping[str, ProvenanceRow], arcs: ArcsByDcid
 ) -> dict[str, str]:
     """The label of every `licenseType` node the rows name, from one batched
     read. Rows that name none read nothing."""
@@ -651,8 +651,8 @@ def _licence_labels(
 def _entry_facts(
     graph: CatalogueGraph,
     rows: Mapping[str, ProvenanceRow],
-    arcs: _ArcsByDcid,
-    parents: _ArcsByDcid,
+    arcs: ArcsByDcid,
+    parents: ArcsByDcid,
     licence_labels: Mapping[str, str],
 ) -> tuple[dict[str, CardFacts], dict[str, SourceDocumentation]]:
     """The card facts and documentation facts of each row's source-index
@@ -718,15 +718,15 @@ def _entry_facts(
     return facts, documentation
 
 
-def _citation_facts(
+def citation_facts(
     graph: CatalogueGraph,
     rows: Mapping[str, ProvenanceRow],
-    arcs: _ArcsByDcid,
-    parents: _ArcsByDcid,
+    arcs: ArcsByDcid,
+    parents: ArcsByDcid,
 ) -> tuple[dict[str, ProvenanceRow], dict[str, CardFacts], dict[str, SourceDocumentation]]:
     """`rows` with each one's licence (`licence_of`), and each row's entry's card facts and
-    documentation facts (`_entry_facts`). `arcs` has every row's `_PROVENANCE_PROPERTIES`
-    and `parents` their parents' (`_read_parents`)."""
+    documentation facts (`_entry_facts`). `arcs` has every row's `PROVENANCE_PROPERTIES`
+    and `parents` their parents' (`read_parents`)."""
     licence_labels = _licence_labels(graph, rows, arcs)
     licensed = {
         provenance: replace(row, licence=licence_of(arcs.get(provenance), licence_labels))

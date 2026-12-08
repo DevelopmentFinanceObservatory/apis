@@ -18,15 +18,15 @@ import pyarrow as pa
 
 from dfo_data_tools.datacommons.sdmx.concurrency import (
     ActiveRequests,
-    _ConcurrentChunkRead,
-    _TotalSlotLease,
+    ConcurrentChunkRead,
+    TotalSlotLease,
     slot_lease,
 )
 from dfo_data_tools.datacommons.sdmx.deadline import (
-    _batches_before_deadline,
-    _DeadlineGuard,
-    _ReadStoppedError,
-    _rows_before_deadline,
+    DeadlineGuard,
+    ReadStoppedError,
+    batches_before_deadline,
+    rows_before_deadline,
 )
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
@@ -36,26 +36,26 @@ from dfo_data_tools.datacommons.sdmx.errors import (
 )
 from dfo_data_tools.datacommons.sdmx.hedge import HedgedSender
 from dfo_data_tools.datacommons.sdmx.query import (
-    _DEFAULT_URL_BUDGET_BYTES,
+    DEFAULT_URL_BUDGET_BYTES,
     EntityFilter,
-    _availability_time_period_param,
-    _entity_params,
-    _or_list,
-    _time_period_param,
-    _validate_component_id,
+    availability_time_period_param,
+    entity_params,
+    or_list,
     plan_availability_chunks,
     plan_variable_chunks,
+    time_period_param,
+    validate_component_id,
 )
 from dfo_data_tools.datacommons.sdmx.response import (
-    _CappedByteReader,
-    _check_csv_content_type,
-    _check_expected_roles,
-    _parse_availability_json_bytes,
-    _raise_for_non_success,
-    _reproject_batch,
-    _rescale_chunk_cap_error,
-    _stream_batches,
-    _stream_rows,
+    CappedByteReader,
+    check_csv_content_type,
+    check_expected_roles,
+    parse_availability_json_bytes,
+    raise_for_non_success,
+    reproject_batch,
+    rescale_chunk_cap_error,
+    stream_batches,
+    stream_rows,
 )
 from dfo_data_tools.datacommons.sdmx.results import (
     SdmxAvailabilityResult,
@@ -149,7 +149,7 @@ class SdmxClient:
         timeout: float = 30.0,
         transport: httpx.BaseTransport | None = None,
         user_agent: str = _DEFAULT_USER_AGENT,
-        url_budget_bytes: int = _DEFAULT_URL_BUDGET_BYTES,
+        url_budget_bytes: int = DEFAULT_URL_BUDGET_BYTES,
         chunk_concurrency: int = _DEFAULT_CHUNK_CONCURRENCY,
         total_concurrency: int | threading.BoundedSemaphore = _DEFAULT_TOTAL_CONCURRENCY,
         hedge_after: float | None = None,
@@ -305,9 +305,9 @@ class SdmxClient:
         waiting for those workers. One shared guard enforces the whole-read
         deadline and sibling cancellation, including when no deadline is set.
         """
-        guard = _DeadlineGuard(bounded_deadline(deadline))
+        guard = DeadlineGuard(bounded_deadline(deadline))
         max_workers = max(1, min(self._chunk_concurrency, len(chunks)))
-        controller = _ConcurrentChunkRead(
+        controller = ConcurrentChunkRead(
             self._requests, self._total_semaphore, guard, max_workers=max_workers
         )
         seen: set[str] = set()
@@ -315,7 +315,7 @@ class SdmxClient:
         all_rows: list[SdmxObservation] = []
         rows_so_far = 0
 
-        def fetch(chunk: tuple[str, ...], slot: _TotalSlotLease) -> _BufferedChunk:
+        def fetch(chunk: tuple[str, ...], slot: TotalSlotLease) -> _BufferedChunk:
             return self._fetch_chunk_buffered(
                 chunk,
                 entities=entities,
@@ -376,9 +376,9 @@ class SdmxClient:
         entities: Mapping[str, EntityFilter],
         facet_ids: Sequence[str] | None,
         time_period: Literal["LATEST"] | Sequence[str] | None,
-        guard: _DeadlineGuard,
+        guard: DeadlineGuard,
         max_bytes: int | None,
-        slot: _TotalSlotLease,
+        slot: TotalSlotLease,
     ) -> _BufferedChunk:
         """Read one chunk fully on a worker and return its rows and byte count.
 
@@ -398,7 +398,7 @@ class SdmxClient:
             guard=guard,
             slot=slot,
         ) as (roles, rows, reader):
-            rows_iter = rows if guard is None else _rows_before_deadline(rows, guard)
+            rows_iter = rows if guard is None else rows_before_deadline(rows, guard)
             buffered_rows = tuple(rows_iter)
         return _BufferedChunk(roles=roles, rows=buffered_rows, bytes_read=reader.bytes_read)
 
@@ -448,7 +448,7 @@ class SdmxClient:
         if not _operation_active:
             self._requests.begin()
         caller_roles = None if roles is None else tuple(roles)
-        guard: _DeadlineGuard | None = None
+        guard: DeadlineGuard | None = None
         try:
             chunks = plan_variable_chunks(
                 variables=variables,
@@ -458,7 +458,7 @@ class SdmxClient:
                 url_budget_bytes=self._url_budget_bytes,
             )
             deadline = bounded_deadline(deadline)
-            guard = _DeadlineGuard(deadline) if deadline is not None else None
+            guard = DeadlineGuard(deadline) if deadline is not None else None
             if len(chunks) == 1:
                 with self._open_chunk_rows(
                     variables=chunks[0],
@@ -473,7 +473,7 @@ class SdmxClient:
                     if guard is not None:
                         guard.check()
                     out_roles = caller_roles if caller_roles is not None else resolved_roles
-                    yield out_roles, rows if guard is None else _rows_before_deadline(rows, guard)
+                    yield out_roles, rows if guard is None else rows_before_deadline(rows, guard)
             else:
                 if caller_roles is not None:
                     known_roles: tuple[str, ...] = caller_roles
@@ -502,7 +502,7 @@ class SdmxClient:
                 try:
                     if guard is not None:
                         guard.check()
-                    yield known_roles, rows if guard is None else _rows_before_deadline(rows, guard)
+                    yield known_roles, rows if guard is None else rows_before_deadline(rows, guard)
                 finally:
                     # Close the child generator on early exit to release its open response.
                     rows.close()
@@ -540,7 +540,7 @@ class SdmxClient:
         """
         self._requests.begin()
         caller_roles = None if roles is None else tuple(roles)
-        guard: _DeadlineGuard | None = None
+        guard: DeadlineGuard | None = None
         try:
             chunks = plan_variable_chunks(
                 variables=variables,
@@ -550,7 +550,7 @@ class SdmxClient:
                 url_budget_bytes=self._url_budget_bytes,
             )
             deadline = bounded_deadline(deadline)
-            guard = _DeadlineGuard(deadline) if deadline is not None else None
+            guard = DeadlineGuard(deadline) if deadline is not None else None
             if len(chunks) == 1:
                 with self._open_chunk_batches(
                     variables=chunks[0],
@@ -566,10 +566,10 @@ class SdmxClient:
                         guard.check()
                     out_roles = caller_roles if caller_roles is not None else resolved_roles
                     if caller_roles is not None and resolved_roles != caller_roles:
-                        batches = (_reproject_batch(b, caller_roles) for b in batches)
+                        batches = (reproject_batch(b, caller_roles) for b in batches)
                     yield (
                         out_roles,
-                        batches if guard is None else _batches_before_deadline(batches, guard),
+                        batches if guard is None else batches_before_deadline(batches, guard),
                     )
             else:
                 if caller_roles is not None:
@@ -601,7 +601,7 @@ class SdmxClient:
                         guard.check()
                     yield (
                         known_roles,
-                        batches if guard is None else _batches_before_deadline(batches, guard),
+                        batches if guard is None else batches_before_deadline(batches, guard),
                     )
                 finally:
                     # Close the child generator on early exit to release its open response.
@@ -621,10 +621,10 @@ class SdmxClient:
         time_period: Literal["LATEST"] | Sequence[str] | None,
         max_rows: int | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
-        slot: _TotalSlotLease | None = None,
+        guard: DeadlineGuard | None,
+        slot: TotalSlotLease | None = None,
         expected_roles: tuple[str, ...] | None = None,
-    ) -> Generator[tuple[tuple[str, ...], Iterator[SdmxObservation], _CappedByteReader]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[SdmxObservation], CappedByteReader]]:
         """Open one `/data` chunk and resolve its header before returning `(roles, rows, reader)`.
 
         Header errors include the response status. `reader.bytes_read` lets
@@ -647,13 +647,13 @@ class SdmxClient:
             slot=slot,
         ) as response:
             try:
-                roles, rows, reader = _stream_rows(
+                roles, rows, reader = stream_rows(
                     response, max_rows=max_rows, max_bytes=max_bytes, deadline_guard=guard
                 )
             except SdmxResponseError as exc:
                 raise SdmxResponseError(str(exc), upstream_status=response.status_code) from exc
             if expected_roles is not None:
-                _check_expected_roles(
+                check_expected_roles(
                     roles, expected_roles, variables=variables, upstream_status=response.status_code
                 )
             # Keep the yield outside parse-error handling so row-consumption
@@ -670,9 +670,9 @@ class SdmxClient:
         time_period: Literal["LATEST"] | Sequence[str] | None,
         max_rows: int | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
+        guard: DeadlineGuard | None,
         expected_roles: tuple[str, ...] | None = None,
-    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch], _CappedByteReader]]:
+    ) -> Generator[tuple[tuple[str, ...], Iterator[pa.RecordBatch], CappedByteReader]]:
         """`_open_chunk_rows`'s batch-oriented counterpart. See its
         docstring, including `expected_roles`."""
         with self._open_data_response(
@@ -684,13 +684,13 @@ class SdmxClient:
             guard=guard,
         ) as response:
             try:
-                roles, batches, reader = _stream_batches(
+                roles, batches, reader = stream_batches(
                     response, max_rows=max_rows, max_bytes=max_bytes, deadline_guard=guard
                 )
             except SdmxResponseError as exc:
                 raise SdmxResponseError(str(exc), upstream_status=response.status_code) from exc
             if expected_roles is not None:
-                _check_expected_roles(
+                check_expected_roles(
                     roles, expected_roles, variables=variables, upstream_status=response.status_code
                 )
             # Keep the yield outside parse-error handling as in `_open_chunk_rows`.
@@ -704,7 +704,7 @@ class SdmxClient:
         facet_ids: Sequence[str] | None,
         time_period: Literal["LATEST"] | Sequence[str] | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
+        guard: DeadlineGuard | None,
     ) -> tuple[tuple[str, ...], int]:
         """Read each chunk's header to compute the role union before yielding rows.
 
@@ -732,7 +732,7 @@ class SdmxClient:
                             seen.add(role)
                             union.append(role)
             except SdmxCapExceededError as exc:
-                raise _rescale_chunk_cap_error(
+                raise rescale_chunk_cap_error(
                     exc,
                     max_rows=None,
                     max_bytes=max_bytes,
@@ -752,7 +752,7 @@ class SdmxClient:
         roles: tuple[str, ...],
         max_rows: int | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
+        guard: DeadlineGuard | None,
         initial_bytes_read: int = 0,
         expected_roles: tuple[str, ...] | None = None,
     ) -> Generator[SdmxObservation, None, None]:
@@ -785,7 +785,7 @@ class SdmxClient:
                         chunk_row_count += 1
                         yield row
             except SdmxCapExceededError as exc:
-                raise _rescale_chunk_cap_error(
+                raise rescale_chunk_cap_error(
                     exc,
                     max_rows=max_rows,
                     max_bytes=max_bytes,
@@ -805,7 +805,7 @@ class SdmxClient:
         roles: tuple[str, ...],
         max_rows: int | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
+        guard: DeadlineGuard | None,
         initial_bytes_read: int = 0,
         expected_roles: tuple[str, ...] | None = None,
     ) -> Generator[pa.RecordBatch, None, None]:
@@ -836,9 +836,9 @@ class SdmxClient:
                     needs_reprojection = chunk_roles != roles
                     for batch in chunk_batches:
                         chunk_row_count += batch.num_rows
-                        yield _reproject_batch(batch, roles) if needs_reprojection else batch
+                        yield reproject_batch(batch, roles) if needs_reprojection else batch
             except SdmxCapExceededError as exc:
-                raise _rescale_chunk_cap_error(
+                raise rescale_chunk_cap_error(
                     exc,
                     max_rows=max_rows,
                     max_bytes=max_bytes,
@@ -857,8 +857,8 @@ class SdmxClient:
         facet_ids: Sequence[str] | None,
         time_period: Literal["LATEST"] | Sequence[str] | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
-        slot: _TotalSlotLease | None = None,
+        guard: DeadlineGuard | None,
+        slot: TotalSlotLease | None = None,
     ) -> Generator[httpx.Response]:
         """Build and open one `/data` request, map errors, and check its content type.
 
@@ -871,12 +871,12 @@ class SdmxClient:
         slot too, until it settles (`HedgedSender.send`). Guarded slot waits and requests use the
         remaining deadline.
         """
-        params = {"c[variableMeasured]": _or_list("variableMeasured", variables)}
-        params.update(_entity_params(entities))
+        params = {"c[variableMeasured]": or_list("variableMeasured", variables)}
+        params.update(entity_params(entities))
         if facet_ids:
-            params["c[facetId]"] = _or_list("facetId", facet_ids)
+            params["c[facetId]"] = or_list("facetId", facet_ids)
         if time_period is not None:
-            params["c[TIME_PERIOD]"] = _time_period_param(time_period)
+            params["c[TIME_PERIOD]"] = time_period_param(time_period)
         with slot_lease(self._total_semaphore, guard, slot) as lease:
             try:
                 if guard is not None:
@@ -891,8 +891,8 @@ class SdmxClient:
                         guard.arm(response)
                     try:
                         if not response.is_success:
-                            _raise_for_non_success(response, guard=guard, max_bytes=max_bytes)
-                        _check_csv_content_type(response)
+                            raise_for_non_success(response, guard=guard, max_bytes=max_bytes)
+                        check_csv_content_type(response)
                         yield response
                     finally:
                         # Drop this response before other chunks finish using the shared guard.
@@ -901,7 +901,7 @@ class SdmxClient:
             except httpx.RequestError as exc:
                 if guard is not None and guard.stopped.is_set():
                     # Closing an aborted response raises `RequestError`. Treat it as a stop marker.
-                    raise _ReadStoppedError() from exc
+                    raise ReadStoppedError() from exc
                 if guard is not None:
                     guard.raise_if_expired(exc)
                 raise SdmxTransportError(
@@ -914,8 +914,8 @@ class SdmxClient:
         params: Mapping[str, str],
         *,
         timeout: float,
-        guard: _DeadlineGuard | None,
-        slot: _TotalSlotLease,
+        guard: DeadlineGuard | None,
+        slot: TotalSlotLease,
     ) -> Generator[httpx.Response]:
         """Send one `/data` GET, hedged when the client has `hedge_after`, and close its
         response on exit. `slot` is the read's lease on its total-concurrency slot."""
@@ -980,7 +980,7 @@ class SdmxClient:
         """
         if not variables:
             raise SdmxQueryError("availability() requires at least one variable")
-        _validate_component_id(component, what="availability component")
+        validate_component_id(component, what="availability component")
         if filters and "variableMeasured" in filters:
             raise SdmxQueryError(
                 "availability() filters must not include 'variableMeasured'; "
@@ -996,7 +996,7 @@ class SdmxClient:
             )
             deadline = bounded_deadline(deadline)
             guard = (
-                _DeadlineGuard(deadline, window_seconds=read_seconds)
+                DeadlineGuard(deadline, window_seconds=read_seconds)
                 if deadline is not None or read_seconds is not None
                 else None
             )
@@ -1067,8 +1067,8 @@ class SdmxClient:
         filters: Mapping[str, EntityFilter] | None,
         time_period: str | Sequence[str] | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
-        slot: _TotalSlotLease | None = None,
+        guard: DeadlineGuard | None,
+        slot: TotalSlotLease | None = None,
     ) -> tuple[Mapping[str, tuple[str, ...]], dict, int]:
         """Fetch, cap, and parse one `/availability` chunk.
 
@@ -1081,11 +1081,11 @@ class SdmxClient:
         coordinator's lease has the slot until the worker settles. A guard
         bounds slot acquisition and the request deadline.
         """
-        params = {"c[variableMeasured]": _or_list("variableMeasured", variables)}
+        params = {"c[variableMeasured]": or_list("variableMeasured", variables)}
         if filters:
-            params.update(_entity_params(filters))
+            params.update(entity_params(filters))
         if time_period is not None:
-            params["c[TIME_PERIOD]"] = _availability_time_period_param(time_period)
+            params["c[TIME_PERIOD]"] = availability_time_period_param(time_period)
         path = f"{_AVAILABILITY_PATH_PREFIX}/{component}"
 
         with slot_lease(self._total_semaphore, guard, slot):
@@ -1107,14 +1107,14 @@ class SdmxClient:
                         guard.arm(response)
                     try:
                         if not response.is_success:
-                            _raise_for_non_success(response, guard=guard, max_bytes=max_bytes)
-                        reader = _CappedByteReader(
+                            raise_for_non_success(response, guard=guard, max_bytes=max_bytes)
+                        reader = CappedByteReader(
                             response, max_bytes=max_bytes, deadline_guard=guard
                         )
                         raw_bytes = reader.readall()
                         if guard is not None:
                             guard.check()
-                        body = _parse_availability_json_bytes(
+                        body = parse_availability_json_bytes(
                             raw_bytes, upstream_status=response.status_code
                         )
                         try:
@@ -1130,7 +1130,7 @@ class SdmxClient:
             except httpx.RequestError as exc:
                 if guard is not None and guard.stopped.is_set():
                     # Closing an aborted response raises `RequestError`. Treat it as a stop marker.
-                    raise _ReadStoppedError() from exc
+                    raise ReadStoppedError() from exc
                 if guard is not None:
                     guard.raise_if_expired(exc)
                 raise SdmxTransportError(f"SDMX transport error calling {path!r}: {exc}") from exc
@@ -1144,7 +1144,7 @@ class SdmxClient:
         time_period: str | Sequence[str] | None,
         max_values: int | None,
         max_bytes: int | None,
-        guard: _DeadlineGuard | None,
+        guard: DeadlineGuard | None,
     ) -> SdmxAvailabilityResult:
         """Fetch multiple chunks concurrently and union component values in plan order.
 
@@ -1165,16 +1165,16 @@ class SdmxClient:
         cancellation, including when no deadline is set.
         """
         if guard is None:
-            guard = _DeadlineGuard(None)
+            guard = DeadlineGuard(None)
         max_workers = max(1, min(self._chunk_concurrency, len(chunks)))
-        controller = _ConcurrentChunkRead(
+        controller = ConcurrentChunkRead(
             self._requests, self._total_semaphore, guard, max_workers=max_workers
         )
         seen: dict[str, set[str]] = {}
         union: dict[str, list[str]] = {}
 
         def fetch(
-            chunk: tuple[str, ...], slot: _TotalSlotLease
+            chunk: tuple[str, ...], slot: TotalSlotLease
         ) -> tuple[Mapping[str, tuple[str, ...]], dict, int]:
             return self._fetch_availability_chunk(
                 variables=chunk,

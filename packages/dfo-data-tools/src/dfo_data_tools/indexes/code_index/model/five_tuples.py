@@ -22,10 +22,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 
-_NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
+NO_IMPLIED: Mapping[str, str] = MappingProxyType({})
 
 
-type _BindingKey = frozenset[tuple[str, frozenset[str]]]
+type BindingKey = frozenset[tuple[str, frozenset[str]]]
 
 
 _INVERSE_RELATION: Mapping[CounterpartRelation, CounterpartRelation] = MappingProxyType(
@@ -33,12 +33,12 @@ _INVERSE_RELATION: Mapping[CounterpartRelation, CounterpartRelation] = MappingPr
 )
 
 
-def _binding_key(bindings: Mapping[str, Collection[str]]) -> _BindingKey:
+def binding_key(bindings: Mapping[str, Collection[str]]) -> BindingKey:
     """`bindings` as a hashable key: each code system with its set of codes."""
     return frozenset((system, frozenset(codes)) for system, codes in bindings.items())
 
 
-def _relation_to_binding(source: ConceptRelation, target: ConceptRelation) -> CounterpartRelation:
+def relation_to_binding(source: ConceptRelation, target: ConceptRelation) -> CounterpartRelation:
     """The scope of a concept's `target` member against its `source` member, from each one's
     relation to the concept (`CodeIndex.counterpart`)."""
     if source == "exact":
@@ -104,7 +104,7 @@ def code_order(row: CodeRow) -> tuple[str, str]:
     return (_UNCODED_KEY if row.code is None else row.code, row.dcid)
 
 
-def _datasets_by_five_tuple(
+def datasets_by_five_tuple(
     statvars: Iterable[StatVarRow], datasets: Mapping[str, DatasetDeclaration]
 ) -> dict[FiveTuple, tuple[str, ...]]:
     """Maps each five-tuple to the datasets publishing any of its rows, lowest
@@ -145,7 +145,7 @@ def partly_stated_five_tuples(
     return frozenset(stating & silent)
 
 
-def _partly_stated_by_five_tuple(
+def partly_stated_by_five_tuple(
     statvars: Iterable[StatVarRow], declared: Iterable[PartlyStatedValue]
 ) -> dict[FiveTuple, dict[str, frozenset[tuple[str, str]]]]:
     """Maps each five-tuple to the declared (property, value) pairs each dataset states
@@ -192,7 +192,7 @@ class IndexFamily:
         return any(row_keys <= keys for row_keys in self.key_sets)
 
 
-def _families_by_five_tuple(
+def families_by_five_tuple(
     statvars: Iterable[StatVarRow], datasets: Mapping[str, DatasetDeclaration]
 ) -> dict[FiveTuple, tuple[IndexFamily, ...]]:
     """Groups each five-tuple's rows into its families (`IndexFamily`), in the serving order
@@ -247,7 +247,7 @@ def _families_by_five_tuple(
     return families
 
 
-def _dataset_pins(
+def dataset_pins(
     statvars: Iterable[StatVarRow], code_systems: Iterable[str]
 ) -> dict[tuple[str, FiveTuple], dict[str, str]]:
     """Maps each dataset and five-tuple it publishes to the code-system properties that
@@ -276,7 +276,7 @@ Bump it when those rules change what a row reads, so every file holding party ce
 re-renders under the new reading although no row changed."""
 
 
-def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
+def enrichment_digest(parties: Iterable[PartyRow]) -> str:
     """The hex SHA-256 of `PARTY_READING_VERSION`, each declared composite's component tables
     and the table and bound destination total it reads markers through
     (`declared_composite_reads`), sorted by composite, and `parties`'
@@ -311,7 +311,7 @@ def _enrichment_digest(parties: Iterable[PartyRow]) -> str:
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
 
 
-def _check_consistent_parents(codes_by_dcid: dict[str, CodeRow]) -> None:
+def check_consistent_parents(codes_by_dcid: dict[str, CodeRow]) -> None:
     """Raises `CrossSystemParent` for a parent in another code system.
 
     Missing parent rows are left for `_root_of` to treat as chain roots."""
@@ -326,7 +326,7 @@ def _check_consistent_parents(codes_by_dcid: dict[str, CodeRow]) -> None:
             )
 
 
-def _check_acyclic_parents(parent_of: Mapping[str, str | None], *, relation: str) -> None:
+def check_acyclic_parents(parent_of: Mapping[str, str | None], *, relation: str) -> None:
     """Raises `CyclicParent` when a chain of `parent_of` revisits a dcid. Each dcid has at
     most one parent. `relation` names the relation in the error.
 
@@ -346,7 +346,7 @@ def _check_acyclic_parents(parent_of: Mapping[str, str | None], *, relation: str
         resolved.update(chain)
 
 
-def _check_declared_defaults(
+def check_declared_defaults(
     declarations: Mapping[str, CodeSystemDeclaration], codes_by_dcid: dict[str, CodeRow]
 ) -> None:
     """Raises `InvalidDeclaredDefault` for a default code outside its system or an invalid
@@ -359,7 +359,7 @@ def _check_declared_defaults(
 def _check_declared_default(
     declaration: CodeSystemDeclaration, default: DeclaredDefault, codes_by_dcid: dict[str, CodeRow]
 ) -> None:
-    """One default of `declaration` checked as `_check_declared_defaults` describes."""
+    """One default of `declaration` checked as `check_declared_defaults` describes."""
     code_row = codes_by_dcid.get(default.code)
     if code_row is None or code_row.code_system != declaration.code_system:
         raise InvalidDeclaredDefault(

@@ -15,10 +15,10 @@ from cachetools import TLRUCache
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.indexes.entity_resolution.admission import (
-    _PARENTS_CACHE_MAXSIZE,
-    _RANGE_CACHE_MAXSIZE,
+    PARENTS_CACHE_MAXSIZE,
+    RANGE_CACHE_MAXSIZE,
     Admission,
-    _ttu,
+    ttu,
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
@@ -304,11 +304,11 @@ def test_stats_reports_entries_and_clear_empties_both_caches():
 
 
 def test_ttu_uses_the_known_lifetime_for_a_real_token():
-    assert _ttu(("gen-a", "Country"), None, 100.0) == 100.0 + GRAPH_CACHE_MAX_AGE_SECONDS
+    assert ttu(("gen-a", "Country"), None, 100.0) == 100.0 + GRAPH_CACHE_MAX_AGE_SECONDS
 
 
 def test_ttu_uses_the_unknown_lifetime_for_the_unknown_key():
-    assert _ttu((UNKNOWN_KEY, "Country"), None, 100.0) == (
+    assert ttu((UNKNOWN_KEY, "Country"), None, 100.0) == (
         100.0 + GRAPH_CACHE_UNKNOWN_GENERATION_MAX_AGE_SECONDS
     )
 
@@ -352,10 +352,10 @@ def test_every_cache_access_holds_the_lock():
     """Miss, hit, stats, and clear all exercise cache operations while the lock assertion is active."""
     admission = Admission(_graph())
     admission._range_cache = _LockAssertingCache(
-        owner=admission, maxsize=_RANGE_CACHE_MAXSIZE, ttu=_ttu
+        owner=admission, maxsize=RANGE_CACHE_MAXSIZE, ttu=ttu
     )
     admission._parents_cache = _LockAssertingCache(
-        owner=admission, maxsize=_PARENTS_CACHE_MAXSIZE, ttu=_ttu
+        owner=admission, maxsize=PARENTS_CACHE_MAXSIZE, ttu=ttu
     )
 
     assert _run(admission.admits("observationAbout", "State")) is True
@@ -376,7 +376,7 @@ def test_parents_cache_cleared_from_inside_its_own_write_still_returns_the_right
     """`admits()` returns from fetched values when its cache clears inside `__setitem__`."""
     graph = _graph()
     admission = Admission(graph)
-    admission._parents_cache = _SelfClearingParentsCache(maxsize=_PARENTS_CACHE_MAXSIZE, ttu=_ttu)
+    admission._parents_cache = _SelfClearingParentsCache(maxsize=PARENTS_CACHE_MAXSIZE, ttu=ttu)
 
     assert _run(admission.admits("observationAbout", "State")) is True
 
@@ -391,7 +391,7 @@ def test_tiny_maxsize_that_evicts_its_own_batch_writes_still_returns_correct_par
     }
     graph = FakeGraphLookup(nodes=nodes)
     admission = Admission(graph)
-    admission._parents_cache = TLRUCache(maxsize=1, ttu=_ttu)
+    admission._parents_cache = TLRUCache(maxsize=1, ttu=ttu)
 
     assert _run(admission.admits("observationAbout", "Multi")) is True
 

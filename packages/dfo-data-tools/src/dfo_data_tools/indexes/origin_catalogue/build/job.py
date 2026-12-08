@@ -147,22 +147,22 @@ from dfo_data_tools.indexes.origin_catalogue.build.enumerate import (
     build_base_tables,
 )
 from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
-    _ARC_STAGE_RESERVE_SECONDS,
-    _DEFAULT_CYCLE_SECONDS,
-    _MAX_RUN_SECONDS,
-    _MAX_SOURCE_SUBJECTS,
-    _PROVENANCE_PROPERTIES,
-    _PUBLISH_RESERVE_SECONDS,
-    _STATE_FILE,
-    _UN_STAGE_RESERVE_SECONDS,
-    _USER_AGENT,
-    _WALK_STAGE_RESERVE_SECONDS,
-    _WEEK_SECONDS,
+    ARC_STAGE_RESERVE_SECONDS,
     BASE_ARC_MODULES,
     BASE_INDEX_URI,
+    DEFAULT_CYCLE_SECONDS,
     ENUMERATION_MODULES,
     JOB_MODULES,
+    MAX_RUN_SECONDS,
+    MAX_SOURCE_SUBJECTS,
+    PROVENANCE_PROPERTIES,
+    PUBLISH_RESERVE_SECONDS,
+    STATE_FILE,
     UN_MIRROR_MODULES,
+    UN_STAGE_RESERVE_SECONDS,
+    USER_AGENT,
+    WALK_STAGE_RESERVE_SECONDS,
+    WEEK_SECONDS,
     BaseIndexReader,
     BaseTablesBuilder,
     CatalogueBuildError,
@@ -172,25 +172,25 @@ from dfo_data_tools.indexes.origin_catalogue.build.job_identity import (
     ProvenanceStage,
     Refusal,
     UnGraph,
-    _citation_facts,
-    _dataset,
-    _published_base_tables_key,
-    _published_un_mirror_key,
-    _read_parents,
-    _title,
     base_tables_key,
+    citation_facts,
     identity_inputs,
     iso_week,
+    provenance_dataset,
+    published_base_tables_key,
+    published_un_mirror_key,
     read_dfo_holdings,
+    read_parents,
     source_digest,
+    title,
     un_mirror_key,
     walk_code,
 )
 from dfo_data_tools.indexes.origin_catalogue.build.job_stages import (
     UnReadError,
     UnStage,
-    _dfo_rows,
-    _row,
+    dfo_rows,
+    provenance_row,
     read_un_stage,
     sources_without_variables,
     successor_refusals,
@@ -316,7 +316,7 @@ class JobSettings(AliasOnlySettings):
         default=120.0, alias="ORIGIN_CATALOGUE_GRAPH_TIMEOUT_SECONDS"
     )
     cycle_seconds: float = Field(
-        default=_DEFAULT_CYCLE_SECONDS, alias="ORIGIN_CATALOGUE_CYCLE_SECONDS"
+        default=DEFAULT_CYCLE_SECONDS, alias="ORIGIN_CATALOGUE_CYCLE_SECONDS"
     )
     max_resident_bytes: int = Field(
         default=DEFAULT_MAX_RESIDENT_BYTES, gt=0, alias="ORIGIN_CATALOGUE_MAX_RESIDENT_BYTES"
@@ -369,7 +369,7 @@ def build_provenance_table(
     base source, minus DFO's provenances and the entry's exclusions, labelled
     with the registry's source label. DFO rows: each Spanner provenance with
     its URL and source. A row's `dataset` is its first parent typed Dataset
-    (`isPartOf`), its name the Dataset's name (`_title`), and its licence
+    (`isPartOf`), its name the Dataset's name (`title`), and its licence
     what its arcs state (`licence_of`). `dataset_facts` and
     `source_documentation` have each row's entry's card facts and
     documentation facts (`_entry_facts`).
@@ -377,17 +377,15 @@ def build_provenance_table(
     refusals: list[Refusal] = []
     subjects: dict[str, tuple[str, ...]] = {}
     for entry in registry.base:
-        page = graph.node_subjects(
-            entry.source, property="source", max_results=_MAX_SOURCE_SUBJECTS
-        )
+        page = graph.node_subjects(entry.source, property="source", max_results=MAX_SOURCE_SUBJECTS)
         if page.truncated:
             raise CatalogueBuildError(
-                f"{entry.source!r} has more than {_MAX_SOURCE_SUBJECTS} `<-source` subjects"
+                f"{entry.source!r} has more than {MAX_SOURCE_SUBJECTS} `<-source` subjects"
             )
         subjects[entry.source] = page.dcids
     to_read = sorted({dcid for dcids in subjects.values() for dcid in dcids} | dfo_provenances)
-    arcs = without_unresolved(graph.node_arcs_many(to_read, properties=_PROVENANCE_PROPERTIES))
-    parents = _read_parents(graph, arcs)
+    arcs = without_unresolved(graph.node_arcs_many(to_read, properties=PROVENANCE_PROPERTIES))
+    parents = read_parents(graph, arcs)
 
     rows: dict[str, ProvenanceRow] = {}
     by_source: dict[str, tuple[str, ...]] = {}
@@ -418,13 +416,13 @@ def build_provenance_table(
                     entry.source,
                 )
                 continue
-            dataset = _dataset(arcs.get(provenance), parents)
-            row = _row(
+            dataset = provenance_dataset(arcs.get(provenance), parents)
+            row = provenance_row(
                 provenance,
                 arcs.get(provenance),
                 origin=BASE,
                 source=SourceRef(ref=entry.source, label=entry.label),
-                name=_title(provenance, arcs.get(provenance), dataset, parents),
+                name=title(provenance, arcs.get(provenance), dataset, parents),
                 refusals=refusals,
                 dataset=dataset,
             )
@@ -434,7 +432,7 @@ def build_provenance_table(
         by_source[entry.source] = tuple(admitted)
 
     rows.update(
-        _dfo_rows(
+        dfo_rows(
             registry,
             dfo_provenances,
             arcs=arcs,
@@ -443,7 +441,7 @@ def build_provenance_table(
             refusals=refusals,
         )
     )
-    rows, dataset_facts, source_documentation = _citation_facts(graph, rows, arcs, parents)
+    rows, dataset_facts, source_documentation = citation_facts(graph, rows, arcs, parents)
     return ProvenanceStage(
         rows=rows,
         by_source=by_source,
@@ -646,7 +644,7 @@ class _CarriedBase:
 def _load_published(base_uri: str) -> tuple[CatalogueManifest, CatalogueTables] | None:
     """The published build's manifest and tables, or `None` when they are
     unreadable, so the build starts afresh. The arc and UN tables are not
-    read here: `_carried_base` and `_carried_un` read and decode them when a
+    read here: `_carried_base` and `read_carried_un` read and decode them when a
     build takes them, so a base-table build does not have the whole
     published build in memory."""
     try:
@@ -671,7 +669,7 @@ def _carried_base(
     a complete sweep chose it. Included tables are re-encoded into the new
     build directory, so the new build does not reference the old one, which
     a later prune deletes."""
-    if _published_base_tables_key(manifest, tables) != key:
+    if published_base_tables_key(manifest, tables) != key:
         return None
     selection = manifest.walk_pages.selection
     walk_current = (
@@ -692,7 +690,9 @@ def _carried_base(
     )
 
 
-def _carried_un(base_uri: str, manifest: CatalogueManifest, tables: CatalogueTables) -> _CarriedUn:
+def read_carried_un(
+    base_uri: str, manifest: CatalogueManifest, tables: CatalogueTables
+) -> _CarriedUn:
     """The published build's UN rows, their entries' card facts and
     documentation facts, refused places and UN tables."""
     earlier = manifest.un_carried_forward
@@ -704,18 +704,18 @@ def _carried_un(base_uri: str, manifest: CatalogueManifest, tables: CatalogueTab
         source_documentation={ref: tables.source_documentation[ref] for ref in refs},
         blocked_places=tables.un_blocked_places,
         read_mirror=lambda: read_un_mirror(base_uri, manifest),
-        mirror_key=_published_un_mirror_key(manifest),
+        mirror_key=published_un_mirror_key(manifest),
         from_build=manifest.build_id if earlier is None else earlier.from_build,
     )
 
 
 def prune_old_versions(base_uri: str, *, now: Callable[[], float] = time.time) -> tuple[str, ...]:
     """Deletes and returns the build ids safe to remove from this format
-    root, with `_MAX_RUN_SECONDS` as the grace period."""
+    root, with `MAX_RUN_SECONDS` as the grace period."""
     return prune_versions(
         format_root(base_uri),
         pointer_build_id=lambda raw: CataloguePointer.from_json(raw).build_id,
-        grace_seconds=_MAX_RUN_SECONDS,
+        grace_seconds=MAX_RUN_SECONDS,
         now=now,
     )
 
@@ -734,7 +734,7 @@ def _track_stale(
     if published == identity:
         return
     behind = unpublished_seconds(
-        format_root(settings.artifact_uri), state_file=_STATE_FILE, stamp=identity, now=clock()
+        format_root(settings.artifact_uri), state_file=STATE_FILE, stamp=identity, now=clock()
     )
     if behind > settings.cycle_seconds:
         emit(
@@ -752,7 +752,7 @@ def _track_stale_under_lock(settings: JobSettings, *, clock: Callable[[], float]
     last unlocked run saw, and a lock active past a cycle
     with that identity unpublished still logs `origin_catalogue_publish_stale`."""
     root = format_root(settings.artifact_uri)
-    pending = tracked_stamp(root, state_file=_STATE_FILE)
+    pending = tracked_stamp(root, state_file=STATE_FILE)
     if pending is None:
         return
     published, _ = _read_published(root)
@@ -770,7 +770,7 @@ def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
     `None` when the build's manifest is unreadable. Before it, logs
     `origin_catalogue_publish_stale` when the age passes a week plus one
     run and one cycle. The first run of an ISO week may wait a cycle for a
-    lease and then build for up to `_MAX_RUN_SECONDS`."""
+    lease and then build for up to `MAX_RUN_SECONDS`."""
     published, _ = _read_published(format_root(settings.artifact_uri))
     if published is None:
         emit("origin_catalogue_job_heartbeat", build_id=None, built_at=None, age_seconds=None)
@@ -788,7 +788,7 @@ def _heartbeat(settings: JobSettings, *, clock: Callable[[], float]) -> None:
         )
         return
     age = round(clock() - built_at.timestamp(), 1)
-    limit = _WEEK_SECONDS + _MAX_RUN_SECONDS + settings.cycle_seconds
+    limit = WEEK_SECONDS + MAX_RUN_SECONDS + settings.cycle_seconds
     if age > limit:
         emit(
             "origin_catalogue_publish_stale",
@@ -1087,18 +1087,18 @@ def _build(
         retrying_un = True
 
     build_id = new_build_id()
-    lease = acquire_lease(root, build_id=build_id, ttl_seconds=_MAX_RUN_SECONDS, now=clock)
+    lease = acquire_lease(root, build_id=build_id, ttl_seconds=MAX_RUN_SECONDS, now=clock)
     if lease is None:
         emit("origin_catalogue_job_skipped", reason="lease_held", identity=identity)
         return
     started = time.monotonic()
     try:
-        un_deadline = started + _MAX_RUN_SECONDS - _PUBLISH_RESERVE_SECONDS
-        walk_deadline = un_deadline - _UN_STAGE_RESERVE_SECONDS
-        arc_deadline = walk_deadline - _WALK_STAGE_RESERVE_SECONDS
+        un_deadline = started + MAX_RUN_SECONDS - PUBLISH_RESERVE_SECONDS
+        walk_deadline = un_deadline - UN_STAGE_RESERVE_SECONDS
+        arc_deadline = walk_deadline - WALK_STAGE_RESERVE_SECONDS
         published_build = _load_published(settings.artifact_uri) if published else None
         carried_un = (
-            _carried_un(settings.artifact_uri, *published_build) if published_build else None
+            read_carried_un(settings.artifact_uri, *published_build) if published_build else None
         )
         un_refusals: list[Refusal] = []
 
@@ -1161,7 +1161,7 @@ def _build(
                 registry=registry,
                 admitted_base_provenances=base_rows,
                 dfo_provenances=stage.dfo_ids,
-                deadline=arc_deadline - _ARC_STAGE_RESERVE_SECONDS,
+                deadline=arc_deadline - ARC_STAGE_RESERVE_SECONDS,
             )
         else:
             base = carried_base.tables
@@ -1405,13 +1405,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         base_url=settings.graph_base_url,
         token=settings.graph_token,
         timeout=settings.graph_timeout_seconds,
-        user_agent=_USER_AGENT,
+        user_agent=USER_AGENT,
         duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(DUPLICATE_LONE_NODE_READS_ENV),
     )
     un_graph = GraphClient(
         base_url=settings.un_base_url,
         timeout=settings.graph_timeout_seconds,
-        user_agent=_USER_AGENT,
+        user_agent=USER_AGENT,
         observation_get_url_budget_bytes=UN_OBSERVATION_GET_URL_BUDGET_BYTES,
         duplicate_lone_node_reads=duplicate_lone_node_reads_from_env(
             UN_DUPLICATE_LONE_NODE_READS_ENV
@@ -1420,7 +1420,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     un_site = UnSiteClient(
         site_url=settings.un_site_url,
         timeout=settings.graph_timeout_seconds,
-        user_agent=_USER_AGENT,
+        user_agent=USER_AGENT,
     )
     with graph, un_graph, closing(un_site):
         try:

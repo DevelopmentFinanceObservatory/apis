@@ -21,16 +21,16 @@ from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE, Subje
 from dfo_data_tools.indexes.code_index.exchange.export import (
     SOURCE_CODE_UNIT_CONFLICT,
     CoverageJoin,
-    _verify_constraint_axis_values_preferred,
-    _verify_measure_label_named_values,
-    _verify_measure_nouns,
-    _verify_measure_partition_labels,
     enumerate_statvar_dcids,
     export_graph_blocks,
     export_index,
     export_measure_values,
     export_statvars,
     stamp_counts,
+    verify_constraint_axis_values_preferred,
+    verify_measure_label_named_values,
+    verify_measure_nouns,
+    verify_measure_partition_labels,
     verify_one_unit_per_dataset_code,
 )
 from dfo_data_tools.indexes.code_index.exchange.export_codes import (
@@ -41,21 +41,21 @@ from dfo_data_tools.indexes.code_index.exchange.export_codes import (
     WHOLE_MARKER_IN_COMPOSITE,
     ExportRefused,
     PartyPublication,
-    _apply_concept_groups,
-    _check_quantities,
-    _partly_stated_value_to_dict,
-    _synonym_groups,
+    apply_concept_groups,
     check_composite_whole_totals,
+    check_quantities,
+    partly_stated_value_to_dict,
     strip_system_suffix,
+    synonym_groups,
     unkinded_reads,
 )
 from dfo_data_tools.indexes.code_index.exchange.export_statvars import (
-    _minimal_system_sets,
-    _validate_declared_defaults,
-    _verify_axis_coverage,
     export_code_system,
     export_source_codes,
     export_value_parents,
+    minimal_system_sets,
+    validate_declared_defaults,
+    verify_axis_coverage,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index, parse_measure_axes
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
@@ -701,11 +701,11 @@ def test_the_export_refuses_an_open_slot_default_listed_before_a_named_one():
     opened = DeclaredDefault(code="SysHierRoot", when_bound_under=(), when_open=True, note="n")
     code_rows_by_system = {"sysHier": [{"dcid": "SysHierRoot"}, {"dcid": "SysHierChild"}]}
 
-    _validate_declared_defaults(
+    validate_declared_defaults(
         (dataclasses.replace(_HIERARCHICAL, defaults=(named, opened)),), code_rows_by_system
     )
     with pytest.raises(ExportRefused, match="'SysHierRoot' fires on every open slot"):
-        _validate_declared_defaults(
+        validate_declared_defaults(
             (dataclasses.replace(_HIERARCHICAL, defaults=(opened, named)),), code_rows_by_system
         )
 
@@ -1179,7 +1179,7 @@ def test_verify_axis_coverage_raises_on_a_value_never_partitioned_on():
     observed_axis_usage = {"populationType": ("PT1", "PT2")}
 
     with pytest.raises(ExportRefused, match=r"SV_X.*PT_UNSEEN.*populationType"):
-        _verify_axis_coverage(statvars, observed_axis_usage)
+        verify_axis_coverage(statvars, observed_axis_usage)
 
 
 def test_verify_axis_coverage_passes_silently_when_every_value_was_used():
@@ -1189,14 +1189,14 @@ def test_verify_axis_coverage_passes_silently_when_every_value_was_used():
     ]
     observed_axis_usage = {"populationType": ("PT1", "PT2")}
 
-    assert _verify_axis_coverage(statvars, observed_axis_usage) is None
+    assert verify_axis_coverage(statvars, observed_axis_usage) is None
 
 
 def test_verify_axis_coverage_skips_an_axis_never_used_to_partition():
     # No leaf used this axis, so it could not exclude a row.
     statvars = [{"dcid": "SV_X", "population_type": "PT_ANYTHING"}]
 
-    assert _verify_axis_coverage(statvars, {}) is None
+    assert verify_axis_coverage(statvars, {}) is None
 
 
 # --- Undeclared constraint properties are absent, never a placeholder ---
@@ -2081,7 +2081,7 @@ def test_guard_refuses_when_an_exhibited_partition_matches_no_authored_label():
     )
 
     with pytest.raises(ExportRefused, match="Disbursement") as exc_info:
-        _verify_measure_partition_labels(rows, _GUARD_AXES, labels)
+        verify_measure_partition_labels(rows, _GUARD_AXES, labels)
     assert "Gross" in str(exc_info.value)
 
 
@@ -2095,7 +2095,7 @@ def test_guard_refuses_when_two_labels_tie_on_an_exhibited_partition():
     )
 
     with pytest.raises(ExportRefused, match="Disbursement"):
-        _verify_measure_partition_labels(rows, _GUARD_AXES, labels)
+        verify_measure_partition_labels(rows, _GUARD_AXES, labels)
 
 
 def test_guard_passes_when_every_exhibited_partition_has_exactly_one_label():
@@ -2114,7 +2114,7 @@ def test_guard_passes_when_every_exhibited_partition_has_exactly_one_label():
         ),
     )
 
-    _verify_measure_partition_labels(rows, _GUARD_AXES, labels)  # raises nothing
+    verify_measure_partition_labels(rows, _GUARD_AXES, labels)  # raises nothing
 
 
 def test_guard_drops_a_none_valued_axis_before_matching_rather_than_refusing_on_it_alone():
@@ -2128,7 +2128,7 @@ def test_guard_drops_a_none_valued_axis_before_matching_rather_than_refusing_on_
         ),
     )
 
-    _verify_measure_partition_labels(rows, _GUARD_AXES, labels)  # raises nothing
+    verify_measure_partition_labels(rows, _GUARD_AXES, labels)  # raises nothing
 
 
 def test_guard_names_every_offending_partition_not_just_the_first():
@@ -2138,7 +2138,7 @@ def test_guard_names_every_offending_partition_not_just_the_first():
     ]
 
     with pytest.raises(ExportRefused) as exc_info:
-        _verify_measure_partition_labels(rows, _GUARD_AXES, labels=())
+        verify_measure_partition_labels(rows, _GUARD_AXES, labels=())
     message = str(exc_info.value)
     assert "Gross" in message
     assert "Net" in message
@@ -2153,17 +2153,17 @@ def test_constraint_axis_values_must_appear_in_the_axis_prefer_list(netting_basi
     rows = [_guard_row(financial_flow_type="Disbursement", netting_basis=netting_basis)]
 
     if not refused:
-        _verify_constraint_axis_values_preferred(rows, _GUARD_AXES)  # raises nothing
+        verify_constraint_axis_values_preferred(rows, _GUARD_AXES)  # raises nothing
         return
     with pytest.raises(ExportRefused, match="Unlisted") as exc_info:
-        _verify_constraint_axis_values_preferred(rows, _GUARD_AXES)
+        verify_constraint_axis_values_preferred(rows, _GUARD_AXES)
     assert "nettingBasis" in str(exc_info.value)
 
 
 def test_guard_is_a_noop_when_no_measure_axes_are_declared():
     rows = [_guard_row(financial_flow_type="Disbursement", netting_basis="Gross")]
 
-    _verify_measure_partition_labels(rows, axes=(), labels=())  # raises nothing
+    verify_measure_partition_labels(rows, axes=(), labels=())  # raises nothing
 
 
 def test_export_index_refuses_when_the_guard_fails():
@@ -2192,11 +2192,11 @@ def test_committed_fixture_index_passes_the_measure_partition_label_guard():
     payload = json.loads(gzip.decompress(source.read_bytes()))
     measure_index = load_measure_axes(source)
 
-    _verify_measure_partition_labels(
+    verify_measure_partition_labels(
         payload["statvars"], measure_index.axes, measure_index.partition_labels
     )  # raises nothing
-    _verify_measure_nouns(payload["statvars"], measure_index.nouns)  # raises nothing
-    _verify_measure_label_named_values(
+    verify_measure_nouns(payload["statvars"], measure_index.nouns)  # raises nothing
+    verify_measure_label_named_values(
         payload["statvars"], payload["codes"], measure_index.axes, measure_index.partition_labels
     )  # raises nothing
 
@@ -2211,8 +2211,8 @@ def test_a_statvar_row_matching_a_measure_noun_aborts_the_export():
         "constraint_properties": {},
     }
     with pytest.raises(ExportRefused, match="sv_gdp"):
-        _verify_measure_nouns([row], _MEASURE_NOUNS_FOR_TEST)
-    _verify_measure_nouns([{**row, "population_type": "FinancialFlow"}], _MEASURE_NOUNS_FOR_TEST)
+        verify_measure_nouns([row], _MEASURE_NOUNS_FOR_TEST)
+    verify_measure_nouns([{**row, "population_type": "FinancialFlow"}], _MEASURE_NOUNS_FOR_TEST)
 
 
 @pytest.mark.parametrize(
@@ -2252,10 +2252,10 @@ def test_a_measure_label_named_value_no_partition_row_carries_aborts_the_export(
         for label in _MEASURE_PARTITION_LABELS_FOR_TEST
         if label.label == "gross alpha disbursements"
     ]
-    _verify_measure_label_named_values([row], codes, _MEASURE_AXES_FOR_TEST, [label])
+    verify_measure_label_named_values([row], codes, _MEASURE_AXES_FOR_TEST, [label])
     wrong = dataclasses.replace(label, named_values=(named_value,))
     with pytest.raises(ExportRefused, match=named_value[1]):
-        _verify_measure_label_named_values([row], codes, _MEASURE_AXES_FOR_TEST, [wrong])
+        verify_measure_label_named_values([row], codes, _MEASURE_AXES_FOR_TEST, [wrong])
 
 
 def test_a_row_reading_a_label_that_names_none_of_its_codes_aborts_until_a_code_keyed_label_covers_it():
@@ -2309,16 +2309,14 @@ def test_a_row_reading_a_label_that_names_none_of_its_codes_aborts_until_a_code_
     ]
     naming = dataclasses.replace(gross, named_values=(("sysFlat", "SysFlatA"),))
     with pytest.raises(ExportRefused, match="sv_objective_part"):
-        _verify_measure_label_named_values(
-            [row, named_row], codes, _MEASURE_AXES_FOR_TEST, [naming]
-        )
+        verify_measure_label_named_values([row, named_row], codes, _MEASURE_AXES_FOR_TEST, [naming])
     keyed = dataclasses.replace(
         gross,
         label="objective gross disbursements",
         codes=(("objective", "ObjectiveTotal"),),
         named_values=(("objective", "ObjectiveTotal"),),
     )
-    _verify_measure_label_named_values(
+    verify_measure_label_named_values(
         [row, named_row], codes, _MEASURE_AXES_FOR_TEST, [naming, keyed]
     )
 
@@ -2353,11 +2351,11 @@ def test_a_measure_label_named_value_no_query_text_reads_aborts_the_export(synon
         for label in _MEASURE_PARTITION_LABELS_FOR_TEST
         if label.label == "gross alpha disbursements"
     ]
-    _verify_measure_label_named_values(
+    verify_measure_label_named_values(
         [row], [code | {"synonyms": ["alpha"]}], _MEASURE_AXES_FOR_TEST, labels
     )
     with pytest.raises(ExportRefused, match=r"no label or synonym.*SysFlatA"):
-        _verify_measure_label_named_values(
+        verify_measure_label_named_values(
             [row], [code | {"synonyms": synonyms}], _MEASURE_AXES_FOR_TEST, labels
         )
 
@@ -2689,7 +2687,7 @@ def test_export_index_refuses_a_declared_default_scoped_under_its_own_code_syste
 
 def test_validate_declared_defaults_accepts_no_defaults_configured():
     code_rows_by_system = {"sysHier": [{"dcid": "SysHierRoot"}], "sysFlat": [{"dcid": "SysFlatA"}]}
-    _validate_declared_defaults((_HIERARCHICAL, _FLAT), code_rows_by_system)  # raises nothing
+    validate_declared_defaults((_HIERARCHICAL, _FLAT), code_rows_by_system)  # raises nothing
 
 
 # --- Datasets, the coverage join, and per-dataset enumeration ---
@@ -3021,7 +3019,7 @@ def test_export_graph_blocks_emits_the_partly_stated_values_it_is_given():
         partly_stated_values=_NEVER_STATED,
     )
 
-    assert blocks["partly_stated_values"] == [_partly_stated_value_to_dict(_NEVER_STATED[0])]
+    assert blocks["partly_stated_values"] == [partly_stated_value_to_dict(_NEVER_STATED[0])]
 
 
 def test_an_export_declaring_a_partly_stated_value_no_row_bears_out_does_not_load():
@@ -3658,7 +3656,7 @@ def test_export_passes_an_unexported_statvar_the_index_would_not_decide(arcs):
 def test_five_tuple_reads_split_on_each_minimal_system_set(key_sets, expected):
     code_rows_by_system = {system: [] for system in ("sysHier", "sysFlat", "sysOther")}
 
-    assert _minimal_system_sets(key_sets, code_rows_by_system) == expected
+    assert minimal_system_sets(key_sets, code_rows_by_system) == expected
 
 
 def test_export_refuses_a_five_tuple_subject_the_graph_holds_no_node_for():
@@ -3686,7 +3684,7 @@ _FIXTURE_CODES = [
 
 @pytest.mark.parametrize(
     "group",
-    [group for group in _synonym_groups(CONCEPTS, _FIXTURE_CODES) if len(group) > 1],
+    [group for group in synonym_groups(CONCEPTS, _FIXTURE_CODES) if len(group) > 1],
     ids=lambda group: "+".join(d for _s, d in group),
 )
 def test_every_code_of_a_concept_group_reads_the_same_texts(group):
@@ -3766,7 +3764,7 @@ def test_a_malformed_concept_refuses(concepts, message):
     ]
 
     with pytest.raises(ExportRefused, match=message):
-        _apply_concept_groups(rows, concepts, {"sysA", "sysB", "sysC"}, datasets={"dataset/X"})
+        apply_concept_groups(rows, concepts, {"sysA", "sysB", "sysC"}, datasets={"dataset/X"})
 
 
 @pytest.mark.parametrize(
@@ -3810,7 +3808,7 @@ def test_a_multi_code_member_reads_as_the_parent_of_every_child_and_inexact_take
         ),
     )
 
-    _apply_concept_groups(rows, [concept], {"sysA", "sysB", "sysC"}, datasets=())
+    apply_concept_groups(rows, [concept], {"sysA", "sysB", "sysC"}, datasets=())
 
     by_dcid = {row["dcid"]: row["synonyms"] for row in rows}
     assert [by_dcid[dcid] for dcid in ("A0", "A1", "A2", "B1", "C1")] == synonyms
@@ -3842,7 +3840,7 @@ def test_a_multi_code_member_reads_as_the_parent_of_every_child_and_inexact_take
 )
 def test_a_malformed_quantity_refuses(quantities, message):
     with pytest.raises(ExportRefused, match=message):
-        _check_quantities(quantities, CONCEPTS)
+        check_quantities(quantities, CONCEPTS)
 
 
 # --- Party kinds and the groups totals hold ---

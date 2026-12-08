@@ -831,8 +831,8 @@ def test_a_decision_over_a_countries_fallback_marks_the_answer_degraded(monkeypa
     materialise_graph._child_places = {("Earth", "Country"): [_ENTITY]}
     monkeypatch.setattr(
         default_presence,
-        "_every_place",
-        lambda stat_var, reader, *, deadline: place_scope._Fallback.TRANSIENT,
+        "every_place",
+        lambda stat_var, reader, *, deadline: place_scope.Fallback.TRANSIENT,
     )
 
     with recording_degraded_reads() as record:
@@ -868,10 +868,10 @@ def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(mon
 
     def slow(stat_var, reader, *, deadline):
         assert release.wait(timeout=30)
-        return place_scope._Fallback.TRANSIENT
+        return place_scope.Fallback.TRANSIENT
 
     windows: list[list[str]] = []
-    wait_for = default_presence._await
+    wait_for = default_presence.await_outcomes
 
     def counting(waiting, **kwargs):
         outcomes = wait_for(waiting, **kwargs)
@@ -879,8 +879,8 @@ def test_a_decision_over_members_whose_scope_reads_are_slow_waits_one_window(mon
             windows.append(running)
         return outcomes
 
-    monkeypatch.setattr(default_presence, "_every_place", slow)
-    monkeypatch.setattr(default_presence, "_await", counting)
+    monkeypatch.setattr(default_presence, "every_place", slow)
+    monkeypatch.setattr(default_presence, "await_outcomes", counting)
     try:
         with place_scope.waiting_once():
             decide_spec_unit(

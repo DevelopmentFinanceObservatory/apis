@@ -45,14 +45,14 @@ from dfo_data_tools.assembler.intents.reply import WriteReply, build_changed_fie
 from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
 from dfo_data_tools.assembler.mint.card_description import DescribedRevision
 from dfo_data_tools.assembler.mint.dispatch import stamp_envelope
-from dfo_data_tools.assembler.pipeline.candidate import _build_candidate
+from dfo_data_tools.assembler.pipeline.candidate import build_candidate
 
 
-def _utc_now() -> datetime.datetime:
+def utc_now() -> datetime.datetime:
     return datetime.datetime.now(datetime.UTC)
 
 
-def _series_coordinates_for_storage(
+def series_coordinates_for_storage(
     *, series: Sequence[ResolvedSeries]
 ) -> tuple[dict[str, object], ...]:
     """Stores one `{id, coordinates}` entry per resolved observation group, in source order.
@@ -62,7 +62,7 @@ def _series_coordinates_for_storage(
     return tuple({"id": one.id, "coordinates": dict(one.coordinates)} for one in series)
 
 
-def _series_coordinates_equal(
+def series_coordinates_equal(
     *,
     candidate: Sequence[Mapping[str, object]],
     stored: Sequence[Mapping[str, object]] | None,
@@ -126,7 +126,7 @@ def write_component(
     release_registry: ReleaseRegistry,
     vocabulary_source: VocabularySource | None = None,
     resolve_spec: Callable[[str], FrameRef] | None = None,
-    clock: Callable[[], datetime.datetime] = _utc_now,
+    clock: Callable[[], datetime.datetime] = utc_now,
 ) -> WriteReply:
     """Create a component, or revise the one at `component_id`.
 
@@ -241,7 +241,7 @@ def remint_component(
     release_registry: ReleaseRegistry,
     vocabulary_source: VocabularySource,
     apply: bool = False,
-    clock: Callable[[], datetime.datetime] = _utc_now,
+    clock: Callable[[], datetime.datetime] = utc_now,
 ) -> WriteReply:
     """Revise the component at `component_id` with an empty patch, as an owner's revise
     that changes nothing does, so its head is minted again over today's frame, description
@@ -309,7 +309,7 @@ def _write(
         current = revision_store.read_current(component_id=component_id)
         if current is None:
             raise EditConflict
-        _require_release_not_behind(head=current, release=release)
+        require_release_not_behind(head=current, release=release)
 
     # Allocate before the candidate so its description identifies the component. The store owns
     # id formats.
@@ -325,7 +325,7 @@ def _write(
         )
 
     revision = (current.revision + 1) if current else 1
-    candidate = _build_candidate(
+    candidate = build_candidate(
         patch=intent,
         current=current,
         is_create=is_create,
@@ -347,13 +347,13 @@ def _write(
             ),
         ) as ctx:
             live_current = ctx.current
-            _require_release_not_behind(head=live_current, release=release)
+            require_release_not_behind(head=live_current, release=release)
             if live_current != current:
                 if not is_create and live_current is None:
                     raise EditConflict
                 current = live_current
                 revision = (current.revision + 1) if current else 1
-                candidate = _build_candidate(
+                candidate = build_candidate(
                     patch=intent,
                     current=current,
                     is_create=is_create,
@@ -370,14 +370,14 @@ def _write(
                 revision=revision,
                 release=release,
             )
-            series_coordinates = _series_coordinates_for_storage(
+            series_coordinates = series_coordinates_for_storage(
                 series=candidate.series,
             )
 
             if (
                 current is not None
                 and _structurally_equal(envelope, current.resolved_payload)
-                and _series_coordinates_equal(
+                and series_coordinates_equal(
                     candidate=series_coordinates, stored=current.series_coordinates
                 )
                 # Two intents can mint one envelope on this frame and differ on a later one:
@@ -551,7 +551,7 @@ def _replay_create(
     )
 
 
-def _require_release_not_behind(*, head: RevisionRecord | None, release: CatalogueRelease) -> None:
+def require_release_not_behind(*, head: RevisionRecord | None, release: CatalogueRelease) -> None:
     """Raise `ReleaseMismatch` when `head` was minted under a newer release than `release`.
 
     Writing would move the head back to an older release, whose intent schema may refuse the

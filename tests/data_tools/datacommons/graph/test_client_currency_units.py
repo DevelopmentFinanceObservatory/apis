@@ -173,7 +173,7 @@ def test_currency_units_page_budget_exhausted_raises_from_a_not_advancing_cause(
     monkeypatch,
 ) -> None:
     # Each page carries a fresh token, so only the page budget stops the walk.
-    monkeypatch.setattr(arc_walks, "_ARC_SPEC_MAX_PAGES", 2)
+    monkeypatch.setattr(arc_walks, "ARC_SPEC_MAX_PAGES", 2)
     calls: list[dict] = []
 
     def fake_post(self, path, payload, *, deadline=None):

@@ -105,7 +105,7 @@ five-tuple (largest 13,614). Search's resubmit and the Datasets mint both defaul
 share cached groups."""
 
 
-_SINGLE_READ_CONCURRENCY = 8
+SINGLE_READ_CONCURRENCY = 8
 """Reads of one dcid alone a pass of the walk sends at once (`_read_alone`). Each read holds
 one of the graph client's `node_arc_many_total_concurrency` slots (32 per client, shared by
 every walk and request on the process), so concurrent walks queue on that bound. The budgets
@@ -113,7 +113,7 @@ of the passes that read alone (`_REPROBE_BUDGET`, `_TWIN_PROBE_BUDGET`, `_ROLE_P
 are 8 times the reads one at a time would send in the same wall time."""
 
 
-_EXTRA_CANDIDATE_PROBE_BUDGET = 32
+EXTRA_CANDIDATE_PROBE_BUDGET = 32
 """`_confirm_group` applies this 32-probe budget only to caller-supplied
 `extra_candidates`, which may be nonexistent and cost one `/v2/node` POST each.
 Unprobed extras map to `None` and fail ordinary membership checks. Graph-proven
@@ -135,13 +135,13 @@ _FIVE_TUPLE_PROPERTIES = (
 identifies non-StatVar candidates before reduction."""
 
 
-_EMPTY_ARCS: Mapping[str, dict[str, tuple[str, ...]] | None] = MappingProxyType({})
+EMPTY_ARCS: Mapping[str, dict[str, tuple[str, ...]] | None] = MappingProxyType({})
 
 
-_STATISTICAL_VARIABLE = "StatisticalVariable"
+STATISTICAL_VARIABLE = "StatisticalVariable"
 
 
-_OBSERVATION_ABOUT = "observationAbout"
+OBSERVATION_ABOUT = "observationAbout"
 
 
 _MEASUREMENT_DENOMINATOR = "measurementDenominator"
@@ -465,12 +465,12 @@ class MemberRoleDisagreement(Exception):
         )
 
 
-def _arcs_unproven(dcid: str) -> bool:
+def arcs_unproven(dcid: str) -> bool:
     """`arcs_complete` for a reader that is not `CompleteArcReads`: no read is known whole."""
     return False
 
 
-class _Settlement(NamedTuple):
+class Settlement(NamedTuple):
     """What `_Confirmer.settle` returns: `MemberGroup.multi_valued_candidates`,
     `MemberGroup.unresolved_multi_valued_candidates`, and the conflicted candidates that
     join `MemberGroup.undismissed_candidates`."""
@@ -480,12 +480,12 @@ class _Settlement(NamedTuple):
     undismissed: tuple[str, ...] = ()
 
 
-def _value_bound_keys(slots: Mapping[str, SlotBinding]) -> frozenset[str]:
+def value_bound_keys(slots: Mapping[str, SlotBinding]) -> frozenset[str]:
     """The constraint keys a `value` binding names."""
     return frozenset(name for name, binding in slots.items() if binding[0] == "value")
 
 
-def _root_rereadable(
+def may_confirm_root(
     undismissed: Sequence[str],
     *,
     arcs_by_dcid: Mapping[str, Mapping[str, tuple[str, ...]] | None],
@@ -497,13 +497,13 @@ def _root_rereadable(
     """Whether a walk that confirmed no root left a candidate that a later read may confirm
     as one: the binding lets a root prove the family (`root_can_prove_complete`), and an
     undismissed candidate whose reads name no constraint outside the `value`-bound slot keys
-    (`_possible_root_twins`) is `rereadable`."""
+    (`possible_root_twins`) is `rereadable`."""
     if not root_can_prove_complete(slots=slots, readings=readings):
         return False
     return any(
         map(
             rereadable,
-            _possible_root_twins(
+            possible_root_twins(
                 undismissed, arcs_by_dcid=arcs_by_dcid, consistent=consistent, slots=slots
             ),
         )
@@ -511,7 +511,7 @@ def _root_rereadable(
 
 
 @dataclass
-class _Window:
+class Window:
     """The reverse-arc window a walk is reading: its cap and subjects returned, for the
     refusal a deadline crossing raises, and the deadline its reads run under."""
 
@@ -520,7 +520,7 @@ class _Window:
     considered: int = 0
 
 
-def _page_may_hold_root(
+def page_may_hold_root(
     page_arcs: Mapping[str, Mapping[str, tuple[str, ...]] | None],
     *,
     slots: Mapping[str, SlotBinding],
@@ -538,18 +538,18 @@ def _page_may_hold_root(
     )
 
 
-class _DeadlineCrossed(Exception):
-    """A read under `_DeadlineReader` started or failed past its deadline. The walk turns it
+class DeadlineCrossed(Exception):
+    """A read under `DeadlineReader` started or failed past its deadline. The walk turns it
     into `MemberReadDeadline` with the window it was reading."""
 
 
-class _DeadlineReader:
+class DeadlineReader:
     """Read through `graph` until the deadline of `window`, a `time.monotonic()` instant
     or `None` for no bound, read at each call so a walk entering the full read moves it.
-    A read started past it raises `_DeadlineCrossed`, and so does any read failure once
+    A read started past it raises `DeadlineCrossed`, and so does any read failure once
     it has passed. The deadline rides on each read, so every page and request ends by it."""
 
-    def __init__(self, graph: MemberArcReader, window: _Window) -> None:
+    def __init__(self, graph: MemberArcReader, window: Window) -> None:
         self._graph = graph
         self._window = window
 
@@ -571,9 +571,9 @@ class _DeadlineReader:
         deadline: float | None = None,
     ) -> SubjectPage:
         if self._crossed():
-            raise _DeadlineCrossed
+            raise DeadlineCrossed
         try:
-            return _node_subjects(
+            return node_subjects(
                 self._graph,
                 dcid,
                 property=property,
@@ -583,7 +583,7 @@ class _DeadlineReader:
             )
         except Exception as exc:
             if self._crossed():
-                raise _DeadlineCrossed from exc
+                raise DeadlineCrossed from exc
             raise
 
     def node_arcs_many(
@@ -595,7 +595,7 @@ class _DeadlineReader:
         deadline: float | None = None,
     ) -> dict[str, dict[str, tuple[str, ...]] | None]:
         if self._crossed():
-            raise _DeadlineCrossed
+            raise DeadlineCrossed
         try:
             return self._graph.node_arcs_many(
                 dcids,
@@ -605,11 +605,11 @@ class _DeadlineReader:
             )
         except Exception as exc:
             if self._crossed():
-                raise _DeadlineCrossed from exc
+                raise DeadlineCrossed from exc
             raise
 
 
-def _node_subjects(
+def node_subjects(
     graph: MemberArcReader,
     dcid: str,
     *,
@@ -629,7 +629,7 @@ def _node_subjects(
     )
 
 
-class _ProvisionalDenominatorReader:
+class ProvisionalDenominatorReader:
     """Read arcs through `graph`, writing `UNRESOLVED_NODE` for a `measurementDenominator`
     target typed exactly `ProvisionalNode`.
 
@@ -656,7 +656,7 @@ class _ProvisionalDenominatorReader:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        return _node_subjects(
+        return node_subjects(
             self._graph,
             dcid,
             property=property,
@@ -720,7 +720,7 @@ class _ProvisionalDenominatorReader:
             self._provisional[target] = type_of == _PROVISIONAL_NODE_TYPES
 
 
-def _reverse_query(
+def reverse_query(
     graph: MemberArcReader,
     five_tuple: FiveTuple,
     *,
@@ -738,12 +738,12 @@ def _reverse_query(
     )
 
 
-def _candidate_properties(slots: Mapping[str, SlotBinding]) -> tuple[str, ...]:
+def candidate_properties(slots: Mapping[str, SlotBinding]) -> tuple[str, ...]:
     """The out-arcs `_confirm_group` reads for each candidate."""
     return _FIVE_TUPLE_PROPERTIES + tuple(sorted(slots))
 
 
-def _root_elects_role_class(
+def root_elects_role_class(
     members: Sequence[Member], *, slots: Mapping[str, SlotBinding], role_keys: frozenset[str]
 ) -> bool:
     """Whether a root among `members` covers `role_keys` and declares only roles that place
@@ -759,7 +759,7 @@ def _root_elects_role_class(
     same-keyset member."""
     return any(
         declares_only_placing_roles(root.declared_roles, role_keys)
-        for root in _roots(members, slots=slots)
+        for root in roots(members, slots=slots)
     )
 
 
@@ -768,13 +768,13 @@ def declares_only_placing_roles(
 ) -> bool:
     """Whether a member declaring `declared_roles` covers `role_keys` and declares no role
     beyond the ones that place them, so a root declaring them elects the role class
-    (`_root_elects_role_class`). With no role key, only a subject-only member does."""
+    (`root_elects_role_class`). With no role key, only a subject-only member does."""
     if not role_keys:
-        return declared_roles == (_OBSERVATION_ABOUT,)
+        return declared_roles == (OBSERVATION_ABOUT,)
     return {declared_role_for(key, declared_roles) for key in role_keys} == set(declared_roles)
 
 
-def _roots(members: Sequence[Member], *, slots: Mapping[str, SlotBinding]) -> list[Member]:
+def roots(members: Sequence[Member], *, slots: Mapping[str, SlotBinding]) -> list[Member]:
     """Return the members constrained by exactly the `value`-bound slot keys."""
     bound_keys = frozenset(name for name, binding in slots.items() if binding[0] == "value")
     return [member for member in members if frozenset(member.constraints) == bound_keys]
@@ -795,7 +795,7 @@ def root_can_prove_complete(
     return all(readings.get(name, "aggregate") == "aggregate" for name in unbound_properties)
 
 
-def _possible_root_twins(
+def possible_root_twins(
     unresolved: Sequence[str],
     *,
     arcs_by_dcid: Mapping[str, Mapping[str, tuple[str, ...]] | None],
@@ -821,14 +821,14 @@ def _possible_root_twins(
     )
 
 
-def _is_stub(arcs: Mapping[str, tuple[str, ...]] | None) -> bool:
+def is_stub(arcs: Mapping[str, tuple[str, ...]] | None) -> bool:
     """Whether a read includes none of `_FIVE_TUPLE_PROPERTIES`: no `typeOf`, no
     `populationType`, `measuredProperty` or `statType`, and no other definition arc. An
     absent node's `None` read includes none either."""
     return not any((arcs or {}).get(name) for name in _FIVE_TUPLE_PROPERTIES)
 
 
-def _root_shaped_first(
+def root_shaped_first(
     suspects: Sequence[str],
     *,
     arcs_by_dcid: Mapping[str, Mapping[str, tuple[str, ...]] | None],
@@ -850,7 +850,7 @@ def _root_shaped_first(
     )
 
 
-def _check_role_agreement(five_tuple: FiveTuple, members: Sequence[Member]) -> None:
+def check_role_agreement(five_tuple: FiveTuple, members: Sequence[Member]) -> None:
     """Raise `MemberRoleDisagreement` if survivors declare different role sets, which is
     a tie `elect_role_class` left standing.
 
@@ -867,7 +867,7 @@ def _check_role_agreement(five_tuple: FiveTuple, members: Sequence[Member]) -> N
         )
 
 
-def _filter_covered_expectations(
+def filter_covered_expectations(
     five_tuple: FiveTuple, slots: Mapping[str, SlotBinding]
 ) -> tuple[Mapping[str, str], Mapping[str, str]]:
     """Return the values established by reverse-query filters, split by check type.
@@ -887,7 +887,7 @@ def _filter_covered_expectations(
     return scalar_expectations, _safe_slot_filters(slots)
 
 
-def _matches_filter_covered(
+def matches_filter_covered(
     arcs: Mapping[str, tuple[str, ...]],
     scalar_expected: Mapping[str, str],
     slot_expected: Mapping[str, str],
@@ -898,7 +898,7 @@ def _matches_filter_covered(
 
 
 @dataclass(frozen=True)
-class _Confirmation:
+class Confirmation:
     member: Member | None
     absence_rejected: bool
     """`True` when `member` is `None` because a required arc came back `()`
@@ -921,7 +921,7 @@ class _Confirmation:
     at least one of which the binding allows (`_confirm_member`)."""
 
 
-class _SingleReads:
+class SingleReads:
     """Read arcs through `graph`, keeping what its reads of `properties` settle: each dcid's
     latest single-dcid read (`arcs`), the dcids a read with no probe budget did not find any node for
     (`absent`), and the dcids any read showed a definition arc (`defined`). `budget_left`
@@ -952,7 +952,7 @@ class _SingleReads:
                 if arcs is None:
                     if probed:
                         self.absent.add(dcid)
-                elif not _is_stub(arcs):
+                elif not is_stub(arcs):
                     self.defined.add(dcid)
 
     def node_subjects(
@@ -964,7 +964,7 @@ class _SingleReads:
         max_results: int,
         deadline: float | None = None,
     ) -> SubjectPage:
-        return _node_subjects(
+        return node_subjects(
             self._graph,
             dcid,
             property=property,

@@ -70,7 +70,7 @@ from dfo_data_tools.assembler.core.ports import (
 )
 from dfo_data_tools.assembler.intents.bind import series_label
 from dfo_data_tools.assembler.intents.resolve import resolve_selectors
-from dfo_data_tools.assembler.mint.provenance import _partial_period
+from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
 from dfo_data_tools.assembler.testing.frames import (
@@ -6655,7 +6655,7 @@ def test_a_frame_s_partial_flag_needs_no_read_beyond_its_stored_record(fixture, 
         {"src_oecd_dac": {"typeOf": ("Provenance",), "partialObservationDate": ("2000",)}}
     )
     with bound_catalogue(marking):
-        assert _partial_period(resolved_frame=loaded, rows=None) is partial
+        assert partial_period(resolved_frame=loaded, rows=None) is partial
 
 
 def test_a_cached_frame_takes_the_record_a_later_mint_stores():
@@ -6668,11 +6668,11 @@ def test_a_cached_frame_takes_the_record_a_later_mint_stores():
     snapshots.versions[key] = replace(version, facts=partial)
     store = _store(snapshots=snapshots, artifacts=artifacts)
     first = store.load(frame_ref=frame_ref)
-    assert _partial_period(resolved_frame=first, rows=None)
+    assert partial_period(resolved_frame=first, rows=None)
     assert store.load(frame_ref=frame_ref) is first
 
     snapshots.versions[key] = replace(version, facts=replace(partial, incomplete_after=[]))
     later = store.load(frame_ref=frame_ref)
 
-    assert not _partial_period(resolved_frame=later, rows=None)
+    assert not partial_period(resolved_frame=later, rows=None)
     assert store.load(frame_ref=frame_ref) is later

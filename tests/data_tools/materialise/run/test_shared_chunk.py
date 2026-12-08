@@ -165,20 +165,20 @@ def test_generate_chunk_survivor_ceiling_overshoot_bounded_to_one_batch():
         ("1", _request_for(stat_var=stat_var_1, recipient=recipient)),
     ]
     plans = [
-        generation_module._MemberFetchPlan(
+        generation_module.MemberFetchPlan(
             selections=selections,
             dispatch_ids=("facet1",),
             admission=CoverageAdmission(),
             conversion_plan=None,
         ),
-        generation_module._MemberFetchPlan(
+        generation_module.MemberFetchPlan(
             selections=selections,
             dispatch_ids=("facet2",),
             admission=CoverageAdmission(),
             conversion_plan=None,
         ),
     ]
-    chunk = generation_module._ShapeChunk(
+    chunk = generation_module.ShapeChunk(
         member_indices=(0, 1),
         bare_stat_vars=(bare_0, bare_1),
         role_bindings=requests[0][1].role_bindings,
@@ -186,14 +186,14 @@ def test_generate_chunk_survivor_ceiling_overshoot_bounded_to_one_batch():
     )
 
     with pytest.raises(OverCeilingError) as excinfo:
-        generation_module._generate_chunk(
+        generation_module.generate_chunk(
             chunk,
             requests,
             plans,
             sdmx=sdmx,
             graph=FakeGraphReader(),
             ceiling=ceiling,
-            raw_budget=served_rows._RawRowBudget(ceiling),
+            raw_budget=served_rows.RawRowBudget(ceiling),
         )
 
     message = str(excinfo.value)
@@ -339,7 +339,7 @@ def _routing_plan(dispatch_ids: tuple[str, ...], admission=None):
         )
     }
     # A group's members share its selections, and each holds its own dispatch and admission.
-    return generation_module._MemberFetchPlan(
+    return generation_module.MemberFetchPlan(
         selections=selections,
         dispatch_ids=dispatch_ids,
         admission=admission or CoverageAdmission(),
@@ -421,7 +421,7 @@ def test_a_batch_is_masked_once_for_what_its_members_share(monkeypatch, third_ad
         lambda: [
             (
                 index,
-                generation_module._member_survivors(
+                generation_module.member_survivors(
                     routed[index],
                     plan=plans[index],
                     request=requests[index],
@@ -444,7 +444,7 @@ def test_a_batch_is_masked_once_for_what_its_members_share(monkeypatch, third_ad
         )
 
     batched = outcome(
-        lambda: generation_module._batch_survivors(
+        lambda: generation_module.batch_survivors(
             batch, index_by_bare_stat_var=index_by, **arguments
         )
     )
@@ -469,12 +469,12 @@ def test_a_batch_error_that_is_no_refusal_is_raised_unmasked(monkeypatch):
     def unexpected(*_args, **_kwargs):
         raise AssertionError("masked member by member")
 
-    monkeypatch.setattr(generation_module, "_survivors_by_member", broken)
-    monkeypatch.setattr(generation_module, "_member_survivors", unexpected)
+    monkeypatch.setattr(generation_module, "survivors_by_member", broken)
+    monkeypatch.setattr(generation_module, "member_survivors", unexpected)
 
     with pytest.raises(ValueError, match="batch-wide masks broke"):
         list(
-            generation_module._batch_survivors(
+            generation_module.batch_survivors(
                 batch,
                 index_by_bare_stat_var={bare: index for index, bare in enumerate(_ROUTING_BARE)},
                 plans=[_routing_plan((f"f{index}",)) for index in range(4)],

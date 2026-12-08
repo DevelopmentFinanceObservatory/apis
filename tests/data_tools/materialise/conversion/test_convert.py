@@ -871,7 +871,7 @@ class _CountedLookup(dict[tuple[str, int], tuple[float, str]]):
         pytest.param(
             "deflator",
             False,
-            {"deflator_missing": {"KEN@2002"}, convert_module._DEFLATOR_UNKEYED: {"None@2001"}},
+            {"deflator_missing": {"KEN@2002"}, convert_module.DEFLATOR_UNKEYED: {"None@2001"}},
             {2, 7},
             id="deflator",
         ),
@@ -887,14 +887,14 @@ def test_term_values_reads_each_distinct_key_once(kind, at_base_year, expected_g
     keys = ["KEN", "KEN", "KEN", None, "KEN", "KEN", "KEN", "KEN", "KEN"]
     years = [2000, 2001, 2002, 2001, 2000, 2001, 2000, 2002, 2000]
     skip = [False] * 8 + [True]
-    terms = convert_module._Terms(
+    terms = convert_module.Terms(
         skip=pa.array(skip),
         converted=frozenset({"actual", "projected"}),
-        gaps={cause: set() for cause in convert_module._GAP_PRIORITY},
+        gaps={cause: set() for cause in convert_module.GAP_PRIORITY},
         projected=[],
     )
 
-    values = convert_module._term_values(
+    values = convert_module.term_values(
         lookup,
         terms,
         keys=pa.array(keys, pa.string()),
@@ -905,7 +905,7 @@ def test_term_values_reads_each_distinct_key_once(kind, at_base_year, expected_g
 
     assert values.to_pylist() == [1.5, 2.5, None, None, 1.5, 2.5, 1.5, None, None]
     assert {cause: keys for cause, keys in terms.gaps.items() if keys} == expected_gaps
-    assert set(convert_module._rows_where(terms.left_out())) == gap_rows
+    assert set(convert_module.rows_where(terms.left_out())) == gap_rows
     assert terms.projected == [(1, "KEN@2001"), (5, "KEN@2001")]
     assert lookup.reads == 3
 

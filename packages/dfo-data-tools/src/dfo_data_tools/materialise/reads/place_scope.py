@@ -190,13 +190,13 @@ CHECKED_MAX_SOURCES: Final = 4
 """The most generation stamp keys and graph backends whose place answers the process keeps,
 least recently used first out."""
 
-_SUBJECT_ROLE: Final = "observationAbout"
+SUBJECT_ROLE: Final = "observationAbout"
 _NODE_PROBE: Final = ("typeOf",)
 """The arc the place check reads. Every place node carries one."""
-_SERVER_ERROR: Final = 500
-_GATEWAY_STATUSES: Final = frozenset({502, 503, 504})
+SERVER_ERROR: Final = 500
+GATEWAY_STATUSES: Final = frozenset({502, 503, 504})
 """Server statuses a later read can answer differently, so their fallback is not memoised."""
-_READ_FAILURES: Final = (SdmxClientError, GraphReadError, ValueError)
+READ_FAILURES: Final = (SdmxClientError, GraphReadError, ValueError)
 """Errors a failed availability read raises besides any carrying `upstream_status`: the SDMX
 client's, a graph client's, and a malformed body's `ValueError`."""
 
@@ -332,7 +332,7 @@ class DefaultPresence:
     scopes: Mapping[str, DefaultPlaceScope]
     unsettled: frozenset[str] = field(default_factory=frozenset)
     cold_read: frozenset[str] = field(default_factory=frozenset)
-    unsettled_keys: Mapping[str, _MemoKey] = field(default_factory=dict, compare=False, repr=False)
+    unsettled_keys: Mapping[str, MemoKey] = field(default_factory=dict, compare=False, repr=False)
     probed: frozenset[str] = field(default_factory=frozenset, compare=False, repr=False)
 
     @property
@@ -352,16 +352,16 @@ class DefaultPresence:
         """`scope(stat_var)`, settled when the memo has the settled scope of `stat_var`
         under the key this presence read it with and that scope equals the one here. An
         unsettled scope is a countries fallback. A read that has since settled to a definite
-        fallback (`_Fallback.DEFINITE`) settles it with no comparison: under the same memo
+        fallback (`Fallback.DEFINITE`) settles it with no comparison: under the same memo
         key, so the same generation stamp, backends and source scope, its countries scope is
         the same `entities_with_data_by_variable` read over the same countries that gave the
         scope here. A settled list of places differs from it."""
         scope = self.scope(stat_var)
         if scope.settled or (key := self.unsettled_keys.get(stat_var)) is None:
             return scope
-        with _lock:
-            memoised = _memo.get(key)
-        if memoised is _Fallback.DEFINITE or memoised == scope:
+        with lock:
+            memoised = memo.get(key)
+        if memoised is Fallback.DEFINITE or memoised == scope:
             return replace(scope, settled=True)
         return scope
 
@@ -402,14 +402,14 @@ class DefaultPresence:
 
 
 @dataclass(frozen=True, slots=True)
-class _Listed:
+class Listed:
     """Availability's every-place list, in `scope_places` order, not yet checked against the
     graph's nodes."""
 
     places: tuple[str, ...]
 
 
-class _Fallback(Enum):
+class Fallback(Enum):
     """An availability read that answers with countries. `DEFINITE` is memoised. `TRANSIENT`
     applies only to the current request."""
 
@@ -417,14 +417,14 @@ class _Fallback(Enum):
     TRANSIENT = "transient"
 
 
-type _Outcome = _Listed | _Fallback
+type Outcome = Listed | Fallback
 
 
-class _MemoKey(NamedTuple):
+class MemoKey(NamedTuple):
     """A memo and flight key. `stamp` leads, as `ttu_from_stamp_key` reads it first.
     `availability` is the `source_key` of the `StatVar`'s availability reader and `graph` the
     graph client's, so readers of different backends never share an entry. `scope` is the
-    digest of the bound catalogue's source scope (`Catalogue.scope`, `_scope_digest`), since
+    digest of the bound catalogue's source scope (`Catalogue.scope`, `scope_digest`), since
     the countries fallback counts only the facets it admits. The default presence
     read (`read_default_presence`) applies no unit filter."""
 
@@ -435,7 +435,7 @@ class _MemoKey(NamedTuple):
     scope: str | None
 
 
-def _scope_digest(scope: frozenset[str] | None) -> str | None:
+def scope_digest(scope: frozenset[str] | None) -> str | None:
     """A fixed-size key for `scope`, so a memo entry's key stays small however many
     provenances the scope allows while the memo's budget counts places alone."""
     if scope is None:
@@ -443,46 +443,46 @@ def _scope_digest(scope: frozenset[str] | None) -> str | None:
     return hashlib.sha256("\n".join(sorted(scope)).encode()).hexdigest()
 
 
-type _Memoised = DefaultPlaceScope | _Listed | _Fallback
+type _Memoised = DefaultPlaceScope | Listed | Fallback
 
 
 def _memo_size(value: _Memoised) -> int:
-    return 1 if isinstance(value, _Fallback) else max(1, len(value.places))
+    return 1 if isinstance(value, Fallback) else max(1, len(value.places))
 
 
-_lock = threading.Lock()
-_memo: TLRUCache[_MemoKey, _Memoised] = TLRUCache(
+lock = threading.Lock()
+memo: TLRUCache[MemoKey, _Memoised] = TLRUCache(
     maxsize=MEMO_MAX_PLACES, ttu=ttu_from_stamp_key, getsizeof=_memo_size
 )
 """Settled scopes, and definite availability outcomes a request has not yet turned into one: a
 list awaiting its node check, or `_Fallback.DEFINITE` awaiting its countries. Guarded by
 `_lock`."""
-_flights: dict[_MemoKey, Future[_Outcome]] = {}
+flights: dict[MemoKey, Future[Outcome]] = {}
 """Availability reads registered and not finished, one per key. Guarded by `_lock`."""
-_on_pool: set[Future[_Outcome]] = set()
+on_pool: set[Future[Outcome]] = set()
 """The flights of `_flights` submitted to `_pool`, at most `SETTLE_THREADS`, so each holds a
 settle thread. The rest wait in a lane of `_lanes`. Guarded by `_lock`."""
-_waiters: dict[Future[_Outcome], int] = {}
+waiters: dict[Future[Outcome], int] = {}
 """The calls waiting on each flight, from when a call queues or joins it until its wait
 ends. A flight no call waits on has no entry. Guarded by `_lock`."""
-_claims: weakref.WeakKeyDictionary[Future[_Outcome], GetClaim] = weakref.WeakKeyDictionary()
+_claims: weakref.WeakKeyDictionary[Future[Outcome], GetClaim] = weakref.WeakKeyDictionary()
 """The claim of each flight a call has waited on or whose read has started (`_claim_of`),
 dropped with the flight."""
-_request_waits: contextvars.ContextVar[weakref.WeakSet[Future[_Outcome]] | None] = (
+request_waits: contextvars.ContextVar[weakref.WeakSet[Future[Outcome]] | None] = (
     contextvars.ContextVar("place_scope_request_waits", default=None)
 )
 """The reads the current request has waited its window for (`waiting_once`). Guarded by
 `_lock`."""
-_lanes: deque[deque[_Read]] = deque()
+lanes: deque[deque[Read]] = deque()
 """The calls' lanes holding reads not yet submitted, in the order free threads take them.
 Guarded by `_lock`."""
-_check_pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-check")
+check_pool = ThreadPoolExecutor(max_workers=AVAILABILITY_WORKERS, thread_name_prefix="place-check")
 """Runs a call's probe node check beside its consulted one (`_check_lists`), at most
 `AVAILABILITY_WORKERS` at once. A probe check that starts after its call's window has ended
 fails before it reads, and the call stops waiting for one at the window's end."""
 
 
-class _ChecksKey(NamedTuple):
+class ChecksKey(NamedTuple):
     """The key of one source's place answers. `stamp` leads, as `ttu_from_stamp_key` reads it
     first, and `graph` is the graph client's `source_key`."""
 
@@ -502,7 +502,7 @@ class _PlaceChecks:
     consulted: set[Future[frozenset[str]]] = field(default_factory=set)
 
 
-_checks: TLRUCache[_ChecksKey, _PlaceChecks] = TLRUCache(
+_checks: TLRUCache[ChecksKey, _PlaceChecks] = TLRUCache(
     maxsize=CHECKED_MAX_SOURCES, ttu=ttu_from_stamp_key
 )
 """Place answers by source. Guarded by `_lock`."""
@@ -512,15 +512,15 @@ def clear_memo() -> None:
     """Drop every memoised scope and place answer. A generation provider calls it on a token or
     catalogue change (`GenerationProvider.register`). Reads still running memoise under their
     previous key."""
-    with _lock:
-        _memo.clear()
+    with lock:
+        memo.clear()
         _checks.clear()
 
 
 def memo_stats() -> Mapping[str, int]:
     """The memo's entries and places, and the availability reads in flight."""
-    with _lock:
-        return {"entries": len(_memo), "places": int(_memo.currsize), "in_flight": len(_flights)}
+    with lock:
+        return {"entries": len(memo), "places": int(memo.currsize), "in_flight": len(flights)}
 
 
 def earth_countries(graph: PresenceReader, *, deadline: float | None = None) -> tuple[str, ...]:
@@ -570,28 +570,28 @@ def is_worldwide(places: Sequence[str]) -> bool:
     return tuple(places) == (DEFAULT_SCOPE_PARENT,)
 
 
-class _Read(NamedTuple):
+class Read(NamedTuple):
     """A registered flight, the read that resolves it, and the queuing call's context, which
     the read runs in whichever thread submits it."""
 
-    key: _MemoKey
+    key: MemoKey
     reader: AvailabilityReader
-    flight: Future[_Outcome]
+    flight: Future[Outcome]
     context: contextvars.Context
 
 
-def _next_read() -> _Read | None:
+def next_read() -> Read | None:
     """The next lane read `_dispatch` submits, taken off its lane, or `None` when no settle
     thread is free or no lane has a read it may take. Visits each lane once. The caller
-    has `_lock`.
+    has `lock`.
 
     Running reads count by whether a call waits on them now. A read no call waits on starts
     only while fewer than `AVAILABILITY_WORKERS - AWAITED_RESERVE` running reads have no
     waiter and fewer than `AVAILABILITY_WORKERS` run. A read a call waits on starts while
     fewer than `AVAILABILITY_WORKERS`, or fewer than `AWAITED_RESERVE` beyond the running reads
     with no waiter, run, up to `SETTLE_THREADS`."""
-    running = len(_on_pool)
-    unawaited = sum(1 for flight in _on_pool if flight not in _waiters)
+    running = len(on_pool)
+    unawaited = sum(1 for flight in on_pool if flight not in waiters)
     awaited_open = running < min(
         SETTLE_THREADS, max(AVAILABILITY_WORKERS, unawaited + AWAITED_RESERVE)
     )
@@ -600,31 +600,29 @@ def _next_read() -> _Read | None:
     unawaited_open = (
         running < AVAILABILITY_WORKERS and unawaited < AVAILABILITY_WORKERS - AWAITED_RESERVE
     )
-    for _ in range(len(_lanes)):
-        lane = _lanes.popleft()
+    for _ in range(len(lanes)):
+        lane = lanes.popleft()
         read = None
         while lane and read is None:
             candidate = lane[0]
             flight = candidate.flight
-            if _flights.get(candidate.key) is not flight or flight.done() or flight in _on_pool:
+            if flights.get(candidate.key) is not flight or flight.done() or flight in on_pool:
                 lane.popleft()
-            elif flight in _waiters or unawaited_open:
+            elif flight in waiters or unawaited_open:
                 read = lane.popleft()
             else:
                 break
         if lane:
-            _lanes.append(lane)
+            lanes.append(lane)
         if read is not None:
             return read
     return None
 
 
-def _backlog() -> int:
+def unwaited_backlog() -> int:
     """The queued reads no call waits on, which `MAX_QUEUED_SETTLES` bounds. The caller has
-    `_lock`."""
-    return sum(
-        1 for flight in _flights.values() if flight not in _on_pool and flight not in _waiters
-    )
+    `lock`."""
+    return sum(1 for flight in flights.values() if flight not in on_pool and flight not in waiters)
 
 
 @contextlib.contextmanager
@@ -636,45 +634,45 @@ def waiting_once() -> Generator[None]:
     The request uses the memo for a completed read and waits for a new one. Search
     binds one for each request (`core.resolve_events`) and keeps it for each part it resolves.
     A call outside any record waits for each read it joins."""
-    if _request_waits.get() is not None:
+    if request_waits.get() is not None:
         yield
         return
-    token = _request_waits.set(weakref.WeakSet())
+    token = request_waits.set(weakref.WeakSet())
     try:
         yield
     finally:
-        _request_waits.reset(token)
+        request_waits.reset(token)
 
 
-def _waited_out(key: _MemoKey | None, waited: weakref.WeakSet[Future[_Outcome]] | None) -> bool:
+def waited_out(key: MemoKey | None, waited: weakref.WeakSet[Future[Outcome]] | None) -> bool:
     """Whether the read of `key` still runs and the request has waited its window for it. The
-    caller has `_lock`."""
+    caller has `lock`."""
     return (
         key is not None
         and waited is not None
-        and (flight := _flights.get(key)) is not None
+        and (flight := flights.get(key)) is not None
         and flight in waited
     )
 
 
-def _join_wait(flight: Future[_Outcome]) -> None:
-    """Count one more call waiting on `flight`. The caller has `_lock`."""
-    _waiters[flight] = _waiters.get(flight, 0) + 1
-    _claim_of(flight).waited = True
+def join_wait(flight: Future[Outcome]) -> None:
+    """Count one more call waiting on `flight`. The caller has `lock`."""
+    waiters[flight] = waiters.get(flight, 0) + 1
+    claim_of(flight).waited = True
 
 
-def _end_wait(flight: Future[_Outcome]) -> None:
-    """Count one call fewer waiting on `flight`. The caller has `_lock`."""
-    if (count := _waiters.get(flight, 0) - 1) > 0:
-        _waiters[flight] = count
+def end_wait(flight: Future[Outcome]) -> None:
+    """Count one call fewer waiting on `flight`. The caller has `lock`."""
+    if (count := waiters.get(flight, 0) - 1) > 0:
+        waiters[flight] = count
         return
-    _waiters.pop(flight, None)
-    _claim_of(flight).waited = False
+    waiters.pop(flight, None)
+    claim_of(flight).waited = False
 
 
-def _claim_of(flight: Future[_Outcome]) -> GetClaim:
+def claim_of(flight: Future[Outcome]) -> GetClaim:
     """The claim `flight`'s GETs run under (`dc_sdmx.GetClaim`), its `waited` flag set by
-    `_join_wait` and `_end_wait` under `_lock`, so a GET slot's admission reads it under no
+    `join_wait` and `end_wait` under `lock`, so a GET slot's admission reads it under no
     lock of this module's."""
     claim = _claims.get(flight)
     if claim is None:
@@ -682,7 +680,7 @@ def _claim_of(flight: Future[_Outcome]) -> GetClaim:
     return claim
 
 
-def _fallback(stat_var: str, outcome: _Fallback, cause: str) -> _Fallback:
+def fallback(stat_var: str, outcome: Fallback, cause: str) -> Fallback:
     """`outcome`, logged with `stat_var` and its `cause`."""
     logger.warning(
         "The default place scope of %r falls back to its countries (%s): %s",
@@ -693,19 +691,19 @@ def _fallback(stat_var: str, outcome: _Fallback, cause: str) -> _Fallback:
     return outcome
 
 
-def _check_lists(
+def check_lists(
     listed: Mapping[str, Sequence[str]],
     *,
     consulted: Collection[str],
     tolerant: bool,
     graph: PresenceReader,
-    key: _ChecksKey,
+    key: ChecksKey,
     deadline: float | None,
 ) -> dict[str, frozenset[str] | None]:
     """The places each list of `listed` has that the graph has a node for, `None` for a
-    list whose node check failed or ran past its window (`_graph_places`). The lists of the
+    list whose node check failed or ran past its window (`graph_places`). The lists of the
     statistical variables in `consulted` are checked in one batch, and the places only the rest list in
-    another, on `_check_pool`, at once and under one `PLACE_CHECK_SECONDS` window. A probe
+    another, on `check_pool`, at once and under one `PLACE_CHECK_SECONDS` window. A probe
     takes a place both batches list from the consulted batch, so the consulted batch never
     waits on the probe batch. The call waits for the probe batch until the window ends, then
     cancels it. A probe batch that runs past the window leaves its lists unchecked, logs one
@@ -721,7 +719,7 @@ def _check_lists(
     window = time.monotonic() + PLACE_CHECK_SECONDS
     if not deciding or not probes:
         try:
-            known = _graph_places(
+            known = graph_places(
                 listed,
                 graph=graph,
                 key=key,
@@ -743,14 +741,14 @@ def _check_lists(
     }
 
     def check_probes() -> frozenset[str] | None:
-        return _graph_places(
+        return graph_places(
             probe_only, graph=graph, key=key, deadline=deadline, window=window, consulted=False
         )
 
     context = contextvars.copy_context()
-    probe_check = _check_pool.submit(lambda: context.run(check_probes))
+    probe_check = check_pool.submit(lambda: context.run(check_probes))
     try:
-        consulted_known = _graph_places(
+        consulted_known = graph_places(
             deciding, graph=graph, key=key, deadline=deadline, window=window, consulted=True
         )
         probe_known = _probe_outcome(probe_check, probe_only, window=window, tolerant=tolerant)
@@ -797,11 +795,11 @@ def _probe_outcome(
     return None
 
 
-def _graph_places(
+def graph_places(
     listed: Mapping[str, Sequence[str]],
     *,
     graph: PresenceReader,
-    key: _ChecksKey,
+    key: ChecksKey,
     deadline: float | None,
     window: float,
     consulted: bool,
@@ -815,13 +813,13 @@ def _graph_places(
     a warning naming the statistical variables of `listed`. A wait or read the request's deadline ends raises
     `PlaceScopeDeadlineError`. Any other error propagates. A check that starts after `window`
     has ended reads nothing and gives `None`. `consulted` marks the check as a consulted
-    batch's, which reads itself a place a probe batch is reading (`_claim_places`)."""
+    batch's, which reads itself a place a probe batch is reading (`claim_places`)."""
     distinct = list(dict.fromkeys(place for places in listed.values() for place in places))
     if not distinct:
         return frozenset()
-    if _past(deadline):
+    if past(deadline):
         raise PlaceScopeDeadlineError(list(listed))
-    if _past(window):
+    if past(window):
         cause = GraphDeadlineExceededError("the node check's window ended before it started")
         _check_fallback(listed, places=len(distinct), cause=cause)
         return None
@@ -830,7 +828,7 @@ def _graph_places(
         held, expired = _check_places(key, distinct, graph=graph, bound=bound, consulted=consulted)
         if expired:
             # Another check's deadline ended the read of `expired`. This check's bound may not.
-            if _past(bound):
+            if past(bound):
                 raise expired[0]
             again, expired_again = _check_places(
                 key, expired[1], graph=graph, bound=bound, consulted=consulted
@@ -839,12 +837,12 @@ def _graph_places(
                 raise expired_again[0]
             held |= again
     except GraphDeadlineExceededError as exc:
-        if _past(deadline):
+        if past(deadline):
             raise PlaceScopeDeadlineError(list(listed)) from exc
         _check_fallback(listed, places=len(distinct), cause=exc)
         return None
     except GraphReadError as exc:
-        if not isinstance(exc.upstream_status, int) or exc.upstream_status < _SERVER_ERROR:
+        if not isinstance(exc.upstream_status, int) or exc.upstream_status < SERVER_ERROR:
             raise
         _check_fallback(listed, places=len(distinct), cause=exc)
         return None
@@ -855,7 +853,7 @@ type _Expired = tuple[GraphDeadlineExceededError, list[str]]
 
 
 def _check_places(
-    key: _ChecksKey,
+    key: ChecksKey,
     places: Sequence[str],
     *,
     graph: PresenceReader,
@@ -867,7 +865,7 @@ def _check_places(
     `bound`, and the places whose waited read its owner's deadline ended with that error. A
     wait `bound` ends raises `GraphDeadlineExceededError`, and any other failed read its
     error."""
-    held, waiting, unread = _claim_places(key, places, consulted=consulted)
+    held, waiting, unread = claim_places(key, places, consulted=consulted)
     if unread is not None:
         held |= _read_places(key, unread, graph=graph, deadline=bound)
     if not waiting:
@@ -891,8 +889,8 @@ def _check_places(
 type _Unread = tuple[list[str], Future[frozenset[str]]]
 
 
-def _claim_places(
-    key: _ChecksKey, places: Sequence[str], *, consulted: bool
+def claim_places(
+    key: ChecksKey, places: Sequence[str], *, consulted: bool
 ) -> tuple[set[str], dict[Future[frozenset[str]], list[str]], _Unread | None]:
     """The places found among `places` an earlier check answered, each read another check has
     in flight with the places of `places` it reads, and the places no check answers with the
@@ -902,7 +900,7 @@ def _claim_places(
     held: set[str] = set()
     waiting: dict[Future[frozenset[str]], list[str]] = {}
     unread: list[str] = []
-    with _lock:
+    with lock:
         checks = _checks.get(key)
         if checks is None:
             checks = _checks[key] = _PlaceChecks()
@@ -928,7 +926,7 @@ def _claim_places(
 
 
 def _read_places(
-    key: _ChecksKey, unread: _Unread, *, graph: PresenceReader, deadline: float
+    key: ChecksKey, unread: _Unread, *, graph: PresenceReader, deadline: float
 ) -> frozenset[str]:
     """The places found in `unread`, from one `typeOf` read bounded by `deadline`.
     The answers are memoised under `key` and resolve `unread`'s future, and a failed read
@@ -948,7 +946,7 @@ def _read_places(
 
 
 def _settle_places(
-    key: _ChecksKey,
+    key: ChecksKey,
     places: Sequence[str],
     own: Future[frozenset[str]],
     *,
@@ -957,7 +955,7 @@ def _settle_places(
     """Unregister `own` as the read of `places` and memoise `answers` under `key`, dropping the
     source's answers first when they would pass `CHECKED_MAX_PLACES`. A source the cache has
     dropped meanwhile keeps nothing."""
-    with _lock:
+    with lock:
         checks = _checks.get(key)
         if checks is None:
             return
@@ -981,10 +979,10 @@ def _check_fallback(listed: Mapping[str, Sequence[str]], *, places: int, cause: 
     )
 
 
-def _memoise(key: _MemoKey, scope: DefaultPlaceScope) -> None:
-    with _lock:
-        _memo[key] = scope
+def memoise(key: MemoKey, scope: DefaultPlaceScope) -> None:
+    with lock:
+        memo[key] = scope
 
 
-def _past(deadline: float | None) -> bool:
+def past(deadline: float | None) -> bool:
     return deadline is not None and time.monotonic() >= deadline

@@ -62,7 +62,7 @@ _DEFAULT_NODE_ARC_CALL_CONCURRENCY = 16
 _DEFAULT_NODE_ARC_TOTAL_CONCURRENCY = 32
 _DEFAULT_NODE_ARC_MANY_TOTAL_CONCURRENCY = 32
 _DEFAULT_SINGLE_ARC_BATCH_CHUNK_SIZE = 500
-_DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE = 12
+DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE = 12
 _DEFAULT_ENTITIES_WITH_DATA_VARIABLE_CHUNK_SIZE = 200
 
 _DEFAULT_OBSERVATION_PROPERTIES_FLIGHT_TIMEOUT_S: Final[float] = 60.0
@@ -130,7 +130,7 @@ class GraphClient:
         node_arc_total_concurrency: int = _DEFAULT_NODE_ARC_TOTAL_CONCURRENCY,
         node_arc_many_total_concurrency: int = _DEFAULT_NODE_ARC_MANY_TOTAL_CONCURRENCY,
         single_arc_batch_chunk_size: int = _DEFAULT_SINGLE_ARC_BATCH_CHUNK_SIZE,
-        node_arc_batch_chunk_size: int = _DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
+        node_arc_batch_chunk_size: int = DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE,
         entities_with_data_variable_chunk_size: int = (
             _DEFAULT_ENTITIES_WITH_DATA_VARIABLE_CHUNK_SIZE
         ),

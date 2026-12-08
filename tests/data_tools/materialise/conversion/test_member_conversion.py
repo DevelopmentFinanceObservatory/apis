@@ -32,14 +32,14 @@ from dfo_data_tools.materialise.facets.selection import (
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
 from dfo_data_tools.materialise.rates.recipes import (
-    _MAX_NAMED_ENTITIES,
+    MAX_NAMED_ENTITIES,
     NonCurrencyUnitError,
     RateCoverageGapError,
     RecipeNotDeclaredError,
 )
 from dfo_data_tools.materialise.run.pipeline import decide_group_unit
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _convert_by_series, _split_by_roles
+from dfo_data_tools.materialise.run.served_rows import convert_by_series, split_by_roles
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise._rate_table_support import (
@@ -1208,22 +1208,22 @@ def _by_series_and_period(table: pa.Table) -> pa.Table:
     ids=repr,
 )
 def test_a_mint_converts_a_member_as_each_series_converts_alone(unit_request: UnitRequest):
-    """`_convert_by_series` returns the rows, member record and per-series records that
+    """`convert_by_series` returns the rows, member record and per-series records that
     converting each series on its own gives, `apply_member_conversion` over each
-    `_split_by_roles` part: facets rank within a series, and fallback and projected markers,
+    `split_by_roles` part: facets rank within a series, and fallback and projected markers,
     their counts, sorted capped examples and zeros stay with their own series. A
     role-shaped target names the region it omitted on the member's and every series'
     record."""
     plan = _many_series_plan(unit_request)
     rows, currencies = omit_unmapped_rows(plan, _many_series_rows(), served=_many_series_rows())
 
-    converted, record, series = _convert_by_series(
+    converted, record, series = convert_by_series(
         plan, rows, request=_request(), currencies=currencies
     )
 
     parts: list[pa.Table] = []
     records = {}
-    for dcids, part in _split_by_roles(rows, _ROLES):
+    for dcids, part in split_by_roles(rows, _ROLES):
         part_converted, part_record = apply_member_conversion(
             plan, part, declared_roles=_ROLES, currencies=currencies
         )
@@ -1248,9 +1248,9 @@ def test_a_mint_converts_a_member_as_each_series_converts_alone(unit_request: Un
     assert (germany.fallback_count, germany.projected_count) == (0, 0)
     assert france.projected_count == (1 if unit_request.prices == "current" else 13)
     if unit_request.prices == "constant":
-        assert len(france.projected_examples) == _MAX_NAMED_ENTITIES
+        assert len(france.projected_examples) == MAX_NAMED_ENTITIES
         assert record.fallback_count == 25
-        assert len(record.fallback_examples) == _MAX_NAMED_ENTITIES
+        assert len(record.fallback_examples) == MAX_NAMED_ENTITIES
 
 
 def test_a_mint_converts_a_many_series_member_in_one_call(monkeypatch: pytest.MonkeyPatch):
@@ -1277,9 +1277,7 @@ def test_a_mint_converts_a_many_series_member_in_one_call(monkeypatch: pytest.Mo
     providers = [f"country/Q{index:03d}" for index in range(200)]
     rows = _member_rows([_row(provider=provider, year="2020", value="1") for provider in providers])
 
-    _converted, _record, series = _convert_by_series(
-        plan, rows, request=_request(), currencies=None
-    )
+    _converted, _record, series = convert_by_series(plan, rows, request=_request(), currencies=None)
 
     assert calls == [200]
     assert conversions == [200]

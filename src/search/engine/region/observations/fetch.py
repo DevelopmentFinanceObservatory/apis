@@ -871,7 +871,7 @@ def _at_latest_periods(
     """`reads` under a `latest` window, reduced to the read's one period across every read
     (`dfo_data_tools.materialise.vocabulary.window.latest_period` over their points' dates), as a mint of the answer's
     Spec keeps every member's rows at that period alone
-    (`dfo_data_tools.materialise.run.group_generation._GroupRowStreamer`). The reads arrive finalised at one period
+    (`dfo_data_tools.materialise.run.group_generation.GroupRowStreamer`). The reads arrive finalised at one period
     (`_collect_pair_results`), the one in the elected year when a read contains it. Keep
     points at that period and return the resulting reads and the keys dropped for having
     no point there."""
@@ -1277,7 +1277,7 @@ def _collect_pair_results(
 
     Under `latest` every read is prepared first, then every read is finalised at the read's
     one period, as a mint of the answer's Spec serves it
-    (`dfo_data_tools.materialise.run.group_generation._GroupRowStreamer`): the newest period returned in any member's
+    (`dfo_data_tools.materialise.run.group_generation.GroupRowStreamer`): the newest period returned in any member's
     elected year (`PreparedPreview.elected_period`) or, if none match, the newest overall
     (`PreparedPreview.latest_period`).
     The second case, for a read that elected, means coverage states a year SDMX has no

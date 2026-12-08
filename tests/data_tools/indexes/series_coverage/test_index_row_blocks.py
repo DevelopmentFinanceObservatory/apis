@@ -18,9 +18,9 @@ import pytest
 from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles, Role
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.kernels.key_codes import (
-    _key_values,
-    _run,
-    _runs,
+    code_run,
+    code_runs,
+    key_values,
 )
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from tests.data_tools.indexes.series_coverage.support import (
@@ -192,9 +192,9 @@ def test_key_values_decodes_every_row_of_every_chunk() -> None:
         for size in (0, 1, 7, 200)
     ]
     column = pa.chunked_array(chunks)
-    assert _key_values(column) == column.to_pylist()
+    assert key_values(column) == column.to_pylist()
     plain = pa.chunked_array([pa.array(["a", "b"]), pa.array(["c"])])
-    assert _key_values(plain) == ["a", "b", "c"]
+    assert key_values(plain) == ["a", "b", "c"]
 
 
 @pytest.mark.parametrize("seed", range(5))
@@ -204,6 +204,8 @@ def test_the_rows_of_many_codes_are_their_runs_in_code_order(seed: int) -> None:
     codes = np.sort(np.array([rng.randrange(30) for _ in range(200)], dtype=np.int32))
     wanted = set(rng.sample(range(40), rng.randrange(0, 12)))
 
-    expected = [np.arange(*_run(codes, code)) for code in sorted(wanted)]
+    expected = [np.arange(*code_run(codes, code)) for code in sorted(wanted)]
 
-    assert _runs(codes, wanted).tolist() == (np.concatenate(expected).tolist() if expected else [])
+    assert code_runs(codes, wanted).tolist() == (
+        np.concatenate(expected).tolist() if expected else []
+    )

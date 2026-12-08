@@ -101,7 +101,7 @@ class FacetNotAvailableError(MaterialisationError):
             alternatives=alternatives,
             issues=issues,
         )
-        # `group_facets._as_issue` combines this with its cap check for the wire `truncated` flag.
+        # `group_facets.as_issue` combines this with its cap check for the wire `truncated` flag.
         self.alternatives_truncated = alternatives_truncated
 
 

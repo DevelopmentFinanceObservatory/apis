@@ -20,63 +20,63 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from dfo_data_tools.indexes.code_index.exchange.export_codes import (
-    _DEFAULT_MAX_RESULTS,
-    _MAX_PARTITION_DEPTH,
-    _PARENT_ENTITY,
-    _STATVAR_PASS1_PROPERTIES,
-    _STATVAR_SHAPE_PROPERTIES,
-    _UNSPLIT_MAX_RESULTS,
+    DEFAULT_MAX_RESULTS,
+    MAX_PARTITION_DEPTH,
+    PARENT_ENTITY,
+    STATVAR_PASS1_PROPERTIES,
+    STATVAR_SHAPE_PROPERTIES,
+    UNSPLIT_MAX_RESULTS,
     ExportReader,
     ExportRefused,
+    MeasureNames,
     PartyPublication,
-    _apply_concept_groups,
-    _broad_reading_to_dict,
-    _capped,
-    _check_override_datasets,
-    _check_private_providers,
-    _check_provenance_reads,
-    _check_quantities,
-    _check_single_valued,
-    _check_typed_as_statvar,
-    _check_whole_population_totals,
-    _dac_codes,
-    _fetch_arcs_many,
-    _first_or_none,
-    _graph_label,
-    _implied_value_to_dict,
-    _kind_from_types,
-    _measure_class_to_dict,
-    _measure_runs,
-    _measure_texts,
-    _MeasureNames,
-    _partly_stated_value_to_dict,
-    _party_class,
-    _party_parents,
-    _required_name,
-    _shape_slot_default_to_dict,
-    _single_value,
-    _stat_type_word_to_dict,
-    _verify_broad_readings,
+    apply_concept_groups,
+    broad_reading_to_dict,
+    capped,
     check_composite_whole_totals,
+    check_override_datasets,
+    check_private_providers,
+    check_provenance_reads,
+    check_quantities,
+    check_single_valued,
+    check_typed_as_statvar,
+    check_whole_population_totals,
+    dac_codes,
+    fetch_arcs_many,
+    first_or_none,
+    graph_label,
+    implied_value_to_dict,
+    kind_from_types,
+    measure_class_to_dict,
+    measure_runs,
+    measure_text_lookup,
+    partly_stated_value_to_dict,
+    party_class,
+    party_parents,
+    required_name,
+    shape_slot_default_to_dict,
+    single_value,
+    stat_type_word_to_dict,
     strip_system_suffix,
+    verify_broad_readings,
 )
 from dfo_data_tools.indexes.code_index.exchange.export_statvars import (
-    _MISSING_STATVAR_NAME_CAP,
-    _choose_spine,
-    _ObservedAxisPool,
-    _partition_axes,
-    _PartitionAxis,
-    _read_five_tuple_subjects,
-    _read_partitioned,
-    _row_five_tuple,
-    _validate_declared_defaults,
-    _verify_axis_coverage,
-    _verify_five_tuple_completeness,
-    _verify_spine_coverage,
+    MISSING_STATVAR_NAME_CAP,
+    ObservedAxisPool,
+    PartitionAxis,
+    choose_spine,
     export_code_system,
     export_source_codes,
     export_value_parents,
     listed_dcids,
+    partition_axes,
+    read_five_tuple_subjects,
+    read_partitioned,
+    row_five_tuple,
+    validate_declared_defaults,
+    verify_axis_coverage,
+    verify_five_tuple_completeness,
+    verify_spine_coverage,
 )
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.declarations import (
@@ -171,20 +171,20 @@ def export_parties(
 
     Raises `ExportRefused` for a `kind_overrides` row naming a party not in `parties`, a
     `kind_overrides` row naming a dataset that does not publish its party, or none, or every one,
-    or whose party a dataset it was not reviewed against publishes (`_check_override_datasets`),
+    or whose party a dataset it was not reviewed against publishes (`check_override_datasets`),
     a dataset-scoped override giving the kind the party's types already give, a party the
     graph has no node or type for, a party with a type `type_kinds` does not name, a party
     whose types give it no single kind, a `total_groups` row naming a party that is not a total
     of `parties`, a `total_groups` residual that is not a residual of `parties`, a
-    `private_providers` row the graph contradicts (`_check_private_providers`) or whose party the
+    `private_providers` row the graph contradicts (`check_private_providers`) or whose party the
     types give a kind other than `party`, a `whole_totals` row the parties contradict
-    (`_check_whole_population_totals`) or that marks a total in a table of a composite of
+    (`check_whole_population_totals`) or that marks a total in a table of a composite of
     several tables (`check_composite_whole_totals`), a party that does not take any one kind under a
-    provenance whose rows can have it (`_check_provenance_reads`), and a `parentEntity` chain
-    with a node of two parents or a cycle (`_party_parents`).
+    provenance whose rows can have it (`check_provenance_reads`), and a `parentEntity` chain
+    with a node of two parents or a cycle (`party_parents`).
 
     A row includes `parent` only for a party with a `parentEntity` ancestor among `parties`: the
-    nearest such ancestor (`_party_parents`).
+    nearest such ancestor (`party_parents`).
     """
     published = frozenset(parties)
     unpublished = sorted(kind_overrides.keys() - published)
@@ -192,15 +192,15 @@ def export_parties(
         raise ExportRefused(
             f"PARTY_KIND_OVERRIDES names {unpublished!r}, which no declared or listed dataset publishes"
         )
-    _check_override_datasets(kind_overrides, parties)
+    check_override_datasets(kind_overrides, parties)
     check_composite_whole_totals(whole_totals)
-    arcs = _fetch_arcs_many(
-        reader, sorted(published), properties=("typeOf", "name", "dacCode", _PARENT_ENTITY)
+    arcs = fetch_arcs_many(
+        reader, sorted(published), properties=("typeOf", "name", "dacCode", PARENT_ENTITY)
     )
-    parents = _party_parents(reader, arcs, published)
-    codes = {dcid: _dac_codes(arcs.get(dcid) or {}) for dcid in published}
+    parents = party_parents(reader, arcs, published)
+    codes = {dcid: dac_codes(arcs.get(dcid) or {}) for dcid in published}
     origins = [dcid for dcid in published if "origin" in parties[dcid].axes]
-    _check_private_providers(codes, origins, private_providers, kind_overrides)
+    check_private_providers(codes, origins, private_providers, kind_overrides)
     private = frozenset(
         dcid
         for dcid in published
@@ -215,7 +215,7 @@ def export_parties(
         if override is not None and override.datasets is None:
             kind = override.kind
         else:
-            kind = _kind_from_types(dcid, party_arcs.get("typeOf", ()), type_kinds)
+            kind = kind_from_types(dcid, party_arcs.get("typeOf", ()), type_kinds)
         if override is not None and override.datasets is not None:
             if override.kind == kind:
                 raise ExportRefused(
@@ -238,9 +238,9 @@ def export_parties(
                 and override.datasets is None
                 and kind == "total"
                 and override.party_class is not None
-                else _party_class(kind, private=dcid in private)
+                else party_class(kind, private=dcid in private)
             ),
-            "label": _graph_label(dcid, party_arcs),
+            "label": graph_label(dcid, party_arcs),
             "types": sorted(set(party_arcs.get("typeOf", ()))),
             "totals": None if total is None else total.group,
             "residuals": [] if total is None else sorted(total.residuals),
@@ -276,7 +276,7 @@ def export_parties(
             f"TOTAL_GROUPS counts {not_residuals!r} as residuals, which no declared or listed dataset "
             "publishes as a residual"
         )
-    _check_whole_population_totals(whole_totals, kinds, dataset_kinds, parties)
+    check_whole_population_totals(whole_totals, kinds, dataset_kinds, parties)
     for row in rows:
         if (whole := whole_totals.get(row["dcid"])) is not None:
             row["party_class"] = covered_class(next(iter(whole.datasets.values())).covers)
@@ -284,7 +284,7 @@ def export_parties(
                 _whole_marker_to_dict(dataset, window, parties[row["dcid"]])
                 for dataset, window in sorted(whole.datasets.items())
             ]
-    _check_provenance_reads(rows)
+    check_provenance_reads(rows)
     return rows
 
 
@@ -299,7 +299,7 @@ def _strip_measure_words(
     Measure values are read in every code system together, and the matcher claims the longest
     span first, so a code synonym containing "net" or "gross" would take the word from the netting
     basis in every vocabulary: "gross ODA" would read the ODA code and no basis
-    (`_measure_runs`). Such a synonym keeps the rest of its words, so "Gross ODA Loans" becomes
+    (`measure_runs`). Such a synonym keeps the rest of its words, so "Gross ODA Loans" becomes
     "ODA Loans", so a query reads the code in the remainder and the measure in the word. A run
     stays when every indicator with any code that has the text has the measure it names,
     since the text then implies it ("ODA grant equivalents of bilateral loans" on a code whose
@@ -309,7 +309,7 @@ def _strip_measure_words(
     already reads adds nothing. A label stays, since it is the code's name, and so does a
     text in `MEASURE_WORD_SYNONYMS_KEPT`.
     """
-    measure_texts = _measure_texts(measure_values)
+    measure_texts = measure_text_lookup(measure_values)
     axes = {axis.axis: axis for axis in measure_axes}
     series_by_code: dict[str, list[dict]] = defaultdict(list)
     for statvar in statvars:
@@ -321,7 +321,7 @@ def _strip_measure_words(
         for text in {text.strip().casefold() for text in (row["label"], *row["synonyms"])}:
             codes_by_text[text].append(row["dcid"])
 
-    def implied(text: str, names: _MeasureNames) -> bool:
+    def implied(text: str, names: MeasureNames) -> bool:
         series = [
             statvar
             for dcid in codes_by_text[text.strip().casefold()]
@@ -341,7 +341,7 @@ def _strip_measure_words(
         for text in row["synonyms"]:
             stripped = [
                 (start, end)
-                for start, end, names in _measure_runs(text, measure_texts)
+                for start, end, names in measure_runs(text, measure_texts)
                 if not implied(text, names)
             ]
             if not stripped or text.strip().casefold() in MEASURE_WORD_SYNONYMS_KEPT:
@@ -371,8 +371,8 @@ def _verify_listed_five_tuples(
     statvars: Sequence[dict],
     listed: Sequence[dict],
     *,
-    max_results: int = _UNSPLIT_MAX_RESULTS,
-    max_depth: int = _MAX_PARTITION_DEPTH,
+    max_results: int = UNSPLIT_MAX_RESULTS,
+    max_depth: int = MAX_PARTITION_DEPTH,
 ) -> None:
     """Refuse an export when a five-tuple a listed row has has a `StatVar` that is neither an
     exported nor a listed row, or when a listed `StatVar` is also an exported row.
@@ -387,19 +387,19 @@ def _verify_listed_five_tuples(
     if both:
         raise ExportRefused(
             f"{len(both)} listed StatVar(s) are also exported rows: "
-            f"{both[:_MISSING_STATVAR_NAME_CAP]!r}"
+            f"{both[:MISSING_STATVAR_NAME_CAP]!r}"
         )
     known = exported.union(row["dcid"] for row in listed)
     unknown: set[str] = set()
-    for five_tuple in sorted({_row_five_tuple(row) for row in listed}, key=repr):
+    for five_tuple in sorted({row_five_tuple(row) for row in listed}, key=repr):
         unknown |= (
-            _read_five_tuple_subjects(
+            read_five_tuple_subjects(
                 reader, five_tuple, (), max_results=max_results, max_depth=max_depth
             )
             - known
         )
     if unknown:
-        named = sorted(unknown)[:_MISSING_STATVAR_NAME_CAP]
+        named = sorted(unknown)[:MISSING_STATVAR_NAME_CAP]
         more = f" and {len(unknown) - len(named)} more" if len(unknown) > len(named) else ""
         raise ExportRefused(
             f"{len(unknown)} StatVar(s) on a listed row's five-tuple are neither exported nor "
@@ -413,29 +413,29 @@ def enumerate_statvar_dcids(
     code_systems: Sequence[CodeSystemConfig],
     datasets: Sequence[DatasetDeclaration],
     *,
-    max_results: int = _DEFAULT_MAX_RESULTS,
-    max_partition_depth: int = _MAX_PARTITION_DEPTH,
+    max_results: int = DEFAULT_MAX_RESULTS,
+    max_partition_depth: int = MAX_PARTITION_DEPTH,
 ) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
     """Return sorted `StatVar` dcids and observed-axis values used for partitioning.
 
-    Enumerate each dataset through its spine (`_choose_spine`), split incomplete reads on the
-    systems every `StatVar` of that dataset declares, and share one `_ObservedAxisPool` across all
+    Enumerate each dataset through its spine (`choose_spine`), split incomplete reads on the
+    systems every `StatVar` of that dataset declares, and share one `ObservedAxisPool` across all
     reads. Datasets with the same spine and axes share one pass. Check non-spine coverage of the
     union afterwards.
     """
-    pool = _ObservedAxisPool()
+    pool = ObservedAxisPool()
     dcids: set[str] = set()
     spines: dict[str, CodeSystemConfig] = {}
-    read_plans: set[tuple[str, tuple[_PartitionAxis, ...]]] = set()
+    read_plans: set[tuple[str, tuple[PartitionAxis, ...]]] = set()
     for dataset in datasets:
-        spine = _choose_spine(dataset, code_systems, code_rows_by_system)
-        axes = _partition_axes(spine, dataset, code_systems, code_rows_by_system)
+        spine = choose_spine(dataset, code_systems, code_rows_by_system)
+        axes = partition_axes(spine, dataset, code_systems, code_rows_by_system)
         if (spine.code_system, axes) in read_plans:
             continue
         read_plans.add((spine.code_system, axes))
         spines[spine.code_system] = spine
         for row in code_rows_by_system[spine.code_system]:
-            dcids |= _read_partitioned(
+            dcids |= read_partitioned(
                 reader,
                 spine.code_system,
                 row["dcid"],
@@ -446,7 +446,7 @@ def enumerate_statvar_dcids(
                 max_depth=max_partition_depth,
             )
 
-    _verify_spine_coverage(
+    verify_spine_coverage(
         reader,
         dcids,
         tuple(spines.values()),
@@ -471,7 +471,7 @@ def _reject_provisional_constraint_values(
     )
     if not candidate_values:
         return
-    type_arcs = _fetch_arcs_many(reader, candidate_values, properties=("typeOf",))
+    type_arcs = fetch_arcs_many(reader, candidate_values, properties=("typeOf",))
     for dcid, constraint_properties in rows:
         for prop, value in constraint_properties.items():
             held = type_arcs.get(value)
@@ -509,7 +509,7 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
     """
     from dfo_data_tools.datacommons.graph.wire.records import UNRESOLVED_NODE
 
-    pass1 = _fetch_arcs_many(reader, statvar_dcids, properties=_STATVAR_PASS1_PROPERTIES)
+    pass1 = fetch_arcs_many(reader, statvar_dcids, properties=STATVAR_PASS1_PROPERTIES)
 
     partial: list[tuple[str, dict[str, tuple[str, ...]], tuple[str, ...]]] = []
     constraint_property_names: set[str] = set()
@@ -520,9 +520,9 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
                 f"the graph holds no node for {dcid} -- a StatVar this export enumerated "
                 "or the coverage lists"
             )
-        _check_typed_as_statvar(dcid, arcs.get("typeOf", ()))
-        for prop in _STATVAR_SHAPE_PROPERTIES:
-            _check_single_valued(dcid, prop, arcs.get(prop, ()))
+        check_typed_as_statvar(dcid, arcs.get("typeOf", ()))
+        for prop in STATVAR_SHAPE_PROPERTIES:
+            check_single_valued(dcid, prop, arcs.get(prop, ()))
         declared_properties = arcs.get("constraintProperties", ())
         constraint_property_names.update(declared_properties)
         partial.append((dcid, arcs, declared_properties))
@@ -530,7 +530,7 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
     pass2_properties = sorted(constraint_property_names)
     pass2: dict[str, dict[str, tuple[str, ...]] | None] = {}
     if pass2_properties:
-        pass2 = _fetch_arcs_many(reader, statvar_dcids, properties=pass2_properties)
+        pass2 = fetch_arcs_many(reader, statvar_dcids, properties=pass2_properties)
 
     tentative: list[tuple[str, dict[str, tuple[str, ...]], dict[str, str]]] = []
     for dcid, arcs, declared_properties in partial:
@@ -544,7 +544,7 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
                     "forward read returned no value for it -- cannot export a row that "
                     "would silently drop a declared constraint"
                 )
-            _check_single_valued(dcid, prop, values)
+            check_single_valued(dcid, prop, values)
             value = values[0]
             if value == UNRESOLVED_NODE:
                 raise ExportRefused(
@@ -562,13 +562,13 @@ def export_statvars(reader: ExportReader, statvar_dcids: Sequence[str]) -> list[
     rows = [
         {
             "dcid": dcid,
-            "population_type": _first_or_none(arcs.get("populationType", ())),
-            "measured_property": _single_value(
+            "population_type": first_or_none(arcs.get("populationType", ())),
+            "measured_property": single_value(
                 dcid, "measuredProperty", arcs.get("measuredProperty", ())
             ),
-            "stat_type": _first_or_none(arcs.get("statType", ())),
-            "measurement_qualifier": _first_or_none(arcs.get("measurementQualifier", ())),
-            "measurement_denominator": _first_or_none(arcs.get("measurementDenominator", ())),
+            "stat_type": first_or_none(arcs.get("statType", ())),
+            "measurement_qualifier": first_or_none(arcs.get("measurementQualifier", ())),
+            "measurement_denominator": first_or_none(arcs.get("measurementDenominator", ())),
             "observation_properties": sorted(arcs.get("observationProperties", ())),
             "constraint_properties": dict(sorted(constraint_properties.items())),
         }
@@ -625,7 +625,7 @@ def export_measure_values(
     """
     observed = _observed_measure_values(statvars, axes, declared)
     all_dcids = sorted({dcid for values in observed.values() for dcid in values})
-    arcs_by_dcid = _fetch_arcs_many(reader, all_dcids, properties=_MEASURE_VALUE_ARC_PROPERTIES)
+    arcs_by_dcid = fetch_arcs_many(reader, all_dcids, properties=_MEASURE_VALUE_ARC_PROPERTIES)
 
     rows = []
     for axis in axes:
@@ -636,7 +636,7 @@ def export_measure_values(
                     f"{dcid} is a {axis.axis!r} measure value an exported StatVar row carries "
                     "or the export declares, but the graph holds no node for it"
                 )
-            name = _required_name(dcid, arcs)
+            name = required_name(dcid, arcs)
             overrides = MEASURE_VALUE_TEXT.get(dcid, MeasureValueText())
             label = overrides.label if overrides.label is not None else strip_system_suffix(name)
             synonyms = sorted(
@@ -649,10 +649,10 @@ def export_measure_values(
                     "axis": axis.axis,
                     "label": label,
                     "synonyms": synonyms,
-                    "short_name": _first_or_none(arcs.get("shortName", ())),
+                    "short_name": first_or_none(arcs.get("shortName", ())),
                     "matchable": overrides.matchable,
                     "same_reading_as": overrides.same_reading_as,
-                    "definition": _first_or_none(arcs.get("description", ())),
+                    "definition": first_or_none(arcs.get("description", ())),
                 }
             )
     rows.sort(key=lambda row: (row["axis"], row["dcid"]))
@@ -670,7 +670,7 @@ def _partition_sort_key(pairs: tuple[tuple[str, str | None], ...]) -> tuple:
     return tuple((axis, value is None, value or "") for axis, value in pairs)
 
 
-def _verify_measure_partition_labels(
+def verify_measure_partition_labels(
     statvars: Sequence[dict],
     axes: Sequence[MeasureAxis],
     labels: Sequence[MeasurePartitionLabel],
@@ -698,7 +698,7 @@ def _verify_measure_partition_labels(
         )
 
 
-def _verify_constraint_axis_values_preferred(
+def verify_constraint_axis_values_preferred(
     statvars: Sequence[dict], axes: Sequence[MeasureAxis]
 ) -> None:
     """Require every value an exported `StatVar` row continues a constraint measure axis to
@@ -721,7 +721,7 @@ def _verify_constraint_axis_values_preferred(
         )
 
 
-def _verify_measure_nouns(statvars: Sequence[dict], nouns: Sequence[MeasurePartitionLabel]) -> None:
+def verify_measure_nouns(statvars: Sequence[dict], nouns: Sequence[MeasurePartitionLabel]) -> None:
     """Require that no exported `StatVar` row matches a measure noun: every row belongs to a
     measure partition, whose label names it, and a noun beside it would put two names on
     one measure."""
@@ -746,7 +746,7 @@ def _verify_measure_nouns(statvars: Sequence[dict], nouns: Sequence[MeasureParti
         )
 
 
-def _verify_measure_label_named_values(
+def verify_measure_label_named_values(
     statvars: Sequence[dict],
     codes: Sequence[dict],
     axes: Sequence[MeasureAxis],
@@ -762,7 +762,7 @@ def _verify_measure_label_named_values(
     that has none. A pair that fails names nothing and silences nothing in a heading.
     Each named value must also include a label or synonym whose words all lie inside the label,
     so a query naming the measure as its heading does ("climate finance") reads the value.
-    Empty axes make validation a no-op, as in `_verify_measure_partition_labels`."""
+    Empty axes make validation a no-op, as in `verify_measure_partition_labels`."""
     if not axes:
         return
     known = {(row["code_system"], row["dcid"]) for row in codes}
@@ -841,7 +841,7 @@ def _held_codes(
     return frozenset(held)
 
 
-def _measure_axis_to_dict(axis: MeasureAxis) -> dict:
+def measure_axis_to_dict(axis: MeasureAxis) -> dict:
     return {
         "axis": axis.axis,
         "kind": axis.kind,
@@ -851,7 +851,7 @@ def _measure_axis_to_dict(axis: MeasureAxis) -> dict:
     }
 
 
-def _measure_partition_label_to_dict(partition_label: MeasurePartitionLabel) -> dict:
+def measure_partition_label_to_dict(partition_label: MeasurePartitionLabel) -> dict:
     return {
         "axis_values": [list(pair) for pair in partition_label.axis_values],
         "label": partition_label.label,
@@ -1016,7 +1016,7 @@ def verify_one_unit_per_dataset_code(
     if conflicts:
         raise ExportRefused(
             "member provenances of one dataset pin a series code to different units: "
-            f"{_capped(conflicts)} (dataset, code, units); SOURCE_CODE_UNITS pins a code of "
+            f"{capped(conflicts)} (dataset, code, units); SOURCE_CODE_UNITS pins a code of "
             "a dataset to one unit",
             code=SOURCE_CODE_UNIT_CONFLICT,
             rows=conflicts,
@@ -1068,7 +1068,7 @@ def export_graph_blocks(
     `units` and `place_units` of each variable by provenance, and `national_currencies`),
     and the parents of their constraint values into `value_parents`
     (`export_value_parents`). Each of `broad_readings` is checked against the rows of both
-    blocks (`_verify_broad_readings`).
+    blocks (`verify_broad_readings`).
 
     `StatVar` rows have no `datasets`, dataset rows no `members`, and the result has no stamp,
     so it does not load as an index. `export_index` completes it.
@@ -1081,34 +1081,34 @@ def export_graph_blocks(
         declarations.append(declaration)
         codes.extend(rows)
         code_rows_by_system[config.code_system] = rows
-    _apply_concept_groups(
+    apply_concept_groups(
         codes,
         concepts,
         code_rows_by_system.keys(),
         datasets={dataset.id for dataset in DATASETS},
     )
-    _check_quantities(quantities, concepts)
+    check_quantities(quantities, concepts)
     declarations.sort(key=lambda d: d["code_system"])
     codes.sort(key=lambda row: row["dcid"])
-    _validate_declared_defaults(code_systems, code_rows_by_system)
+    validate_declared_defaults(code_systems, code_rows_by_system)
 
     statvar_dcids, observed_axis_usage = enumerate_statvar_dcids(
         reader, code_rows_by_system, code_systems, datasets
     )
     statvars = export_statvars(reader, statvar_dcids)
-    _verify_axis_coverage(statvars, observed_axis_usage)
-    _verify_five_tuple_completeness(
+    verify_axis_coverage(statvars, observed_axis_usage)
+    verify_five_tuple_completeness(
         reader,
         statvars,
         code_rows_by_system,
         frozenset(
-            _choose_spine(dataset, code_systems, code_rows_by_system).code_system
+            choose_spine(dataset, code_systems, code_rows_by_system).code_system
             for dataset in datasets
         ),
     )
     listed_statvars = export_statvars(reader, sorted(listed)) if listed else []
     _verify_listed_five_tuples(reader, statvars, listed_statvars)
-    _verify_broad_readings([*statvars, *listed_statvars], broad_readings)
+    verify_broad_readings([*statvars, *listed_statvars], broad_readings)
     source_codes = (
         export_source_codes(
             reader,
@@ -1123,10 +1123,10 @@ def export_graph_blocks(
         else []
     )
     value_parents = export_value_parents(reader, listed_statvars)
-    _verify_constraint_axis_values_preferred(statvars, measure_axes)
-    _verify_measure_partition_labels(statvars, measure_axes, measure_partition_labels)
-    _verify_measure_nouns(statvars, measure_nouns)
-    _verify_measure_label_named_values(statvars, codes, measure_axes, measure_partition_labels)
+    verify_constraint_axis_values_preferred(statvars, measure_axes)
+    verify_measure_partition_labels(statvars, measure_axes, measure_partition_labels)
+    verify_measure_nouns(statvars, measure_nouns)
+    verify_measure_label_named_values(statvars, codes, measure_axes, measure_partition_labels)
     measure_values = export_measure_values(reader, statvars, measure_axes)
     _strip_measure_words(codes, statvars, measure_values, measure_axes)
 
@@ -1140,23 +1140,23 @@ def export_graph_blocks(
         "listed_statvars": listed_statvars,
         "source_codes": source_codes,
         "value_parents": value_parents,
-        "measure_axes": [_measure_axis_to_dict(axis) for axis in measure_axes],
+        "measure_axes": [measure_axis_to_dict(axis) for axis in measure_axes],
         "measure_values": measure_values,
         "measure_partition_labels": [
-            _measure_partition_label_to_dict(label) for label in measure_partition_labels
+            measure_partition_label_to_dict(label) for label in measure_partition_labels
         ],
-        "measure_nouns": [_measure_partition_label_to_dict(noun) for noun in measure_nouns],
+        "measure_nouns": [measure_partition_label_to_dict(noun) for noun in measure_nouns],
         "party_types": [
             {"type": type_, "kind": kind} for type_, kind in sorted(party_type_kinds.items())
         ],
-        "shape_slot_defaults": [_shape_slot_default_to_dict(d) for d in shape_slot_defaults],
-        "broad_readings": [_broad_reading_to_dict(r) for r in broad_readings],
-        "partly_stated_values": [_partly_stated_value_to_dict(v) for v in partly_stated_values],
-        "implied_values": [_implied_value_to_dict(v) for v in implied_values],
-        "measure_classes": [_measure_class_to_dict(d) for d in measure_classes],
+        "shape_slot_defaults": [shape_slot_default_to_dict(d) for d in shape_slot_defaults],
+        "broad_readings": [broad_reading_to_dict(r) for r in broad_readings],
+        "partly_stated_values": [partly_stated_value_to_dict(v) for v in partly_stated_values],
+        "implied_values": [implied_value_to_dict(v) for v in implied_values],
+        "measure_classes": [measure_class_to_dict(d) for d in measure_classes],
         "variable_aliases": dict(variable_aliases),
         "slot_plain_names": dict(SLOT_PLAIN_NAMES),
-        "stat_type_words": [_stat_type_word_to_dict(d) for d in stat_type_words],
+        "stat_type_words": [stat_type_word_to_dict(d) for d in stat_type_words],
         "whole_total_sets": [_whole_total_set_to_dict(d) for d in whole_total_sets],
     }
 
@@ -1225,7 +1225,7 @@ def resolve_dataset_members(
     twice = [(provenance, *owners) for provenance, owners in claimants.items() if len(owners) > 1]
     if twice:
         raise ExportRefused(
-            f"provenances are claimed by more than one dataset: {_capped(twice)} (provenance, "
+            f"provenances are claimed by more than one dataset: {capped(twice)} (provenance, "
             "claimants); a provenance is part of at most one declared dataset",
             code=DATASET_MEMBER_CLAIMED_TWICE,
             rows=twice,
@@ -1239,7 +1239,7 @@ def resolve_dataset_members(
     empty = [(dataset,) for dataset in sorted(dataset_nodes) if not owned.get(dataset)]
     if empty and not may_be_empty:
         raise ExportRefused(
-            f"declared Datasets hold no covered provenance: {_capped(empty)}; a declared "
+            f"declared Datasets hold no covered provenance: {capped(empty)}; a declared "
             "Dataset needs a provenance with series that is part of it",
             code=DATASET_WITHOUT_MEMBERS,
             rows=empty,
@@ -1277,7 +1277,7 @@ def check_member_series(
         omitted = max(conflicts - len(shared), 0)
         raise ExportRefused(
             f"member provenances of one dataset hold the same series: "
-            f"{_capped(shared, omitted=omitted)} (dataset, series key, provenances); each "
+            f"{capped(shared, omitted=omitted)} (dataset, series key, provenances); each "
             "series belongs to one member",
             code=DATASET_MEMBERS_SHARE_SERIES,
             rows=shared,

@@ -239,10 +239,10 @@ def test_an_unheld_membership_group_the_registry_lacks_is_an_organisation(
     made to miss OPEC."""
     held = shared_memberships()
     policy = held.policy
-    monkeypatch.setattr(resolver_module, "_group_hit", lambda _shared, _candidate: None)
+    monkeypatch.setattr(resolver_module, "group_hit", lambda _shared, _candidate: None)
     monkeypatch.setattr(
         shared_module,
-        "_memberships",
+        "memberships",
         replace(
             held,
             policy=MembershipPolicy(
@@ -271,7 +271,7 @@ def test_a_registry_group_with_no_node_that_is_not_the_top_survivor_is_a_group(
     """A registry group survivor the graph holds no node for, where the text names no group
     (`_GateOutcome.group` is `None`, as for any survivor below the top one), is kind `group`
     with the policy's label, as on every other path."""
-    monkeypatch.setattr(resolver_module, "_group_hit", lambda _shared, _candidate: None)
+    monkeypatch.setattr(resolver_module, "group_hit", lambda _shared, _candidate: None)
     resolver = EntityResolver(graph=FakeGraphLookup(), shared=shared_resolver)
     group = Entity("groups/OPEC", shared_resolver.policy.get("groups/OPEC").label, "group", ())
 
@@ -284,13 +284,13 @@ def test_a_registry_group_with_no_node_that_is_not_the_top_survivor_is_a_group(
 
 def test_kinds_join_the_cache_key_and_their_order_does_not(shared_resolver, monkeypatch):
     calls: list[list[str]] = []
-    original = resolver_module._resolve_batch_job
+    original = resolver_module.resolve_batch_job
 
     def counting(shared, code_index, texts):
         calls.append(list(texts))
         return original(shared, code_index, texts)
 
-    monkeypatch.setattr(resolver_module, "_resolve_batch_job", counting)
+    monkeypatch.setattr(resolver_module, "resolve_batch_job", counting)
     resolver = EntityResolver(
         graph=FakeGraphLookup(nodes=_NODES, arcs=_ARCS), shared=shared_resolver
     )
@@ -432,7 +432,7 @@ def test_the_code_kind_alone_confirms_codes_in_one_read_and_runs_no_resolvekit_j
     shared_resolver, monkeypatch
 ):
     batch_jobs: list[object] = []
-    monkeypatch.setattr(resolver_module, "_resolve_batch_job", lambda *a: batch_jobs.append(a))
+    monkeypatch.setattr(resolver_module, "resolve_batch_job", lambda *a: batch_jobs.append(a))
     codes = _FakeCodes({"basic health care": [_CODE_HIT]})
     graph = FakeGraphLookup(nodes={_CODE.dcid: _node("CRSPurposeCodeEnum")})
     resolver = EntityResolver(
@@ -501,8 +501,8 @@ def test_a_code_system_narrows_the_codes_every_path_finds(
         )
         monkeypatch.setattr(
             resolver_module,
-            "_resolve_batch_job",
-            lambda *_: [resolver_module._GateOutcome(survivors=(survivor,), near_matches=())],
+            "resolve_batch_job",
+            lambda *_: [resolver_module.GateOutcome(survivors=(survivor,), near_matches=())],
         )
     graph = FakeGraphLookup(
         nodes={**_NODES, _AID_CODE: _node("DAC1AidTypeEnum", text)},
@@ -550,7 +550,7 @@ def test_a_code_request_the_resolver_cannot_answer_is_refused(
 
 def test_a_job_queued_past_its_deadline_does_not_start(shared_resolver, monkeypatch):
     batch_jobs: list[object] = []
-    monkeypatch.setattr(resolver_module, "_resolve_batch_job", lambda *a: batch_jobs.append(a))
+    monkeypatch.setattr(resolver_module, "resolve_batch_job", lambda *a: batch_jobs.append(a))
     resolver = EntityResolver(graph=FakeGraphLookup(nodes=_NODES), shared=shared_resolver)
     started, release = threading.Event(), threading.Event()
 

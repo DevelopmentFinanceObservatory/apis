@@ -23,7 +23,7 @@ from dfo_data_tools.assembler.core.errors import (
     SchemaInvalid,
 )
 from dfo_data_tools.assembler.core.ports import FrameRef
-from dfo_data_tools.assembler.pipeline.candidate import _translate_pointer
+from dfo_data_tools.assembler.pipeline.candidate import translate_pointer
 from dfo_data_tools.assembler.pipeline.write import write_component
 from dfo_data_tools.assembler.testing.fakes import (
     FakeFrameStore,
@@ -498,13 +498,13 @@ def test_comparable_units_required_constraint_violation_pointer_resolves(
 
 def test_translate_pointer_maps_bar_chart_value_axis_like_y_axis():
     """Bar-chart `value_axis` pointers map to intent fields."""
-    assert _translate_pointer(component_pointer="/component/value_axis/scale") == "/scale"
-    assert _translate_pointer(component_pointer="/component/value_axis/range/min") == ("/range/min")
+    assert translate_pointer(component_pointer="/component/value_axis/scale") == "/scale"
+    assert translate_pointer(component_pointer="/component/value_axis/range/min") == ("/range/min")
 
 
 def test_translate_pointer_maps_bar_chart_category_axis():
     """Bar-chart `category_axis` pointers map to intent fields."""
-    assert _translate_pointer(component_pointer="/component/category_axis/window") == "/window"
+    assert translate_pointer(component_pointer="/component/category_axis/window") == "/window"
 
 
 # -- schema_invalid on minted output points into the envelope ---------------------------------

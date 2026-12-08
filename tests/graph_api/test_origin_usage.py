@@ -473,7 +473,7 @@ def test_a_request_bound_to_another_catalogue_build_builds_the_body_again(
     )
 
     with (
-        catalogue_service_module._singleton.poisoned_for_test(service),
+        catalogue_service_module.singleton.poisoned_for_test(service),
         make_client() as client,
     ):
         first = client.get("/api/graph/schema/usage/base", headers=_IDENTITY)
@@ -514,7 +514,7 @@ class _SwappableReleases:
 
 @contextmanager
 def _serving_releases(releases: _SwappableReleases) -> Iterator[None]:
-    with release_service_module._singleton.poisoned_for_test(cast("ReleaseService", releases)):
+    with release_service_module.singleton.poisoned_for_test(cast("ReleaseService", releases)):
         yield
 
 

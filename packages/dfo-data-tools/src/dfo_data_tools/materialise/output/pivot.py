@@ -7,12 +7,12 @@ from typing import Protocol
 
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.output.reshape import (
-    _MAX_HOMOGENEITY_VALUES_PER_GROUP,
-    _MAX_NAMED_DUPLICATE_KEYS,
-    _STATUS_COLUMN,
-    _VALUE_COLUMN,
+    MAX_HOMOGENEITY_VALUES_PER_GROUP,
+    MAX_NAMED_DUPLICATE_KEYS,
+    STATUS_COLUMN,
     SUPPORTED_ENRICHMENTS,
     TABLE_WIDE_ENRICHMENTS,
+    VALUE_COLUMN,
     ColumnClassification,
     ColumnUnknownError,
     ExpectedPopulation,
@@ -22,9 +22,9 @@ from dfo_data_tools.materialise.output.reshape import (
     PivotOverColumnCapError,
     Table,
     TableLike,
-    _cell_sort_key,
-    _fill_lookup_columns,
+    cell_sort_key,
     classify_columns,
+    fill_lookup_columns,
     groupby_sum,
     select_columns,
 )
@@ -47,7 +47,7 @@ def _refuse_unknown_entity_columns(
         )
 
 
-def _refuse_duplicate_requests(
+def refuse_duplicate_requests(
     requests: Sequence[tuple[str, str]], *, caller_name: str, field_noun: str
 ) -> None:
     seen_requests: set[tuple[str, str]] = set()
@@ -77,7 +77,7 @@ def enrich_columns(
     be unique. Invalid input raises `MaterialisationUsageError` before rows
     are processed. `parties` gives party fields' cells their reading on each
     column's axis, for each row's dataset and year unless `per_row` is false
-    (`_fill_lookup_columns`).
+    (`fill_lookup_columns`).
     """
     unsupported = sorted(
         {
@@ -92,9 +92,9 @@ def enrich_columns(
             f"got unsupported field(s) {unsupported!r}"
         )
     _refuse_unknown_entity_columns(table, requests=requests, caller_name="enrich_columns")
-    _refuse_duplicate_requests(requests, caller_name="enrich_columns", field_noun="field")
+    refuse_duplicate_requests(requests, caller_name="enrich_columns", field_noun="field")
 
-    return _fill_lookup_columns(
+    return fill_lookup_columns(
         table, requests=requests, lookup=lookup, parties=parties, per_row=per_row
     )
 
@@ -116,7 +116,7 @@ def decode_columns(
     yields an empty cell and an `enrichment_unavailable` warning.
     """
     check_decode_requests(table, requests=requests)
-    return _fill_lookup_columns(table, requests=requests, lookup=lookup)
+    return fill_lookup_columns(table, requests=requests, lookup=lookup)
 
 
 def check_decode_requests(table: TableLike, *, requests: Sequence[tuple[str, str]]) -> None:
@@ -128,7 +128,7 @@ def check_decode_requests(table: TableLike, *, requests: Sequence[tuple[str, str
             requests repeat.
     """
     _refuse_unknown_entity_columns(table, requests=requests, caller_name="decode_columns")
-    _refuse_duplicate_requests(requests, caller_name="decode_columns", field_noun="code_system")
+    refuse_duplicate_requests(requests, caller_name="decode_columns", field_noun="code_system")
 
 
 @dataclass(frozen=True)
@@ -163,7 +163,7 @@ def analyse_pivot(
     index: str,
     columns: str,
     classification: ColumnClassification,
-    value_column: str = _VALUE_COLUMN,
+    value_column: str = VALUE_COLUMN,
 ) -> PivotAnalysis:
     """Computes `PivotAnalysis` for a candidate `index`/`columns` pivot
     pair, assuming `index`, `columns`, and `value_column` are already
@@ -212,7 +212,7 @@ def analyse_pivot(
         if key in seen_keys:
             if key not in seen_duplicate_keys:
                 seen_duplicate_keys.add(key)
-                if len(distinct_duplicate_keys) < _MAX_NAMED_DUPLICATE_KEYS:
+                if len(distinct_duplicate_keys) < MAX_NAMED_DUPLICATE_KEYS:
                     distinct_duplicate_keys.append(key)
                 else:
                     duplicate_keys_truncated = True
@@ -228,7 +228,7 @@ def analyse_pivot(
             values = homogeneity_seen[column].setdefault(index_value, set())
             cell = row[pos]
             if cell not in values:
-                if len(values) < _MAX_HOMOGENEITY_VALUES_PER_GROUP:
+                if len(values) < MAX_HOMOGENEITY_VALUES_PER_GROUP:
                     values.add(cell)
                 else:
                     homogeneity_value_truncated = True
@@ -239,12 +239,12 @@ def analyse_pivot(
             values = homogeneity_seen[column].get(index_value, set())
             if len(values) > 1:
                 found_offenders.append(
-                    (column, index_value, tuple(sorted(values, key=_cell_sort_key)))
+                    (column, index_value, tuple(sorted(values, key=cell_sort_key)))
                 )
     offenders_truncated = (
-        len(found_offenders) > _MAX_NAMED_DUPLICATE_KEYS or homogeneity_value_truncated
+        len(found_offenders) > MAX_NAMED_DUPLICATE_KEYS or homogeneity_value_truncated
     )
-    offenders = tuple(found_offenders[:_MAX_NAMED_DUPLICATE_KEYS])
+    offenders = tuple(found_offenders[:MAX_NAMED_DUPLICATE_KEYS])
 
     pivot_column_names = tuple(v if isinstance(v, str) else str(v) for v in pivot_values)
     raw_values_by_name: dict[str, list[object]] = {}
@@ -255,15 +255,15 @@ def analyse_pivot(
         collides_with_index = name == index
         if len(raws) > 1 or collides_with_index:
             name_collisions.append((index, *raws) if collides_with_index else tuple(raws))
-    stringification_truncated = len(name_collisions) > _MAX_NAMED_DUPLICATE_KEYS
-    stringification_collisions = tuple(name_collisions[:_MAX_NAMED_DUPLICATE_KEYS])
+    stringification_truncated = len(name_collisions) > MAX_NAMED_DUPLICATE_KEYS
+    stringification_collisions = tuple(name_collisions[:MAX_NAMED_DUPLICATE_KEYS])
 
     unique = not distinct_duplicate_keys and not stringification_collisions
 
     varying: tuple[tuple[str, int], ...] = ()
     if not unique and seen_duplicate_keys:
         candidate_columns = tuple(
-            c for c in table.columns if c not in (index, columns, value_column, _STATUS_COLUMN)
+            c for c in table.columns if c not in (index, columns, value_column, STATUS_COLUMN)
         )
         candidate_positions = tuple(table.columns.index(c) for c in candidate_columns)
         first_value_by_key: dict[tuple[object, object], dict[str, object]] = {}
@@ -316,7 +316,7 @@ def pivot(
     column_cap: int,
     cell_cap: int,
     classification: ColumnClassification,
-    value_column: str = _VALUE_COLUMN,
+    value_column: str = VALUE_COLUMN,
 ) -> Table:
     """Pivot `value_column` from rows indexed by `index` into columns from
     distinct `columns` values. The output keeps only `index` and pivoted
@@ -482,7 +482,7 @@ def fold_pivot_chunks(
     column_cap: int,
     cell_cap: int,
     classification: ColumnClassification,
-    value_column: str = _VALUE_COLUMN,
+    value_column: str = VALUE_COLUMN,
     known: PivotFacts | None = None,
 ) -> PivotChunksOutcome:
     """Fold chunks in one pass into distinct output-key state. The fold keeps
@@ -536,7 +536,7 @@ def fold_pivot_chunks(
     # Without stored facts, `varying` comes from the duplicate groups. `distinct_by_column` also
     # canonicalises each cell, so a key's first row costs a pointer per column.
     varying_columns = (
-        tuple(c for c in table_columns if c not in (index, columns, value_column, _STATUS_COLUMN))
+        tuple(c for c in table_columns if c not in (index, columns, value_column, STATUS_COLUMN))
         if known is None
         else ()
     )
@@ -570,7 +570,7 @@ def fold_pivot_chunks(
             if key in cell_by_key:
                 if key not in seen_duplicate_keys:
                     seen_duplicate_keys.add(key)
-                    if len(distinct_duplicate_keys) < _MAX_NAMED_DUPLICATE_KEYS:
+                    if len(distinct_duplicate_keys) < MAX_NAMED_DUPLICATE_KEYS:
                         distinct_duplicate_keys.append(key)
                     else:
                         duplicate_keys_truncated = True
@@ -586,7 +586,7 @@ def fold_pivot_chunks(
                 values = homogeneity_seen[column].setdefault(index_value, set())
                 cell = row[pos]
                 if cell not in values:
-                    if len(values) < _MAX_HOMOGENEITY_VALUES_PER_GROUP:
+                    if len(values) < MAX_HOMOGENEITY_VALUES_PER_GROUP:
                         values.add(cell)
                     else:
                         homogeneity_value_truncated = True
@@ -597,12 +597,12 @@ def fold_pivot_chunks(
             values = homogeneity_seen[column].get(index_value, set())
             if len(values) > 1:
                 found_offenders.append(
-                    (column, index_value, tuple(sorted(values, key=_cell_sort_key)))
+                    (column, index_value, tuple(sorted(values, key=cell_sort_key)))
                 )
     offenders_truncated = (
-        len(found_offenders) > _MAX_NAMED_DUPLICATE_KEYS or homogeneity_value_truncated
+        len(found_offenders) > MAX_NAMED_DUPLICATE_KEYS or homogeneity_value_truncated
     )
-    offenders = tuple(found_offenders[:_MAX_NAMED_DUPLICATE_KEYS])
+    offenders = tuple(found_offenders[:MAX_NAMED_DUPLICATE_KEYS])
 
     pivot_column_names = tuple(v if isinstance(v, str) else str(v) for v in pivot_values)
     raw_values_by_name: dict[str, list[object]] = {}
@@ -613,8 +613,8 @@ def fold_pivot_chunks(
         collides_with_index = name == index
         if len(raws) > 1 or collides_with_index:
             name_collisions.append((index, *raws) if collides_with_index else tuple(raws))
-    stringification_truncated = len(name_collisions) > _MAX_NAMED_DUPLICATE_KEYS
-    stringification_collisions = tuple(name_collisions[:_MAX_NAMED_DUPLICATE_KEYS])
+    stringification_truncated = len(name_collisions) > MAX_NAMED_DUPLICATE_KEYS
+    stringification_collisions = tuple(name_collisions[:MAX_NAMED_DUPLICATE_KEYS])
 
     width = 1 + len(pivot_values)
     cells = len(index_values) * width
@@ -706,7 +706,7 @@ def pivot_chunks(
     column_cap: int,
     cell_cap: int,
     classification: ColumnClassification,
-    value_column: str = _VALUE_COLUMN,
+    value_column: str = VALUE_COLUMN,
 ) -> Table:
     """`pivot`'s streaming twin: a thin, always-raising wrapper over
     `fold_pivot_chunks` (`outcome.violation`, when present, is raised
@@ -876,7 +876,7 @@ class PivotPlan:
     columns: str
     column_cap: int
     cell_cap: int
-    value_column: str = _VALUE_COLUMN
+    value_column: str = VALUE_COLUMN
 
 
 @dataclass(frozen=True)

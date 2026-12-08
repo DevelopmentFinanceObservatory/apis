@@ -17,8 +17,8 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run import group_generation
 from dfo_data_tools.materialise.run.group_generation import (
-    _DISPATCH_LOOK_AHEAD_POOLS,
-    _GroupRowStreamer,
+    DISPATCH_LOOK_AHEAD_POOLS,
+    GroupRowStreamer,
 )
 from dfo_data_tools.materialise.run.pipeline import materialise_group
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
@@ -404,13 +404,13 @@ def test_a_slow_chunk_leaves_every_other_worker_fetching_and_the_rows_in_dcid_or
 def test_a_stalled_first_chunk_lets_dispatch_run_at_most_the_look_ahead():
     """Twelve members land in twelve chunks on two workers. The first chunk stalls until the
     others stop arriving: three answered, then 0.2 s with no fourth. Only chunks within
-    `_DISPATCH_LOOK_AHEAD_POOLS * member_concurrency` of the first one are sent while it is
+    `DISPATCH_LOOK_AHEAD_POOLS * member_concurrency` of the first one are sent while it is
     pending, so the
     completed chunks waiting on it stay bounded. The frame matches a serial read's."""
     members = [(f"Stat_{index:02d}", f"country/M{index:02d}") for index in range(12)]
     slow_bare = members[0][0]
     workers = 2
-    look_ahead = _DISPATCH_LOOK_AHEAD_POOLS * workers
+    look_ahead = DISPATCH_LOOK_AHEAD_POOLS * workers
     bodies = {
         bare: _CSV_HEADER
         + _csv_row(
@@ -507,7 +507,7 @@ class _StagedChunks:
         self.on_collected: dict[int, Callable[[], None]] = {}
         self._gates = {chunk: threading.Event() for chunk in held}
         self._futures: dict[int, Future] = {}
-        real_generate = _GroupRowStreamer._generate_one_chunk
+        real_generate = GroupRowStreamer._generate_one_chunk
         real_submit = group_generation.submit_with_context
         real_wait = group_generation.wait
 
@@ -537,7 +537,7 @@ class _StagedChunks:
                     hook()
             return done, pending
 
-        monkeypatch.setattr(_GroupRowStreamer, "_generate_one_chunk", generate)
+        monkeypatch.setattr(GroupRowStreamer, "_generate_one_chunk", generate)
         monkeypatch.setattr(group_generation, "submit_with_context", submit)
         monkeypatch.setattr(group_generation, "wait", wait)
 

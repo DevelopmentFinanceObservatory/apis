@@ -61,8 +61,8 @@ from dfo_data_tools.assembler.intents.resolve import ResolvedSeries
 from dfo_data_tools.assembler.mint.dispatch import MintedComponent
 from dfo_data_tools.assembler.mint.provenance import (
     LeftOut,
-    _citation_sources_by_ref,
     card_derivation_steps,
+    citation_sources_by_ref,
     drawn_partial_entries,
     lineage_only,
 )
@@ -125,7 +125,7 @@ def with_card_description(
             resolved_frame=resolved_frame,
             series=series,
             bound_series=bound_series,
-            drawn_periods=_lead_periods(minted, member=member),
+            drawn_periods=lead_periods(minted, member=member),
         )
         if member != "source_card" and bound_series
         else None
@@ -207,7 +207,7 @@ def with_card_description(
     )
 
 
-def _lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
+def lead_periods(minted: MintedComponent, *, member: str) -> dict[str, frozenset[str]]:
     """The periods each observation group's lead is chosen from: the periods the card draws, and for a stat
     card the headline period alone, so the lead states the headline figure or none and never a
     change's basis period."""
@@ -293,7 +293,7 @@ def _card_vocabulary(*, vocabulary: Vocabulary, resolved_frame: ResolvedFrame) -
         ref.removeprefix(STAT_VAR_REF_PREFIX): label for ref, label in resolved_frame.labels.items()
     }
     sources: dict[str, SourceDocumentFacts] = {}
-    for ref, cited in _citation_sources_by_ref(resolved_frame.manifest).items():
+    for ref, cited in citation_sources_by_ref(resolved_frame.manifest).items():
         label = cast("str | None", cited.get("label"))
         if label and label != ref:
             labels[ref] = label

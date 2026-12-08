@@ -92,10 +92,10 @@ from dfo_analysis_engine.identity.execution_identity import (
 from dfo_analysis_engine.identity.identity import (
     OpSpecIdentityError,
     OpSpecVariant,
-    _sorted_unique_predicates,
-    _sorted_unique_strings,
     mint_toolkit_content_version,
     op_spec_hash_for,
+    sorted_unique_predicates,
+    sorted_unique_strings,
 )
 from dfo_analysis_engine.kernel.columnar import (
     count_distinct,
@@ -110,8 +110,8 @@ from dfo_analysis_engine.kernel.common import (
     ExclusionSide,
     FacetHeterogeneousError,
     Units,
-    _resolve_facets,
     breakdown_columns,
+    resolve_facets,
 )
 from dfo_analysis_engine.refusal import (
     AnalysisRefused,
@@ -226,7 +226,7 @@ class DerivedMarker:
         return detail
 
 
-def _merged_marker(
+def merged_marker(
     inherited: Sequence[DerivedMarker | None],
     *,
     dimensionless: bool = False,
@@ -624,7 +624,7 @@ def canonical_columns(columns: Sequence[str], *, description: str) -> tuple[str,
         AnalysisRefused: `op_spec_invalid`, for a duplicate entry.
     """
     try:
-        return tuple(_sorted_unique_strings(columns, description=description))
+        return tuple(sorted_unique_strings(columns, description=description))
     except OpSpecIdentityError as exc:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail=str(exc))) from exc
 
@@ -636,7 +636,7 @@ def canonical_predicates(predicates: Sequence[Predicate]) -> tuple[Predicate, ..
         AnalysisRefused: `op_spec_invalid`, for a duplicate predicate.
     """
     try:
-        canonical = _sorted_unique_predicates(
+        canonical = sorted_unique_predicates(
             [predicate.model_dump(mode="json") for predicate in predicates]
         )
     except OpSpecIdentityError as exc:
@@ -644,12 +644,12 @@ def canonical_predicates(predicates: Sequence[Predicate]) -> tuple[Predicate, ..
     return tuple(PredicateAdapter.validate_python(entry) for entry in canonical)
 
 
-def _binding(entity: Mapping[str, str]) -> dict[str, str]:
+def binding(entity: Mapping[str, str]) -> dict[str, str]:
     """An entity binding with its keys sorted, so a refusal lists them in one order."""
     return dict(sorted(entity.items()))
 
 
-def _input_content_versions(first: Input, second: Input, *, second_set: bool) -> list[str]:
+def input_content_versions(first: Input, second: Input, *, second_set: bool) -> list[str]:
     """The `cv_` values a two-sided verb mints over: the first input's, and the
     second's when its slot is set and it differs."""
     if not second_set or second.content_version == first.content_version:
@@ -657,7 +657,7 @@ def _input_content_versions(first: Input, second: Input, *, second_set: bool) ->
     return [first.content_version, second.content_version]
 
 
-def _run[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
+def run[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
     """`engine()`, with an exception `verb` refuses raised as its refusal, which
     names the composite components of `inputs` when it refuses their statistical variables."""
     try:
@@ -691,11 +691,11 @@ def refuse_untyped_keys(frame: Input, keys: Mapping[str, str], *, table: pa.Tabl
         raise AnalysisRefused(composite_refusal(refusal, [frame.components])) from exc
 
 
-def _keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
+def keyed(parameter: str, columns: Iterable[str]) -> dict[str, str]:
     return dict.fromkeys(columns, parameter)
 
 
-def _require_measured(inputs: Sequence[tuple[str, Input]]) -> None:
+def require_measured(inputs: Sequence[tuple[str, Input]]) -> None:
     """Refuse `derived_input_ordinal` for the first of `inputs` containing rank positions."""
     for label, frame in inputs:
         if frame.marker is not None and frame.marker.ordinal:
@@ -704,7 +704,7 @@ def _require_measured(inputs: Sequence[tuple[str, Input]]) -> None:
             )
 
 
-def _check_coverage(
+def check_coverage(
     fraction: float,
     *,
     floor: float,
@@ -762,7 +762,7 @@ def _periods(*, start: str, end: str, grain: TimeGrain) -> Iterator[str]:
         current += timedelta(days=1)
 
 
-def _interval(*, start: str, end: str, observed: Sequence[str]) -> Interval:
+def interval(*, start: str, end: str, observed: Sequence[str]) -> Interval:
     """The `Interval` from `start` to `end`, contiguous when `observed` covers
     every period between them, else naming up to `_ABSENT_CAP` absent periods."""
     grain = time_grain(start)
@@ -784,7 +784,7 @@ def _interval(*, start: str, end: str, observed: Sequence[str]) -> Interval:
     )
 
 
-def _merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
+def merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
     """`own` when the call collapses periods into one span, else the first
     input's `Interval`, else an `Observation`."""
     if own is not None:
@@ -793,7 +793,7 @@ def _merged_time(own: Interval | None, inputs: Sequence[Input]) -> Time:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Outcome:
+class Outcome:
     """What one verb's engine gave, and what the call adds to it."""
 
     result: Any
@@ -932,7 +932,7 @@ def _input_reporters(read: Input, overlapping: frozenset[str]) -> frozenset[str]
     return named_reporters(row_cells(read.frame.table), overlapping)
 
 
-def _check_slots(op_spec: OpSpecVariant, inputs: Mapping[str, Input]) -> None:
+def check_slots(op_spec: OpSpecVariant, inputs: Mapping[str, Input]) -> None:
     """Refuse `op_spec_invalid` unless `inputs` fills exactly the frame slots the
     op-spec names: `frame_ref`, and each `*_frame_ref` parameter it sets."""
     named = {
@@ -1095,7 +1095,7 @@ facts the result's columns give (`unchecked_move_facts`). The longest check is a
 86 ms over 100,000 rows, of which the facts make at most two."""
 
 
-def _partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | None:
+def partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | None:
     """`periods` that end after `bound`, a result's `CarriedFacts.complete_through`, which
     are partial; None when no bound is stated, which leaves every period partial."""
     if bound is None:
@@ -1112,7 +1112,7 @@ def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Seq
     (`_readable_bound`). Every stated call reads these three, so facts that stand are the facts
     a recompute under `carried` states, and any other facts are not."""
     bound = _readable_bound(carried.complete_through)
-    complete_through = period_facts(periods, _partial_periods(periods, bound)).complete_through
+    complete_through = period_facts(periods, partial_periods(periods, bound)).complete_through
     return (
         facts["periods"]["complete_through"] == complete_through
         and facts["additive_across_entities"] == carried.additive_across_entities
@@ -1121,7 +1121,7 @@ def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Seq
 
 
 # The pair each call shape `move_facts` checks names its frame by. A check mints no id.
-_SHAPE_FRAME_REF = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 32}
+SHAPE_FRAME_REF = {"spec_id": "spec_" + "0" * 32, "content_version": "cv_" + "0" * 32}
 
 
 def unchecked_move_facts(
@@ -1175,7 +1175,7 @@ def unchecked_move_facts(
 
 def _facets_uniform(columns: Mapping[str, pa.Array | pa.ChunkedArray]) -> bool:
     """Whether each facet axis of `columns` has at most one declared value, by the facet
-    rule of `narrow_and_resolve` (`_resolve_facets`). The axes may have different counts of
+    rule of `narrow_and_resolve` (`resolve_facets`). The axes may have different counts of
     values, so each is padded with nulls, which declare none, to the longest."""
     axes = {
         axis: (value if isinstance(value, pa.ChunkedArray) else pa.chunked_array([value]))
@@ -1192,19 +1192,19 @@ def _facets_uniform(columns: Mapping[str, pa.Array | pa.ChunkedArray]) -> bool:
         }
     )
     try:
-        _resolve_facets(padded, unit=None)
+        resolve_facets(padded, unit=None)
     except FacetHeterogeneousError:
         return False
     return True
 
 
 # The sums `move_facts` states a code for.
-_SUM_ALL: Mapping[str, object] = {
+SUM_ALL: Mapping[str, object] = {
     "verb": "aggregate",
     "group_by": [TIME_PERIOD_COLUMN],
     "aggregation": "sum",
 }
-_SUM_OVER: Mapping[str, object] = {"verb": "aggregate", "aggregation": "sum"}
+SUM_OVER: Mapping[str, object] = {"verb": "aggregate", "aggregation": "sum"}
 
 # A calendar year in ASCII digits, the only window `rank` and `growth` take.
-_CALENDAR_YEAR = re.compile(r"[0-9]{4}")
+CALENDAR_YEAR = re.compile(r"[0-9]{4}")

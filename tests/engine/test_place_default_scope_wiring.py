@@ -41,7 +41,7 @@ _KEN, _AFRICA = "country/KEN", "africa"
 @pytest.fixture(autouse=True)
 def _fresh_memo() -> Iterator[None]:
     yield
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
 
@@ -192,7 +192,7 @@ def test_a_read_that_settled_after_the_window_at_the_scope_used_notes_nothing(
     graph = _Graph(nodes=[_AFRICA, _KEN], countries=[_KEN])
     presence = _read(graph, _Availability(places, error=error, release=release), [_SV])
     release.set()
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
 
     with recording_degraded_reads() as lost:

@@ -29,7 +29,7 @@ from dfo_data_tools.release.serving.service import Release
 
 @pytest.fixture(autouse=True)
 def _isolated_singleton():
-    with shared_module._singleton.isolated():
+    with shared_module.singleton.isolated():
         yield
 
 
@@ -67,7 +67,7 @@ def _count_wording_builds(monkeypatch) -> list[int]:
         return real(*args, **kwargs)
 
     monkeypatch.setattr(shared_module, "build_group_wordings", counting)
-    monkeypatch.setattr(shared_module, "_cached_wordings", {})
+    monkeypatch.setattr(shared_module, "cached_wordings", {})
     return builds
 
 
@@ -78,7 +78,7 @@ def test_sequential_acquires_build_the_wordings_once_until_an_input_changes(tmp_
     assert len(builds) == 1
 
     monkeypatch.setattr(
-        shared_module, "_wordings_key", lambda entities: (entities.digest, "changed")
+        shared_module, "wordings_key", lambda entities: (entities.digest, "changed")
     )
     release_shared(acquire_shared(cache_dir=tmp_path))
     assert len(builds) == 2
@@ -87,14 +87,14 @@ def test_sequential_acquires_build_the_wordings_once_until_an_input_changes(tmp_
 def test_the_wordings_queue_time_excludes_key_hashing_and_is_zero_for_a_cache_hit(
     tmp_path, monkeypatch, caplog
 ):
-    real_key = shared_module._wordings_key
+    real_key = shared_module.wordings_key
 
     def slow_key(entities):
         time.sleep(0.25)
         return real_key(entities)
 
-    monkeypatch.setattr(shared_module, "_wordings_key", slow_key)
-    monkeypatch.setattr(shared_module, "_cached_wordings", {})
+    monkeypatch.setattr(shared_module, "wordings_key", slow_key)
+    monkeypatch.setattr(shared_module, "cached_wordings", {})
     queues: list[float] = []
     with caplog.at_level(logging.INFO, logger=shared_module.__name__):
         for _ in range(2):
@@ -285,8 +285,8 @@ def test_the_policy_is_read_once_for_the_process_without_a_shared_resolver(monke
     injected resolver) built and closed the whole resolver on every policy read, and raised
     without a cache directory. Reading the bundled geo modules takes about a second."""
     monkeypatch.delenv("RESOLVEKIT_CACHE_DIR", raising=False)
-    monkeypatch.setattr(shared_module._singleton, "_build", _refuse_to_build)
-    monkeypatch.setattr(shared_module, "_memberships", None)
+    monkeypatch.setattr(shared_module.singleton, "_build", _refuse_to_build)
+    monkeypatch.setattr(shared_module, "memberships", None)
 
     policy = shared_membership_policy()
 

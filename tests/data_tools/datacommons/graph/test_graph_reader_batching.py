@@ -130,7 +130,7 @@ def test_paged_node_arcs_merge_without_clobbering_prior_page_values(
 
 def test_page_budget_exhausted_raises_graph_read_error(monkeypatch: pytest.MonkeyPatch):
     # Distinct tokens leave the page budget as the only stopping condition.
-    monkeypatch.setattr(node_arcs, "_NODE_ARCS_MANY_MAX_PAGES", 2)
+    monkeypatch.setattr(node_arcs, "NODE_ARCS_MANY_MAX_PAGES", 2)
     responses = [
         json.dumps(
             {

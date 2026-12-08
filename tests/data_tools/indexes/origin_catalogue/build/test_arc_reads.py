@@ -26,8 +26,8 @@ from dfo_data_tools.indexes.origin_catalogue.build.arc_reads import (
     resolver_base_variables,
     schema_closure,
 )
-from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import _encode_arc_tables
-from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import _table_arcs, arcs_mirrored
+from dfo_data_tools.indexes.origin_catalogue.serving.artifact_tables import encode_arc_tables
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import arcs_mirrored, table_arcs
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import family_tables
 from dfo_data_tools.indexes.origin_catalogue.tables.node_reads import (
@@ -163,7 +163,7 @@ def test_dfo_targets_take_the_mixer_s_order_whatever_order_bigquery_streams() ->
         tables = build_labelled(builder)
         roles = [arc.dcid for arc in tables.dfo[ODA] if arc.property == "observationProperties"]
         assert roles == ["financingProvider", "financingRecipient"]
-        encoded.append(_encode_arc_tables(tables))
+        encoded.append(encode_arc_tables(tables))
 
     assert encoded[0] == encoded[1] == encoded[2]
 
@@ -517,8 +517,8 @@ def test_every_resolver_index_node_is_held_or_held_absent_and_routes_with_no_rea
     catalogue = restrictive_catalogue(dfo_variables=[ODA], arcs=built.tables)
     for dcid in (DROPPED, BASE_HELD, INDEXED):
         assert arcs_mirrored(dcid, catalogue=catalogue)
-    assert _table_arcs(catalogue, DROPPED) is None
-    assert _table_arcs(catalogue, INDEXED) is not None
+    assert table_arcs(catalogue, DROPPED) is None
+    assert table_arcs(catalogue, INDEXED) is not None
 
 
 def test_a_mixer_presence_read_names_500_nodes_and_reads_a_left_out_node_alone() -> None:

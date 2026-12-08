@@ -38,13 +38,13 @@ from dfo_data_tools.indexes.source_facts.member_folds import (
     status_of,
 )
 from dfo_data_tools.materialise.facets.candidates import (
-    _AXIS_FIELDS,
-    _MAX_COLLECTION_PROBE_PAIRS,
-    _NO_SUBJECT_PROBE,
-    _STAT_VAR_REF_PREFIX,
-    _SUBJECT_ROLE_ONLY,
-    _VARIABLE_BREADTH,
+    AXIS_FIELDS,
     FACET_AXES,
+    MAX_COLLECTION_PROBE_PAIRS,
+    NO_SUBJECT_PROBE,
+    STAT_VAR_REF_PREFIX,
+    SUBJECT_ROLE_ONLY,
+    VARIABLE_BREADTH,
     BreadthUnread,
     CollectionFacetProbe,
     CoverageAdmission,
@@ -56,17 +56,17 @@ from dfo_data_tools.materialise.facets.candidates import (
     SeriesCounts,
     UnitRequest,
     VariableBreadth,
-    _flatten_bound_entities,
-    _probe_at_own_places,
-    _probe_provenance_refresh,
-    _reads_dates,
-    _role_bearing_probe,
     binds_no_place,
+    flatten_bound_entities,
     merge_facets,
     merge_facets_by_series,
     nominal_currency,
+    probe_at_own_places,
+    probe_provenance_refresh,
     read_variable_breadths,
+    reads_dates,
     request_scope_key,
+    role_bearing_probe,
     union_count,
 )
 from dfo_data_tools.materialise.rates.recipes import NonCurrencyUnitError
@@ -136,7 +136,7 @@ def probe_facets(
     graph: GraphReader,
     availability: AvailabilityReader,
     settle: bool,
-    declared_roles: tuple[str, ...] = _SUBJECT_ROLE_ONLY,
+    declared_roles: tuple[str, ...] = SUBJECT_ROLE_ONLY,
     role_bindings: Mapping[str, EntityFilter] | None = None,
     coverage: CoverageIndex | None = None,
     window: RequestedWindow | None = None,
@@ -147,7 +147,7 @@ def probe_facets(
     generation and shares candidates across all three axes.
 
     Subject-only statistical variables use one `graph.variable_facets_batch` call across all entities,
-    which reads each facet's dates under a range `window` (`_reads_dates`), so the election
+    which reads each facet's dates under a range `window` (`reads_dates`), so the election
     judges a facet by the points it has in the window (`overlaps_window`) as Search's dated
     read does.
     Results merge by `facet_id`, summing counts and widening date
@@ -167,10 +167,10 @@ def probe_facets(
     expansion and does not return any candidates under an empty place admission. A probe of one bound
     place includes its variable's whole breadth (`read_variable_breadths`). Graph and
     availability reads receive `deadline`, and their errors propagate."""
-    if declared_roles == _SUBJECT_ROLE_ONLY:
+    if declared_roles == SUBJECT_ROLE_ONLY:
         if not bound_entities:
             if role_bindings:
-                return _NO_SUBJECT_PROBE
+                return NO_SUBJECT_PROBE
             if presence is None or stat_var not in presence.scopes:
                 presence = read_default_presence(
                     graph=graph,
@@ -187,7 +187,7 @@ def probe_facets(
                 graph.variable_facets_batch(
                     stat_var=stat_var,
                     entities=scope.places,
-                    needs_dates=_reads_dates(window),
+                    needs_dates=reads_dates(window),
                     deadline=deadline,
                 )
                 if scope.places
@@ -197,13 +197,13 @@ def probe_facets(
         by_entity = graph.variable_facets_batch(
             stat_var=stat_var,
             entities=bound_entities,
-            needs_dates=_reads_dates(window),
+            needs_dates=reads_dates(window),
             deadline=deadline,
         )
         breadths = read_variable_breadths([stat_var], places=bound_entities, deadline=deadline)
         return replace(
             subject_probe(by_entity, bound_entities),
-            variable_breadth=breadths.get(stat_var.removeprefix(_STAT_VAR_REF_PREFIX)),
+            variable_breadth=breadths.get(stat_var.removeprefix(STAT_VAR_REF_PREFIX)),
         )
     if role_bindings is None:
         raise MaterialisationUsageError(
@@ -215,7 +215,7 @@ def probe_facets(
             f"the facet probe for stat_var {stat_var!r} declares roles {declared_roles!r}, "
             "a role-bearing shape whose facet candidates require coverage; none was given"
         )
-    return _role_bearing_probe(stat_var=stat_var, role_bindings=role_bindings, coverage=coverage)
+    return role_bearing_probe(stat_var=stat_var, role_bindings=role_bindings, coverage=coverage)
 
 
 def _scoped_probe(
@@ -242,7 +242,7 @@ def probe_from_candidates(
     from coverage and serve unmasked (`CoverageAdmission`). A subject-only request binding
     other than one place raises `MaterialisationUsageError`, since its candidates cannot say
     where each facet was admitted."""
-    if declared_roles != _SUBJECT_ROLE_ONLY:
+    if declared_roles != SUBJECT_ROLE_ONLY:
         return MemberProbe(candidates=tuple(candidates), admission=CoverageAdmission())
     if len(bound_entities) != 1:
         raise MaterialisationUsageError(
@@ -312,7 +312,7 @@ def probe_collection_facets(
             if facet.provenance_id is not None
         }
     )
-    provenance_refresh = _probe_provenance_refresh(provenance_ids, graph=graph)
+    provenance_refresh = probe_provenance_refresh(provenance_ids, graph=graph)
     return CollectionFacetProbe(
         members=members,
         provenance_refresh=provenance_refresh,
@@ -342,7 +342,7 @@ def probe_collection_candidates(
     `settle`, as `probe_facets` does). Each member's scope covers every place where it
     has data or its countries with data (`DefaultPresence.scope` of that `StatVar` alone).
     Members are probed at their places, with one graph batch per distinct place list
-    (`_probe_at_own_places`), and each member's probe includes its places
+    (`probe_at_own_places`), and each member's probe includes its places
     (`MemberProbe.places`), so a member of a group gets the scope,
     candidates, rows and `content_version` it gets alone.
 
@@ -350,13 +350,13 @@ def probe_collection_candidates(
     dcid does not get any candidates under an empty place admission and does not make any call. `ContainedIn`
     bindings are skipped because expansion requires a graph read. A subject-only group's
     graph batches read dates when any of its members asks for a range window
-    (`_reads_dates`), as `probe_facets` does.
+    (`reads_dates`), as `probe_facets` does.
 
     Before probing, role-bearing groups require `coverage` or raise `MaterialisationUsageError`.
     The cap counts `len(group_stat_vars) * len(group_entities)` across subject-only groups that
     bind entities, so coverage members count nothing, plus each distinct `StatVar`'s places
     for members that bind none, after the presence read resolves them. Totals above
-    `_MAX_COLLECTION_PROBE_PAIRS` raise `CollectionProbeCeilingExceededError`, whose detail
+    `MAX_COLLECTION_PROBE_PAIRS` raise `CollectionProbeCeilingExceededError`, whose detail
     names the remedy, and no member's scope shrinks to fit.
 
     Graph and availability reads receive `deadline`. `GraphDeadlineExceededError` or transport
@@ -371,12 +371,12 @@ def probe_collection_candidates(
     # for the group.
     groups: dict[tuple[object, ...], list[int]] = {}
     for index, request in enumerate(requests):
-        bare_stat_var = request.stat_var.removeprefix(_STAT_VAR_REF_PREFIX)
-        member_specs.append((bare_stat_var, _flatten_bound_entities(request.role_bindings)))
+        bare_stat_var = request.stat_var.removeprefix(STAT_VAR_REF_PREFIX)
+        member_specs.append((bare_stat_var, flatten_bound_entities(request.role_bindings)))
         groups.setdefault(request_scope_key(request), []).append(index)
 
     if coverage is None and any(
-        requests[indices[0]].declared_roles != _SUBJECT_ROLE_ONLY for indices in groups.values()
+        requests[indices[0]].declared_roles != SUBJECT_ROLE_ONLY for indices in groups.values()
     ):
         raise MaterialisationUsageError(
             "the group facet probe got a role-bearing entity-scope group whose facet "
@@ -408,29 +408,29 @@ def probe_collection_candidates(
             )
             scopes = {stat_var: presence.scope(stat_var) for stat_var in group_stat_vars}
             total_pairs += sum(len(scope.places) for scope in scopes.values())
-        elif first.declared_roles == _SUBJECT_ROLE_ONLY:
+        elif first.declared_roles == SUBJECT_ROLE_ONLY:
             total_pairs += len(group_stat_vars) * len(group_entities)
         group_plans.append((indices, group_stat_vars, group_entities))
 
-    if total_pairs > _MAX_COLLECTION_PROBE_PAIRS:
+    if total_pairs > MAX_COLLECTION_PROBE_PAIRS:
         raise CollectionProbeCeilingExceededError(
             f"the request's entity-scope groups would probe {total_pairs} "
-            f"stat_var/entity pairs, over the cap of {_MAX_COLLECTION_PROBE_PAIRS}; a member "
+            f"stat_var/entity pairs, over the cap of {MAX_COLLECTION_PROBE_PAIRS}; a member "
             "that binds no place counts every place where it holds data, so name the places "
             "to cover or request fewer members"
         )
 
     members_by_index: list[MemberProbe] = [
-        _NO_SUBJECT_PROBE
-        if request.declared_roles == _SUBJECT_ROLE_ONLY
+        NO_SUBJECT_PROBE
+        if request.declared_roles == SUBJECT_ROLE_ONLY
         else MemberProbe(candidates=(), admission=CoverageAdmission())
         for request in requests
     ]
     for indices, group_stat_vars, group_entities in group_plans:
         first = requests[indices[0]]
-        needs_dates = any(_reads_dates(requests[index].window) for index in indices)
+        needs_dates = any(reads_dates(requests[index].window) for index in indices)
         if binds_no_place(first.role_bindings, first.declared_roles):
-            at_own_places = _probe_at_own_places(
+            at_own_places = probe_at_own_places(
                 scopes, graph=graph, needs_dates=needs_dates, deadline=deadline
             )
             for index in indices:
@@ -439,7 +439,7 @@ def probe_collection_candidates(
                     at_own_places.get(bare_stat_var, {}), scopes[bare_stat_var]
                 )
             continue
-        if first.declared_roles == _SUBJECT_ROLE_ONLY:
+        if first.declared_roles == SUBJECT_ROLE_ONLY:
             if not group_entities:
                 continue
             by_stat_var = graph.observation_facets_batch_many(
@@ -463,7 +463,7 @@ def probe_collection_candidates(
         assert coverage is not None
         resolved: dict[str, MemberProbe] = {}
         for bare_stat_var in group_stat_vars:
-            resolved[bare_stat_var] = _role_bearing_probe(
+            resolved[bare_stat_var] = role_bearing_probe(
                 stat_var=bare_stat_var, role_bindings=first.role_bindings, coverage=coverage
             )
         for index in indices:
@@ -628,12 +628,12 @@ def rank_candidates(
     read only when the leading candidates tie on every earlier key and differ in provenance,
     method or unit, so the breadth decides the axes (`_axes_breadth_decides`); otherwise it
     reads nothing, since the breadth would not change the top. A `BreadthUnread`, or a read
-    that fails, skips the step and acts on that tie (`_act_on_unread`). `dispatch_cadence`
+    that fails, skips the step and acts on that tie (`act_on_unread`). `dispatch_cadence`
     does the same for the cadence.
 
     `national_currency` is true under a unit binding to each place's national currency, where
     a candidate counts the observation group of every facet sharing its provenance, method and cadence
-    (`_ranking_groups`): one provenance's facets each have the places of one currency, and
+    (`ranking_groups`): one provenance's facets each have the places of one currency, and
     together they serve all of them.
 
     `window` is required so every ranking site states whether a requested year range applies.
@@ -648,11 +648,11 @@ def rank_candidates(
     coverage's years), so a facet
     with a gap across the whole window leaves the pool on every side. A candidate whose dates
     are incomplete (`Facet.dates_complete`) is judged by its span."""
-    groups = _ranking_groups(
+    groups = ranking_groups(
         candidates, window=window, breadth=breadth, national_currency=national_currency
     )
-    return _ranked_facets(
-        _rank_groups(
+    return ranked_facets(
+        rank_groups(
             groups,
             window=window,
             precedence=precedence,
@@ -663,7 +663,7 @@ def rank_candidates(
     )
 
 
-def _rank_groups(
+def rank_groups(
     groups: Sequence[_RankingGroup],
     *,
     window: RequestedWindow | None,
@@ -672,12 +672,12 @@ def _rank_groups(
     variable_breadth: VariableBreadth,
     national_currency: bool,
 ) -> list[_RankingGroup]:
-    """`groups` (`_ranking_groups`) in `rank_candidates`' order, reading `variable_breadth`
+    """`groups` (`ranking_groups`) in `rank_candidates`' order, reading `variable_breadth`
     only when it decides a tie."""
-    breadth = _joined_counts(groups, breadth)
+    breadth = joined_counts(groups, breadth)
     rank = partial(_ranked, groups, window=window, precedence=precedence, breadth=breadth)
     if not isinstance(variable_breadth, PendingBreadth | BreadthUnread):
-        return rank(_joined_counts(groups, variable_breadth))
+        return rank(joined_counts(groups, variable_breadth))
     ranked = rank(None)
     decided = _axes_breadth_decides(
         ranked,
@@ -687,19 +687,19 @@ def _rank_groups(
         national_currency=national_currency,
     )
     if decided:
-        read = _read_breadth(variable_breadth)
+        read = read_breadth(variable_breadth)
         if isinstance(read, Mapping):
-            return rank(_joined_counts(groups, read))
-        _act_on_unread(read, decided)
+            return rank(joined_counts(groups, read))
+        act_on_unread(read, decided)
     return ranked
 
 
 @dataclass(frozen=True)
 class _RankingGroup:
     """One candidate as the ranking sees it: a facet (`lead`), the estimated facets that
-    continue its selection's observation group (`continuing`, `_ranking_groups`), `joined`, the lead
+    continue its selection's observation group (`continuing`, `ranking_groups`), `joined`, the lead
     merged with them (`merge_facets`), whose span, count and dates the ranking reads, and
-    `counted`, the facet ids whose observation group it counts together (`_joined_counts`)."""
+    `counted`, the facet ids whose observation group it counts together (`joined_counts`)."""
 
     lead: Facet
     continuing: tuple[Facet, ...]
@@ -727,7 +727,7 @@ def _selection_key(
     )
 
 
-def _ranking_groups(
+def ranking_groups(
     candidates: Sequence[Facet],
     *,
     window: RequestedWindow | None,
@@ -793,7 +793,7 @@ def _ranking_groups(
     return groups
 
 
-def _joined_counts(
+def joined_counts(
     groups: Sequence[_RankingGroup], counts: Mapping[str, int] | None
 ) -> Mapping[str, int] | None:
     """`counts` (a `breadth` or a read whole-variable breadth) with each candidate's lead
@@ -809,7 +809,7 @@ def _joined_counts(
     return joined
 
 
-def _ranked_facets(ranked: Sequence[_RankingGroup]) -> tuple[Facet, ...]:
+def ranked_facets(ranked: Sequence[_RankingGroup]) -> tuple[Facet, ...]:
     """The facets of `ranked`, each candidate's lead followed by its continuing facets, each
     facet once: the leads of one selection share its continuation, which follows the first."""
     seen: set[int] = set()
@@ -830,9 +830,9 @@ def _ranked(
     precedence: frozenset[str],
     breadth: Mapping[str, int] | None,
 ) -> list[_RankingGroup]:
-    """`groups` (`_ranking_groups`) in `rank_candidates`' total order, each ranking on its
+    """`groups` (`ranking_groups`) in `rank_candidates`' total order, each ranking on its
     joined facet, under `breadth` and a read `variable_breadth` already joined
-    (`_joined_counts`)."""
+    (`joined_counts`)."""
     ranked = list(groups)
     ranked.sort(key=lambda g: _none_last(g.joined.facet_id))
     ranked.sort(key=lambda g: _none_last(g.joined.unit))
@@ -860,14 +860,14 @@ def _estimated_last(facet: Facet) -> bool:
     return status_of(facet.measurement_method, facet.provenance_id) in ("estimated", "provisional")
 
 
-def _read_breadth(variable_breadth: PendingBreadth | BreadthUnread) -> ReadBreadth:
+def read_breadth(variable_breadth: PendingBreadth | BreadthUnread) -> ReadBreadth:
     """`variable_breadth` read, for a tie it decides."""
     if isinstance(variable_breadth, PendingBreadth):
         return variable_breadth.resolve()
     return variable_breadth
 
 
-def _leading_keys(
+def leading_keys(
     facet: Facet,
     *,
     window: RequestedWindow | None,
@@ -896,16 +896,16 @@ def _axes_breadth_decides(
 ) -> list[str]:
     """The facet ids of the leading candidates of `ranked` (`_ranked`, the groups the
     ranking formed, under `breadth` joined as it ranked them), when they tie on every key
-    before whole-variable breadth (`_leading_keys`) and differ in provenance, method or unit,
+    before whole-variable breadth (`leading_keys`) and differ in provenance, method or unit,
     the axes an election takes from its top facet, so the breadth would have decided them.
     Under a national-currency unit binding the unit is each place's currency, so only provenance
     and method count. Empty otherwise. Which cadence a dispatch serves among facets including
-    those axes is `dispatch_cadence`'s decision (`_cadence_breadth_decides`)."""
+    those axes is `dispatch_cadence`'s decision (`cadence_breadth_decides`)."""
     if not ranked:
         return []
 
     def key(c: Facet) -> tuple[object, ...]:
-        return _leading_keys(c, window=window, precedence=precedence, breadth=breadth)
+        return leading_keys(c, window=window, precedence=precedence, breadth=breadth)
 
     joined = [group.joined for group in ranked]
     lead = key(joined[0])
@@ -921,7 +921,7 @@ def _axes_breadth_decides(
     return [c.facet_id or "" for c in tied] if len(axes) > 1 else []
 
 
-def _act_on_unread(variable_breadth: BreadthUnread, decided_by_breadth: Sequence[str]) -> None:
+def act_on_unread(variable_breadth: BreadthUnread, decided_by_breadth: Sequence[str]) -> None:
     """When the unread breadth would have decided between `decided_by_breadth`'s facets,
     `BreadthUnread.UNREAD` raises a transient `VariableBreadthUnreadError`,
     `BreadthUnread.DEFECT` one that is not, and `BreadthUnread.FALLBACK` calls the bound
@@ -932,7 +932,7 @@ def _act_on_unread(variable_breadth: BreadthUnread, decided_by_breadth: Sequence
         raise VariableBreadthUnreadError(
             decided_by_breadth, transient=variable_breadth is BreadthUnread.UNREAD
         )
-    binding = _VARIABLE_BREADTH.get()
+    binding = VARIABLE_BREADTH.get()
     if binding is not None and binding.on_fallback is not None:
         binding.on_fallback()
 
@@ -941,7 +941,7 @@ def _act_on_unread(variable_breadth: BreadthUnread, decided_by_breadth: Sequence
 class RankedPool:
     """The fallback pool (`pool`, `fallback_pool`), the `dfo_precedence` set read on that pool,
     the pool in deployment-policy order (`ranked`), top first, and the candidates the
-    ranking compared (`groups`, `_ranking_groups`), which `ranked_values` reports."""
+    ranking compared (`groups`, `ranking_groups`), which `ranked_values` reports."""
 
     pool: tuple[Facet, ...]
     precedence: frozenset[str]
@@ -969,7 +969,7 @@ def continuation(
     ranks first (`rank_candidates`) serves. A served observation group that is itself estimated
     continues with nothing, as do served observation group that all reach the window's end and any
     window without an end year. The ranking joins a candidate to the same facets
-    (`_ranking_groups`), so it counts only what a dispatch serves.
+    (`ranking_groups`), so it counts only what a dispatch serves.
 
     The continuation dispatches beside the served observation group, and each row keeps its
     `measurementMethod`. A served value takes precedence in an overlapping period, and estimated rows
@@ -1068,8 +1068,8 @@ def dfo_precedence(
     `stat_vars` under both DFO and base Data Commons (its overlap set) and DFO's broadest
     candidate has at least as many of the request's observation group as the broadest candidate of
     any other provenance, and empty otherwise. Each candidate is measured as
-    `rank_candidates` reads it: a candidate of `groups` (`_ranking_groups` over
-    `candidates`) by the observation group covered by any of its counted facets (`_joined_counts`), so
+    `rank_candidates` reads it: a candidate of `groups` (`ranking_groups` over
+    `candidates`) by the observation group covered by any of its counted facets (`joined_counts`), so
     DFO's reported observation group and the estimates continuing it count together.
 
     Admission withholds no base facet at DFO's places, so whichever origin the election
@@ -1080,7 +1080,7 @@ def dfo_precedence(
     the ranking is unchanged."""
     catalogue = current_catalogue()
     if not any(
-        DFO in (held := catalogue.data_commons(stat_var.removeprefix(_STAT_VAR_REF_PREFIX)))
+        DFO in (held := catalogue.data_commons(stat_var.removeprefix(STAT_VAR_REF_PREFIX)))
         and BASE in held
         for stat_var in stat_vars
     ):
@@ -1094,7 +1094,7 @@ def dfo_precedence(
     )
     if breadth is None or not dfo:
         return dfo
-    joined = _joined_counts(groups, breadth) or {}
+    joined = joined_counts(groups, breadth) or {}
     widest = {True: 0, False: 0}
     for group in groups:
         is_dfo = group.lead.provenance_id in dfo
@@ -1102,7 +1102,7 @@ def dfo_precedence(
     return dfo if widest[True] >= widest[False] else frozenset()
 
 
-def _decided_by_precedence(top: Facet, viable: Sequence[Facet], precedence: frozenset[str]) -> bool:
+def decided_by_precedence(top: Facet, viable: Sequence[Facet], precedence: frozenset[str]) -> bool:
     """Whether `dfo_precedence` put `top` ahead of a viable candidate from another origin."""
     return top.provenance_id in precedence and any(
         c.provenance_id not in precedence for c in viable
@@ -1120,18 +1120,18 @@ def binds_national_currency(bindings: Mapping[str, FacetBinding]) -> bool:
     return unit is not None and unit.state == "national_currency"
 
 
-def _is_iso_currency(currency: str) -> bool:
+def is_iso_currency(currency: str) -> bool:
     """Recognises three-letter uppercase ISO 4217 codes. Spec role keys use a different
     shape. Mirrors the identity pattern without importing `search`."""
     return len(currency) == 3 and currency.isalpha() and currency.isupper()
 
 
-def _unit_request_ref(request: UnitRequest) -> dict[str, object]:
+def unit_request_ref(request: UnitRequest) -> dict[str, object]:
     """Builds the grammar's `{currency, prices, base_year}` unit ref. ISO currencies pass
     through. Role keys become `{"role": ...}`. Includes `base_year` only when present, as
     current-price requests forbid it."""
     currency: object = (
-        request.currency if _is_iso_currency(request.currency) else {"role": request.currency}
+        request.currency if is_iso_currency(request.currency) else {"role": request.currency}
     )
     ref: dict[str, object] = {"currency": currency, "prices": request.prices}
     if request.base_year is not None:
@@ -1139,7 +1139,7 @@ def _unit_request_ref(request: UnitRequest) -> dict[str, object]:
     return ref
 
 
-def _require_currency_native_unit(ref: str | None) -> None:
+def require_currency_native_unit(ref: str | None) -> None:
     """Raises `NonCurrencyUnitError` for a ref `nominal_currency` does not map to a currency.
     Live `CurrencyUnit` validation happens downstream without another graph read here."""
     if nominal_currency(ref) is not None:
@@ -1210,7 +1210,7 @@ def cadences_by_member(members: Sequence[Iterable[Facet]]) -> tuple[dict[str, Ca
     return tuple(cadences)
 
 
-def _cadence_breadth_decides(
+def cadence_breadth_decides(
     ranked: Sequence[Facet],
     *,
     members_at: Mapping[Cadence, Sequence[int]],
@@ -1253,4 +1253,4 @@ def facet_axis_value(facet: Facet, axis: str) -> str | None:
     (`read_as_datasets`), so its members' facets share one value."""
     if axis == "provenance" and facet.dataset_id is not None:
         return facet.dataset_id
-    return getattr(facet, _AXIS_FIELDS[axis])
+    return getattr(facet, AXIS_FIELDS[axis])

@@ -521,12 +521,12 @@ def test_a_mint_with_no_catalogue_bound_refuses_even_when_it_opts_in_to_every_ye
     window = RequestedWindow(
         kind="range", start_year=2015, end_year=2030, include=frozenset({"partial", "projected"})
     )
-    token = catalogue_context._BOUND.set(None)
+    token = catalogue_context.BOUND.set(None)
     try:
         with pytest.raises(CatalogueNotBound):
             _mint(_IDS_DEBTORS, window)
     finally:
-        catalogue_context._BOUND.reset(token)
+        catalogue_context.BOUND.reset(token)
 
 
 def test_rows_of_a_source_the_catalogue_does_not_document_are_served_and_logged(
@@ -535,7 +535,7 @@ def test_rows_of_a_source_the_catalogue_does_not_document_are_served_and_logged(
     """No mark can be read for the source, so its rows are served unjudged, and the cut says
     so once."""
     source = "provenance/SomeUndocumentedSource"
-    held_back_module._warn_undocumented.cache_clear()
+    held_back_module.warn_undocumented.cache_clear()
 
     with caplog.at_level(logging.WARNING):
         result = _mint(_source({"country/U0": [(source, None, range(2015, 2026))]}), _OPEN)

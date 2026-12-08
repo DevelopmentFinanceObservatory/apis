@@ -59,14 +59,14 @@ def mint_version_from_chunks(chunks: Iterable[Frame]) -> str:
 _NON_GRAIN_COLUMNS = frozenset((VALUE_COLUMN, STATUS_COLUMN, REPORTING_ORGANISATION_COLUMN))
 
 # Rows serialised per Arrow pass: about 13 MB of row text for a typical frame row.
-_HASH_SLICE_ROWS = 65_536
+HASH_SLICE_ROWS = 65_536
 
 
 def stream_frame_sha256(chunks: Iterable[Frame]) -> str:
     """The digest `dfo_frame_grammar.stream_frame_sha256` gives for `chunks`, computed per column.
 
     The grammar's function builds a dict and calls `rfc8785.dumps` for every row. This one builds
-    each column's cell bytes within a slice of rows (`_cell_bytes`: Arrow's text for `float64`
+    each column's cell bytes within a slice of rows (`cell_bytes`: Arrow's text for `float64`
     values, else `rfc8785.dumps` once per distinct cell on the Python value `to_pylist` gives, as
     the grammar does), takes those bytes back to every row, and joins
     each row's cells with Arrow string kernels. The bytes hashed are the grammar's canonical
@@ -93,8 +93,8 @@ def stream_frame_sha256(chunks: Iterable[Frame]) -> str:
             )
         grain = [column for column in columns if column not in _NON_GRAIN_COLUMNS]
         table = frame.table
-        for start in range(0, table.num_rows, _HASH_SLICE_ROWS):
-            rows = table.slice(start, _HASH_SLICE_ROWS)
+        for start in range(0, table.num_rows, HASH_SLICE_ROWS):
+            rows = table.slice(start, HASH_SLICE_ROWS)
             first_of_stream = last_key is None
             last_key = _check_increasing(collation_sort_keys(rows, grain), last_key)
             _hash_rows(hasher, rows, columns, first_of_stream=first_of_stream)
@@ -131,7 +131,7 @@ def _hash_rows(
     comma unless it is the stream's first row."""
     if not rows.num_rows:
         return
-    cells = [_cell_bytes(rows.column(column), unit=column == UNIT_COLUMN) for column in columns]
+    cells = [cell_bytes(rows.column(column), unit=column == UNIT_COLUMN) for column in columns]
     joined = array_kernel("binary_join_element_wise", *cells, b",")
     framed = array_kernel("binary_join_element_wise", b",[", joined, b"]", b"")
     _, offsets_buffer, data = framed.buffers()
@@ -142,7 +142,7 @@ def _hash_rows(
     hasher.update(memoryview(data)[start:end])
 
 
-def _cell_bytes(values: pa.ChunkedArray, *, unit: bool) -> pa.Array:
+def cell_bytes(values: pa.ChunkedArray, *, unit: bool) -> pa.Array:
     """Each row's canonical JCS cell bytes, the bytes `rfc8785.dumps` gives for the value
     `to_pylist` reads (the `unit_cell_to_json` form of a unit cell). A `float64` column takes
     Arrow's text for its values (`_float64_cells`). Any other column runs `rfc8785.dumps` once per

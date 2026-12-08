@@ -36,7 +36,7 @@ one component, and `stat_var` leads the sort key (`dfo_frame_grammar.grammar.der
 so the composed frame is each component's rows of one member at a time, merged across
 components by `stat_var` alone. It is composed once: the pass that hashes it also counts it,
 folds its observation group statistics and output profile, and writes it as Parquet, one row group per
-composed chunk (`_COMPOSED_CHUNK_TARGET_ROWS`), which every later pass reads
+composed chunk (`COMPOSED_CHUNK_TARGET_ROWS`), which every later pass reads
 (`frame_build.ParquetFrameChunks`). The output profile is measured and its role columns' graph
 fields are left to read (`profile.MeasuredProfile`), so composing reads no graph.
 """
@@ -92,13 +92,13 @@ from dfo_data_tools.materialise.output.profile import OutputProfileFold
 from dfo_data_tools.materialise.run import request as run_request
 from dfo_data_tools.materialise.run.dependencies import Dependencies, members_digest
 from dfo_data_tools.materialise.run.finish import (
-    _clamped_years,
-    _conversion_trace,
-    _coverage_below_scope_warning,
-    _plain_role_bindings,
-    _warning,
+    clamped_years,
+    code_warning,
+    conversion_trace,
+    coverage_below_scope_warning,
     currency_unmapped_omitted_warning,
     deflator_missing_omitted_warning,
+    plain_role_bindings,
 )
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.materialise.vocabulary.continued_series import (
@@ -146,7 +146,7 @@ _RESTATED_CODES = frozenset(
 _EMPTY_RUN = pa.table({STAT_VAR_COLUMN: pa.array([], type=pa.string())})
 """A member run with no row, which `_composed_chunks` skips."""
 
-_COMPOSED_CHUNK_TARGET_ROWS = 100_000
+COMPOSED_CHUNK_TARGET_ROWS = 100_000
 """Composed members are joined into chunks of about this many rows, as a component's own frame
 is (`generation._FRAME_CHUNK_TARGET_ROWS`). Every pass over a chunk (its frame build, hash,
 statistics, profile and Parquet write) has a fixed Arrow cost of about 4 ms, and a composite
@@ -494,7 +494,7 @@ def compose_components(
         ),
         facets=_composite_facets(traces, composite=composite),
         normalisations=(),
-        conversion=_conversion_trace(
+        conversion=conversion_trace(
             (stat_var, record)
             for component in components
             for stat_var, record in component.result.member_conversion_records.items()
@@ -1006,7 +1006,7 @@ def _composed_chunks(
     zero_rows: dict[ComponentRole, int],
 ) -> Iterator[Frame]:
     """The composed frame in `stat_var` order, whole members joined into chunks of up to
-    `_COMPOSED_CHUNK_TARGET_ROWS` rows, counting each component's zero rows into
+    `COMPOSED_CHUNK_TARGET_ROWS` rows, counting each component's zero rows into
     `zero_rows`. Yields one empty chunk when no row is served."""
     streams = [
         _component_runs(component, plan=plan, role_columns=role_columns, zero_rows=zero_rows)
@@ -1024,7 +1024,7 @@ def _composed_chunks(
             pa.repeat(pa.scalar(composite.provenance, pa.string()), table.num_rows),
         )
         table = table.drop_columns([STATUS_COLUMN])
-        if pending and pending_rows + table.num_rows > _COMPOSED_CHUNK_TARGET_ROWS:
+        if pending and pending_rows + table.num_rows > COMPOSED_CHUNK_TARGET_ROWS:
             yield build_frame_from_arrow(pa.concat_tables(pending), role_keys=role_columns)
             pending, pending_rows = [], 0
         pending.append(table)
@@ -1377,10 +1377,10 @@ def _warnings(
     """The composed frame's warnings, each code once (`compose_components`)."""
     warnings: list[MaterialisationWarning] = []
     if fold.rows == 0:
-        warnings.append(_warning("empty_result"))
+        warnings.append(code_warning("empty_result"))
     unserved_by_role: dict[ComponentRole, list[str]] = {}
     for component in components:
-        bound = _plain_role_bindings(component.requests[0].role_bindings)
+        bound = plain_role_bindings(component.requests[0].role_bindings)
         served = fold.served.get(component.role, {})
         unserved_by_role[component.role] = sorted(
             {
@@ -1392,7 +1392,7 @@ def _warnings(
         )
     unserved = sorted({entity for entities in unserved_by_role.values() for entity in entities})
     off_cadence, out_of_window, unserved_members, member_count = _member_warnings(components)
-    clamped = _clamped_years(window, applied)
+    clamped = clamped_years(window, applied)
     countries_fallback = fold.rows > 0 and any(
         component.result.countries_fallback for component in components
     )
@@ -1404,7 +1404,7 @@ def _warnings(
         or clamped
         or countries_fallback
     ):
-        warning = _coverage_below_scope_warning(
+        warning = coverage_below_scope_warning(
             unserved,
             countries_fallback=countries_fallback,
             off_cadence=off_cadence,

@@ -145,7 +145,7 @@ def _counted_builds(monkeypatch: pytest.MonkeyPatch, during=lambda: None) -> lis
         during()
         return build(records)
 
-    monkeypatch.setattr(pack, "_names", {})
+    monkeypatch.setattr(pack, "names", {})
     monkeypatch.setattr(pack, "stored_names", counted)
     return builds
 
@@ -166,7 +166,7 @@ def test_names_of_reads_a_kept_release_while_another_builds(monkeypatch: pytest.
     read: list[pack.StoredNames] = []
 
     def read_kept_from_another_thread() -> None:
-        if "kept" in pack._names:
+        if "kept" in pack.names:
             reader = threading.Thread(target=lambda: read.append(pack.names_of(kept)))
             reader.start()
             reader.join(timeout=5)

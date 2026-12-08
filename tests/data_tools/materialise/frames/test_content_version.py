@@ -126,7 +126,7 @@ def _chunks_of(frame: Frame, sizes: list[int]) -> list[Frame]:
 def test_stream_frame_sha256_matches_the_grammar_across_chunks_and_slices(monkeypatch, slice_rows):
     """Escapes, non-ASCII text, sparse facets, every unit variant, float spellings, unit layouts
     that differ by chunk, and slices that cross chunk boundaries hash as the grammar hashes."""
-    monkeypatch.setattr(content_version, "_HASH_SLICE_ROWS", slice_rows)
+    monkeypatch.setattr(content_version, "HASH_SLICE_ROWS", slice_rows)
     frame = build_frame(role_keys=("recipient",), rows=_mixed_rows(40))
     chunks = _chunks_of(frame, [1, 12, 0, 20, 7])
 
@@ -197,7 +197,7 @@ def test_float_cells_match_rfc8785_dumps_value_for_value():
     cells = []
     for start in range(0, len(values), 65_536):
         chunk = pa.chunked_array([values.slice(start, 65_536)])
-        cells += content_version._cell_bytes(chunk, unit=False).to_pylist()
+        cells += content_version.cell_bytes(chunk, unit=False).to_pylist()
 
     assert cells == [rfc8785.dumps(value) for value in sample]
 
@@ -205,7 +205,7 @@ def test_float_cells_match_rfc8785_dumps_value_for_value():
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
 def test_float_cells_refuse_what_rfc8785_refuses(value):
     with pytest.raises(rfc8785.FloatDomainError):
-        content_version._cell_bytes(pa.chunked_array([pa.array([1.0, value])]), unit=False)
+        content_version.cell_bytes(pa.chunked_array([pa.array([1.0, value])]), unit=False)
 
 
 def _two_row_chunks(first: str, second: str) -> list[Frame]:

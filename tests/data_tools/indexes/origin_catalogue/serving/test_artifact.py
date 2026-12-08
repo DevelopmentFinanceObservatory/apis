@@ -125,16 +125,16 @@ def test_load_reads_every_table_file_side_by_side(tmp_path: Path, monkeypatch) -
     once. The snapshot matches the one the round trip above checks."""
     uri = _uri(tmp_path)
     build = publish_sample(uri, un_mirror=sample_un_mirror())
-    names = {build.manifest.files[logical] for logical in artifact_tables._ALL_FILES}
+    names = {build.manifest.files[logical] for logical in artifact_tables.ALL_FILES}
     barrier = threading.Barrier(len(names), timeout=5)
-    read = artifact._read
+    read = artifact.read_artifact_bytes
 
     def read_at_barrier(file_uri: str) -> bytes:
         if file_uri.rsplit("/", 1)[-1] in names:
             barrier.wait()
         return read(file_uri)
 
-    monkeypatch.setattr(artifact, "_read", read_at_barrier)
+    monkeypatch.setattr(artifact, "read_artifact_bytes", read_at_barrier)
     monkeypatch.setattr(artifact, "READ_WORKERS", len(names))
     snapshot = load_catalogue(uri)
 
@@ -153,14 +153,14 @@ def test_load_refuses_with_the_first_bad_file_in_reading_order(
     publish_sample(uri, un_mirror=sample_un_mirror())
     path = _build_dir(tmp_path) / "provenances.json"
     path.write_bytes(path.read_bytes() + b" ")
-    read = artifact._read
+    read = artifact.read_artifact_bytes
 
     def read_or_miss(file_uri: str) -> bytes:
         if file_uri.endswith(f"/{UN_TOPICS_FILE}"):
             raise FileNotFoundError(file_uri)
         return read(file_uri)
 
-    monkeypatch.setattr(artifact, "_read", read_or_miss)
+    monkeypatch.setattr(artifact, "read_artifact_bytes", read_or_miss)
     with (
         caplog.at_level(logging.INFO, logger=artifact.__name__),
         pytest.raises(CatalogueArtifactError),
@@ -633,7 +633,7 @@ def test_un_tables_decode_a_batch_at_a_time_and_read_no_file_whole(
     uri, manifest = _publish_with_un_tables(tmp_path)
     whole: list[object] = []
     monkeypatch.setattr(artifact.pq, "read_table", lambda *args, **kwargs: whole.append(args))
-    monkeypatch.setattr(artifact_tables, "_UN_DECODE_ROWS", 1)
+    monkeypatch.setattr(artifact_tables, "UN_DECODE_ROWS", 1)
 
     mirror = read_un_mirror(uri, manifest)
 
@@ -979,10 +979,10 @@ def test_loading_refuses_a_listed_base_variable_held_empty_in_place_of_its_base_
     for (
         name,
         data,
-    ) in artifact_tables._encode_arc_tables(partial).items():
+    ) in artifact_tables.encode_arc_tables(partial).items():
         (build / name).write_bytes(data)
     payload = json.loads((build / "manifest.json").read_text())
-    payload["arc_tables"]["row_counts"] = artifact_tables._arc_row_counts(partial)
+    payload["arc_tables"]["row_counts"] = artifact_tables.arc_row_counts(partial)
     (build / "manifest.json").write_text(json.dumps(payload))
     _rehash(tmp_path)
 

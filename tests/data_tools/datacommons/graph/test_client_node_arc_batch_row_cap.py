@@ -69,7 +69,7 @@ def test_node_arcs_batch_2778_dcids_all_full_no_suspect_retry(monkeypatch) -> No
         arcs = result[dcid]
         assert arcs is not None
         assert len(arcs["p"]["nodes"]) == row_counts[dcid]
-    expected_chunks = math.ceil(len(dcids) / graph_module._DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE)
+    expected_chunks = math.ceil(len(dcids) / graph_module.DEFAULT_NODE_ARC_BATCH_CHUNK_SIZE)
     assert len(calls) == expected_chunks, (
         "every chunk must answer in full on its first POST -- an extra call "
         "would mean the suspect retry fired even though nothing was truncated"

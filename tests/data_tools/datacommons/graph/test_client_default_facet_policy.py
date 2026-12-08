@@ -96,7 +96,7 @@ def test_repeat_reads_share_the_arcs_cache(monkeypatch) -> None:
 def test_two_declared_methods_declare_nothing_and_log_an_error_once(monkeypatch, caplog) -> None:
     """Two defaults decide nothing, so the read returns no policy, leaving the axis to the
     deployment ranking, and logs the StatVar once however often it is read."""
-    monkeypatch.setattr(facets, "_CONFLICTING_DECLARATIONS_LOGGED", LruMemo(16))
+    monkeypatch.setattr(facets, "CONFLICTING_DECLARATIONS_LOGGED", LruMemo(16))
     client = _client(monkeypatch, _method_arc(_ONE_WEIGHTING, "OECDClimateFinanceFullValue"), [])
 
     with caplog.at_level(logging.ERROR, logger="dfo_data_tools.datacommons.graph.wire.facets"):

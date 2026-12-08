@@ -18,12 +18,12 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.facets.candidates import CoverageAdmission, FacetBinding
 from dfo_data_tools.materialise.run.generation import (
-    _MemberFetchPlan,
+    MemberFetchPlan,
     stat_var_chunk_positions,
 )
 from dfo_data_tools.materialise.run.group_generation import (
-    _order_group_by_dcid,
     dispatch_lanes,
+    order_group_by_dcid,
 )
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
@@ -256,7 +256,7 @@ def test_five_covered_members_with_one_the_election_idles_are_not_estimated_shor
     requests = [_aggregate_ceiling_request(stat_var=sv, recipient=_RECIPIENT) for sv in stat_vars]
     coverage = _coverage_index([(sv, _RECIPIENT) for sv in stat_vars])
     plans = [
-        _MemberFetchPlan(
+        MemberFetchPlan(
             selections={},
             dispatch_ids=() if index == 2 else ("facet1",),
             admission=CoverageAdmission(),
@@ -268,7 +268,7 @@ def test_five_covered_members_with_one_the_election_idles_are_not_estimated_shor
     estimate = sync_estimate(
         requests, index=coverage, member_concurrency=_SETTINGS.mint_member_max_concurrency
     )
-    ordered = _order_group_by_dcid(
+    ordered = order_group_by_dcid(
         requests,
         plans,
         member_concurrency=_SETTINGS.mint_member_max_concurrency,

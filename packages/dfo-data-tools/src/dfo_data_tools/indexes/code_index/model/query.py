@@ -12,27 +12,27 @@ from fractions import Fraction
 from types import MappingProxyType
 
 from dfo_data_tools.indexes.code_index.model.five_tuples import (
-    _NO_IMPLIED,
     CANDIDATE_HITS,
     CANDIDATE_LIMIT,
+    NO_IMPLIED,
+    BindingKey,
     CandidateCodes,
     DuplicateDcid,
     IndexFamily,
     UnknownPartyParent,
-    _binding_key,
-    _BindingKey,
-    _check_acyclic_parents,
-    _check_consistent_parents,
-    _check_declared_defaults,
-    _dataset_pins,
-    _datasets_by_five_tuple,
-    _enrichment_digest,
-    _families_by_five_tuple,
-    _partly_stated_by_five_tuple,
-    _relation_to_binding,
+    binding_key,
+    check_acyclic_parents,
+    check_consistent_parents,
+    check_declared_defaults,
     code_order,
+    dataset_pins,
+    datasets_by_five_tuple,
+    enrichment_digest,
+    families_by_five_tuple,
     fold_text,
     fold_word,
+    partly_stated_by_five_tuple,
+    relation_to_binding,
     row_five_tuple,
 )
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -188,7 +188,7 @@ class CodeIndex:
         """The concepts the tables state in their own codes (`Concept`), in declaration
         order."""
         self._concepts_by_id = {concept.id: concept for concept in self.concepts}
-        self._concept_by_binding: dict[_BindingKey, tuple[Concept, ConceptMember]] = {
+        self._concept_by_binding: dict[BindingKey, tuple[Concept, ConceptMember]] = {
             frozenset(member.bindings().items()): (concept, member)
             for concept in self.concepts
             for member in concept.members
@@ -250,7 +250,7 @@ class CodeIndex:
         self.value_parents: dict[str, str] = dict(value_parents or {})
         """The `specializationOf` parent of each constraint value a listed StatVar holds, for
         the values with one (`IDSDebtorTypeGG` to `IDSDebtorTypePS`)."""
-        _check_acyclic_parents(self.value_parents, relation="value parent")
+        check_acyclic_parents(self.value_parents, relation="value parent")
         self.declarations: dict[str, CodeSystemDeclaration] = {
             d.code_system: d for d in declarations
         }
@@ -300,7 +300,7 @@ class CodeIndex:
                     f"party {party.dcid!r} has parent {party.parent!r}, which no party row holds"
                 )
             party_children[party.parent].append(party.dcid)
-        _check_acyclic_parents(
+        check_acyclic_parents(
             {dcid: party.parent for dcid, party in self.parties.items()}, relation="party parent"
         )
         self._party_children: dict[str, tuple[str, ...]] = {
@@ -327,7 +327,7 @@ class CodeIndex:
         }
         """The totals some dataset marks as covering the `official` class (`PartyRow.whole`),
         by the one axis each stands on, sorted by dcid."""
-        self.enrichment_digest = _enrichment_digest(self.parties.values())
+        self.enrichment_digest = enrichment_digest(self.parties.values())
         """SHA-256 over `PARTY_READING_VERSION` and the rows of `parties` the
         `{role}_party_kind`, `{role}_party_class` and `{role}_party_whole` cells are read from
         (`_enrichment_digest`). A file holding such cells is linked under a key salted with it
@@ -361,11 +361,11 @@ class CodeIndex:
             for text in (row.label, *row.synonyms):
                 text_index[fold_text(text)][row.dcid] = row
 
-        _check_consistent_parents(codes_by_dcid)
-        _check_acyclic_parents(
+        check_consistent_parents(codes_by_dcid)
+        check_acyclic_parents(
             {dcid: row.parent for dcid, row in codes_by_dcid.items()}, relation="code parent"
         )
-        _check_declared_defaults(self.declarations, codes_by_dcid)
+        check_declared_defaults(self.declarations, codes_by_dcid)
 
         statvars_by_dcid: dict[str, StatVarRow] = {}
         variables_by_provenance: dict[str, list[str]] = defaultdict(list)
@@ -390,13 +390,13 @@ class CodeIndex:
         }
         """Each five-tuple's `listed_statvars`, in index order."""
 
-        self.datasets_by_five_tuple: dict[FiveTuple, tuple[str, ...]] = _datasets_by_five_tuple(
+        self.datasets_by_five_tuple: dict[FiveTuple, tuple[str, ...]] = datasets_by_five_tuple(
             self.statvars, self.datasets
         )
         """The provenances of the datasets publishing each five-tuple's rows, in serving
         order (`DatasetDeclaration.rank`), across the five-tuple's families."""
         self.families_by_five_tuple: dict[FiveTuple, tuple[IndexFamily, ...]] = (
-            _families_by_five_tuple(self.statvars, self.datasets)
+            families_by_five_tuple(self.statvars, self.datasets)
         )
         """Each five-tuple's families (`IndexFamily`), in serving order."""
         code_systems_by_dataset: dict[str, set[str]] = defaultdict(set)
@@ -438,7 +438,7 @@ class CodeIndex:
         of them in serving order. Search groups an index row under this family whatever
         its constraint properties would select (`family_of`), so a dataset's rows stay in
         its own family when another dataset's family holds fewer properties."""
-        self.dataset_pins: dict[tuple[str, FiveTuple], dict[str, str]] = _dataset_pins(
+        self.dataset_pins: dict[tuple[str, FiveTuple], dict[str, str]] = dataset_pins(
             self.statvars, self.declarations
         )
         """For each dataset and five-tuple it publishes, every code-system property the
@@ -457,7 +457,7 @@ class CodeIndex:
         """Each code system's rows, ordered by `CodeRow.code` as a string, so a hierarchy
         such as `crsPurpose` reads parent before child ("100", "110", "111", "11110")."""
 
-        self._partly_stated_by_five_tuple = _partly_stated_by_five_tuple(
+        self._partly_stated_by_five_tuple = partly_stated_by_five_tuple(
             self.statvars + self.listed_statvars, self.partly_stated_values
         )
         self._statvars_by_dcid = statvars_by_dcid
@@ -515,7 +515,7 @@ class CodeIndex:
         """Each property mapped to the value the headline indicator of the measure
         (`population_type`, `measured_property`) already means (`implied_values`). Empty
         for a measure that declares none."""
-        return self._implied_by_measure.get((population_type, measured_property), _NO_IMPLIED)
+        return self._implied_by_measure.get((population_type, measured_property), NO_IMPLIED)
 
     def partly_stated_on(self, five_tuple: FiveTuple) -> Mapping[str, frozenset[tuple[str, str]]]:
         """Each dataset mapped to the (property, value) pairs it states partly on `five_tuple`:
@@ -897,7 +897,7 @@ class CodeIndex:
         the member it matches, or `None` where no member binds exactly those codes. A
         binding of CRS purposes 720, 730 and 740 reads as humanitarian aid; one of 720
         alone reads as no concept."""
-        return self._concept_by_binding.get(_binding_key(bindings))
+        return self._concept_by_binding.get(binding_key(bindings))
 
     def concept_bindings(
         self, bound: Mapping[str, Collection[str]]
@@ -954,7 +954,7 @@ class CodeIndex:
                 concept=concept,
                 source=source,
                 target=target,
-                relation=_relation_to_binding(source.relation, target.relation),
+                relation=relation_to_binding(source.relation, target.relation),
             )
         status = "absent" if held & set(concept.absent) else "undeclared"
         return Counterpart(status=status, concept=concept, source=source)

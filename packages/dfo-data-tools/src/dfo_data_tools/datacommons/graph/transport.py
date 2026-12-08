@@ -40,7 +40,7 @@ _TALLIED = "dfo_read_tally"
 NODE_PATH: Final[str] = "/v2/node"
 
 
-_DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
+DEADLINE_EXCEEDED_DETAIL = "the graph read exceeded its absolute caller deadline"
 
 
 _ERROR_BODY_SNIPPET_BYTES = 4096
@@ -50,11 +50,11 @@ _FRONT_DOOR_REFUSAL_PAGE_MARKER = "<title>403</title>403 Forbidden"
 
 
 # Fixed backoffs make waits deterministic. Index 0 is the first retry.
-_RETRY_BACKOFF_SECONDS: Final[tuple[float, ...]] = (0.5, 2.0)
+RETRY_BACKOFF_SECONDS: Final[tuple[float, ...]] = (0.5, 2.0)
 
 
 # A response slower than this logs at WARNING instead of DEBUG (`_log_response`).
-_SLOW_RESPONSE_SECONDS: Final[float] = 2.0
+SLOW_RESPONSE_SECONDS: Final[float] = 2.0
 
 
 def is_front_door_refusal(*, status: int, content_type: str | None, body: str) -> bool:
@@ -99,13 +99,13 @@ def _count_request(request: httpx.Request) -> None:
 def _log_response(response: httpx.Response) -> None:
     """Log each response with its method, path, status and the milliseconds from sending the
     request to its response headers, retries each on their line. The line is DEBUG, or
-    WARNING with the threshold when the response took longer than `_SLOW_RESPONSE_SECONDS`.
+    WARNING with the threshold when the response took longer than `SLOW_RESPONSE_SECONDS`.
     The milliseconds also add to the read tally `_count_request` counted the request on."""
     request = response.request
     elapsed_ms = (perf_counter() - request.extensions[_SENT_AT]) * 1000
     if (tallied := request.extensions.get(_TALLIED)) is not None:
         note_answered(tallied, elapsed_ms)
-    threshold_ms = _SLOW_RESPONSE_SECONDS * 1000
+    threshold_ms = SLOW_RESPONSE_SECONDS * 1000
     if elapsed_ms > threshold_ms:
         logger.warning(
             "graph %s %s answered %d in %.0f ms, past the %.0f ms slow-response threshold",
@@ -180,7 +180,7 @@ class GraphTransport:
         return str(self._client.base_url)
 
     def post(self, path: str, payload: dict, *, deadline: float | None = None) -> dict:
-        """POST with retries for 5xx responses and transport errors, using `_RETRY_BACKOFF_SECONDS`
+        """POST with retries for 5xx responses and transport errors, using `RETRY_BACKOFF_SECONDS`
         up to `max_attempts`. 4xx responses and non-JSON 2xx bodies fail immediately.
 
         An absolute monotonic `deadline` bounds each request timeout and retry wait. An exhausted
@@ -284,7 +284,7 @@ class GraphTransport:
             if deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
+                    raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL)
                 request_timeout = min(self._timeout, remaining)
                 deadline_bound_attempt = remaining <= self._timeout
             try:
@@ -299,7 +299,7 @@ class GraphTransport:
                     deadline_bound_attempt or time.monotonic() >= deadline
                 ):
                     raise self._deadline_error_cls(
-                        f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
+                        f"{DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
                     ) from exc
                 if self._await_retry(attempt, deadline):
                     continue
@@ -404,7 +404,7 @@ class GraphTransport:
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise self._deadline_error_cls(_DEADLINE_EXCEEDED_DETAIL)
+                raise self._deadline_error_cls(DEADLINE_EXCEEDED_DETAIL)
             request_timeout = min(self._timeout, remaining)
         try:
             open_stream = (
@@ -446,7 +446,7 @@ class GraphTransport:
                     chunks.append(chunk)
         except httpx.TimeoutException as exc:
             raise self._deadline_error_cls(
-                f"{_DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
+                f"{DEADLINE_EXCEEDED_DETAIL} calling {path!r}: {exc}"
             ) from exc
         except httpx.RequestError as exc:
             raise self._read_error_cls(f"graph transport error calling {path!r}: {exc}") from exc
@@ -465,7 +465,7 @@ class GraphTransport:
     def _await_retry(self, attempt: int, deadline: float | None) -> bool:
         if attempt >= self._max_attempts:
             return False
-        backoff = _RETRY_BACKOFF_SECONDS[min(attempt - 1, len(_RETRY_BACKOFF_SECONDS) - 1)]
+        backoff = RETRY_BACKOFF_SECONDS[min(attempt - 1, len(RETRY_BACKOFF_SECONDS) - 1)]
         if deadline is not None:
             remaining = deadline - time.monotonic()
             if remaining <= backoff:

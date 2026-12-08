@@ -276,8 +276,8 @@ def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     nothing."""
     index = get_index()
     for cache in (
-        members._five_tuple_rows_cache,
-        members._five_tuple_facts_cache,
+        members.five_tuple_rows_cache,
+        members.five_tuple_facts_cache,
         bound_values._index_five_tuples_cache,
     ):
         cache.pop(id(index), None)
@@ -290,8 +290,8 @@ def test_prepared_index_views_answer_a_first_request_without_scanning_the_index(
     monkeypatch.setattr(members, "row_five_tuple", scan)
     monkeypatch.setattr(members, "role_class_facts", scan)
     monkeypatch.setattr(bound_values, "IndexMemberFacts", scan)
-    five_tuples = list(members._five_tuple_rows(index).rows)
+    five_tuples = list(members.five_tuple_row_index(index).rows)
     assert five_tuples
     for five_tuple in five_tuples:
-        members._five_tuple_facts(index, five_tuple)
+        members.five_tuple_facts(index, five_tuple)
     assert bound_values._index_five_tuples(index)

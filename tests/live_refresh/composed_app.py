@@ -1071,7 +1071,7 @@ def offline_services() -> Iterator[None]:
     try:
         build_session_release(os.environ[URI_ENV_VAR])
         with (
-            catalogue_service_module._singleton.poisoned_for_test(fake_catalogue_service()),
+            catalogue_service_module.singleton.poisoned_for_test(fake_catalogue_service()),
             bound_served_release(get_release_service()),
         ):
             yield

@@ -74,7 +74,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Release
     build_view_release(root)
     monkeypatch.setenv("GRAPH_RELEASE_URI", root)
     served = ReleaseService(uri=root, local_dir=tmp_path / "local")
-    with service_module._singleton.poisoned_for_test(served):
+    with service_module.singleton.poisoned_for_test(served):
         yield served
     served.close()
 

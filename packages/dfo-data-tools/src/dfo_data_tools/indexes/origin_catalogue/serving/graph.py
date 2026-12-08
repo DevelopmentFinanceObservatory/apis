@@ -100,27 +100,27 @@ from dfo_data_tools.indexes.binding.catalogue import (
 )
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
-    _LIVE,
-    _OMITTED,
-    _RESOLVE_PATH,
-    _SERIES_ARC,
+    LIVE,
+    OMITTED,
+    RESOLVE_PATH,
+    SERIES_ARC,
     UnAvailabilityClient,
-    _scan_places,
-    _split_live,
-    _subject_arcs,
-    _table_arc_values,
-    _table_arcs,
-    _table_exists,
-    _table_label,
-    _table_names,
-    _table_observation_properties,
-    _table_subjects,
-    _table_type,
-    _table_types,
-    _Unmirrored,
+    Unmirrored,
     admit_facets,
     arcs_mirrored,
     is_un_dcid,
+    scan_places,
+    split_live,
+    subject_arcs,
+    table_arc_values,
+    table_arcs,
+    table_exists,
+    table_label,
+    table_names,
+    table_observation_properties,
+    table_subjects,
+    table_type,
+    table_types,
 )
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO, UN_ID_PREFIX, UN_SYSTEM
 from dfo_data_tools.platform.generation.stamp import (
@@ -235,12 +235,12 @@ class OriginGraphClient:
 
     def node_label(self, dcid: str) -> str | None:
         return self._route_one(
-            current_catalogue(), dcid, _table_label, lambda backend: backend.node_label(dcid)
+            current_catalogue(), dcid, table_label, lambda backend: backend.node_label(dcid)
         )
 
     def node_type(self, dcid: str) -> str | None:
         return self._route_one(
-            current_catalogue(), dcid, _table_type, lambda backend: backend.node_type(dcid)
+            current_catalogue(), dcid, table_type, lambda backend: backend.node_type(dcid)
         )
 
     def node_labels_batch(self, dcids: list[str]) -> dict[str, str]:
@@ -248,7 +248,7 @@ class OriginGraphClient:
             current_catalogue(),
             dcids,
             lambda backend, part: backend.node_labels_batch(part),
-            tables=_table_label,
+            tables=table_label,
         )
 
     def node_types_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:
@@ -256,12 +256,12 @@ class OriginGraphClient:
             current_catalogue(),
             dcids,
             lambda backend, part: backend.node_types_batch(part),
-            tables=_table_types,
+            tables=table_types,
         )
 
     def node_arcs(self, dcid: str) -> dict | None:
         return self._route_one(
-            current_catalogue(), dcid, _table_arcs, lambda backend: backend.node_arcs(dcid)
+            current_catalogue(), dcid, table_arcs, lambda backend: backend.node_arcs(dcid)
         )
 
     def node_arcs_batch(
@@ -272,22 +272,22 @@ class OriginGraphClient:
             dcids,
             lambda backend, part: backend.node_arcs_batch(part, deadline=deadline),
             disabled=lambda: None,
-            tables=_table_arcs,
+            tables=table_arcs,
         )
 
     def exists(self, dcid: str) -> bool:
         return bool(
             self._route_one(
-                current_catalogue(), dcid, _table_exists, lambda backend: backend.exists(dcid)
+                current_catalogue(), dcid, table_exists, lambda backend: backend.exists(dcid)
             )
         )
 
     def exists_batch(self, dcids: list[str]) -> set[str]:
         catalogue = current_catalogue()
         ours, un = self._split(catalogue, dcids)
-        held = {dcid: _table_exists(catalogue, dcid) for dcid in (*ours, *un)}
-        ours = [dcid for dcid in ours if held[dcid] is _LIVE]
-        un = [dcid for dcid in un if held[dcid] is _LIVE]
+        held = {dcid: table_exists(catalogue, dcid) for dcid in (*ours, *un)}
+        ours = [dcid for dcid in ours if held[dcid] is LIVE]
+        un = [dcid for dcid in un if held[dcid] is LIVE]
         found_ours, found_un = self._read_both(
             (lambda: self._ours.exists_batch(ours)) if ours else None,
             (lambda: self._un.exists_batch(un)) if un else None,
@@ -298,9 +298,9 @@ class OriginGraphClient:
     def node_arc_values(
         self, dcid: str, *, properties: Sequence[str]
     ) -> dict[str, tuple[str, ...]]:
-        def tables(catalogue: Catalogue, dcid: str) -> dict[str, tuple[str, ...]] | _Unmirrored:
-            arcs = _table_arcs(catalogue, dcid)
-            if isinstance(arcs, _Unmirrored):
+        def tables(catalogue: Catalogue, dcid: str) -> dict[str, tuple[str, ...]] | Unmirrored:
+            arcs = table_arcs(catalogue, dcid)
+            if isinstance(arcs, Unmirrored):
                 return arcs
             return parse_arcs(arcs or {}, properties)
 
@@ -330,7 +330,7 @@ class OriginGraphClient:
                 deadline=deadline,
             ),
             disabled=lambda: None,
-            tables=lambda catalogue, dcid: _table_arc_values(catalogue, dcid, properties),
+            tables=lambda catalogue, dcid: table_arc_values(catalogue, dcid, properties),
         )
 
     def node_arc_targets_many(
@@ -383,7 +383,7 @@ class OriginGraphClient:
             dcids,
             lambda backend, part: backend.node_names_many(part, deadline=deadline),
             disabled=tuple,
-            tables=_table_names,
+            tables=table_names,
         )
 
     def node_subjects(
@@ -397,7 +397,7 @@ class OriginGraphClient:
     ) -> SubjectPage:
         """A read naming an indicator the catalogue's UN tables have, as the lead under
         `populationType` or as that filter's value, is answered from the tables
-        (`_table_subjects`) and sends the UN deployment nothing. A read for our mixer that the
+        (`table_subjects`) and sends the UN deployment nothing. A read for our mixer that the
         catalogue's walk table stores, the same `dcid`, `property` and exactly the same
         `filters`, is answered from the stored page (`_walk_subjects`) while `max_results` is
         at most the page's cap, and sends our mixer nothing.
@@ -410,9 +410,9 @@ class OriginGraphClient:
         that also names a node only our graph has matches no subject on either graph and
         returns the UN deployment's empty page."""
         catalogue = current_catalogue()
-        arcs = _subject_arcs(dcid, property, filters)
-        held = _table_subjects(catalogue, arcs, max_results=max_results)
-        if not isinstance(held, _Unmirrored):
+        arcs = subject_arcs(dcid, property, filters)
+        held = table_subjects(catalogue, arcs, max_results=max_results)
+        if not isinstance(held, Unmirrored):
             return held
         backend = self._subjects_backend(catalogue, arcs)
         if backend is None:
@@ -441,9 +441,7 @@ class OriginGraphClient:
         answer. The catalogue's tables have no subject names or provenances, so every read is
         live, and one that needs the UN deployment with the UN off returns an empty page, as
         `node_subjects` does, since the UN origin off has nothing to list."""
-        backend = self._subjects_backend(
-            current_catalogue(), _subject_arcs(dcid, property, filters)
-        )
+        backend = self._subjects_backend(current_catalogue(), subject_arcs(dcid, property, filters))
         if backend is None:
             return ArcSubjectPage(subjects=(), truncated=False)
         return backend.node_arc_subjects(
@@ -460,7 +458,7 @@ class OriginGraphClient:
     ) -> dict[str, tuple[tuple[str, ...], SubjectsCoverageFlag]]:
         """A UN `property` sends every lead to the UN. Any other property routes leads by
         dcid, and under `populationType` a lead the catalogue's UN tables know as an indicator is
-        answered from them (`_table_subjects`)."""
+        answered from them (`table_subjects`)."""
         catalogue = current_catalogue()
 
         def read(
@@ -475,9 +473,9 @@ class OriginGraphClient:
 
         def tables(
             catalogue: Catalogue, dcid: str
-        ) -> tuple[tuple[str, ...], SubjectsCoverageFlag] | _Unmirrored:
-            page = _table_subjects(catalogue, [(property, dcid)], max_results=max_results)
-            if isinstance(page, _Unmirrored):
+        ) -> tuple[tuple[str, ...], SubjectsCoverageFlag] | Unmirrored:
+            page = table_subjects(catalogue, [(property, dcid)], max_results=max_results)
+            if isinstance(page, Unmirrored):
                 return page
             return (page.dcids, "capped" if page.truncated else "complete")
 
@@ -487,7 +485,7 @@ class OriginGraphClient:
             property=property,
             read=read,
             disabled=disabled,
-            tables=tables if property == _SERIES_ARC else None,
+            tables=tables if property == SERIES_ARC else None,
         )
 
     def node_arc_subjects_many(
@@ -524,7 +522,7 @@ class OriginGraphClient:
             dcids,
             lambda backend, part: backend.node_observation_properties_batch(part),
             disabled=tuple,
-            tables=_table_observation_properties,
+            tables=table_observation_properties,
         )
 
     def enum_members(self, property_dcid: str) -> list[str]:
@@ -547,7 +545,7 @@ class OriginGraphClient:
         if backend is None:
             return {"entities": []}
         return backend.post(
-            _RESOLVE_PATH,
+            RESOLVE_PATH,
             {"nodes": [query], "resolver": "indicator", "target": target},
             deadline=deadline,
         )
@@ -782,11 +780,11 @@ class OriginGraphClient:
         if not variable_dcids or not entity_dcids:
             return []
         dfo, base, un = self._by_origin(catalogue, variable_dcids)
-        live_base, table_base = _split_live(catalogue, base)
+        live_base, table_base = split_live(catalogue, base)
         wanted = list(dict.fromkeys(entity_dcids))
         off_scan = [entity for entity in wanted if not catalogue.is_scan_place(entity)]
         present = set(wanted).intersection(
-            place for variable in (*base, *dfo) for place in _scan_places(catalogue, variable)
+            place for variable in (*base, *dfo) for place in scan_places(catalogue, variable)
         )
 
         def missing(entities: list[str]) -> list[str]:
@@ -824,10 +822,10 @@ class OriginGraphClient:
         if not variable_dcids or not entity_dcids:
             return {}
         dfo, base, un = self._by_origin(catalogue, variable_dcids)
-        live_base, table_base = _split_live(catalogue, base)
+        live_base, table_base = split_live(catalogue, base)
         present: dict[str, set[str]] = {variable: set() for variable in variable_dcids}
         for variable in (*base, *dfo):
-            present[variable].update(_scan_places(catalogue, variable))
+            present[variable].update(scan_places(catalogue, variable))
         wanted = list(dict.fromkeys(entity_dcids))
         off_scan = [entity for entity in wanted if not catalogue.is_scan_place(entity)]
         reads: list[Mapping[str, Sequence[str]]] = []
@@ -910,7 +908,7 @@ class OriginGraphClient:
         property: str,
         read: Callable[[GraphClient, list[str]], Mapping[str, V]],
         disabled: Callable[[], V],
-        tables: Callable[[Catalogue, str], V | _Unmirrored] | None = None,
+        tables: Callable[[Catalogue, str], V | Unmirrored] | None = None,
     ) -> dict[str, V]:
         """Route a batched reverse read. A UN `property` sends every distinct lead to the UN
         deployment, or answers each `disabled()` with the UN off. Any other property routes the
@@ -981,7 +979,7 @@ class OriginGraphClient:
         self,
         catalogue: Catalogue,
         dcid: str,
-        tables: Callable[[Catalogue, str], V | _Unmirrored],
+        tables: Callable[[Catalogue, str], V | Unmirrored],
         read: Callable[[GraphClient], V],
     ) -> V | None:
         """One dcid's fact: from the catalogue's tables where they have it,
@@ -991,9 +989,9 @@ class OriginGraphClient:
         if backend is None:
             return None
         answer = tables(catalogue, dcid)
-        if answer is _OMITTED:
+        if answer is OMITTED:
             return None
-        if not isinstance(answer, _Unmirrored):
+        if not isinstance(answer, Unmirrored):
             return answer
         return read(backend)
 
@@ -1004,11 +1002,11 @@ class OriginGraphClient:
         read: Callable[[GraphClient, list[str]], Mapping[str, V]],
         *,
         disabled: Callable[[], V] | None = None,
-        tables: Callable[[Catalogue, str], V | _Unmirrored] | None = None,
+        tables: Callable[[Catalogue, str], V | Unmirrored] | None = None,
     ) -> dict[str, V]:
         """Read each backend's dcids and merge in first-occurrence input
         order. A dcid `tables` answers is read from neither backend, and one
-        they answer `_OMITTED` is left out. With the UN off, UN dcids map to
+        they answer `OMITTED` is left out. With the UN off, UN dcids map to
         `disabled()`, or are left out when `disabled` is `None`, as the
         backend leaves out a dcid absent from it."""
         ours, un = self._split(catalogue, dcids)
@@ -1018,10 +1016,10 @@ class OriginGraphClient:
             mirrored = {
                 dcid: answer
                 for dcid, answer in answers.items()
-                if not isinstance(answer, _Unmirrored)
+                if not isinstance(answer, Unmirrored)
             }
-            ours = [dcid for dcid in ours if answers[dcid] is _LIVE]
-            un = [dcid for dcid in un if answers[dcid] is _LIVE]
+            ours = [dcid for dcid in ours if answers[dcid] is LIVE]
+            un = [dcid for dcid in un if answers[dcid] is LIVE]
         from_ours, from_un = self._read_both(
             (lambda: read(self._ours, ours)) if ours else None,
             (lambda: read(self._un, un)) if un else None,

@@ -43,7 +43,7 @@ from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxUnsupportedFilterError,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from dfo_data_tools.materialise.facets.group_facets import _as_issue
+from dfo_data_tools.materialise.facets.group_facets import as_issue
 from dfo_data_tools.materialise.output.formats import ExcelLimitError, ParquetSizeBoundError
 from dfo_data_tools.materialise.output.reshape import (
     ColumnNotDroppableError,
@@ -437,7 +437,7 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
     ):
         if reprobe_budget is not None:
             monkeypatch.setattr(
-                "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+                "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
             )
         store = FakeDatasetStore()
         graph = _InconsistentReadGraphReader(
@@ -474,7 +474,7 @@ class TestInconsistentCandidatesRefuseMemberNotResolvableNotASilentNarrowing:
     ):
         if reprobe_budget is not None:
             monkeypatch.setattr(
-                "dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget
+                "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
             )
         graph = _InconsistentReadGraphReader(
             FakeMintGraphReader(
@@ -889,7 +889,7 @@ def test_a_refusal_on_three_axes_serves_each_issue_with_its_own_code_and_detail(
     }
     aggregate = aggregate_type(
         "one or more facet axes could not be resolved",
-        issues=tuple(_as_issue(axis, error) for axis, error in errors.items()),
+        issues=tuple(as_issue(axis, error) for axis, error in errors.items()),
     )
 
     spec = classify_mint_exception(aggregate)

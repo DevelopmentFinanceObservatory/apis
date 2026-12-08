@@ -81,7 +81,7 @@ def _run(monkeypatch, *, target_rows: int | None) -> tuple[MaterialisationResult
     """Runs `materialise_group` with a fresh mock fetch and optional chunk-size override, and
     labels its output profile from the same graph (`MeasuredProfile.labelled`)."""
     if target_rows is not None:
-        monkeypatch.setattr(group_generation, "_FRAME_CHUNK_TARGET_ROWS", target_rows)
+        monkeypatch.setattr(group_generation, "FRAME_CHUNK_TARGET_ROWS", target_rows)
     graph = FakeGraphReader(
         facets={(bare, entity): [_SHARED_FACET] for bare, _, entity, _ in _MEMBERS}
     )

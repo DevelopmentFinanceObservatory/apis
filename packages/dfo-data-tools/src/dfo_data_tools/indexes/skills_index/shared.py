@@ -191,7 +191,7 @@ def _build(
     return SharedSkillsIndex(graph=graph, catalogue=catalogue, release=release)
 
 
-_singleton: RefCountedSingleton[SharedSkillsIndex] = RefCountedSingleton(
+singleton: RefCountedSingleton[SharedSkillsIndex] = RefCountedSingleton(
     build=_build, label="skills index"
 )
 
@@ -214,7 +214,7 @@ async def acquire_shared_index(
     remains of the first one's wait. Either shortfall logs a warning, and the refresh task keeps
     retrying. Without it, returns at once while the first build runs, and readers wait through
     `SharedSkillsIndex.ready`."""
-    shared = _singleton.acquire(graph, catalogue, release)
+    shared = singleton.acquire(graph, catalogue, release)
     if graph is not None and graph is not shared._graph:
         logger.info(
             "skills index already built; the existing index's graph is in use, this "
@@ -247,6 +247,6 @@ async def release_shared_index(shared: SharedSkillsIndex) -> None:
     """Release one reference. The last release cancels the refresh task and drops the
     shared instance. Raises `RuntimeError` for a stale instance or excess release."""
     # `begin_release` clears the instance under lock. Await task teardown after unlocking.
-    closing = _singleton.begin_release(shared)
+    closing = singleton.begin_release(shared)
     if closing is not None:
         await closing._close()

@@ -31,7 +31,7 @@ from tests.data_tools.indexes.origin_catalogue.support import publish_sample
 
 @pytest.fixture(autouse=True)
 def _isolated_singleton():
-    with service_module._singleton.isolated():
+    with service_module.singleton.isolated():
         yield
 
 

@@ -10,7 +10,7 @@ import pytest
 from datasets_api.adapter import _requested_window
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary import window as window_module
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
 from tests.data_tools.materialise.conftest import FakeGraphReader
@@ -103,7 +103,7 @@ def test_a_datasets_request_elects_and_reads_under_one_clamped_window(
         window=_requested_window(identity_window),
     )
 
-    selections = _select_member_facets(
+    selections = select_member_facets(
         request, [_PROJECTED, _RECORDED], graph=FakeGraphReader(facets={})
     ).selections
 

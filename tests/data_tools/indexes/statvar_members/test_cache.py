@@ -27,9 +27,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueS
 from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import ArcTablesBuilder
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
 from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import served_arcs
-from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator, _weight
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator, weight
 from dfo_data_tools.indexes.statvar_members.digest import member_digest, member_family_of
-from dfo_data_tools.indexes.statvar_members.enumerate import _REPROBE_BUDGET
+from dfo_data_tools.indexes.statvar_members.enumerate import REPROBE_BUDGET
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     DEFAULT_MEMBER_CAP,
     DegenerateObservationProperties,
@@ -375,8 +375,8 @@ def test_a_refusal_resting_on_present_arcs_is_cached(
     ("missing", "budget", "cached"),
     [
         ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, 0, False),
-        ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, _REPROBE_BUDGET, True),
-        ({"empty_always": ["LifeExpectancy_Person_Male"]}, _REPROBE_BUDGET, True),
+        ({"drop_always": {"LifeExpectancy_Person_Male": "statType"}}, REPROBE_BUDGET, True),
+        ({"empty_always": ["LifeExpectancy_Person_Male"]}, REPROBE_BUDGET, True),
     ],
     ids=["dropped-arc-past-the-budget", "dropped-arc-read-alone", "no-node"],
 )
@@ -389,7 +389,7 @@ def test_a_group_whose_reads_left_a_candidate_undismissed_is_cached_only_when_se
     drops the arc too contradicts the reverse index, which named the member under it, and a
     read with no probe budget that finds no node is as trusted as a read alone: a later
     walk reads the same, so those groups are stored."""
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", budget)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
     flaky = FlakyMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, **missing)
     healthy = kenya_reader()
     enumerator = MemberEnumerator()
@@ -411,8 +411,8 @@ def test_a_group_whose_reads_left_a_candidate_undismissed_is_cached_only_when_se
     ("missing", "budget", "cached"),
     [
         ({"drop_always": {"LifeExpectancy_Person": "statType"}}, 0, False),
-        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, _REPROBE_BUDGET, True),
-        ({"empty_always": ["LifeExpectancy_Person"]}, _REPROBE_BUDGET, True),
+        ({"drop_always": {"LifeExpectancy_Person": "statType"}}, REPROBE_BUDGET, True),
+        ({"empty_always": ["LifeExpectancy_Person"]}, REPROBE_BUDGET, True),
     ],
     ids=["root-past-the-reprobe-budget", "root-read-alone-contradicts", "root-read-as-no-node"],
 )
@@ -427,7 +427,7 @@ def test_a_refusal_resting_on_a_root_a_read_missed_is_cached_only_when_settled(
     the arc too contradicts the reverse index, and a read with no probe budget that finds no
     node is as trusted as a read alone, so the walk refuses the breakdown, a settled refusal
     it stores."""
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", budget)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", budget)
     arcs = _with("LifeExpectancy_Person_Male", gender=("Male", "Female"))
     missing_root = FlakyMemberArcReader(arcs=arcs, **missing)
     enumerator = MemberEnumerator()
@@ -549,7 +549,7 @@ def test_a_root_keyed_conflict_whose_roles_stay_unread_is_left_to_a_later_walk(
     either, so the walk leaves it undismissed for a later walk, which the cache does not
     store, and raises no refusal."""
     monkeypatch.setattr(
-        "dfo_data_tools.indexes.statvar_members.enumerate._ROLE_PROBE_BUDGET", budget
+        "dfo_data_tools.indexes.statvar_members.enumerate.ROLE_PROBE_BUDGET", budget
     )
     arcs = {
         **_KENYA_LIFE_EXPECTANCY_ARCS,
@@ -572,7 +572,7 @@ def test_a_root_keyed_conflict_whose_roles_stay_unread_is_left_to_a_later_walk(
 
 def _sector_reader() -> FakeMemberArcReader:
     """A GDP root under an unresolved denominator beside one more sector series than
-    `_REPROBE_BUDGET` re-probes. Each sector series reads no denominator, so it is an
+    `REPROBE_BUDGET` re-probes. Each sector series reads no denominator, so it is an
     absence suspect, and the ones past the budget stay inconsistent."""
     shared = {
         "typeOf": ("StatisticalVariable",),
@@ -596,7 +596,7 @@ def _sector_reader() -> FakeMemberArcReader:
                 "constraintProperties": ("activitySource", "economicSector"),
                 "economicSector": (f"Sector{i:02d}",),
             }
-            for i in range(_REPROBE_BUDGET + 1)
+            for i in range(REPROBE_BUDGET + 1)
         },
     }
     return FakeMemberArcReader(arcs=arcs)
@@ -667,7 +667,7 @@ def test_a_group_weighs_its_family_and_both_set_aside_candidate_lists():
         stub_candidates=("Count_Person_C", "Count_Person_D", "Count_Person_E"),
     )
 
-    assert _weight(group) == 1 + 1 + 2 + 3
+    assert weight(group) == 1 + 1 + 2 + 3
 
 
 class _GatedReader(FlakyMemberArcReader):
@@ -743,7 +743,7 @@ def test_a_call_waiting_on_an_uncached_walk_takes_its_group(
     """A group with an undismissed candidate the re-probe budget left is not stored, yet the
     call that waited on its walk takes it rather than walking in turn behind the flight
     lock, and logs it taken from the flight."""
-    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate._REPROBE_BUDGET", 0)
+    monkeypatch.setattr("dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", 0)
     caplog.set_level(logging.INFO, logger="dfo_data_tools.indexes.statvar_members.cache")
     reader = _GatedReader(drop_always={"LifeExpectancy_Person_Male": "statType"})
     enumerator = MemberEnumerator()

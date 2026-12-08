@@ -10,7 +10,7 @@ import pytest
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.facets.candidates import FacetBinding
 from dfo_data_tools.materialise.frames.content_version import mint_version
-from dfo_data_tools.materialise.run.group_generation import _generate_group
+from dfo_data_tools.materialise.run.group_generation import generate_group
 from dfo_data_tools.materialise.run.pipeline import materialise_group, materialise_spec
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
@@ -688,7 +688,7 @@ def test_group_generation_serves_a_populated_member_alongside_an_empty_pool_memb
     # matching `graph.facets` above, which is empty for B too).
     coverage = _coverage_for([(_BARE_A, "facet1")])
 
-    outcome = _generate_group(
+    outcome = generate_group(
         [request_a, request_b],
         sdmx=sdmx,
         graph=graph,
@@ -743,7 +743,7 @@ def test_mismatched_declared_roles_raises_usage_error_before_any_network_call():
 
 def test_duplicate_stat_var_in_group_raises_usage_error_before_any_network_call():
     # Two members sharing the same stat_var would otherwise collapse onto
-    # one dict key in `_generate_group`'s `member_observation_counts`,
+    # one dict key in `generate_group`'s `member_observation_counts`,
     # silently keeping only the last member's count under BOTH trace
     # entries -- refused outright instead of left to that coincidence.
     graph = FakeGraphReader(facets={(_BARE_A, _ENTITY): [_SHARED_FACET]})
@@ -779,7 +779,7 @@ def test_empty_requests_raises_usage_error():
 
 
 def test_mismatched_unit_bindings_raise_usage_error_before_any_network_call():
-    # `group_facets._group_pool` narrows the merged candidate pool using
+    # `group_facets.group_pool` narrows the merged candidate pool using
     # only `requests[0].facet_bindings` -- correct only because every
     # member is required to carry the same bindings. Two members differing
     # on the unit axis alone must be refused here, before that trust is

@@ -28,7 +28,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RateCoverageGapError,
     RecipeNotDeclaredError,
 )
-from dfo_data_tools.materialise.run.group_generation import _generate_group
+from dfo_data_tools.materialise.run.group_generation import generate_group
 from dfo_data_tools.materialise.run.pipeline import (
     materialise_group,
     materialise_preview,
@@ -629,7 +629,7 @@ def test_group_with_ref_unit_binding_stays_unconverted():
 
     # `_GroupOutcome` exposes per-member conversion records.
     # `MaterialisationResult` carries the group-level conversion.
-    outcome = _generate_group(
+    outcome = generate_group(
         members,
         sdmx=sdmx,
         graph=graph,
@@ -733,7 +733,7 @@ def test_group_converts_both_members_to_eur_current_with_one_concat_schema():
 
     # `_GroupOutcome` records each member's recipe and table.
     # `MaterialisationResult` carries the group-level conversion.
-    outcome = _generate_group(
+    outcome = generate_group(
         members,
         sdmx=sdmx,
         graph=graph,

@@ -865,13 +865,13 @@ def _open_group_mint(
         build_year=build_year,
     )
     if on_record is not None:
-        recording = group_generation._GroupRowStreamer._record_member
+        recording = group_generation.GroupRowStreamer._record_member
 
         def sampling(self, index, member):
             on_record()
             return recording(self, index, member)
 
-        group_generation._GroupRowStreamer._record_member = sampling
+        group_generation.GroupRowStreamer._record_member = sampling
     if before_mint is not None:
         before_mint()
     try:
@@ -895,7 +895,7 @@ def _open_group_mint(
         )
     finally:
         if on_record is not None:
-            group_generation._GroupRowStreamer._record_member = recording
+            group_generation.GroupRowStreamer._record_member = recording
     return result, reads
 
 

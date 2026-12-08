@@ -1,6 +1,6 @@
 """Tests `decide_member_unit` selection and refusals before observation or rate-table loads.
 
-Real StatVar and entity dcids are used. Several cases compare the decision with `_generate_member`.
+Real StatVar and entity dcids are used. Several cases compare the decision with `generate_member`.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     RoleAxisNotDeclaredError,
 )
-from dfo_data_tools.materialise.run.generation import _generate_member
+from dfo_data_tools.materialise.run.generation import generate_member
 from dfo_data_tools.materialise.run.pipeline import (
     decide_group_unit,
     decide_member_unit,
@@ -192,7 +192,7 @@ def test_entry_matches_the_minted_native_currency_preference():
     mint_sdmx, mint_requests = _router_sdmx(
         {_BARE_STAT_VAR: _SUBJECT_HEADER + _obs_row(unit="CurrencyUSD", year="2022", value="100")}
     )
-    outcome = _generate_member(
+    outcome = generate_member(
         request,
         sdmx=mint_sdmx,
         graph=graph,
@@ -224,7 +224,7 @@ def test_entry_matches_the_minted_ranked_default_for_an_unbound_unit():
             + _obs_row(unit="CurrencyEUR", facet_id="f2", year="2022", value="100")
         }
     )
-    outcome = _generate_member(
+    outcome = generate_member(
         request, sdmx=mint_sdmx, graph=graph, ceiling=DEFAULT_SYNC_CEILING_ROWS, rate_cache=None
     )
     assert outcome.selections["unit"].ref == "CurrencyEUR"
@@ -286,7 +286,7 @@ def test_no_recipe_declared_refuses_on_the_entry_and_on_a_mint_alike():
 
     mint_sdmx, mint_requests = _router_sdmx({})
     with pytest.raises(RecipeNotDeclaredError) as exc_info2:
-        _generate_member(
+        generate_member(
             request,
             sdmx=mint_sdmx,
             graph=graph,
@@ -317,7 +317,7 @@ def test_elected_facet_with_no_recipe_refuses_even_though_a_lower_ranked_one_has
 
     mint_sdmx, mint_requests = _router_sdmx({})
     with pytest.raises(RecipeNotDeclaredError) as exc_info2:
-        _generate_member(
+        generate_member(
             request,
             sdmx=mint_sdmx,
             graph=graph,
@@ -377,7 +377,7 @@ def test_unit_only_non_currency_failure_propagates_unchanged():
 
     mint_sdmx, mint_requests = _router_sdmx({})
     with pytest.raises(NonCurrencyUnitError) as exc_info2:
-        _generate_member(
+        generate_member(
             request,
             sdmx=mint_sdmx,
             graph=graph,

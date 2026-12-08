@@ -41,8 +41,8 @@ from dfo_data_tools.materialise.vocabulary.window import (
     AppliedWindow,
     Coverage,
     RequestedWindow,
-    _leading_year,
     latest_period,
+    leading_year,
 )
 
 # `dfo_data_tools.datacommons.sdmx.results.DIMENSION_COLUMNS`'s trailing entry, the wire's SDMX
@@ -86,7 +86,7 @@ _FALSE_SCALAR = pa.scalar(False, type=pa.bool_())
 _TRUE_SCALAR = pa.scalar(True, type=pa.bool_())
 
 
-def _as_dictionary_array(array: pa.Array) -> pa.DictionaryArray:
+def as_dictionary_array(array: pa.Array) -> pa.DictionaryArray:
     """Narrows `pc.dictionary_encode`'s string-array result to `pa.DictionaryArray`,
     which its stubs type as the input's generic array type."""
     if not isinstance(array, pa.DictionaryArray):
@@ -96,7 +96,7 @@ def _as_dictionary_array(array: pa.Array) -> pa.DictionaryArray:
     return array
 
 
-def _as_boolean_array(
+def as_boolean_array(
     value: pa.Array | pa.ChunkedArray | pa.Scalar | pc.Expression,
 ) -> pa.BooleanArray:
     """Narrows array comparisons to `pa.BooleanArray`. PyArrow's stubs include scalar and
@@ -118,7 +118,7 @@ def _map_dictionary_values(
     Combines `pa.ChunkedArray` columns first. Record-batch arrays are already unchunked."""
     if not isinstance(array, pa.Array):
         array = array.combine_chunks()
-    dict_array = _as_dictionary_array(pc.dictionary_encode(array))
+    dict_array = as_dictionary_array(pc.dictionary_encode(array))
     mapped_dictionary = pa.array(
         [map_value(value) for value in dict_array.dictionary.to_pylist()], type=result_type
     )
@@ -175,7 +175,7 @@ def distinct_combinations(
     for column in columns:
         if not isinstance(column, pa.Array):
             column = column.combine_chunks()
-        encoded = _as_dictionary_array(pc.dictionary_encode(column, null_encoding="encode"))
+        encoded = as_dictionary_array(pc.dictionary_encode(column, null_encoding="encode"))
         values = encoded.dictionary.to_pylist()
         codes = encoded.indices.cast(pa.int64())
         if positions is not None:
@@ -184,7 +184,7 @@ def distinct_combinations(
                 array_kernel("multiply", positions, pa.scalar(len(values), pa.int64())),
                 codes,
             )
-        joined = _as_dictionary_array(pc.dictionary_encode(codes))
+        joined = as_dictionary_array(pc.dictionary_encode(codes))
         combinations = [
             (*combinations[code // len(values)], values[code % len(values)])
             for code in cast(list[int], joined.dictionary.to_pylist())
@@ -244,11 +244,11 @@ def observed_values(values: pa.Array | pa.ChunkedArray) -> pa.Array:
     is_valid = pc.is_valid(values)
     is_blank = pc.equal(values, _EMPTY_STRING_SCALAR)
     non_empty = pc.and_(is_valid, pc.invert(is_blank))
-    is_numeric_literal = _as_boolean_array(
+    is_numeric_literal = as_boolean_array(
         pc.match_substring_regex(values, _NUMERIC_RE, ignore_case=True)
     )
     is_numeric = pc.and_(
-        non_empty, _as_boolean_array(pc.fill_null(is_numeric_literal, _FALSE_SCALAR))
+        non_empty, as_boolean_array(pc.fill_null(is_numeric_literal, _FALSE_SCALAR))
     )
     null_string = pa.scalar(None, type=pa.string())
     castable = pc.if_else(is_numeric, values, null_string)
@@ -280,7 +280,7 @@ def leading_years(table: pa.Table) -> pa.Array:
     returns null for null cells or `ValueError`. Low-cardinality periods are parsed once each
     through `_map_dictionary_values`, then mapped back to their rows."""
     return _map_dictionary_values(
-        table[_TIME_PERIOD_COLUMN], map_value=_leading_year, result_type=pa.int64()
+        table[_TIME_PERIOD_COLUMN], map_value=leading_year, result_type=pa.int64()
     )
 
 
@@ -290,17 +290,17 @@ def range_window_mask(table: pa.Table, *, window: RequestedWindow) -> pa.Boolean
     years = leading_years(table)
     start_year = pa.scalar(window.start_year, type=pa.int64())
     end_year = pa.scalar(window.end_year, type=pa.int64())
-    above_start = _as_boolean_array(pc.greater_equal(years, start_year))
-    below_end = _as_boolean_array(pc.less_equal(years, end_year))
-    lower_ok = _as_boolean_array(pc.fill_null(above_start, _TRUE_SCALAR))
-    upper_ok = _as_boolean_array(pc.fill_null(below_end, _TRUE_SCALAR))
+    above_start = as_boolean_array(pc.greater_equal(years, start_year))
+    below_end = as_boolean_array(pc.less_equal(years, end_year))
+    lower_ok = as_boolean_array(pc.fill_null(above_start, _TRUE_SCALAR))
+    upper_ok = as_boolean_array(pc.fill_null(below_end, _TRUE_SCALAR))
     return pc.and_(lower_ok, upper_ok)
 
 
 def year_mask(table: pa.Table, *, year: int) -> pa.BooleanArray:
     """Keeps rows whose `TIME_PERIOD` leads with `year`. Null or unparseable years fail."""
-    in_year = _as_boolean_array(pc.equal(leading_years(table), pa.scalar(year, type=pa.int64())))
-    return _as_boolean_array(pc.fill_null(in_year, _FALSE_SCALAR))
+    in_year = as_boolean_array(pc.equal(leading_years(table), pa.scalar(year, type=pa.int64())))
+    return as_boolean_array(pc.fill_null(in_year, _FALSE_SCALAR))
 
 
 def latest_rows(table: pa.Table, *, year: int | None = None) -> pa.Table:
@@ -364,10 +364,10 @@ def selection_mask(table: pa.Table, *, selections: Mapping[str, FacetSelection])
         column = table[axis]
         axis_mask = _equal_mask(column, selection.ref)
         if selection.continued_by is not None:
-            axis_mask = _as_boolean_array(
+            axis_mask = as_boolean_array(
                 pc.or_(axis_mask, _equal_mask(column, selection.continued_by))
             )
-        mask = axis_mask if mask is None else _as_boolean_array(pc.and_(mask, axis_mask))
+        mask = axis_mask if mask is None else as_boolean_array(pc.and_(mask, axis_mask))
     if mask is None:
         return pa.array([True] * table.num_rows, type=pa.bool_())
     return mask
@@ -377,8 +377,8 @@ def _equal_mask(column: pa.ChunkedArray, ref: str | None) -> pa.BooleanArray:
     """Whether each cell equals `ref`, a null cell equal to a `None` ref."""
     if ref is None:
         return pc.is_null(column)
-    matches = _as_boolean_array(pc.equal(column, pa.scalar(ref, type=pa.string())))
-    return _as_boolean_array(pc.fill_null(matches, _FALSE_SCALAR))
+    matches = as_boolean_array(pc.equal(column, pa.scalar(ref, type=pa.string())))
+    return as_boolean_array(pc.fill_null(matches, _FALSE_SCALAR))
 
 
 def continuation_mask(
@@ -464,7 +464,7 @@ def admission_mask(table: pa.Table, *, admission: RowAdmission) -> pa.BooleanArr
                 pair
                 in admission.pairs_by_facet.get(cast(str, cells[_FACET_ID_COLUMN]), frozenset())
             )
-        return _as_boolean_array(pa.array(admitted, type=pa.bool_()).take(positions))
+        return as_boolean_array(pa.array(admitted, type=pa.bool_()).take(positions))
     for column in (_FACET_ID_COLUMN, _PLACE_COLUMN):
         missing = table[column].null_count
         if missing:
@@ -484,10 +484,10 @@ def admission_mask(table: pa.Table, *, admission: RowAdmission) -> pa.BooleanArr
         at_admitted_place = pc.is_in(
             places, value_set=pa.array(sorted(admitted_places), type=pa.string())
         )
-        admitted = _as_boolean_array(
+        admitted = as_boolean_array(
             pc.fill_null(pc.and_(is_facet, at_admitted_place), _FALSE_SCALAR)
         )
-        mask = _as_boolean_array(pc.or_(mask, admitted))
+        mask = as_boolean_array(pc.or_(mask, admitted))
     return mask
 
 
@@ -555,7 +555,7 @@ def held_back_mask(table: pa.Table, *, include: frozenset[str]) -> pa.BooleanArr
                 source=source, method=row_method, period=cast(str, period), catalogue=catalogue
             )
             held.append(held_back(judgement, include=include))
-    return _as_boolean_array(pa.array(held, type=pa.bool_()).take(positions))
+    return as_boolean_array(pa.array(held, type=pa.bool_()).take(positions))
 
 
 def held_back_through(table: pa.Table) -> int | None:
@@ -613,7 +613,7 @@ def share_year_mask(table: pa.Table, *, catalogue: Catalogue) -> pa.BooleanArray
             partial_years[provenance] = _partial_year(provenance, catalogue=catalogue)
         partial_year = partial_years[provenance]
         kept.append(partial_year is not None and int(period) in (partial_year - 1, partial_year))
-    return _as_boolean_array(pa.array(kept, type=pa.bool_()).take(positions))
+    return as_boolean_array(pa.array(kept, type=pa.bool_()).take(positions))
 
 
 def _partial_year(provenance: str, *, catalogue: Catalogue) -> int | None:
@@ -729,7 +729,7 @@ def dispatched_mask(
     one member's probe reported. A row naming no facet is kept, and under `PlaceAdmission` so is
     a row naming no `observationAbout`: `admission_mask` refuses both as malformed there."""
     facet = batch[_FACET_ID_COLUMN]
-    keep = _as_boolean_array(
+    keep = as_boolean_array(
         pc.or_(
             pc.is_in(facet, value_set=pa.array(list(facet_ids), type=pa.string())),
             pc.is_null(facet),
@@ -737,7 +737,7 @@ def dispatched_mask(
     )
     if isinstance(admission, PlaceAdmission) and _PLACE_COLUMN in batch.schema.names:
         keep = pc.or_(keep, pc.is_null(batch[_PLACE_COLUMN]))
-    return _as_boolean_array(keep)
+    return as_boolean_array(keep)
 
 
 def member_indices(batch: pa.RecordBatch, *, index_by_bare_stat_var: Mapping[str, int]) -> pa.Array:

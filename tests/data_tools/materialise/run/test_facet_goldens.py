@@ -23,7 +23,7 @@ from tests.engine._fake_coverage import build_coverage_index
 
 _STAT_VAR = "dcid:MalariaGrantDisbursements"
 # The graph and SDMX wires key on the bare dcid -- `probe_facets`/
-# `sdmx.data` receive this form from `generation._generate_member`, never the
+# `sdmx.data` receive this form from `generation.generate_member`, never the
 # `dcid:`-prefixed `MaterialisationRequest.stat_var`. `FakeGraphReader` is
 # keyed by exactly what it's called with, so these fixtures use that bare
 # form to match.

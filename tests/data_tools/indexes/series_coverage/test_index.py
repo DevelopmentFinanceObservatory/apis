@@ -986,7 +986,7 @@ def test_a_facet_without_metadata_is_served_whole_and_logged(
     """No metadata names the facet's source, so no cut can judge its 2025, and the index
     says so once."""
     idx = _election_index(_donor_rows(_WINDOW_SV, {2025: 6, 2024: 10}))
-    held_cut._warn_unjudged.cache_clear()
+    held_cut.warn_unjudged.cache_clear()
     crs = {_CRS_PROVENANCE: dev_provenance_nodes()[_CRS_PROVENANCE]}
 
     with bound_catalogue(documenting(crs)), caplog.at_level(logging.WARNING):
@@ -1881,14 +1881,14 @@ def _spy_on_kernels(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
 
 
 def _spy_on_decode(monkeypatch: pytest.MonkeyPatch) -> list[int]:
-    """Replaces the `_decode` kernel in every module of the `series_coverage`
+    """Replaces the `decode_codes` kernel in every module of the `series_coverage`
     package that binds it, recording how many codes each call converts."""
     modules = _coverage_modules()
     (decode,) = {
-        module._decode
+        module.decode_codes
         for module in modules
-        if getattr(module, "_decode", None) is not None
-        and module._decode.__module__ == module.__name__
+        if getattr(module, "decode_codes", None) is not None
+        and module.decode_codes.__module__ == module.__name__
     }
     decoded: list[int] = []
 
@@ -1896,10 +1896,10 @@ def _spy_on_decode(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         decoded.append(len(codes))
         return decode(dictionary, codes)
 
-    bound = [module for module in modules if getattr(module, "_decode", None) is decode]
+    bound = [module for module in modules if getattr(module, "decode_codes", None) is decode]
     assert bound
     for module in bound:
-        monkeypatch.setattr(module, "_decode", spied_decode)
+        monkeypatch.setattr(module, "decode_codes", spied_decode)
     return decoded
 
 
@@ -2422,7 +2422,7 @@ def test_series_filers_counts_and_names_what_series_provenances_lists(
     provenance outside `provenances` counts for none, and an open role folds its values into
     one key, so a variable filed at two donors counts once."""
     if not packed:
-        monkeypatch.setattr(key_codes, "_fits", lambda widths: False)
+        monkeypatch.setattr(key_codes, "fits", lambda widths: False)
     table, horizon = coverage_table(_YEARS_HELD_ROWS)
     named = {_WINDOW_FACET: _CRS_PROVENANCE} if unnamed else _YEARS_HELD_PROVENANCES
     idx = CoverageIndex(

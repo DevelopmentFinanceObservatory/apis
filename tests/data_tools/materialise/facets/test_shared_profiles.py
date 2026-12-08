@@ -94,7 +94,7 @@ class _ClosingAvailability(ScopeAvailability):
 
 @pytest.fixture(autouse=True)
 def _isolated_caches(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(shared_profiles, "_held", {})
+    monkeypatch.setattr(shared_profiles, "held_profiles", {})
 
 
 def _install(monkeypatch: pytest.MonkeyPatch, clients: _Clients) -> None:

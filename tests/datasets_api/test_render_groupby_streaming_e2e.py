@@ -194,7 +194,7 @@ def _parquet_frame() -> ParquetFrameChunks:
         pytest.param(
             _frames,
             None,
-            ((groupby_codes._Encoder, "finish"),),
+            ((groupby_codes.Encoder, "finish"),),
             id="arrow-slices-read",
         ),
     ],
@@ -216,7 +216,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
         raise AssertionError("the fold ran")
 
     coded: list[int] = []
-    add = groupby_codes._Encoder.add
+    add = groupby_codes.Encoder.add
 
     def coding(encoder, raw):
         coded.append(raw.num_rows)
@@ -224,7 +224,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
 
     for owner, name in fold_functions:
         monkeypatch.setattr(owner, name, unreached)
-    monkeypatch.setattr(groupby_codes._Encoder, "add", coding)
+    monkeypatch.setattr(groupby_codes.Encoder, "add", coding)
     with pytest.raises(OverCeilingError) as refused:
         _render(chunks(), frame_rows=frame_rows, groupby_fold_max_rows=len(_ROWS) - 1)
 

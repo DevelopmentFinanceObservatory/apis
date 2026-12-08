@@ -80,7 +80,7 @@ class _CatalogueReadingGraph:
 def request_catalogue() -> Iterator[None]:
     """Serve a permissive catalogue with its own build id from the process-wide service."""
     service = fake_catalogue_service(FakeCatalogue(build_id=_REQUEST_BUILD))
-    with catalogue_service_module._singleton.poisoned_for_test(service):
+    with catalogue_service_module.singleton.poisoned_for_test(service):
         yield
 
 

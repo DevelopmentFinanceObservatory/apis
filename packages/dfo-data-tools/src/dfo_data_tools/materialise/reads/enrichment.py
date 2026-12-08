@@ -68,13 +68,13 @@ returns, and `party_kind`, which the code index fills per column (`party_cell`).
 _NAME_PROPERTY = "name"
 _TYPE_PROPERTY = "typeOf"
 
-_PROPERTIES = tuple(ENRICHMENT_PROPERTIES.values())
+PROPERTIES = tuple(ENRICHMENT_PROPERTIES.values())
 _FIELDS_BY_PROPERTY = {property_: field for field, property_ in ENRICHMENT_PROPERTIES.items()}
 
-_CACHE_CEILING = 50_000
+CACHE_CEILING = 50_000
 """Maximum cached refs. Bounds cache growth across the process lifetime."""
 
-_INDIVIDUAL_PROBE_BUDGET = 200
+INDIVIDUAL_PROBE_BUDGET = 200
 """Caps individual suspect probes in `node_arcs_many` at 200. Large frames can contain many
 absent refs. The cap avoids one POST per ref while ordinary refs resolve in the batch and
 its group retry."""
@@ -82,7 +82,7 @@ its group retry."""
 
 class EnrichmentLookup:
     """Resolves refs to their available graph fields: `iso3`, `iso2`, `label` and `type`. The
-    fields are cached per ref in an LRU capped at `_CACHE_CEILING`, and lookups promote refs to
+    fields are cached per ref in an LRU capped at `CACHE_CEILING`, and lookups promote refs to
     most-recently used. An entry also keys on the bound release's content key
     (`served_content_key`), as the release answers a DFO variable's `name` and `typeOf`, and on
     the graph's generation stamp (`GraphReader.generation_stamp`), as the mixer answers a
@@ -100,7 +100,7 @@ class EnrichmentLookup:
         self._lock = threading.Lock()
         # Keyed `(stamp key, content key, ref)`: `ttu_from_stamp_key` reads the stamp first.
         self._cache: cachetools.TLRUCache[tuple[str, str, str], Mapping[str, str]] = (
-            cachetools.TLRUCache(maxsize=_CACHE_CEILING, ttu=ttu_from_stamp_key, timer=timer)
+            cachetools.TLRUCache(maxsize=CACHE_CEILING, ttu=ttu_from_stamp_key, timer=timer)
         )
 
     def lookup(
@@ -119,8 +119,8 @@ class EnrichmentLookup:
         if missing:
             fetched = self._graph.node_arcs_many(
                 missing,
-                properties=_PROPERTIES,
-                individual_probe_budget=_INDIVIDUAL_PROBE_BUDGET,
+                properties=PROPERTIES,
+                individual_probe_budget=INDIVIDUAL_PROBE_BUDGET,
                 deadline=deadline,
             )
             resolved = {

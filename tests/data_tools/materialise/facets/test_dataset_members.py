@@ -43,11 +43,11 @@ from dfo_data_tools.materialise.frames.columnar import (
     held_back_mask,
     held_back_through,
 )
-from dfo_data_tools.materialise.frames.observation_rows import UN_OBSERVATION_ROLES, _variable_batch
+from dfo_data_tools.materialise.frames.observation_rows import UN_OBSERVATION_ROLES, variable_batch
 from dfo_data_tools.materialise.output.formats import write_frame1
 from dfo_data_tools.materialise.run.generation import absent_zero_members
 from dfo_data_tools.materialise.run.pipeline import materialise_group
-from dfo_data_tools.materialise.run.served_rows import _select_member_facets
+from dfo_data_tools.materialise.run.served_rows import select_member_facets
 from dfo_data_tools.materialise.vocabulary.window import AppliedWindow, RequestedWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
@@ -192,7 +192,7 @@ def test_a_member_selects_its_dataset_and_dispatches_every_member_provenance(
     request = _member(_STAT_VAR_A, dataset)
     candidates = [_facet(provenance, obs_count=3 - i) for i, provenance in enumerate(provenances)]
 
-    election = _select_member_facets(
+    election = select_member_facets(
         request,
         candidates,
         graph=FakeGraphReader(),
@@ -518,7 +518,7 @@ def test_a_un_read_writes_each_member_row_under_its_dataset_and_names_the_member
         for provenance in (NORTH, PLAIN)
     ]
 
-    batch = _variable_batch("undata/Stat_A", series, latest=False)
+    batch = variable_batch("undata/Stat_A", series, latest=False)
 
     assert batch.schema == observation_schema(UN_OBSERVATION_ROLES)
     assert batch["provenance"].to_pylist() == [LEDGER, PLAIN]

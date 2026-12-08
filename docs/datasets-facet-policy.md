@@ -357,7 +357,7 @@ Two enforcement points implement this policy:
    the request's window (`dfo_data_tools.materialise.facets.facets.narrow_to_window`), ranks the
    survivors (`dfo_data_tools.materialise.facets.facets.rank_candidates`), and returns the
    selection this document describes.
-2. **`dfo_data_tools.materialise.run.generation._generate_member`**, which evaluates every axis
+2. **`dfo_data_tools.materialise.run.generation.generate_member`**, which evaluates every axis
    for a member, aggregates any refusals into one error, and, once every
    axis has resolved, builds the row filter and facet-id dispatch set from
    the resolved selections, so the fetched and served rows match the

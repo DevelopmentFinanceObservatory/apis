@@ -248,7 +248,7 @@ def test_each_series_names_its_unit_and_no_total_is_offered_across_them():
 
 def test_a_national_currency_hold_keys_on_its_currency_map():
     """A memo keyed on a national-currency hold (`facet_profile.ProfileKey.unit_hold`,
-    `place_scope._MemoKey`) never serves a read made under another map of each place's
+    `place_scope.MemoKey`) never serves a read made under another map of each place's
     currency, as after a conversion catalogue reload, or over other StatVars: holds over the
     same map and StatVars share a key, and a map naming another currency for a place, or
     another StatVar, gives another."""

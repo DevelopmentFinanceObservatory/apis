@@ -26,7 +26,7 @@ from dfo_data_tools.assembler.intents.rolling import (
     period_fields,
     period_mode,
 )
-from dfo_data_tools.assembler.mint.provenance import _with_left_out_warning
+from dfo_data_tools.assembler.mint.provenance import with_left_out_warning
 from dfo_data_tools.assembler.mint.validate import component_registry
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import render_component
@@ -548,7 +548,7 @@ def test_the_left_out_warning_fits_the_envelope_bounds():
     names = [f"Recipient number {index:03d}" for index in range(60)]
     manifest_warnings = [{"kind": "provisional", "detail": f"w{index}"} for index in range(50)]
 
-    warnings = _with_left_out_warning(
+    warnings = with_left_out_warning(
         provenance={"warnings": manifest_warnings}, period="2024", names=names
     )["warnings"]
 

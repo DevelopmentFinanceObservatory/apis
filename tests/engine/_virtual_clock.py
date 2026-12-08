@@ -191,8 +191,8 @@ class VirtualRequests:
         `executors`, a pool the module built at import. The default place scope's settle and
         node check pools are replaced in every case."""
         free = frozenset(free)
-        monkeypatch.setattr(default_presence, "_pool", self._executor_type()())
-        monkeypatch.setattr(place_scope, "_check_pool", self._executor_type()())
+        monkeypatch.setattr(default_presence, "pool", self._executor_type()())
+        monkeypatch.setattr(place_scope, "check_pool", self._executor_type()())
         monkeypatch.setattr(role_elections, "map_in_threads", self._map_in_threads)
         for owner in doubles:
             for name, method in list(vars(owner).items()):

@@ -693,7 +693,7 @@ def test_the_admin_api_asks_adc_for_the_cloud_platform_scope(monkeypatch) -> Non
         return FakeCredentials(), "dev-fin-observatory"
 
     monkeypatch.setattr(google.auth, "default", default)
-    serving_revision._default_credentials_factory()
+    serving_revision.default_credentials_factory()
 
     assert asked == [["https://www.googleapis.com/auth/cloud-platform"]]
 
@@ -922,9 +922,9 @@ def test_a_stale_check_that_cannot_read_is_logged_when_the_tick_already_failed(
     builder.mixer.error = GraphReadError("connection reset")
 
     def unreadable(root, key, *, now):
-        raise job._Unavailable(GateUnavailable(Dependency.BUCKET, "pointer unreadable"))
+        raise job.Unavailable(GateUnavailable(Dependency.BUCKET, "pointer unreadable"))
 
-    monkeypatch.setattr(job, "_track_stale", unreadable)
+    monkeypatch.setattr(job, "track_stale", unreadable)
 
     events = builder.tick()
 
@@ -1051,14 +1051,14 @@ def test_a_failed_prune_or_lease_release_leaves_the_outcome_published(
 
 
 def test_a_failed_state_write_after_publishing_leaves_the_outcome_published(builder, monkeypatch):
-    update = job._update_state
+    update = job.update_state
 
     def failing(root, **fields):
         if "last_built" in fields:
             raise OSError("bucket down")
         update(root, **fields)
 
-    monkeypatch.setattr(job, "_update_state", failing)
+    monkeypatch.setattr(job, "update_state", failing)
 
     events = builder.tick()
 
@@ -1068,7 +1068,7 @@ def test_a_failed_state_write_after_publishing_leaves_the_outcome_published(buil
     assert _named(events, "graph_release_unavailable") == []
     assert builder.state() == {}
 
-    monkeypatch.setattr(job, "_update_state", update)
+    monkeypatch.setattr(job, "update_state", update)
 
     assert _outcome(builder.tick()) == "release_unchanged"
     assert _outcome(builder.tick()) == "inputs_built"

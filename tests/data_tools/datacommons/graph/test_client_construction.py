@@ -103,7 +103,7 @@ def test_a_failed_mint_is_retried_then_raised_as_the_read_error(
         raise AssertionError("a request without a token was sent")
 
     _use_minter(monkeypatch, refuse)
-    monkeypatch.setattr(transport, "_RETRY_BACKOFF_SECONDS", (0.0,))
+    monkeypatch.setattr(transport, "RETRY_BACKOFF_SECONDS", (0.0,))
     client = GraphClient(base_url=f"{_DCP}/core/api", transport=httpx.MockTransport(unreachable))
     attempts: list[int] = []
     await_retry = client._transport._await_retry
