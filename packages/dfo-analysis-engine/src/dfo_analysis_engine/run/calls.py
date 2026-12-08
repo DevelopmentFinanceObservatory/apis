@@ -657,7 +657,7 @@ def input_content_versions(first: Input, second: Input, *, second_set: bool) -> 
     return [first.content_version, second.content_version]
 
 
-def run[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
+def run_with_refusals[T](verb: str, engine: Callable[[], T], inputs: Sequence[Input]) -> T:
     """`engine()`, with an exception `verb` refuses raised as its refusal, which
     names the composite components of `inputs` when it refuses their statistical variables."""
     try:

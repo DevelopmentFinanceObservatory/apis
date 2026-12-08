@@ -65,7 +65,7 @@ from dfo_analysis_engine.run.calls import (
     partial_periods,
     refuse_untyped_keys,
     require_measured,
-    run,
+    run_with_refusals,
     unchecked_move_facts,
 )
 from dfo_analysis_engine.run.engine_refusals import CompositeComponent
@@ -693,7 +693,7 @@ def checked_call(
     match op_spec:
         case AggregateOpSpec():
             group_by = canonical_columns(op_spec.group_by, description="group_by")
-            checked = run(
+            checked = run_with_refusals(
                 "aggregate",
                 lambda: checked_aggregate_input(
                     frame.frame,
@@ -727,7 +727,7 @@ def checked_call(
             rank_by = canonical_columns(op_spec.rank_by, description="rank_by")
             partition_by = canonical_columns(op_spec.partition_by, description="partition_by")
             require_measured([("this frame_ref", frame)])
-            checked_rank = run(
+            checked_rank = run_with_refusals(
                 "rank",
                 lambda: checked_rank_input(
                     frame.frame,
@@ -738,7 +738,7 @@ def checked_call(
                 ),
                 [frame],
             )
-            window = run(
+            window = run_with_refusals(
                 "rank",
                 lambda: rank_window(
                     checked_rank,
@@ -774,7 +774,7 @@ def _aggregate(
     op_spec: AggregateOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
 ) -> Outcome:
     call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
-    result = run(
+    result = run_with_refusals(
         "aggregate",
         lambda: reduce_aggregate(
             call.checked,
@@ -809,7 +809,7 @@ def growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) 
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
     if op_spec.change == "relative":
         require_measured([("this frame_ref", frame)])
-    result = run(
+    result = run_with_refusals(
         "growth",
         lambda: run_growth(
             frame.frame,
@@ -838,7 +838,7 @@ def _rank(
     op_spec: RankOpSpec, frame: Input, *, coverage_floor: float, overlapping: frozenset[str]
 ) -> Outcome:
     call = checked_call(op_spec, frame, coverage_floor=coverage_floor)
-    result = run(
+    result = run_with_refusals(
         "rank",
         lambda: reduce_rank(
             call.checked,
@@ -869,7 +869,7 @@ def _rank(
 
 def _filter(op_spec: FilterOpSpec, frame: Input) -> Outcome:
     predicates = canonical_predicates(op_spec.predicates)
-    result = run(
+    result = run_with_refusals(
         "filter",
         lambda: run_filter(frame.frame, predicates=predicates, span=frame.span),
         [frame],
@@ -903,7 +903,7 @@ def _slice_pair(
     }
     if op_spec.on:
         paired = run_paired_compare if compare else run_paired_sum_of
-        result = run(
+        result = run_with_refusals(
             str(op_spec.verb),
             lambda: paired(left.frame, right.frame, on=binding(op_spec.on), **arguments),
             [left, right],
@@ -911,7 +911,7 @@ def _slice_pair(
         dropped = (result.left_dropped_key_count, result.right_dropped_key_count)
     else:
         engine = run_compare if compare else run_sum_of
-        result = run(
+        result = run_with_refusals(
             str(op_spec.verb), lambda: engine(left.frame, right.frame, **arguments), [left, right]
         )
         dropped = (0, 0)
@@ -962,7 +962,7 @@ def _share_of(
     _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
-    result = run(
+    result = run_with_refusals(
         "share_of",
         lambda: run_share_of(
             numerator.frame,
@@ -1003,7 +1003,7 @@ def _quotient_of(
     _refuse_ratio_sides(numerator, denominator)
     numerator_by = canonical_columns(op_spec.numerator_by, description="numerator_by")
     stat_var = f"dcid:{op_spec_hash_checked(op_spec)}"
-    result = run(
+    result = run_with_refusals(
         "quotient_of",
         lambda: run_quotient_of(
             numerator.frame,
@@ -1051,7 +1051,7 @@ def _quotient_of(
 
 def _join(op_spec: JoinOpSpec, left: Input, right: Input, *, max_rows: int) -> Outcome:
     join_keys = canonical_columns(op_spec.join_keys, description="join_keys")
-    result = run(
+    result = run_with_refusals(
         "join",
         lambda: run_join(
             left.frame,
