@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from dataset_store.snapshot import WORKING_TIER_RETENTION
+from datasets_api import operation_store
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import (
     LiveOperationStore,
@@ -27,6 +28,7 @@ from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.head_check import head_check_state
 from datasets_api.operations.lease import LEASE_SECONDS
 from datasets_api.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
+from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_platform import Alternative, ProblemIssue, ProblemSpec
 from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 from series_coverage.index import Estimate
@@ -1958,6 +1960,63 @@ def test_a_caller_keeping_done_rows_resets_only_an_abandoned_or_retryable_row(
 
     assert wrote is reset
     assert (op.state, op.submission_count) == (("pending", 1) if reset else (before.state, 0))
+
+
+@pytest.mark.parametrize(
+    ("spacing", "since_reset", "reset"),
+    [
+        pytest.param(timedelta(hours=1), 3599, False, id="inside_the_spacing"),
+        pytest.param(timedelta(hours=1), 3600, True, id="at_the_spacing"),
+        pytest.param(None, 0, True, id="no_spacing"),
+    ],
+)
+def test_the_reset_statement_keeps_a_caller_s_spacing_whatever_its_read_decided(
+    monkeypatch: pytest.MonkeyPatch, spacing: timedelta | None, since_reset: int, reset: bool
+) -> None:
+    """The reset statement refuses a row last reset inside the caller's `reset_spacing` even
+    when the read before it, made before another process's reset committed, judged it
+    resettable; a caller with no spacing, a mint, resets a row it reset a moment ago."""
+    clock = {"t": _CONFIRMED_AT}
+    store = LiveOperationStore(
+        store=FakeOperationDatasetStore(), now=lambda: clock["t"], backlog_max=20
+    )
+
+    def create() -> tuple[Any, bool]:
+        return store.create_or_join(
+            request_identity=_IDENTITY,
+            options=_OPTIONS,
+            coverage_stamp=_STAMP,
+            origin_catalogue_build_id=_BUILD,
+            estimate=_ESTIMATE,
+            reset_done=False,
+            reset_spacing=spacing,
+        )
+
+    def fail(attempt: int) -> None:
+        operation = store.get(op.id)
+        assert operation is not None
+        assert store.claim(
+            op.id,
+            submission_count=operation.submission_count,
+            lease_seconds=60,
+            final_delivery=True,
+        )
+        assert store.fail(op.id, attempt=attempt, refusal_code="timeout", retryable=True)
+
+    op, _ = create()
+    fail(attempt=1)
+    first, first_wrote = create()
+    fail(attempt=2)
+    clock["t"] += timedelta(seconds=since_reset)
+    monkeypatch.setattr(operation_store, "_resettable", lambda *_args, **_kwargs: True)
+
+    assert (first_wrote, first.submission_count, first.reset_at) == (True, 1, _CONFIRMED_AT)
+    if not reset:
+        with pytest.raises(DatasetsStoreUnavailable):
+            create()
+        return
+    second, wrote = create()
+    assert (wrote, second.submission_count, second.reset_at) == (True, 2, clock["t"])
 
 
 @pytest.mark.parametrize("clock", ["injected", "database"])

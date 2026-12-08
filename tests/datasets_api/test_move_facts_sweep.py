@@ -74,9 +74,8 @@ class _Rig:
 
     def __init__(self) -> None:
         self.now = _START
-        self.store = LiveOperationStore(
-            store=FakeOperationDatasetStore(clock=lambda: self.now), backlog_max=20
-        )
+        self.database = FakeOperationDatasetStore(clock=lambda: self.now)
+        self.store = LiveOperationStore(store=self.database, backlog_max=20)
         self.tasks = FakeTaskClient()
         self.refills: list[tuple[str, str, str]] = []
         self.files: list[SweptFile] = []
@@ -99,6 +98,13 @@ class _Rig:
         operation = self.store.get(sweep_operation_id(_STAMP))
         assert operation is not None
         return operation
+
+    def fail(self) -> None:
+        """Claim the sweep and fail it retryable, as a run that failed."""
+        claimed = self.claim()
+        self.store.fail(
+            claimed.id, attempt=claimed.attempt_count, refusal_code="internal_error", retryable=True
+        )
 
     def claim(self) -> Operation:
         pending = self.sweep()
@@ -218,7 +224,15 @@ def test_a_sweep_reads_each_selected_file_and_finishes_for_good(rig: _Rig) -> No
     ]
     finished = rig.sweep()
     assert (finished.state, finished.subject_id, finished.content_version) == ("done", None, None)
+    assert _ending(finished) == ("complete", 2, 2)
     assert rig.tasks.enqueued == [(finished.id, 0)]
+
+
+def _ending(operation: Operation) -> tuple[object, object, object]:
+    """How a finished sweep's row records it ended, with the files its last pass passed and
+    stored."""
+    progress = operation.resume_state or {}
+    return progress.get("ending"), progress.get("files"), progress.get("stored")
 
 
 def test_a_sweep_short_of_its_deadline_requeues_at_once_and_reads_nothing(rig: _Rig) -> None:
@@ -555,6 +569,7 @@ def test_a_sweep_that_stores_nothing_starts_over_at_most_twice_then_finishes(
         ensure_sweep(rig.queue())
 
     assert states == ["failed"] * SWEEP_MAX_RESTARTS + ["done"]
+    assert _ending(rig.sweep()) == ("restarts_exhausted", 1, 0)
     assert len(rig.refills) == SWEEP_HELD_TRIES * (SWEEP_MAX_RESTARTS + 1)
     (warning,) = [
         record.getMessage() for record in caplog.records if "stored nothing" in record.getMessage()
@@ -617,8 +632,8 @@ def test_a_store_failure_checking_for_waiting_work_backs_off(
     assert rig.refills == []
 
 
-def test_a_sweep_pages_its_selection_and_reads_every_page(
-    rig: _Rig, monkeypatch: pytest.MonkeyPatch
+def test_a_sweep_pages_its_selection_and_finishes_at_the_file_cap(
+    rig: _Rig, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setattr(worker, "SWEEP_PAGE_FILES", 2)
     monkeypatch.setattr(worker, "SWEEP_MAX_FILES", 5)
@@ -631,6 +646,13 @@ def test_a_sweep_pages_its_selection_and_reads_every_page(
     assert rig.limits == [2, 2, 1]
     assert [refill[0] for refill in rig.refills] == [f"spec_{index}" for index in range(5)]
     assert rig.sweep().state == "done"
+    assert _ending(rig.sweep()) == ("file_cap", 5, 5)
+    (finished,) = [
+        record.getMessage()
+        for record in caplog.records
+        if record.getMessage().startswith("datasets_move_facts_sweep_finished")
+    ]
+    assert "ending=file_cap" in finished
 
 
 def test_a_yield_whose_resubmit_is_lost_records_no_wait(
@@ -695,24 +717,17 @@ def test_a_due_listing_resets_a_failed_sweep_once_an_hour_and_leaves_a_done_one_
     clock = [0.0]
     monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
 
-    def fail() -> None:
-        claimed = rig.claim()
-        rig.store.fail(
-            claimed.id,
-            attempt=claimed.attempt_count,
-            refusal_code="internal_error",
-            retryable=True,
-        )
-
     ensure_sweep(rig.queue())
-    fail()
+    rig.fail()
     recover_sweep(rig.queue())
     reset = rig.sweep()
-    fail()
+    rig.fail()
     clock[0] += SWEEP_RESET_INTERVAL_SECONDS - 1
+    rig.now += timedelta(seconds=SWEEP_RESET_INTERVAL_SECONDS - 1)
     recover_sweep(rig.queue())
     within = rig.sweep()
     clock[0] += 1
+    rig.now += timedelta(seconds=1)
     recover_sweep(rig.queue())
     rig.run()
     finished = rig.sweep()
@@ -728,6 +743,39 @@ def test_a_due_listing_resets_a_failed_sweep_once_an_hour_and_leaves_a_done_one_
     assert finished.state == "done"
     # The first listing reads the row done, and the process reads it no more.
     assert reads == [reset.id]
+
+
+def test_a_second_process_resets_a_failed_sweep_only_an_hour_after_the_last_reset(
+    rig: _Rig,
+) -> None:
+    """Each process remembers only its own resets, so the spacing between two resets of one
+    stamp's row is the row's: a second process, with a store of its own and none of the first
+    one's memory, that reads the row failed again 115 seconds after the first process reset
+    it leaves it failed until an hour has passed since that reset."""
+    ensure_sweep(rig.queue())
+    rig.fail()
+    recover_sweep(rig.queue())
+    reset = rig.sweep()
+    rig.fail()
+
+    forget_ensured_stamps()
+    second = SimpleNamespace(
+        **{
+            **vars(rig.queue()),
+            "operation_store": LiveOperationStore(store=rig.database, backlog_max=20),
+        }
+    )
+    rig.now += timedelta(seconds=115)
+    recover_sweep(second)
+    within = rig.sweep()
+    forget_ensured_stamps()
+    rig.now = reset.submitted_at + timedelta(seconds=SWEEP_RESET_INTERVAL_SECONDS)
+    recover_sweep(second)
+    after = rig.sweep()
+
+    assert (reset.state, reset.submission_count) == ("pending", 1)
+    assert (within.state, within.submission_count) == ("failed", 1)
+    assert (after.state, after.submission_count) == ("pending", 2)
 
 
 def test_a_due_listing_recovers_a_lost_sweep_create(rig: _Rig) -> None:

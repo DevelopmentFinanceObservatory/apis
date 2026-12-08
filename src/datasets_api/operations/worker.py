@@ -108,6 +108,7 @@ from datasets_api.operations.move_facts_sweep import (
     SWEEP_RETRY_SECONDS,
     SWEEP_WINDOW,
     SWEEP_YIELD_BUDGET,
+    SweepEnding,
     SweepProgress,
     SweptFile,
     SweptFiles,
@@ -973,21 +974,22 @@ def _run_move_facts_sweep(
     handing its slot back before each file when a mint, export or head check waits
     (`OperationStore.foreground_waiting`), until it has spent `SWEEP_YIELD_BUDGET` handed back.
 
-    A sweep that passed every file finishes its row naming no version. One that yielded,
-    backed off a store, graph or ledger (`SweepOutcome.BACKOFF`), ran short of its deadline,
-    or that this worker read nothing of because it serves another stamp moves its row to a new
-    submission with its progress in the same statement (`OperationStore.resubmit`), so none
-    spends an attempt, and raises `OperationRequeued`: the worker app schedules it
-    `SWEEP_RETRY_SECONDS` ahead, or at once after a deadline. The time a yield or a backoff
-    waits counts against `SWEEP_YIELD_BUDGET`; a backoff once it is spent, and a sweep of
-    another stamp than the worker's older than `SWEEP_INDEX_WAIT`, fail the row retryable,
-    which the next listing of a due file resets (`move_facts_sweep.recover_sweep`). A sweep
-    that ends `UNPROVEN`, having stored nothing while it passed held files, records a new
-    sweep's progress and fails the row retryable, so the next reset sweeps every file again,
-    at most `SWEEP_MAX_RESTARTS` times; the pass after them finishes the row and logs the held
-    files it passed. A
-    failure the sweep does not classify, as a resubmit the store refuses, takes the transient
-    path, and on the last attempt fails the row retryable the same way.
+    A sweep that reaches the end of its files, or `SWEEP_MAX_FILES` of them, finishes its row
+    naming no version and records how it ended (`SweepEnding`) in the same statement
+    (`_finish_sweep`). One that yielded, backed off a store, graph or ledger
+    (`SweepOutcome.BACKOFF`), ran short of its deadline, or that this worker read nothing of
+    because it serves another stamp moves its row to a new submission with its progress in the
+    same statement (`OperationStore.resubmit`), so none spends an attempt, and raises
+    `OperationRequeued`: the worker app schedules it `SWEEP_RETRY_SECONDS` ahead, or at once
+    after a deadline. The time a yield or a backoff waits counts against `SWEEP_YIELD_BUDGET`; a
+    backoff once it is spent, and a sweep of another stamp than the worker's older than
+    `SWEEP_INDEX_WAIT`, fail the row retryable, which the next listing of a due file resets
+    (`move_facts_sweep.recover_sweep`). A sweep that ends `UNPROVEN`, having stored nothing
+    while it passed held files, records a new sweep's progress and fails the row retryable, so
+    the next reset sweeps every file again, at most `SWEEP_MAX_RESTARTS` times; the pass after
+    them finishes the row and logs the held files it passed. A failure the sweep does not
+    classify, as a resubmit the store refuses, takes the transient path, and on the last attempt
+    fails the row retryable the same way.
 
     A foreground row that counts as waiting but whose task is gone, until the operation
     deadline stops counting it, makes each run yield at once, so it can spend the whole yield
@@ -1060,8 +1062,12 @@ def _run_move_facts_sweep(
         "on" if may_yield else "spent",
     )
     if outcome is SweepOutcome.FINISHED:
-        if store.finish(operation.id, attempt=operation.attempt_count) is None:
-            raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
+        ending = (
+            SweepEnding.FILE_CAP
+            if result.progress.files >= SWEEP_MAX_FILES
+            else SweepEnding.COMPLETE
+        )
+        _finish_sweep(operation, stamp=stamp, store=store, progress=result.progress, ending=ending)
         return
     if outcome is SweepOutcome.UNPROVEN and result.progress.restarts >= SWEEP_MAX_RESTARTS:
         logger.warning(
@@ -1072,8 +1078,13 @@ def _run_move_facts_sweep(
             result.progress.held_passed,
             ", ".join(result.progress.held_names),
         )
-        if store.finish(operation.id, attempt=operation.attempt_count) is None:
-            raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
+        _finish_sweep(
+            operation,
+            stamp=stamp,
+            store=store,
+            progress=result.progress,
+            ending=SweepEnding.RESTARTS_EXHAUSTED,
+        )
         return
     if outcome is SweepOutcome.UNPROVEN:
         # Nothing shows the held files were at fault, so the next reset sweeps them all again.
@@ -1097,6 +1108,41 @@ def _run_move_facts_sweep(
     raise OperationRequeued(
         submission_count=requeued.submission_count,
         delay_seconds=0 if outcome is SweepOutcome.DEADLINE else SWEEP_RETRY_SECONDS,
+    )
+
+
+def _finish_sweep(
+    operation: Operation,
+    *,
+    stamp: str,
+    store: OperationStore,
+    progress: SweepProgress,
+    ending: SweepEnding,
+) -> None:
+    """Finish the sweep's row `done` with `progress` and how it ended, `ending`, written in the
+    statement that marks it `done`, and log both, as a warning when it left files to the lazy
+    refill (`FILE_CAP`, `RESTARTS_EXHAUSTED`).
+
+    Raises:
+        OperationSuperseded: The row moved on before it finished.
+    """
+    ended = dataclasses.replace(progress, ending=ending, yielding=False)
+    if (
+        store.finish(operation.id, attempt=operation.attempt_count, resume_state=ended.to_json())
+        is None
+    ):
+        raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
+    logger.log(
+        logging.INFO if ending is SweepEnding.COMPLETE else logging.WARNING,
+        "datasets_move_facts_sweep_finished operation=%s stamp=%s ending=%s passed=%d "
+        "stored=%d held_passed=%d restarts=%d",
+        operation.id,
+        stamp,
+        ending.value,
+        ended.files,
+        ended.stored,
+        ended.held_passed,
+        ended.restarts,
     )
 
 

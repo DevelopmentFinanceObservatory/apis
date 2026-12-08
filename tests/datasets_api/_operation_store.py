@@ -52,7 +52,8 @@ CREATE TABLE datasets.operation (
     family TEXT,
     submission_attempts INTEGER,
     submission_attempts_of INTEGER,
-    resume_state TEXT
+    resume_state TEXT,
+    reset_at TEXT
 );
 -- `maintenance.run_age_operations` deletes aged rows of this table and of the next beside aged
 -- operations, and `_version_record_store` takes them from here with the rest of this schema.
@@ -133,6 +134,7 @@ _TIMESTAMP_COLUMNS = frozenset(
         "submitted_at",
         "confirmed_at",
         "read_at",
+        "reset_at",
     }
 )
 _BOOL_COLUMNS = frozenset({"retryable", "final_delivery"})
@@ -259,6 +261,7 @@ class CutInOperationStore(LiveOperationStore):
         estimate: Estimate,
         headroom: int = 0,
         reset_done: bool = True,
+        reset_spacing: timedelta | None = None,
     ) -> tuple[Operation, bool]:
         cut_in, self.cut_in = self.cut_in, None
         if cut_in is not None:
@@ -271,6 +274,7 @@ class CutInOperationStore(LiveOperationStore):
             estimate=estimate,
             headroom=headroom,
             reset_done=reset_done,
+            reset_spacing=reset_spacing,
         )
 
 

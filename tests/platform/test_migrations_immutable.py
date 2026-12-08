@@ -160,9 +160,9 @@ _DATASET_STORE = {
     "0063_version_record_missing_year.sql": (
         "78af8231149b5226beaff3fea6e7d780a7105ca71dd0c9e381a1125d55ca1f5d"
     ),
-    "0064_file_read.sql": ("68576f8592104ac7fd47aad8cc2a8b8aa1eac9b4b871e76d3dbef1495a9e2d15"),
+    "0064_file_read.sql": ("016b347c6aec2dd2fb9f8bcba0ccf3e942015f8c74ef6c0ee1f6d28149b301d7"),
     "0065_operation_resume_state.sql": (
-        "b48ee8924efd1a731a258a2a1c5864086fc3e3de30210fbbf74bba48f533e764"
+        "9ea157181ff46e0bd7a8c092504e5514a5198dd341aedc6affcaf618e26e00de"
     ),
 }
 

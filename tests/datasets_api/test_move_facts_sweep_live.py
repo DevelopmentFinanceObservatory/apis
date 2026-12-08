@@ -1,8 +1,8 @@
 """The move facts sweep's selection (`LiveSweptFiles`), the read mark it selects by
-(`LiveVersionLister.mark_files_read`), and the operation store statements it runs
-(`LiveOperationStore.foreground_waiting`, `record_resume_state`, `resubmit`, `finish`, and one
-row per stamp) against Postgres. Skipped unless DFO_DATASET_STORE_LIVE_DSN is set, as
-`test_live.py` is."""
+(`LiveVersionLister.mark_files_read`), the reads migration 0064 seeds, and the operation store
+statements it runs (`LiveOperationStore.foreground_waiting`, `record_resume_state`,
+`resubmit`, `finish`, the spaced reset, and one row per stamp) against Postgres. Skipped unless
+DFO_DATASET_STORE_LIVE_DSN is set, as `test_live.py` is."""
 
 from __future__ import annotations
 
@@ -15,13 +15,15 @@ from types import SimpleNamespace
 import pytest
 
 from dataset_store import LiveDatasetStore
-from datasets_api import maintenance
+from dataset_store.migrate import MIGRATIONS_DIR
+from datasets_api import maintenance, operation_store
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.move_facts_refill import REFILL_MARKER
 from datasets_api.operations.move_facts_sweep import (
     FILE_READ_RETENTION,
+    SWEEP_RESET_INTERVAL_SECONDS,
     LiveSweptFiles,
     SweepCursor,
     SweptFile,
@@ -322,7 +324,9 @@ def test_one_sweep_row_per_stamp_resubmits_and_finishes_naming_no_version(
         sweep_id, submission_count=1, lease_seconds=60, final_delivery=False, max_attempts=1
     )
     assert reclaimed is not None
-    finished = operations.finish(sweep_id, attempt=reclaimed.attempt_count)
+    finished = operations.finish(
+        sweep_id, attempt=reclaimed.attempt_count, resume_state={"files": 4, "ending": "complete"}
+    )
     ensure_sweep(queue)
 
     assert tasks.enqueued == [(sweep_id, 0)]
@@ -337,4 +341,106 @@ def test_one_sweep_row_per_stamp_resubmits_and_finishes_naming_no_version(
     assert requeued.resume_state == reclaimed.resume_state == {"files": 4, "yielding": True}
     assert finished is not None
     assert (finished.state, finished.subject_id, finished.content_version) == ("done", None, None)
+    assert finished.resume_state == {"files": 4, "ending": "complete"}
     assert operations.resubmit(sweep_id, attempt=claimed.attempt_count) is None
+
+
+@pytest.mark.parametrize(
+    ("since_reset", "reset"), [(115, False), (SWEEP_RESET_INTERVAL_SECONDS, True)]
+)
+def test_a_sweep_row_resets_only_an_hour_after_its_last_reset_whatever_the_read_decided(
+    live_store: LiveDatasetStore,
+    monkeypatch: pytest.MonkeyPatch,
+    since_reset: float,
+    reset: bool,
+) -> None:
+    """The reset statement keeps the sweep's spacing on Postgres: a second process whose read
+    judged the row resettable, 115 seconds after the first reset it, finds the statement
+    refuses, and one an hour after resets it."""
+    tasks = FakeTaskClient()
+
+    def queue(operations: LiveOperationStore) -> SimpleNamespace:
+        return SimpleNamespace(
+            settings=DatasetsBuildSettings(),
+            operation_store=operations,
+            task_client=tasks,
+            facts_stamp=_NEW,
+        )
+
+    def fail(operations: LiveOperationStore) -> None:
+        sweep = operations.get(sweep_operation_id(_NEW))
+        assert sweep is not None
+        claimed = operations.claim(
+            sweep.id,
+            submission_count=sweep.submission_count,
+            lease_seconds=60,
+            final_delivery=True,
+        )
+        assert claimed is not None
+        operations.fail(
+            sweep.id, attempt=claimed.attempt_count, refusal_code="internal_error", retryable=True
+        )
+
+    first = _operations(live_store)
+    ensure_sweep(queue(first))
+    fail(first)
+    ensure_sweep(queue(first))
+    fail(first)
+    monkeypatch.setattr(operation_store, "_resettable", lambda *_args, **_kwargs: True)
+    second = _later(live_store, since_reset)
+
+    ensured = ensure_sweep(queue(second))
+    swept = second.get(sweep_operation_id(_NEW))
+
+    assert swept is not None
+    assert ensured is reset
+    assert (swept.state, swept.submission_count) == (("pending", 2) if reset else ("failed", 1))
+    assert swept.reset_at == (_NOW + timedelta(seconds=since_reset) if reset else _NOW)
+
+
+def test_migration_0064_seeds_the_files_written_in_the_window_and_keeps_recorded_reads(
+    live_store: LiveDatasetStore,
+) -> None:
+    """Each file whose facts were written in the last seven days gets its latest write as its
+    read, across its stamps; a derived frame's row, a file written before the window, and a
+    file with a recorded read are left as they are, so re-running the migration keeps every
+    row."""
+    now = datetime.now(UTC)
+    rows = [
+        ("spec_two_stamps", "sha256:two", _OLD, "judged", now - timedelta(days=2)),
+        ("spec_two_stamps", "sha256:two", _NEW, "judged", now - timedelta(days=1)),
+        ("ops_derived", "sha256:derived", _NEW, "", now - timedelta(days=1)),
+        ("spec_before", "sha256:before", _NEW, "judged", now - timedelta(days=8)),
+        ("spec_read", "sha256:read", _NEW, "judged", now - timedelta(days=2)),
+    ]
+    with live_store.transaction() as tx:
+        for subject_id, digest, stamp, judged, written_at in rows:
+            tx.execute(
+                "INSERT INTO datasets.move_facts "
+                "(subject_id, content_version, artifact_digest, stamp, judged, move_facts, "
+                "written_at) VALUES (%s, 'cv_1', %s, %s, %s, %s::jsonb, %s)",
+                (subject_id, digest, stamp, judged, json.dumps({"facts": None}), written_at),
+            )
+    recorded = now - timedelta(hours=3)
+    _read(live_store, "spec_read", "sha256:read", read_at=recorded)
+
+    pool = _pool()
+    try:
+        with pool.borrow() as conn:
+            cursor = conn.cursor()
+            cursor.execute((MIGRATIONS_DIR / "0064_file_read.sql").read_text())
+            cursor.close()
+            conn.commit()
+    finally:
+        pool.close_all()
+    with live_store.transaction() as tx:
+        seeded = tx.fetch_all(
+            "SELECT subject_id, artifact_digest, read_at FROM datasets.file_read "
+            "ORDER BY subject_id",
+            (),
+        )
+
+    assert [(row["subject_id"], row["artifact_digest"], row["read_at"]) for row in seeded] == [
+        ("spec_read", "sha256:read", recorded),
+        ("spec_two_stamps", "sha256:two", now - timedelta(days=1)),
+    ]
