@@ -97,20 +97,22 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
     logger,
     refs_from_resolved_stat_vars,
 )
-from dfo_apis.datasets.versions.manifests.manifest import (
+from dfo_apis.datasets.versions.manifests.coverage import (
     JudgedIncompleteAfter,
+    judged_record,
+    with_held_back,
+    year_coverage,
+    year_members,
+)
+from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     coverage_facts_of,
     definition_version_record,
-    judged_record,
     persisted_manifest,
     provenance_refs_of,
     recorded_output_options,
     source_refs_of,
-    with_held_back,
     with_stat_vars_within_trace,
-    year_coverage,
-    year_members,
 )
 from dfo_apis.datasets.versions.manifests.origin import (
     OriginGap,
