@@ -27,6 +27,7 @@ from dfo_analysis_engine.spec.recipe import (
     replay_key,
     root_identity,
 )
+from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
@@ -999,10 +1000,10 @@ def test_every_unit_pin_of_an_op_spec_names_the_slot_feeding_it():
     }
 
     assert {name: pins for name, pins in declared.items() if pins} == _PINS
-    assert set(recipe_store.PIN_SLOTS) == {pin for pins in _PINS.values() for pin in pins}
+    assert set(forms.PIN_SLOTS) == {pin for pins in _PINS.values() for pin in pins}
     for name, pins in _PINS.items():
         for pin in pins:
-            slot = recipe_store.PIN_SLOTS[pin]
+            slot = forms.PIN_SLOTS[pin]
             assert slot is None or slot in models[name].model_fields, (name, pin, slot)
 
 
@@ -1849,7 +1850,7 @@ def test_a_stored_row_whose_recipe_hashes_as_the_write_does_once_anchored_stands
     before = _stored(stores)
 
     created = stores.recipe_store.write_recipe(
-        recipe_store.RecipeRecord(
+        forms.RecipeRecord(
             spec_id=anchored["subject_id"],
             content_version=anchored["content_version"],
             normal_form_hash=anchored["normal_form_hash"],
@@ -1876,8 +1877,8 @@ def test_the_runner_form_keeps_the_first_entry_of_an_anchor_root_named_twice():
     stored = {**recipe, "tree": {**recipe["tree"], "anchor_roots": [first, second]}}
     written = {**recipe, "tree": {**recipe["tree"], "anchor_roots": [first]}}
 
-    assert recipe_store._runner_form(stored) == recipe_store._runner_form(written)
-    assert recipe_store._runner_form(stored)["tree"]["anchor_roots"] == [first]
+    assert forms._runner_form(stored) == forms._runner_form(written)
+    assert forms._runner_form(stored)["tree"]["anchor_roots"] == [first]
 
 
 @pytest.mark.parametrize(
@@ -1922,7 +1923,7 @@ def test_a_stored_recipe_differing_by_more_than_its_derived_anchor_roots_diverge
 
     with pytest.raises(recipe_store.RecipeDiverges):
         stores.recipe_store.write_recipe(
-            recipe_store.RecipeRecord(
+            forms.RecipeRecord(
                 spec_id=anchored["subject_id"],
                 content_version=anchored["content_version"],
                 normal_form_hash=hashes[0],
@@ -1950,17 +1951,17 @@ def test_a_repeat_write_names_the_file_a_stored_root_pins(
     (root,) = recipe["roots"]
 
     def pinned(file: str | None) -> dict[str, Any]:
-        return root if file is None else {**root, recipe_store.PINNED_FILE: file}
+        return root if file is None else {**root, forms.PINNED_FILE: file}
 
     stored = {**recipe, "roots": [pinned(file) for file in stored_pins]}
     incoming = {**recipe, "roots": [pinned(incoming_pin)]}
     stored_hashes = _hashes(stored)
     incoming_hashes = _hashes(incoming)
 
-    same = recipe_store.names_same_recipe(
+    same = forms.names_same_recipe(
         stored,
         stored_hashes=stored_hashes,
-        record=recipe_store.RecipeRecord(
+        record=forms.RecipeRecord(
             spec_id=anchored["subject_id"],
             content_version=anchored["content_version"],
             normal_form_hash=incoming_hashes[0],
@@ -1982,7 +1983,7 @@ def test_a_rolling_tree_whose_rolling_roots_the_engine_refuses_is_left_as_it_is(
     def refused(tree: object) -> list[Any]:
         raise AnalysisRefused(Refusal.op_spec_invalid(detail="a predicate must be an object"))
 
-    monkeypatch.setattr(recipe_store, "anchor_roots_of", refused)
+    monkeypatch.setattr(forms, "anchor_roots_of", refused)
 
     skipped = _run(stores)
 
@@ -2236,7 +2237,7 @@ def test_a_row_from_before_the_count_is_settled_by_the_mark_its_flag_gives(
     (row,) = _stored(stores)
     assert [root["rendering_shared"] for root in row["recipe"]["roots"]] == [shared]
     assert row["recipe"]["schema_version"] == 2
-    assert recipe_store.form_faults(row["recipe"]) == []
+    assert forms.form_faults(row["recipe"]) == []
     assert row["recipe"]["normal_form_hash"] == old["normal_form_hash"]
 
 
@@ -2715,7 +2716,7 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
     assert answered == stored, write
     for row in rows:
         assert row["recipe"]["schema_version"] == 2, write
-        assert recipe_store.form_faults(row["recipe"]) == [], write
+        assert forms.form_faults(row["recipe"]) == [], write
         found = maintenance._normalised_recipe(
             row["recipe"],
             root_bases=functools.partial(maintenance._root_bases, snapshots),
@@ -2805,7 +2806,7 @@ def _apart(recipe: dict[str, Any]) -> dict[str, Any]:
             for anchor in tree["anchor_roots"]
             for root in (anchor["root"], *copies.get(anchor["root"], ()))
         ]
-    return dict(recipe_store.canonical_recipe({**recipe, "tree": tree, "roots": roots}))
+    return dict(forms.canonical_recipe({**recipe, "tree": tree, "roots": roots}))
 
 
 def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
@@ -2820,7 +2821,7 @@ def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
     anchors = [{"frame": roots[index]["frame"], "root": index} for index in inner]
     tree["inputs"] = {**tree["inputs"], "frame_ref": {**derived, "anchor_roots": anchors}}
     order: list[int] = []
-    numbered = recipe_store._numbered(tree, order)
+    numbered = forms._numbered(tree, order)
     recipe |= {"tree": numbered, "roots": [roots[index] for index in order], "schema_version": 1}
     normal, key = _hashes(recipe)
     return {**recipe, "normal_form_hash": normal, "replay_key": key}
@@ -3422,10 +3423,10 @@ def test_merging_a_copy_anchored_recipe_reaches_the_routes_recipe():
     canonical = _routed(stores, {"tree": _COPY_ANCHORED, "anchor_roots": _STATED_ANCHORS})
     body = _copy_anchored({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
 
-    merged = recipe_store.canonical_recipe(recipe_store.merged_recipe(body))
+    merged = forms.canonical_recipe(forms.merged_recipe(body))
 
     assert [anchor["root"] for anchor in merged["tree"]["anchor_roots"]] == [1, 0]
-    assert recipe_store.recipe_hashes(merged) == (
+    assert forms.recipe_hashes(merged) == (
         canonical["normal_form_hash"],
         canonical["replay_key"],
     )
@@ -3470,7 +3471,7 @@ def test_stored_roots_are_one_root_where_they_locate_one_file(
         body["roots"][0] = {**body["roots"][0], "artifact_digest": first_pin}
     body["roots"][2] = second(body["roots"][2])
 
-    roots = recipe_store.merged_recipe(body)["roots"]
+    roots = forms.merged_recipe(body)["roots"]
 
     # B, beside A once merged.
     assert len(roots) == (2 if merged else 3)
@@ -3536,7 +3537,7 @@ def _legacy_and_canonical(stores: Stores, legacy: str) -> tuple[dict[str, Any], 
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     if legacy == "apart":
         body = _apart({k: v for k, v in canonical["recipe"].items() if k not in _HASHES})
-        assert recipe_store.form_faults(body) == []
+        assert forms.form_faults(body) == []
         normal, key = _hashes(body)
         return canonical, {**body, "normal_form_hash": normal, "replay_key": key}
     body = _inner_anchored(canonical, [0, 2])
@@ -3567,7 +3568,7 @@ def test_a_legacy_and_a_canonical_write_of_one_recipe_meet_in_either_order(
     before = _stored(stores)
 
     written = stores.recipe_store.write_recipe(
-        recipe_store.RecipeRecord(
+        forms.RecipeRecord(
             spec_id=pair[0],
             content_version=pair[1],
             normal_form_hash=incoming["normal_form_hash"],
@@ -3851,9 +3852,9 @@ def test_the_survey_counts_copied_rows_and_rows_from_before_the_count(
 def test_the_form_test_names_each_way_a_recipe_falls_short(change: Any, fault: str | None):
     stores = Stores()
     routed = _analysed(stores)
-    assert recipe_store.form_faults(routed["recipe"]) == []
+    assert forms.form_faults(routed["recipe"]) == []
 
-    found = recipe_store.form_faults(change(routed["recipe"]))
+    found = forms.form_faults(change(routed["recipe"]))
     assert [str(fault) for fault in found] == ([] if fault is None else [fault])
 
 
@@ -3871,7 +3872,7 @@ def test_the_store_refuses_a_version_2_body_holding_a_mark_or_a_scope(change: An
     stores = Stores()
     routed = _analysed(stores)
     body = change(routed["recipe"])
-    record = recipe_store.RecipeRecord(
+    record = forms.RecipeRecord(
         spec_id=routed["subject_id"],
         content_version=routed["content_version"],
         normal_form_hash=routed["normal_form_hash"],
@@ -3879,8 +3880,8 @@ def test_the_store_refuses_a_version_2_body_holding_a_mark_or_a_scope(change: An
         body=body,
     )
 
-    assert recipe_store.recipe_hashes(body) == recipe_store.recipe_hashes(routed["recipe"])
-    with pytest.raises(recipe_store.RecipeFormRefused) as refused:
+    assert forms.recipe_hashes(body) == forms.recipe_hashes(routed["recipe"])
+    with pytest.raises(forms.RecipeFormRefused) as refused:
         stores.recipe_store.write_recipe(record)
     assert [str(found) for found in refused.value.faults] == [fault]
 
@@ -3945,11 +3946,11 @@ def test_an_empty_anchor_roots_names_none_as_an_absent_one_does(stated: str):
         tree["anchor_roots"] = []
     legacy = {**routed, "tree": _swapped(tree), "roots": routed["roots"][::-1]}
 
-    canonical = recipe_store.canonical_recipe(legacy)
+    canonical = forms.canonical_recipe(legacy)
 
     assert canonical["tree"] == routed["tree"]
     assert canonical["roots"] == routed["roots"]
-    assert recipe_store.recipe_hashes(canonical) == recipe_store.recipe_hashes(routed)
+    assert forms.recipe_hashes(canonical) == forms.recipe_hashes(routed)
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
@@ -4191,7 +4192,7 @@ def test_an_accepted_row_is_marked_frozen_and_keeps_its_hashes_and_version(
         old["normal_form_hash"],
         old["replay_key"],
     )
-    assert recipe_store.recipe_hashes(row["recipe"]) == recipe_store.recipe_hashes(old)
+    assert forms.recipe_hashes(row["recipe"]) == forms.recipe_hashes(old)
     assert {key: skip[key] for key in ("reason", "verdict", "frozen", "accepted")} == {
         "reason": "basis_undetermined",
         "verdict": "frozen",
