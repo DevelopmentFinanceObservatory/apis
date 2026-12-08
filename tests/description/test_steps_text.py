@@ -318,6 +318,7 @@ _TOTALS_CUT = LeftOut(
     of="pooled_entities",
     role="financingProvider",
     unranked_members=5,
+    undeclared_totals=0,
 )
 _RESIDUALS_CUT = LeftOut(
     reason="party_residual", count=25, of="pooled_entities", role="financingRecipient"
@@ -354,6 +355,39 @@ def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
             id="totals-alone",
         ),
         pytest.param(
+            (_TOTALS_CUT.model_copy(update={"unranked_members": 0, "undeclared_totals": 2}),),
+            "14 group totals were left out of the ranking. 2 of those totals have members that "
+            "are not known, so some of their amounts may appear in no figure here.",
+            id="totals-with-undeclared-groups",
+        ),
+        pytest.param(
+            (_TOTALS_CUT.model_copy(update={"undeclared_totals": 1}),),
+            "14 group totals were left out of the ranking. Those totals include 5 providers "
+            "that are not ranked, so their amounts appear in no figure here. 1 of those totals "
+            "has members that are not known, so some of their amounts may appear in no figure "
+            "here.",
+            id="totals-with-unranked-members-and-an-undeclared-group",
+        ),
+        pytest.param(
+            (
+                LeftOut(
+                    reason="party_total", count=14, of="pooled_entities", role="financingProvider"
+                ),
+            ),
+            "14 group totals were left out of the ranking. The members of those totals were not "
+            "checked against the ranking, so some of their amounts may appear in no figure here.",
+            id="totals-not-counted",
+        ),
+        pytest.param(
+            (
+                LeftOut(
+                    reason="party_total", count=3, of="pooled_entities", role="financingRecipient"
+                ),
+            ),
+            "3 group totals were left out of the ranking.",
+            id="totals-of-a-role-not-ranked",
+        ),
+        pytest.param(
             (
                 LeftOut(
                     reason="party_total",
@@ -361,6 +395,7 @@ def test_a_pooled_residual_is_counted_in_searchs_words() -> None:
                     of="pooled_entities",
                     role="financingProvider",
                     unranked_members=1,
+                    undeclared_totals=0,
                 ),
             ),
             "1 group total was left out of the ranking. Those totals include 1 provider that "

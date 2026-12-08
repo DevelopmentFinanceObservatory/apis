@@ -176,22 +176,35 @@ def _left_out(
 
 def _pooled_left_out(step: StepLeftOut | None, operation: str, periods: str) -> str:
     """The parties of pooled roles `step` left out, as a sentence: "14 group totals and 25
-    unallocated amounts were left out of the ranking.", then how many members of those totals
-    are not ranked: "Those totals include 5 providers that are not ranked, so their amounts
-    appear in no figure here." Empty where the step left out no pooled parties."""
+    unallocated amounts were left out of the ranking.", then what a ranking knows of the
+    members of those totals: how many are not ranked ("Those totals include 5 providers that
+    are not ranked, so their amounts appear in no figure here."), how many totals have members
+    that are not known, and whether it left them unchecked. Empty where the step left out no
+    pooled parties."""
     if step is None or not step.pooled:
         return ""
     verb = "was" if [count for count, _ in step.pooled] == [1] else "were"
     texts = [text for _, text in step.pooled]
-    sentence = _capitalised(f"{series_text(texts)} {verb} left out of {operation}{periods}.")
-    if step.unranked is None:
-        return sentence
-    unranked_count, unranked = step.unranked
-    is_ranked = "is" if unranked_count == 1 else "are"
-    return (
-        f"{sentence} Those totals include {unranked} that {is_ranked} not ranked, so their "
-        "amounts appear in no figure here."
-    )
+    sentences = [_capitalised(f"{series_text(texts)} {verb} left out of {operation}{periods}.")]
+    if step.unranked is not None:
+        unranked_count, unranked = step.unranked
+        is_ranked = "is" if unranked_count == 1 else "are"
+        sentences.append(
+            f"Those totals include {unranked} that {is_ranked} not ranked, so their amounts "
+            "appear in no figure here."
+        )
+    if step.undeclared_totals:
+        has = "has" if step.undeclared_totals == 1 else "have"
+        sentences.append(
+            f"{step.undeclared_totals} of those totals {has} members that are not known, so "
+            "some of their amounts may appear in no figure here."
+        )
+    if step.unchecked:
+        sentences.append(
+            "The members of those totals were not checked against the ranking, so some of "
+            "their amounts may appear in no figure here."
+        )
+    return " ".join(sentences)
 
 
 def _total(entities: Sequence[str], count: int | None) -> int:

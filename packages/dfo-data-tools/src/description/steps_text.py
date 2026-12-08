@@ -242,9 +242,11 @@ class StepLeftOut:
     ("recipient", "recipients"), and `reasons` each count of entities it left out with the
     phrase its sentence gives the reason ("with no gross national income figure"). `pooled`
     gives each count of a pooled role's parties it left out with its words in the step's
-    sentence (14, "14 group totals"), and `unranked` counts
-    the members of those totals that hold no rank, as a number and in words with their noun
-    (5, "5 providers"), or is `None` where no total counts any.
+    sentence (14, "14 group totals"). On a rank, `unranked` counts the members of the party
+    totals it left out of a role it ranks that hold no rank, as a number and in words with
+    their noun (5, "5 providers"), or is `None` where no total counts any;
+    `undeclared_totals` counts those totals whose members are not known; and `unchecked` says
+    whether the rank left such totals out without counting either (`LeftOut`).
     """
 
     operation: str
@@ -253,6 +255,8 @@ class StepLeftOut:
     reasons: list[tuple[int, str]]
     pooled: list[tuple[int, str]] = field(default_factory=list)
     unranked: tuple[int, str] | None = None
+    undeclared_totals: int = 0
+    unchecked: bool = False
 
 
 def left_out_of(
@@ -270,6 +274,7 @@ def left_out_of(
         if step.id != step_id:
             continue
         left_out = step.left_out if step.left_out is not MISSING else []
+        ranked_totals = _ranked_totals(step, left_out)
         return StepLeftOut(
             operation=operation.noun
             if (operation := _OPERATIONS.get(step.op)) is not None
@@ -286,17 +291,38 @@ def left_out_of(
                 for index, gap in enumerate(left_out)
                 if gap.of == "pooled_entities" and gap.role is not MISSING
             ],
-            unranked=_unranked_text(words, left_out),
+            unranked=_unranked_text(words, ranked_totals),
+            undeclared_totals=sum(
+                gap.undeclared_totals
+                for gap in ranked_totals
+                if gap.undeclared_totals is not MISSING
+            ),
+            unchecked=any(gap.unranked_members is MISSING for gap in ranked_totals),
         )
     return None
 
 
-def _unranked_text(words: _Words, left_out: Sequence[LeftOut]) -> tuple[int, str] | None:
+def _ranked_totals(step: Step, left_out: Sequence[LeftOut]) -> list[LeftOut]:
+    """The entries of `left_out` that count the party totals rank `step` left out of a role
+    it ranks (`rank_by`): the totals whose members a ranking checks against what it ranks."""
+    if step.op != "rank":
+        return []
+    ranked = step.params.get("rank_by") if isinstance(step.params, dict) else None
+    if not isinstance(ranked, list):
+        return []
+    return [
+        gap
+        for gap in left_out
+        if gap.reason == _PARTY_TOTAL and gap.of == "pooled_entities" and gap.role in ranked
+    ]
+
+
+def _unranked_text(words: _Words, ranked_totals: Sequence[LeftOut]) -> tuple[int, str] | None:
     """The members of a rank's left-out totals that hold no rank (`LeftOut.unranked_members`),
     as a number and counted with their role's noun (5, "5 providers"), or `None` where no
     total counts any."""
     counts: dict[str, int] = {}
-    for gap in left_out:
+    for gap in ranked_totals:
         if gap.unranked_members is MISSING or not gap.unranked_members or gap.role is MISSING:
             continue
         counts[gap.role] = counts.get(gap.role, 0) + gap.unranked_members
