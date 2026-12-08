@@ -383,13 +383,16 @@ jobs:
       # compatible build published before either moves. The scheduled job
       # owns freshness, and a running service reloads a newer build within
       # ORIGIN_CATALOGUE_RECHECK_SECONDS, so a deploy does not rebuild a
-      # catalogue that is already published.
+      # catalogue that is already published. The update also sets the job's
+      # args to the build module, so the image and the module it runs move
+      # together.
       - name: Point the origin catalogue candidate job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
             --image="${{ steps.image.outputs.image }}" \
+            --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
@@ -436,7 +439,8 @@ jobs:
             gcloud run jobs execute "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
               --region="${{ vars.REGION }}" \
               --project="${{ vars.PROJECT_ID }}" \
-              --wait
+              --wait \
+              --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job
             verify
           fi
 
@@ -446,13 +450,16 @@ jobs:
       # step after the traffic move points it at the string the staged
       # revision records. A deploy that stops before traffic moves returns it to the
       # serving image (see "Return the graph release and search catalogue jobs
-      # to the serving image"). deploy/graph-release.md covers the job.
+      # to the serving image"). The update also sets the job's args to the
+      # build module, so the image and the module it runs move together.
+      # deploy/graph-release.md covers the job.
       - name: Point the graph release job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_GRAPH_RELEASE }}" \
             --image="${{ steps.pushed.outputs.image }}" \
+            --args=-m,dfo_data_tools.release.jobs.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
@@ -775,6 +782,8 @@ jobs:
       # A failed update lets the steps after it run, and the last step fails
       # the run. A job then runs another image than the serving one, so the
       # next run of any commit deploys and its reconcile step moves the job.
+      # The origin catalogue and graph release updates also set each job's
+      # args to its build module, so the image and the module move together.
       - name: Point the scheduled jobs at the staged revision's image
         id: scheduled_job
         if: steps.decide.outputs.deploy == 'true'
@@ -783,11 +792,13 @@ jobs:
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_ORIGIN_CATALOGUE }}" \
             --image="${{ steps.stage.outputs.image }}" \
+            --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
           gcloud run jobs update "${{ vars.JOB_GRAPH_RELEASE }}" \
             --image="${{ steps.stage.outputs.image }}" \
+            --args=-m,dfo_data_tools.release.jobs.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
