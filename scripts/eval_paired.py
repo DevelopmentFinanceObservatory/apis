@@ -92,10 +92,14 @@ exactly once. The eval gate workflow runs N shards on parallel jobs, each agains
 head and base apps, and combines their exit codes: 1 if any shard exits 1, else 3 if any
 exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 
-``--tier core`` runs only the cases whose ``tier`` is ``core``, the set the eval gate runs
-on every pull request; the nightly runs every eligible case. The case-set diff lists a
-deleted base case only when it was in the tier, and compares each head case with the base
-case of the same id whatever its base tier.
+``--tier core`` runs the cases whose ``tier`` is ``core``, the set the eval gate runs on
+every pull request, plus every case the change adds or changes (``is_new_case``) whatever
+its tier, so a new case's failure still shows on the pull request; the nightly runs every
+eligible case. When the base corpus does not load every case counts as new, so the run
+keeps to the core cases. The case-set diff ignores the tier: it lists every selected case
+deleted, made ineligible or given a new known failure, compares each head case with the
+base case of the same id, and under a tier also lists the cases moved out of the core
+tier (``left_core``).
 
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
@@ -203,6 +207,7 @@ type Movement = Literal[
 # The order the report lists a case's rounds in, whichever finished first.
 ROUNDS: tuple[Round, ...] = ("head", "base_probe", "base", "confirm_head", "confirm_base")
 BASE_ROUNDS: frozenset[Round] = frozenset({"base_probe", "base", "confirm_base"})
+CORE_TIER = "core"
 
 # The infrastructure error the runner records for a 504, the app's own deadline or the
 # gateway's (search.eval.runner._post).
@@ -553,11 +558,7 @@ async def run_paired(
     base sample still fails it plainly, takes the confirm round beside the candidate
     regressions.
     """
-    base_hashes = (
-        None
-        if base_cases is None
-        else {case.id: expectation_hash(case) for cases in base_cases.values() for case in cases}
-    )
+    base_hashes = None if base_cases is None else _expectation_hashes(base_cases)
     states = [
         CaseState(case, stem, is_new_case(case.id, expectation_hash(case), base_hashes))
         for stem, cases in head_cases.items()
@@ -973,24 +974,21 @@ def case_set_changes(
     base_cases: Mapping[str, list[Case]] | None,
     selection: Selection,
 ) -> dict[str, Any]:
-    """The selected cases the change deleted, made ineligible, or gave a new known failure.
+    """The selected cases the change deleted, made ineligible, gave a new known failure,
+    or moved out of the core tier.
 
-    Only cases ``selection`` picks count, so a filtered run does not report edits elsewhere
-    in the corpus. A selected base case is deleted when no head file holds it. A head case
-    is compared with the base case of the same id whatever its base tier, so a case moved
-    into the selected tier brings no new known failure or ineligibility with it. A base
-    corpus that does not load counts as empty, so every selected ineligible case and known
-    failure at head is listed.
+    Only cases the case ids, files and shard of ``selection`` pick count, so a filtered run
+    does not report edits elsewhere in the corpus while the shards together cover it all.
+    The tier does not narrow these lists: they cost no model call, and a full case's edit
+    matters to the nightly. A selected base case is deleted when no head file holds it.
+    A head case is compared with the base case of the same id. ``left_core``, filled only
+    when ``selection`` has a tier, lists the cases core at base and in another tier at
+    head. A base corpus that does not load counts as empty, so every selected ineligible
+    case and known failure at head is listed.
     """
     head_ids = {case.id for cases in head_cases.values() for case in cases}
-    head = {case.id: case for cases in selection.filter(head_cases).values() for case in cases}
-    base_cases = base_cases or {}
-    base = {
-        case.id: case
-        for cases in selection.filter(base_cases, by_tier=False).values()
-        for case in cases
-    }
-    base_selected = {case.id for cases in selection.filter(base_cases).values() for case in cases}
+    head = _by_id(selection.filter(head_cases, by_tier=False))
+    base = _by_id(selection.filter(base_cases or {}, by_tier=False))
     newly_ineligible = {
         case_id: reasons
         for case_id, case in head.items()
@@ -1006,10 +1004,54 @@ def case_set_changes(
         ]
         if added:
             newly_known[case_id] = added
+    left_core = (
+        sorted(
+            case_id
+            for case_id, case in head.items()
+            if case.tier != CORE_TIER and case_id in base and base[case_id].tier == CORE_TIER
+        )
+        if selection.tier
+        else []
+    )
     return {
-        "deleted": sorted(base_selected - head_ids),
+        "deleted": sorted(base.keys() - head_ids),
         "newly_ineligible": newly_ineligible,
         "newly_known_failure": newly_known,
+        "left_core": left_core,
+    }
+
+
+def _by_id(by_file: Mapping[str, list[Case]]) -> dict[str, Case]:
+    return {case.id: case for cases in by_file.values() for case in cases}
+
+
+def _expectation_hashes(by_file: Mapping[str, list[Case]]) -> dict[str, str]:
+    return {case.id: expectation_hash(case) for cases in by_file.values() for case in cases}
+
+
+def with_changed_cases(
+    head_cases: Mapping[str, list[Case]],
+    base_cases: Mapping[str, list[Case]] | None,
+    selection: Selection,
+) -> dict[str, list[Case]]:
+    """The cases ``selection`` picks plus, under a tier, every case its other filters pick
+    that is new or changed against ``base_cases``, in corpus order per file.
+
+    Without a tier, or when the base corpus does not load (every case would count as new),
+    this is the selection alone.
+    """
+    picked = selection.filter(head_cases)
+    if selection.tier is None or base_cases is None:
+        return picked
+    base_hashes = _expectation_hashes(base_cases)
+    return {
+        stem: [
+            case
+            for case in cases
+            if case.tier == selection.tier
+            or is_new_case(case.id, expectation_hash(case), base_hashes)
+        ]
+        for stem, cases in selection.filter(head_cases, by_tier=False).items()
     }
 
 
@@ -1115,6 +1157,7 @@ def _case_report(state: CaseState) -> dict[str, Any]:
         "file": state.file,
         "query": case.query,
         "new_case": state.new_case,
+        "tier": case.tier,
         "known_failure": list(case.known_failure.checks) if case.known_failure else [],
         # Issue 0 means none is filed yet, which is no issue to link.
         "known_failure_issue": (case.known_failure.issue or None) if case.known_failure else None,
@@ -1204,8 +1247,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--tier",
-        choices=["core"],
-        help="run only the cases of this tier (default: every eligible case)",
+        choices=[CORE_TIER],
+        help="run the cases of this tier plus, in paired mode, every new or changed case "
+        "(default: every eligible case)",
     )
     parser.add_argument("--corpus-dir", type=Path, default=DEFAULT_CORPUS_DIR)
     parser.add_argument("--report", type=Path, help="write the JSON report here")
@@ -1275,7 +1319,7 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         head_sha = _head_revision(args.corpus_dir)
         base_cases, base_error = load_base_corpus(args.base_ref, args.corpus_dir)
         states = await run_paired(
-            picked,
+            with_changed_cases(head_cases, base_cases, selection),
             base_cases,
             head_url=args.head_url,
             base_url=args.base_url,

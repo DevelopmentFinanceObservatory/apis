@@ -130,7 +130,6 @@
   query: share of researchers who are women in Kenya
   why: Base holds no female researcher share; UNESCO publishes it for Kenya on headcount and full-time-equivalent bases.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     measure: {family: [un.unesco_female_researchers, un.unesco_female_researchers_fte]}

@@ -690,12 +690,12 @@ def test_the_case_set_lists_only_the_selected_cases(corpus, tmp_path, selection,
     assert set(report["cases"]) == ran
 
 
-def _tiered(case_id: str, *, tier: str | None, known: bool = False) -> str:
+def _tiered(case_id: str, *, tier: str | None, known: bool = False, query: str = STEADY) -> str:
     tier_line = f"\n  tier: {tier}" if tier else ""
     known_line = "\n  known_failure: {issue: 1, checks: [entities]}" if known else ""
     return f"""
 - id: {case_id}
-  query: {STEADY}
+  query: {query}
   why: Ethiopia is the recipient.{tier_line}{known_line}
   expect:
     definite:
@@ -704,8 +704,8 @@ def _tiered(case_id: str, *, tier: str | None, known: bool = False) -> str:
 
 
 def test_tier_core_runs_the_core_cases_and_diffs_them_against_base_by_id(tmp_path):
-    """A case promoted to core keeps its old known failure unreported; a deleted core case
-    is listed and a deleted full case is not."""
+    """A case promoted to core keeps its old known failure unreported; a deleted case is
+    listed whatever its tier."""
     base = (
         _tiered("promoted", tier=None, known=True)
         + _tiered("stays-full", tier="full")
@@ -721,10 +721,68 @@ def test_tier_core_runs_the_core_cases_and_diffs_them_against_base_by_id(tmp_pat
     assert set(report["cases"]) == {"promoted"}
     assert report["tier"] == "core"
     assert report["case_set"] == {
-        "deleted": ["dropped-core"],
+        "deleted": ["dropped-core", "dropped-full"],
         "newly_ineligible": {},
         "newly_known_failure": {},
+        "left_core": [],
     }
+
+
+def test_tier_core_lists_full_case_edits_and_runs_the_cases_the_change_adds_or_changes(
+    tmp_path,
+):
+    """A full case gaining a known failure and a core case moved to full are listed; a
+    changed or added full case runs beside the core ones, an unchanged one does not."""
+    base = (
+        _tiered("core", tier="core")
+        + _tiered("gains-known", tier="full")
+        + _tiered("demoted", tier="core")
+        + _tiered("changed", tier="full")
+        + _tiered("same", tier="full")
+    )
+    head = (
+        _tiered("core", tier="core")
+        + _tiered("gains-known", tier="full", known=True)
+        + _tiered("demoted", tier="full")
+        + _tiered("changed", tier="full", query=f"{STEADY} in 2020")
+        + _tiered("same", tier="full")
+        + _tiered("added", tier="full")
+    )
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert list(report["cases"]) == ["core", "changed", "added"]
+    assert report["cases"]["added"]["new_case"] is True
+    assert report["case_set"] == {
+        "deleted": [],
+        "newly_ineligible": {},
+        "newly_known_failure": {"gains-known": ["entities"]},
+        "left_core": ["demoted"],
+    }
+
+
+def test_tier_core_keeps_to_core_cases_when_the_base_corpus_does_not_load(tmp_path):
+    head = _tiered("core", tier="core") + _tiered("full", tier="full")
+    corpus = make_corpus(tmp_path, base="- not: a case\n", head=head)
+
+    run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["base_corpus"]["loaded"] is False
+    assert set(report["cases"]) == {"core"}
+
+
+def test_without_a_tier_no_case_is_listed_as_leaving_core(tmp_path):
+    corpus = make_corpus(
+        tmp_path, base=_tiered("demoted", tier="core"), head=_tiered("demoted", tier="full")
+    )
+
+    run_driver(paired_args(corpus, tmp_path), head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["case_set"]["left_core"] == []
 
 
 def test_a_case_tier_defaults_to_full_and_rejects_other_values(tmp_path):

@@ -185,7 +185,7 @@ def test_a_refused_full_dispatch_keeps_the_label_and_says_to_merge_dev(tmp_path)
     result = _run_request_step(tmp_path, "run-eval-full", gh_exit=1)
 
     assert result.returncode == 1
-    assert "merge dev into it and add run-eval-full again" in result.stdout
+    assert "merge dev into it, then remove and re-add run-eval-full." in result.stdout
     assert len((tmp_path / "calls").read_text().splitlines()) == 1
 
 

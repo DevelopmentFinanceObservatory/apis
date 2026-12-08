@@ -2522,7 +2522,7 @@
     scope_place: null
 - id: nm-heat-disasters-guatemala
   query: heat-related disasters in Guatemala
-  why: Disaster counts are published statistics, so heat-related disasters in Guatemala stay a resolution with no operation.
+  why: DFO holds no heat-related disaster data for Guatemala, so the question is a resolution that finds no data, with no operation.
   expect:
     operations: []
     no_data: {}
@@ -2537,7 +2537,7 @@
         operations: []
 - id: nm-rainfall-kenya
   query: average annual rainfall in Kenya
-  why: Average annual rainfall is a published climate statistic, so the question stays a resolution with no operation.
+  why: DFO holds no rainfall series, so average annual rainfall in Kenya is a resolution that finds no data, with no operation.
   expect:
     operations: []
     no_data: {}

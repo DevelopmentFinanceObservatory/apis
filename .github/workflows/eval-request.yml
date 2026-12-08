@@ -52,7 +52,7 @@ jobs:
           esac
           if ! gh workflow run eval-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" "${inputs[@]}"; then
             if [ "$scope" = full ]; then
-              echo "::error::Dispatch refused. If \`$HEAD_REF\` predates the gate's scope input, merge dev into it and add run-eval-full again."
+              echo "::error::Dispatch refused. If \`$HEAD_REF\` predates the gate's scope input, merge dev into it, then remove and re-add run-eval-full."
             fi
             exit 1
           fi
