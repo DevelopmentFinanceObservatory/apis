@@ -413,13 +413,13 @@ jobs:
         run: uv sync --frozen --no-default-groups --extra datasets --group test
 
       - name: Run the datasets independence tests on the datasets extra alone
-        run: uv run pytest -q tests/datasets_api/test_independence.py
+        run: uv run pytest -q tests/apis/datasets/test_independence.py
 
       - name: Install dependencies (datasets and graph -- no engine extra)
         run: uv sync --frozen --no-default-groups --extra datasets --extra graph
 
-      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dataset_store, datasets_api, and graph_api import
-        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import datasets_api; import graph_api; print('ok')"
+      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dfo_apis.stores, dfo_apis.datasets, and graph_api import
+        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import dfo_apis.datasets; import graph_api; print('ok')"
 
   graph_only_install:
     # Proves the `graph` extra installs on its own: graph_api.app imports

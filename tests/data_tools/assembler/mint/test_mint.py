@@ -8,8 +8,12 @@ from typing import get_args
 
 import pytest
 
-from datasets_api.manifest_models import CountedEntityYearsModel, CountedRefsModel, WarningModel
-from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.manifest_models import (
+    CountedEntityYearsModel,
+    CountedRefsModel,
+    WarningModel,
+)
+from dfo_apis.datasets.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.errors import BindingInvalid, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef

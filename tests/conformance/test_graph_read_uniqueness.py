@@ -18,13 +18,13 @@ from dfo_data_tools.materialise.reads.graph import GraphReader, SubjectPage
 from graph_api.reader import GraphNodeReader
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup
 from tests.data_tools.indexes.statvar_members.conftest import (
     FakeMemberArcReader,
     FlakyMemberArcReader,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.fixtures import FakeGraph
 from tests.graph_api.conftest import FakeGraphNodeReader
 

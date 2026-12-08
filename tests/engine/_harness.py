@@ -92,9 +92,9 @@ from search.models import (
     Warning,
 )
 from search.observations import observation_settings
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.materialise._scope_availability import NO_SCOPE_READ
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM

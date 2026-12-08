@@ -36,9 +36,9 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from upstream import coverage, graph_nodes, graph_reader, load_fixture, node_reply, sdmx_client
 
-from datasets_api.app import datasets_surface
-from datasets_api.operations.task_client import NullTaskClient
 from dfo_apis.app import build_presentation_surface, datasets_link
+from dfo_apis.datasets.app import datasets_surface
+from dfo_apis.datasets.operations.task_client import NullTaskClient
 from dfo_apis.stores.artifacts.signing import STORAGE_EMULATOR_ENV, emulator_media_path
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

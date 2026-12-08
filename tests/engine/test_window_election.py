@@ -18,8 +18,8 @@ from collections.abc import Sequence
 
 import pytest
 
-from datasets_api.adapter import to_materialisation_request
-from datasets_api.shape import StatVarShape
+from dfo_apis.datasets.adapter import to_materialisation_request
+from dfo_apis.datasets.shape import StatVarShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import Facet
@@ -163,7 +163,7 @@ def test_a_search_answer_and_a_mint_of_its_spec_serve_the_same_source() -> None:
 
 def test_a_datasets_read_with_a_range_elects_as_the_answer_does() -> None:
     """A datasets read builds its request from the identity alone
-    (`datasets_api.adapter.to_materialisation_request`), window included, and its preview
+    (`dfo_apis.datasets.adapter.to_materialisation_request`), window included, and its preview
     elects the short series. With no window it elects the long one on count."""
     materialise_graph, materialise_sdmx = materialise_double_from_obs(_OBS)
     shape = StatVarShape(

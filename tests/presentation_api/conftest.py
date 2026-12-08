@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from datasets_api.door_executor import build_door_executor
+from dfo_apis.datasets.door_executor import build_door_executor
 from dfo_data_tools.assembler.catalogue import CatalogueRelease, load_release
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.testing.fakes import (

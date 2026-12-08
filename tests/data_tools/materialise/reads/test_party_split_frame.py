@@ -12,8 +12,8 @@ import io
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from datasets_api.analysis_roots import frame_from_frame_layout
 from dfo_analysis_engine.verbs.rank import run_rank
+from dfo_apis.datasets.analysis_roots import frame_from_frame_layout
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads.enrichment import PARTY_KIND_FIELD, party_cell, party_split

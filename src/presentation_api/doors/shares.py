@@ -17,10 +17,10 @@ create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
 at `/payload`. The create spends one unit of the caller's `share` limit
-(`datasets_api.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
+(`dfo_apis.datasets.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
 (`presentation_store.pin_card_frames`), live or snapshot, since a share first including a card
-pins it. A pin or write that then fails gives the unit back (`datasets_api.allowance.spending`),
+pins it. A pin or write that then fails gives the unit back (`dfo_apis.datasets.allowance.spending`),
 so a retry spends one unit in all. The reply includes the share's page, embed and per-slot data
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
 
@@ -53,7 +53,7 @@ replaced meanwhile refuses 409 `edit_conflict`. No route turns a snapshot live.
 The create, replace and snapshot conversion pin as the pin door does for a caller without the
 pin grant: each new pinned copy, a card's frame or a derived frame's root, spends one unit of the
 daily pin budget, of the open callers' budget and of the caller's `pin` limit
-(`datasets_api.retention_admission.copy_to_pinned`), and a frame pinned already spends nothing.
+(`dfo_apis.datasets.retention_admission.copy_to_pinned`), and a frame pinned already spends nothing.
 A spent budget refuses 503 `service_unavailable`, retryable, and a spent limit 429
 `allowance_exhausted`, each with `Retry-After` naming the next UTC midnight. A copy made before
 the refusal, or before any later failure of the write, keeps its units, since the pinned bytes
@@ -199,7 +199,7 @@ from pydantic import (
     model_validator,
 )
 
-from datasets_api.allowance import (
+from dfo_apis.datasets.allowance import (
     AllowanceExhausted,
     AllowanceKind,
     AllowanceLedger,
@@ -208,24 +208,24 @@ from datasets_api.allowance import (
     allowance_limits,
     spending,
 )
-from datasets_api.artifact_delivery import artifact_content_disposition
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.door_executor import DoorExecutor, build_door_executor
-from datasets_api.principals import (
+from dfo_apis.datasets.artifact_delivery import artifact_content_disposition
+from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.principals import (
     Grant,
     Principal,
     Principals,
     VerifyNotPermitted,
     granted_route_class,
 )
-from datasets_api.retention_admission import (
+from dfo_apis.datasets.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
 )
-from datasets_api.shutdown import ShutdownBudget
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.shutdown import ShutdownBudget
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database import shared_pool as dataset_shared_pool

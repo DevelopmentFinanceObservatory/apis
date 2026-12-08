@@ -20,7 +20,7 @@ from typing import cast
 
 import pytest
 
-from datasets_api.adapter import provenance_pin
+from dfo_apis.datasets.adapter import provenance_pin
 from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
     current_catalogue,

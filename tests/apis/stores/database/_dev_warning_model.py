@@ -1,4 +1,4 @@
-"""`WarningModel` as the `dev` image reads it (`src/datasets_api/manifest_models.py` on
+"""`WarningModel` as the `dev` image reads it (`src/dfo_apis/datasets/manifest_models.py` on
 `origin/dev`), its fields and `extra="forbid"` with no descriptions. A rollback to that image
 reads every stored run warning row through it, so a row this image writes must validate.
 The nested models are unchanged since then and are imported."""
@@ -7,7 +7,11 @@ from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
 
-from datasets_api.manifest_models import CountedEntityYearsModel, CountedRefsModel, YearRangeModel
+from dfo_apis.datasets.manifest_models import (
+    CountedEntityYearsModel,
+    CountedRefsModel,
+    YearRangeModel,
+)
 
 
 class DevWarningModel(BaseModel):

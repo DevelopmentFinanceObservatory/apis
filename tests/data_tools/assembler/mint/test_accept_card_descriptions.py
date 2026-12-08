@@ -39,7 +39,7 @@ from typing import Any, cast
 
 import pytest
 
-from datasets_api.description_record import CHOICE_RANKING, collapse_steps
+from dfo_apis.datasets.description_record import CHOICE_RANKING, collapse_steps
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
 from dfo_data_tools.assembler.core.write_token import (
@@ -3011,7 +3011,7 @@ def _door_reads(
 ) -> set[str]:
     """The refs the Datasets description door's label read asks the graph for, for `record`
     computed from `inputs`."""
-    from datasets_api.doors import description as door
+    from dfo_apis.datasets.doors import description as door
 
     enrichment = _RecordingEnrichment()
     door._vocabulary(

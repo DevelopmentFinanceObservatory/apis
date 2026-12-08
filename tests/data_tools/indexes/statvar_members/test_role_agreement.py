@@ -1,6 +1,6 @@
 """Pins agreement of `declared_roles` among members that survive antichain reduction.
 
-`datasets_api.adapter` builds each shape from the enumerated members' roles without re-reading,
+`dfo_apis.datasets.adapter` builds each shape from the enumerated members' roles without re-reading,
 so this check inside enumeration is the only place a role-drifted group is refused.
 """
 
@@ -55,7 +55,7 @@ def test_members_agreeing_on_declared_roles_return_the_group_unrefused():
     """Two members surviving the antichain reduction with the same
     `declared_roles` set -- this is the graph state every described-arm
     mint depends on `_check_role_agreement` to confirm before
-    `datasets_api.adapter.resolve_definition_members` ever turns each
+    `dfo_apis.datasets.adapter.resolve_definition_members` ever turns each
     member into a `StatVarShape` straight from its own enumerated fields."""
     reader = FakeMemberArcReader(
         arcs={
