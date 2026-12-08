@@ -26,13 +26,19 @@ name: Eval gate
 # its exit code as the `eval-gate-<K>` artifact, and writes its Markdown
 # summary to its own job summary. Nothing here writes to Langfuse.
 #
+# The run keeps to the cases whose `tier` is `core` (eval_paired.py --tier
+# core), a stratified sample of the corpus; the nightly runs every case. A
+# dispatch with scope `full`, which the `run-eval-full` label requests, runs
+# every eligible case.
+#
 # Every case calls Gemini, so the eval runs when a non-draft PR is opened or
 # reopened and when a draft is marked ready for review. A push runs nothing.
 # Every job requires a non-draft PR, so a draft's opened or reopened run skips
 # them all; a draft cannot merge, and marking it ready runs the eval on its
-# head. Adding the `run-eval` label asks for another run, draft or not:
-# eval-request.yml removes the label and dispatches this workflow on the PR's
-# head branch with the PR number as the `pr` input. A dispatched run reports
+# head. Adding the `run-eval` label asks for another core run, draft or not,
+# and `run-eval-full` for a full one. eval-request.yml removes the label and
+# dispatches this workflow on the PR's head branch with the PR number as the
+# `pr` input and the scope as `scope`. A dispatched run reports
 # its checks on that branch's latest commit, the PR head, and checks out
 # refs/pull/<pr>/merge, the merge commit a pull_request run reads. The changes
 # job fails when that merge commit's second parent is not the commit the run
@@ -76,6 +82,12 @@ on:
         description: Number of the pull request to evaluate
         required: true
         type: number
+      scope:
+        description: core runs the core cases; full runs every eligible case
+        required: false
+        default: core
+        type: choice
+        options: [core, full]
 
 permissions:
   contents: read
@@ -89,6 +101,8 @@ concurrency:
 env:
   # The PR under evaluation, on either trigger.
   PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
+  # The cases to run: core on a pull_request event, the dispatch's choice otherwise.
+  EVAL_SCOPE: ${{ inputs.scope || 'core' }}
   UV_SYNC_ARGS: --frozen --extra eval --extra api --extra engine --extra datasets --extra graph
   UV_NO_SYNC: "1"
   # The deployed artifact roots, owned by the `apis` stack in `infra`. The eval
@@ -432,12 +446,18 @@ jobs:
             exit 0
           fi
 
+          case "$EVAL_SCOPE" in
+            core) tier_args=(--tier core) ;;
+            full) tier_args=() ;;
+            *) echo "::error::Unknown eval scope '$EVAL_SCOPE'."; exit 1 ;;
+          esac
           rc=0
           uv run python scripts/eval_paired.py \
             --head-url "http://127.0.0.1:$HEAD_PORT" \
             --base-url "http://127.0.0.1:$BASE_PORT" \
             --base-ref "$BASE_SHA" \
             --shard "$SHARD/$EVAL_SHARDS" \
+            "${tier_args[@]}" \
             --concurrency "$EVAL_CONCURRENCY" \
             --report "$out/report.json" \
             --summary "$out/summary.md" \

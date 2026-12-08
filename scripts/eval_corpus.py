@@ -5,7 +5,8 @@
 schema error, duplicate id, unknown family, `why` over 200 characters, `known_failure`
 naming an unknown check, or required warning code outside the allowlist for the case's door
 (`search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
-alone does not fail. `--corpus-dir` points it at another corpus.
+alone does not fail, except on a `core` case, which the eval gate would silently skip.
+`--corpus-dir` points it at another corpus.
 
 `schema` prints the JSON schema of one case file, generated from `search.eval.cases.Case`.
 
@@ -56,11 +57,19 @@ def check(corpus_dir: Path) -> int:
         for case in cases
         if (reasons := ineligibility(case, implemented_checks=implemented))
     }
+    core_ineligible = [
+        f"core case {case.id} cannot gate: {'; '.join(ineligible[case.id])}"
+        for case in cases
+        if case.tier == "core" and case.id in ineligible
+    ]
+    if core_ineligible:
+        return _failed(core_ineligible)
     for case_id, reasons in ineligible.items():
         print(f"ineligible {case_id}: {'; '.join(reasons)}")
+    core = sum(1 for case in cases if case.tier == "core")
     print(
         f"CORPUS CHECK PASSED: {len(cases)} cases, "
-        f"{len(cases) - len(ineligible)} eligible, {len(ineligible)} ineligible"
+        f"{len(cases) - len(ineligible)} eligible, {len(ineligible)} ineligible, {core} core"
     )
     return 0
 

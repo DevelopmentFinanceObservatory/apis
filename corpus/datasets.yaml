@@ -45,6 +45,7 @@
 - id: dataset-imputed-disbursements-kenya
   query: imputed disbursements to Kenya
   why: Imputed disbursements to Kenya name no sector, and DAC2a's imputed multilateral line publishes disbursements.
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
   known_failure: {issue: 1239, checks: [disposition, measure, provenance]}
   expect:
@@ -295,6 +296,7 @@
 - id: dataset-education-and-imputed-health-aid-kenya
   query: education aid and imputed health aid to Kenya
   why: Only the second variable is the imputed measure, so education aid answers from the CRS and health aid, CRS 120 and 130 by the declared grouping, from the imputed table.
+  tier: core
   tags: {theme: [education, health], entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector, conjunction: two_variables}
   expect:
     parts:
@@ -362,16 +364,14 @@
 # raw_text cannot require query_qualifier_dropped, so a definite answer that drops the phrase passes.
 - id: dataset-education-aid-kenya-excluding-multilateral-donors
   query: education aid to Kenya excluding multilateral donors
-  why: The phrase excludes providers, not a table, so the CRS serves; the phrase finds no slot and either refuses or is dropped.
+  why: The phrase excludes providers, not a table, so the CRS serves education aid to Kenya and notes the exclusion it did not apply.
   tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: none, breakdown: sector}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
       entities: [{dcid: country/KEN, role: destination}]
       operations: []
-    no_data:
-      reason: qualifier_not_bound
-      measure: {shape: {measured_property: amount}}
+      exclusions: {not_applied: [excluding multilateral donors]}
 
 - id: dataset-kenya-gdp-from-crs
   query: Kenya's GDP from the CRS
@@ -461,6 +461,7 @@
 - id: dataset-crs-and-imputed-education-aid-kenya
   query: CRS and imputed figures for education aid to Kenya
   why: Two figures asked for one measure make two variables; "CRS" pins the first to the CRS, and "imputed" elects the imputed table for the second.
+  tier: core
   tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector, conjunction: two_variables}
   expect:
     parts:
@@ -487,6 +488,7 @@
   door: parsed
   parsed: [{variable_text: debt service, entities: [{text: Ghana}], sources: [{text: IDS}]}]
   why: IDS is the named source, so the debt service series comes from IDS and the answer pins the IDS provenance.
+  tier: core
   tags: {theme: debt, entity: country, direction: destination_only, door: parsed, dataset: named}
   expect:
     definite:
@@ -516,6 +518,7 @@
   door: parsed
   parsed: [{variable_text: GDP current prices, entities: [{text: Kenya}], sources: [{text: IMF}]}]
   why: The IMF is the source of the WEO, so naming it elects the WEO and the answer pins its provenance.
+  tier: core
   tags: {theme: macro, entity: country, door: parsed, dataset: named}
   expect:
     definite:

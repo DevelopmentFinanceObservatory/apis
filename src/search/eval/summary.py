@@ -190,6 +190,17 @@ def _shard_suffix(report: Report) -> str:
     return f" (shard {report['shard']})" if report["shard"] else ""
 
 
+def _tier_note(report: Report) -> list[str]:
+    """The comment's line naming the case set when the run kept to one tier."""
+    if report.get("tier") != "core":
+        return []
+    return [
+        "This run covers the core cases only; the nightly runs every case. "
+        "Add the `run-eval-full` label to run every case on this PR.",
+        "",
+    ]
+
+
 def _no_cases(cases: Mapping[str, Any]) -> list[str]:
     return [] if cases else ["No eligible case falls in this selection, so none ran."]
 
@@ -569,6 +580,7 @@ def _render(view: _View, *, fold: bool) -> str:
         f"Commit {head_label} vs {base_label} · {_count(delta.n, 'comparable case')} · "
         f"[workflow run]({view.run_url})",
         "",
+        *_tier_note(report),
         # A rate that is not judged does not get any table. The sentence below says why.
         *(() if view.rate_problem else _rate_table(delta, base=base_label, head=head_label)),
         _rate_line(

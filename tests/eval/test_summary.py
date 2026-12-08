@@ -265,6 +265,14 @@ def test_improved_only_comment():
     assert "### Regressions" not in text
 
 
+@pytest.mark.parametrize(("tier", "noted"), [("core", True), (None, False)])
+def test_a_core_run_says_the_nightly_covers_the_rest(tier, noted):
+    text = _comment(_report({"dq-2": _improved()}, tier=tier))
+
+    assert ("This run covers the core cases only" in text) is noted
+    assert ("`run-eval-full`" in text) is noted
+
+
 def test_no_change_comment_says_so_and_reports_the_interval():
     cases = {f"p{i}": _case("unchanged", rate_pair=(True, True)) for i in range(10)}
     cases["u"] = _case(

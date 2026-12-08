@@ -128,6 +128,7 @@
 - id: dq-crs-011
   query: aid from China to Kenya
   why: China does not report to the CRS, so the pair has no observations; the origin and destination roles hold regardless.
+  tier: core
   reuse: panel/crs-013
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect:
@@ -319,6 +320,7 @@
 - id: dq-crs-027
   query: climate finance from Germany to Bangladesh
   why: ONE Data Climate Finance answers climate finance, at its total objective when the question names none; all German aid to Bangladesh under that label would be wrong.
+  tier: core
   reuse: panel/crs-031
   tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
   expect:
@@ -344,6 +346,7 @@
 - id: dq-crs-029
   query: loans from Japan to Vietnam for transport
   why: Loans read as the CRS debt-instrument type of finance and transport as sector 210, so the refusal is qualifier_not_bound.
+  tier: core
   reuse: panel/crs-033
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: instrument, door: raw_text, phrasing: casual, probe: [crs_quirk]}
   known_failure: {issue: 1156, checks: [measure]}
@@ -476,6 +479,7 @@
       entities: [{text: France, role_text: from}, {text: Senegal, role_text: to}]
       unit_text: euros
   why: France's aid to Senegal reads DAC2a in net disbursements, the OECD's convention for a recipient total, converted to euros as the unit text asks.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual}
   expect:
     definite:
@@ -522,6 +526,7 @@
       entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
       unit_text: francs
   why: A bare 'francs' is ambiguous across CHF, XOF and XAF, so the unit stays unresolved.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {no_data: {reason: unit_not_resolved, category: unresolved}}
 
@@ -543,7 +548,8 @@
     - variable_text: aid
       entities: [{text: Norway, role_text: from}, {text: Ethiopia, role_text: to}]
       unit_text: per capita
-  why: "'Per capita' is a denominator, so a per-capita unit request is unsupported."
+  why: DFO holds no per-capita aid series, and a per-capita unit is outside the unit request form, so the request is unsupported.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: unsupported, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {unsupported: {code: unit_request_unsupported}}
 
@@ -556,6 +562,7 @@
       time_text: '2022'
       unit_text: millions of dollars
   why: Millions is a display scale that a unit request cannot carry, so the answer is unit_request_unsupported.
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: unsupported, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {unsupported: {window: {kind: range, start: 2022, end: 2022}, code: unit_request_unsupported}}
 
@@ -568,6 +575,7 @@
       time_text: '2021'
       unit_text: Azerbaijani manat
   why: The DAC conversion table has no AZN rate for 2021, so the answer is rate_coverage_gap until the rate lands.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [crs_quirk, missing_data]}
   known_failure: {issue: 1156, checks: [refusal]}
   expect: {no_data: {unit: {currency: AZN, prices: current}, reason: rate_coverage_gap, category: absent}}
@@ -579,18 +587,18 @@
     - variable_text: aid
       entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
       unit_text: inflation-adjusted dollars
-  why: The phrase means constant prices with no year; a lexicon that knows it fills the base year, otherwise unit_not_resolved; DAC2a answers in net disbursements.
+  why: Inflation-adjusted dollars are constant prices, with the base year defaulted; DAC2a answers in net disbursements.
   tags: {theme: aid, entity: two_roles, direction: both, unit: constant, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [constant_synonym_miss]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       unit: {currency: USD, prices: constant}
-    no_data: {reason: unit_not_resolved, category: unresolved}
 
 - id: dq-crs-047
   query: aid to Kenya in today's money
   why: '''Today''s money'' means constant prices outside the price-basis synonyms; it reaches the unit binder, a nominal answer is wrong, and DAC2a answers in net disbursements.'
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: constant, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [constant_synonym_miss]}
   known_failure: {issue: 1156, checks: [request]}
   expect:
@@ -603,6 +611,7 @@
 - id: dq-crs-048
   query: aid per capita from Norway
   why: DAC2a publishes net ODA per person of the recipient's population, so the per-capita reading answers with Norway as origin.
+  tier: core
   reuse: panel/crs-039
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
@@ -705,6 +714,7 @@
 - id: dq-crs-056
   query: aid to Kenya and Uganda for health and education
   why: Health and education across both recipients resolve as one part binding education 110 and the health grouping, CRS 120 and 130; one part per sector also fits.
+  tier: core
   reuse: panel/crs-048
   tags: {theme: health, entity: two_countries, direction: destination_only, unit: default, time: none, operation: compare, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
@@ -724,17 +734,17 @@
 
 - id: dq-crs-058
   query: aid from Germany to Kenya for covid vaccines
-  why: CRS purpose 12264 (COVID-19 control) exists since 2020 and is bound; qualifier_not_bound is the fallback if the code index lacks it.
+  why: CRS purpose 12264 (COVID-19 control) holds vaccine aid since 2020, so search binds it for "covid vaccines" and answers.
   reuse: panel/crs-050
   tags: {theme: health, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search refuses qualifier_not_bound on "covid vaccine" in place of binding purpose 12264.
+  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     definite:
       measure:
         family: crs.disbursement_gross
         bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode12264}
-    no_data: {reason: qualifier_not_bound, category: absent}
 
 - id: dq-crs-059
   query: ODA disbursements to Kenya by sector in 2022
@@ -787,6 +797,7 @@
 - id: dq-crs-063
   query: energy aid from Japan to Bangladesh
   why: Resolves to crs.disbursement_gross for country/JPN as origin and country/BGD as destination.
+  tier: core
   tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -804,6 +815,7 @@
 - id: dq-crs-065
   query: humanitarian aid to Gaza in 2024
   why: Gaza is part of the CRS recipient West Bank and Gaza Strip, read as country/PSE, with humanitarian sector 700 in 2024.
+  tier: core
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition]}
   expect:
@@ -817,6 +829,7 @@
 - id: dq-crs-066
   query: aid from Norway to Ethiopia and GDP of Ethiopia
   why: 'Two origins in one request: the aid part reads DAC2a in net disbursements by the OECD''s convention, and the GDP part takes the registry''s World Bank series.'
+  tier: core
   tags: {theme: macro, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [wdi, weo]}
   known_failure: {issue: 1156, checks: [entities, parts]}
   expect:
@@ -872,6 +885,7 @@
 - id: dq-crs-071
   query: Global Fund disbursements to Malawi since 2015
   why: The Global Fund named before the measure is the provider, so the CRS answers its gross disbursements to Malawi, as "aid from the Global Fund" reads it.
+  tier: core
   tags: {theme: health, entity: organisation, direction: both, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:

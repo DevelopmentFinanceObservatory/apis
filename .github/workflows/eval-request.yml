@@ -1,14 +1,16 @@
 name: Eval request
 
 # Adding the `run-eval` label to an open pull request asks for another paired
-# eval, draft or not. The dispatch job starts eval-gate.yml on the PR's head
-# branch with the PR number as its `pr` input, so the run reports its checks,
-# `Eval gate` among them, on the branch's latest commit, the PR head. It then
-# removes the label, so adding it again asks again. A run started with
-# GITHUB_TOKEN starts no workflow on most events, but workflow_dispatch is an
-# exception. Fork PRs are excluded: their head branch is not in this
-# repository. Any other label skips the job, whose check is named "Request an
-# eval run", so a label event leaves a commit's `Eval gate` result alone.
+# eval over the core cases, draft or not, and `run-eval-full` for one over
+# every eligible case. The dispatch job starts eval-gate.yml on the PR's head
+# branch with the PR number as its `pr` input, and `scope=full` for the full
+# label, so the run reports its checks, `Eval gate` among them, on the
+# branch's latest commit, the PR head. It then removes the label, so adding it
+# again asks again. A run started with GITHUB_TOKEN starts no workflow on most
+# events, but workflow_dispatch is an exception. Fork PRs are excluded: their
+# head branch is not in this repository. Any other label skips the job, whose
+# check is named "Request an eval run", so a label event leaves a commit's
+# `Eval gate` result alone.
 
 on:
   pull_request:
@@ -21,7 +23,7 @@ jobs:
   dispatch:
     name: Request an eval run
     if: >-
-      github.event.label.name == 'run-eval' &&
+      (github.event.label.name == 'run-eval' || github.event.label.name == 'run-eval-full') &&
       github.event.pull_request.state == 'open' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -31,13 +33,33 @@ jobs:
       pull-requests: write
     steps:
       # Dispatches first, so a failed dispatch leaves the label in place.
-      - name: Dispatch the eval and remove the run-eval label
+      - name: Dispatch the eval and remove the label
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          LABEL: ${{ github.event.label.name }}
         run: |
           set -euo pipefail
-          gh workflow run eval-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" -f "pr=$PR_NUMBER"
-          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/run-eval" > /dev/null
-          echo "Dispatched eval-gate.yml for #$PR_NUMBER on \`$HEAD_REF\`; removed the \`run-eval\` label." >> "$GITHUB_STEP_SUMMARY"
+          # The dispatch reads eval-gate.yml at the head branch, which refuses an
+          # input it does not define. A core run therefore sends no scope, since
+          # the gate defaults to core, and a branch cut before the scope input
+          # existed still takes run-eval.
+          case "$LABEL" in
+            run-eval) scope=core; inputs=(-f "pr=$PR_NUMBER") ;;
+            run-eval-full) scope=full; inputs=(-f "pr=$PR_NUMBER" -f "scope=full") ;;
+            *) echo "::error::Unexpected label '$LABEL'."; exit 1 ;;
+          esac
+          if ! gh workflow run eval-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" "${inputs[@]}"; then
+            if [ "$scope" = full ]; then
+              echo "::error::Dispatch refused. If \`$HEAD_REF\` predates the gate's scope input, merge dev into it and add run-eval-full again."
+            fi
+            exit 1
+          fi
+          gh api --method DELETE "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/$LABEL" > /dev/null
+          if [ "$scope" = full ]; then
+            what="every eligible case"
+          else
+            what="the gate's default scope: core, or every case if \`$HEAD_REF\` predates the scope input"
+          fi
+          echo "Dispatched eval-gate.yml over $what for #$PR_NUMBER on \`$HEAD_REF\`; removed the \`$LABEL\` label." >> "$GITHUB_STEP_SUMMARY"

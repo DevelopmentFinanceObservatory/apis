@@ -55,6 +55,7 @@
 - id: skills-humanitarian-aid-united-kingdom
   query: humanitarian aid from the United Kingdom
   why: Humanitarian aid from the United Kingdom is a plain donor question, so DAC2a's humanitarian aid line (aid type 216) answers it; no skill attaches to DAC2a series.
+  tier: core
   tags:
     feature: skills
     directional_flow: na

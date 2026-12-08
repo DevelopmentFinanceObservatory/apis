@@ -690,6 +690,51 @@ def test_the_case_set_lists_only_the_selected_cases(corpus, tmp_path, selection,
     assert set(report["cases"]) == ran
 
 
+def _tiered(case_id: str, *, tier: str | None, known: bool = False) -> str:
+    tier_line = f"\n  tier: {tier}" if tier else ""
+    known_line = "\n  known_failure: {issue: 1, checks: [entities]}" if known else ""
+    return f"""
+- id: {case_id}
+  query: {STEADY}
+  why: Ethiopia is the recipient.{tier_line}{known_line}
+  expect:
+    definite:
+      entities: [{{dcid: country/ETH, role: destination}}]
+"""
+
+
+def test_tier_core_runs_the_core_cases_and_diffs_them_against_base_by_id(tmp_path):
+    """A case promoted to core keeps its old known failure unreported; a deleted core case
+    is listed and a deleted full case is not."""
+    base = (
+        _tiered("promoted", tier=None, known=True)
+        + _tiered("stays-full", tier="full")
+        + _tiered("dropped-core", tier="core")
+        + _tiered("dropped-full", tier="full")
+    )
+    head = _tiered("promoted", tier="core", known=True) + _tiered("stays-full", tier="full")
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert set(report["cases"]) == {"promoted"}
+    assert report["tier"] == "core"
+    assert report["case_set"] == {
+        "deleted": ["dropped-core"],
+        "newly_ineligible": {},
+        "newly_known_failure": {},
+    }
+
+
+def test_a_case_tier_defaults_to_full_and_rejects_other_values(tmp_path):
+    corpus = make_corpus(tmp_path, base=_tiered("x", tier=None), head=_tiered("x", tier="nightly"))
+
+    with pytest.raises(m.SetupError, match="does not load"):
+        run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+    assert m.load_base_corpus("HEAD", corpus)[0]["main"][0].tier == "full"
+
+
 def test_shards_partition_the_cases_by_a_stable_hash_of_the_id():
     ids = [f"case-{n}" for n in range(200)]
     shards = [m.Shard(k, 4) for k in range(1, 5)]

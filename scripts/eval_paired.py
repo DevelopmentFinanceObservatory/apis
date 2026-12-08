@@ -92,6 +92,11 @@ exactly once. The eval gate workflow runs N shards on parallel jobs, each agains
 head and base apps, and combines their exit codes: 1 if any shard exits 1, else 3 if any
 exits 3, else 0. A shard that holds no case exits 0 and its summary says so.
 
+``--tier core`` runs only the cases whose ``tier`` is ``core``, the set the eval gate runs
+on every pull request; the nightly runs every eligible case. The case-set diff lists a
+deleted base case only when it was in the tier, and compares each head case with the base
+case of the same id whatever its base tier.
+
 Scoring reads the graph, SDMX and the graph release's coverage view
 (``search.eval.live_clients``), so the environment needs the same graph settings and
 ``GRAPH_RELEASE_URI`` as the apps.
@@ -384,12 +389,13 @@ def parse_shard(spec: str) -> Shard:
 
 @dataclass(frozen=True)
 class Selection:
-    """Cases picked by ``--case``, ``--file`` and ``--shard``; empty tuples and no shard
-    pick everything."""
+    """Cases picked by ``--case``, ``--file``, ``--shard`` and ``--tier``; empty tuples, no
+    shard and no tier pick everything."""
 
     case_ids: tuple[str, ...] = ()
     files: tuple[str, ...] = ()
     shard: Shard | None = None
+    tier: str | None = None
 
     def pick(self, by_file: Mapping[str, list[Case]]) -> dict[str, list[Case]]:
         """The selected cases, refusing a case id or file the corpus does not hold."""
@@ -400,10 +406,17 @@ class Selection:
             raise SetupError(f"not in the corpus: {', '.join(unknown)}")
         return self.filter(by_file)
 
-    def filter(self, by_file: Mapping[str, list[Case]]) -> dict[str, list[Case]]:
-        """The selected cases ``by_file`` holds."""
+    def filter(
+        self, by_file: Mapping[str, list[Case]], *, by_tier: bool = True
+    ) -> dict[str, list[Case]]:
+        """The selected cases ``by_file`` holds. ``by_tier=False`` ignores ``tier``."""
         return {
-            stem: [case for case in cases if self.holds(case.id)]
+            stem: [
+                case
+                for case in cases
+                if self.holds(case.id)
+                and (not by_tier or self.tier is None or case.tier == self.tier)
+            ]
             for stem, cases in by_file.items()
             if not self.files or stem in self.files
         }
@@ -962,16 +975,22 @@ def case_set_changes(
 ) -> dict[str, Any]:
     """The selected cases the change deleted, made ineligible, or gave a new known failure.
 
-    Only cases ``selection`` picks on either side count, so a filtered run does not report
-    edits elsewhere in the corpus. A selected base case is deleted when no head file holds
-    it. A base corpus that does not load counts as empty, so every selected ineligible case
-    and known failure at head is listed.
+    Only cases ``selection`` picks count, so a filtered run does not report edits elsewhere
+    in the corpus. A selected base case is deleted when no head file holds it. A head case
+    is compared with the base case of the same id whatever its base tier, so a case moved
+    into the selected tier brings no new known failure or ineligibility with it. A base
+    corpus that does not load counts as empty, so every selected ineligible case and known
+    failure at head is listed.
     """
     head_ids = {case.id for cases in head_cases.values() for case in cases}
     head = {case.id: case for cases in selection.filter(head_cases).values() for case in cases}
+    base_cases = base_cases or {}
     base = {
-        case.id: case for cases in selection.filter(base_cases or {}).values() for case in cases
+        case.id: case
+        for cases in selection.filter(base_cases, by_tier=False).values()
+        for case in cases
     }
+    base_selected = {case.id for cases in selection.filter(base_cases).values() for case in cases}
     newly_ineligible = {
         case_id: reasons
         for case_id, case in head.items()
@@ -988,7 +1007,7 @@ def case_set_changes(
         if added:
             newly_known[case_id] = added
     return {
-        "deleted": sorted(base.keys() - head_ids),
+        "deleted": sorted(base_selected - head_ids),
         "newly_ineligible": newly_ineligible,
         "newly_known_failure": newly_known,
     }
@@ -1183,6 +1202,11 @@ def _parser() -> argparse.ArgumentParser:
         metavar="K/N",
         help="run shard K of N (1 <= K <= N): the cases whose id hashes to K - 1 modulo N",
     )
+    parser.add_argument(
+        "--tier",
+        choices=["core"],
+        help="run only the cases of this tier (default: every eligible case)",
+    )
     parser.add_argument("--corpus-dir", type=Path, default=DEFAULT_CORPUS_DIR)
     parser.add_argument("--report", type=Path, help="write the JSON report here")
     parser.add_argument("--summary", type=Path, help="write the Markdown summary here")
@@ -1218,11 +1242,14 @@ async def _run_bound(args: argparse.Namespace, *, reads: Reads, client: httpx.As
         head_cases = load_case_files(args.corpus_dir)
     except CorpusError as exc:
         raise SetupError("\n".join(["the head corpus does not load:", *exc.errors])) from exc
-    selection = Selection(case_ids=tuple(args.case), files=tuple(args.file), shard=args.shard)
+    selection = Selection(
+        case_ids=tuple(args.case), files=tuple(args.file), shard=args.shard, tier=args.tier
+    )
     picked = selection.pick(head_cases)
     header: dict[str, Any] = {
         "samples": args.samples,
         "shard": str(args.shard) if args.shard else None,
+        "tier": args.tier,
     }
 
     single, plan = None, None

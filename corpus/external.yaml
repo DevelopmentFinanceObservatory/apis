@@ -6,7 +6,6 @@
     entities: [{dcid: country/TCD, role: observationAbout}]
     measure: {family: [base.who_immunisation, un.sdg_dtp3, base.who_dtp3_survey]}
     definite: {}
-    candidates: {}
 
 - id: dq-ext-002
   query: share of pregnant women with at least four antenatal care visits in Nigeria
@@ -18,6 +17,7 @@
 - id: dq-ext-003
   query: deaths from road injuries in Kenya in 2019
   why: Base holds no GHE death counts; road traffic mortality from the World Bank (to 2019) and SDG 3.6.1 from the UN SDG copy answer.
+  tier: core
   tags: {theme: health, entity: country, direction: subject, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   known_failure: {issue: 1156, checks: [disposition]}
   expect:
@@ -30,6 +30,7 @@
 - id: dq-ext-004
   query: under-five mortality by wealth quintile in Kenya
   why: WHO base holds under-five mortality by wealth quintile for Kenya, so the WHO family answers with the quintile axis open.
+  tier: core
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual, overlap: [who_un, unicef]}
   known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
@@ -50,7 +51,8 @@
 
 - id: dq-ext-006
   query: deaths from air pollution in India
-  why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one, or candidates over them, fits.
+  why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one answers.
+  tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/IND, role: observationAbout}]
@@ -63,7 +65,6 @@
         - un.sdg_air_mortality_household
         - base.wb_air_mortality
     definite: {}
-    candidates: {}
 
 - id: dq-ext-007
   query: catastrophic out-of-pocket health spending in Kenya
@@ -79,6 +80,7 @@
 - id: dq-ext-008
   query: lower secondary completion rate for girls in rural Nigeria
   why: The UN SDG series holds lower secondary completion for rural girls in Nigeria (2003 to 2024).
+  tier: core
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base]}
   known_failure: {issue: 1156, checks: [measure]}
   expect:
@@ -90,13 +92,11 @@
 
 - id: dq-ext-009
   query: gross enrolment ratio in tertiary education in Ghana
-  why: The World Bank tertiary gross enrolment ratio holds Ghana from 1971 to 2023.
+  why: The World Bank and UNESCO tertiary gross enrolment ratios both hold Ghana from 1971, so either answers.
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Also known failure under #1298 (measure, provenance): the wider slot lists let the model bind six tertiary education levels on ILO's employment-to-population ratio.
-  known_failure: {issue: 1156, checks: [disposition, measure, provenance]}
   expect:
     definite:
-      measure: {family: base.uis_tertiary_ger}
+      measure: {family: [base.uis_tertiary_ger, un.unesco_tertiary_ger]}
       entities: [{dcid: country/GHA, role: observationAbout}]
 
 - id: dq-ext-010
@@ -114,12 +114,9 @@
   query: gender pay gap in Kenya
   why: Base holds no gender pay gap series, so the ILO series on the UN deployment answers for Kenya.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
-  # Known failure: The eight-shape menu elects women in managerial positions with sex and age claimed as sole_option, so four SDG series are offered instead of the ILO gender pay gap.
-  known_failure: {issue: 1298, checks: [candidates]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     definite: {measure: {family: un.ilo_gender_pay_gap}}
-    candidates: {include_families: [un.ilo_gender_pay_gap]}
 
 - id: dq-ext-012
   query: Gender Inequality Index for Bangladesh
@@ -138,11 +135,11 @@
     entities: [{dcid: country/KEN, role: observationAbout}]
     measure: {family: [un.unesco_female_researchers, un.unesco_female_researchers_fte]}
     definite: {}
-    candidates: {}
 
 - id: dq-ext-014
   query: proportion of seats held by women in local government in Kenya
   why: The SDG goldens cover national parliaments only (SG_GEN_PARL); this is SDG 5.5.1b, served from the UN System copy.
+  tier: core
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: technical, overlap: [sdg_base]}
   expect:
     definite:
@@ -167,11 +164,11 @@
     entities: [{dcid: country/ETH, role: observationAbout}]
     measure: {family: [un.undp_mpi_value, un.undp_mpi_headcount]}
     definite: {}
-    candidates: {}
 
 - id: dq-ext-017
   query: coal consumption in South Africa
   why: Coal consumption in South Africa resolves to the base.energy_coal family, as the definite reading or among candidates.
+  tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/ZAF, role: observationAbout}]
@@ -181,6 +178,7 @@
 - id: dq-ext-018
   query: CO2 emissions per capita in Kenya and Ethiopia
   why: Resolves to base.co2_per_capita for country/KEN as observationAbout and country/ETH as observationAbout.
+  tier: core
   tags: {theme: climate_energy, entity: two_countries, direction: subject, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -191,12 +189,14 @@
 - id: dq-ext-019
   query: climate vulnerability index for Bangladesh
   why: Base holds no climate vulnerability series, and the nearest, FEMA social vulnerability, has no Bangladesh facet, so the answer is no_data.
+  tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [missing_data]}
   expect: {no_data: {reason: [variable_not_resolved, no_observations]}}
 
 - id: dq-ext-020
   query: population of Nairobi county
   why: Nairobi County is wikidataId/Q3335223, a Kenyan county with base population data; its population is the answer, not Kenya's.
+  tier: core
   tags: {theme: demography, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -207,6 +207,7 @@
 - id: dq-ext-021
   query: population of Kenya by age group
   why: Base holds Kenyan age bands only from the census; an open age slot or candidates over the bands fit, and the total alone is wrong.
+  tier: core
   tags: {theme: demography, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: age, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
@@ -227,17 +228,16 @@
 - id: dq-ext-023
   query: share of people who paid a bribe to a public official in Nigeria
   why: SDG 16.5.1 answers from the UN System copy.
+  tier: core
   tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [sdg_base]}
   expect:
     definite: {measure: {family: un.sdg_bribery}, entities: [{dcid: country/NGA, role: observationAbout}]}
 
 - id: dq-ext-024
   query: corruption perceptions index for Kenya
-  why: The World Bank control-of-corruption estimate, with Kenya observations from 1996 to 2023, answers; no_data with variable_not_resolved also fits.
+  why: DFO holds no Transparency International index, and control of corruption is another measure, so the question ends no_data.
   tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [missing_data]}
-  known_failure: {issue: 1156, checks: [measure, provenance]}
   expect:
-    definite: {measure: {family: base.wb_control_of_corruption}, entities: [{dcid: country/KEN, role: observationAbout}]}
     no_data: {reason: variable_not_resolved, category: unresolved}
 
 - id: dq-ext-025
@@ -262,12 +262,14 @@
 - id: dq-ext-027
   query: people in need of humanitarian assistance in Yemen
   why: Humanitarian need is absent (no OCHA needs data); humanitarian aid received is a different measure.
+  tier: core
   tags: {theme: humanitarian, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect: {no_data: {reason: variable_not_resolved, category: unresolved}}
 
 - id: dq-ext-028
   query: women who own a mobile phone in Ghana
   why: ITU publishes mobile ownership by sex, but holds no Ghana data for women; Ghana has only the both-sexes total.
+  tier: core
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect:
     no_data:
@@ -286,6 +288,7 @@
 - id: dq-ext-030
   query: Human Development Index of Greece
   why: The UN front door refuses Greece, Slovenia and Western Sahara, so HDI for Greece has no readable source and the answer is no_data.
+  tier: core
   tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [waf_blocked]}
   expect:
     no_data:
@@ -303,6 +306,7 @@
 - id: dq-ext-032
   query: refugees in Western Sahara
   why: No refugee series holds Western Sahara by asylum country, so the answer is no_data; its total population states no refugee.
+  tier: core
   tags: {theme: humanitarian, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [waf_blocked]}
   expect:
     no_data:
@@ -312,6 +316,7 @@
 - id: dq-ext-033
   query: under-five mortality in Kenya in 2024
   why: Base WDI holds Kenya to 2023 and the UN copies to 2024; the base family answers, since a window gap does not trigger the UN pass.
+  tier: core
   tags:
     theme: health
     entity: country
@@ -342,12 +347,11 @@
 
 - id: dq-ext-035
   query: stunting among the poorest children in Nigeria
-  why: UNICEF stunting carries wealth-quintile variants for Nigeria; the lowest quintile bound, or candidates over the series, fit.
+  why: UNICEF stunting carries wealth-quintile variants for Nigeria, so the lowest quintile binds.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/NGA, role: observationAbout}]
     definite: {measure: {family: un.unicef_stunting, bound: {undataWealthQuantile: undata/WEALTH_QUANTILE-Q1}}}
-    candidates: {include_families: [un.unicef_stunting]}
 
 - id: dq-ext-036
   query: primary school attendance in rural Niger
@@ -365,6 +369,7 @@
 - id: dq-ext-037
   query: life expectancy in low-income countries
   why: No dataset publishes a low-income aggregate place; WorldBankLowIncome is an income-group enum, so the group is unresolved.
+  tier: core
   tags: {theme: health, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
   known_failure: {issue: 1156, checks: [disposition]}
   expect:
@@ -373,6 +378,7 @@
 - id: dq-ext-038
   query: health aid to Malawi and child mortality there
   why: Health aid (CRS sector 120) and child mortality are two measures from two origins, so the query splits into one part each.
+  tier: core
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, overlap: [wdi, unicef]}
   known_failure: {issue: 1156, checks: [measure, parts]}
   expect:
@@ -389,6 +395,7 @@
 - id: dq-ext-039
   query: education aid to Kenya and the primary completion rate
   why: Education aid and the primary completion rate are two measures from two origins, so the query splits into one part each.
+  tier: core
   tags:
     theme: education
     entity: country
@@ -415,12 +422,14 @@
 - id: dq-ext-040
   query: What can I look up about Malawi?
   why: '''What can I look up'' is a catalogue request scoped to Malawi.'
+  tier: core
   tags: {theme: none, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect: {kind: [catalogue], scope_place: country/MWI}
 
 - id: dq-ext-041
   query: Which OECD datasets do you hold?
   why: '''Which datasets do you hold'' is a catalogue request that names no place, so scope_place is null.'
+  tier: core
   tags: {theme: none, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect: {kind: [catalogue], scope_place: null}
 

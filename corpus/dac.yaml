@@ -65,6 +65,7 @@
 - id: dq-dac-007
   query: ODA from G7 countries
   why: '"G7 countries" asks for the members, so the seven donors answer on the OECD headline per year; DAC1''s G7 total answers "the G7" (dq-dac-036).'
+  tier: core
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
@@ -186,12 +187,11 @@
 
 - id: dq-dac-010
   query: private finance mobilised by the UK
-  why: amountMobilised appears on 11 series split by instrument; the total or candidates over instruments fit.
+  why: DAC1 publishes the private finance the UK mobilised as a total over instruments, which answers.
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical}
   expect:
     entities: [{dcid: country/GBR, role: origin}]
     definite: {measure: {family: dac1.private_mobilised}}
-    candidates: {include_families: [dac1.private_mobilised]}
 
 - id: dq-dac-011
   query: bilateral and multilateral ODA of Sweden in 2022
@@ -224,6 +224,7 @@
   parsed:
     - {variable_text: ODA, entities: [{text: Ireland, role_text: donor}], time_text: '2023', unit_text: euros}
   why: The DAC conversion recipe is declared for DAC1 StatVars; DAC1 is also the source of the DAC deflators.
+  tier: core
   tags: {theme: aid, entity: country, direction: origin_only, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual}
   # Known failure: "ODA" reads DAC1's ODA amount, not its grant equivalent.
   known_failure: {issue: 1186, checks: [measure]}
@@ -241,11 +242,20 @@
     - variable_text: ODA to GNI ratio
       entities: [{text: Norway, role_text: donor}]
       unit_text: constant 2022 US dollars
-  why: A ratio has no currency to deflate.
+  why: A ratio has no currency to deflate, so the answer shows Norway's ODA to GNI ratio and notes that it left the unit out.
+  tier: core
   tags: {theme: aid, entity: country, direction: origin_only, unit: base_year, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [unsupported_unit]}
-  # Known failure: refuses facet_binding_unsupported; expected recipe_not_declared.
-  known_failure: {issue: 1248, checks: [refusal]}
-  expect: {unsupported: {code: recipe_not_declared}}
+  # Known failure: the parsed door refuses the unit field in place of answering without the unit.
+  known_failure: {issue: 734, checks: [disposition]}
+  expect:
+    definite:
+      measure:
+        shape:
+          population_type: FinancialFlow
+          measured_property: amount
+          measurement_denominator: PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal
+      entities: [{dcid: country/NOR, role: origin}]
+      exclusions: {not_applied: [constant 2022 US dollars]}
 
 - id: dq-dac-015
   query: ODA from Italy in 1965
@@ -377,7 +387,7 @@
 
 - id: dq-dac-023
   query: imputed multilateral ODA received by Kenya in 2022
-  why: DAC2a aid type 106 and MLS share a constraint value and differ in method; both families fit, and candidates show both.
+  why: DAC2a aid type 106 and the MLS table both publish imputed multilateral ODA, by different methods, so either answers.
   tags:
     theme: aid
     entity: country
@@ -394,16 +404,14 @@
     entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
     window: {kind: range, start: 2022, end: 2022}
     definite: {measure: {family: [mls.imputed, dac2a.imputed_multilateral]}}
-    candidates: {include_families: [mls.imputed, dac2a.imputed_multilateral]}
 
 - id: dq-dac-024
   query: technical cooperation received by Malawi
-  why: CRS cooperation modality D01/D02 also answers; candidates naming both families fit.
+  why: DAC2a publishes free-standing technical co-operation received by Malawi from official donors.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: technical, overlap: [crs]}
   expect:
     entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/MWI, role: destination}]
     definite: {measure: {family: dac2a.technical_cooperation}}
-    candidates: {include_families: [dac2a.technical_cooperation]}
 
 - id: dq-dac-025
   query: food aid received by Haiti in 1995
@@ -458,6 +466,7 @@
 - id: dq-dac-030
   query: DAC2b interest received on lending to Kenya in 2015
   why: DAC2b aid type 297 records the interest providers receive on other official flows and export credits, published at net disbursements, for country/KEN as destination in 2015.
+  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical}
   expect:
     definite:
