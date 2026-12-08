@@ -35,6 +35,7 @@
         family: dac1.in_donor_refugee_costs
       entities: []
 - id: skills-oda-loans-japan
+  tier: core
   query: ODA loans by Japan
   why: ODA loans by Japan names no recipient, so DAC1's donor totals answer it with ODA non-grant disbursements. No skill attaches to DAC1 series, so the case leaves skills unchecked.
   tags:

@@ -338,6 +338,7 @@
 - id: nn-03
   query: child mortality rate Ethiopia
   why: Child mortality rate in Ethiopia answers from the UN System with CME_MR.AGE--Y0T4; every CME_MR member declares an age, so the slot stays open and the under-5 member answers.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -866,6 +867,7 @@
 - id: govt-education-expenditure
   query: government expenditure on education as share of total government spending
   why: The query names total government spending as the base, so the share of GDP is refused and the share of government expenditure answers.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
@@ -1522,6 +1524,7 @@
 - id: urban-population-count
   query: urban population
   why: Urban population with no place resolves to Count_Person_Urban.
+  tier: core
   known_failure: {issue: 1242, checks: [disposition]}
   tags:
     directional_flow: na

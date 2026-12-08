@@ -117,6 +117,7 @@
 - id: dataset-education-aid-kenya-including-imputed
   query: education aid to Kenya including imputed multilateral
   why: '"Including imputed multilateral" adds a second variable: education aid answers from the CRS, the imputed measure from its table.'
+  tier: core
   tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector, conjunction: two_variables}
   known_failure: {issue: 1194, checks: [parts]}
   expect:
@@ -211,6 +212,7 @@
 - id: dataset-germany-aid-kenya-through-multilaterals
   query: Germany's aid to Kenya through multilateral agencies
   why: A donor's aid reaching a recipient through multilaterals is what the imputed table measures, so bind elects its measure.
+  tier: core
   tags: {theme: aid, entity: two_roles, direction: both, door: raw_text, dataset: described}
   known_failure: {issue: 1164, checks: [measure, provenance]}
   expect:

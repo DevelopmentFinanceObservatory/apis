@@ -697,6 +697,7 @@
 - id: women-parliament-global-current
   query: current global share of women in national parliaments
   why: The SDG database publishes the world share of parliamentary seats held by women, so the global question reads the World aggregate for the latest year.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
