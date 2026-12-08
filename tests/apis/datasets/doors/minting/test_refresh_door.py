@@ -1338,7 +1338,7 @@ def test_a_rebuild_checks_the_renderings_again_at_the_version_it_materialised(
     agreed_head = rig.head_store.head_for(spec_id).content_version
     # The head read finds the head's year coverage uncounted, once.
     uncounted = iter([True])
-    real_counted = current_module.year_coverage_counted
+    real_counted = head_freshness.year_coverage_counted
     monkeypatch.setattr(
         head_freshness,
         "year_coverage_counted",

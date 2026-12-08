@@ -297,7 +297,7 @@ def test_a_frame1_head_hit_decodes_a_document_up_to_the_decode_cap(
 def _frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The media types of the stored frames a head hit decodes."""
     decoded: list[str] = []
-    read = current_module.read_stored_frame
+    read = stored_reads.read_stored_frame
 
     def spy(data, *, media_type, digest):
         decoded.append(media_type)
@@ -390,7 +390,7 @@ def test_a_groupby_head_hit_on_a_frame_past_what_the_outside_cap_holds_refuses_u
     _recording_rows(monkeypatch, settings.async_max_rows)
     asks = _spy_on_reservations(monkeypatch)
     bounded: list[int] = []
-    bound = current_module.recorded_fold_groups
+    bound = stored_reads.recorded_fold_groups
 
     def recorded(**kwargs):
         bounded.append(bound(**kwargs))
@@ -434,7 +434,7 @@ def test_a_background_mint_rendering_past_its_own_cap_declines_unreserved(monkey
     _recording_rows(monkeypatch, rows)
     asks = _spy_on_reservations(monkeypatch)
     bounded: list[int] = []
-    bound = current_module.recorded_fold_groups
+    bound = stored_reads.recorded_fold_groups
 
     def recorded(**kwargs):
         bounded.append(bound(**kwargs))

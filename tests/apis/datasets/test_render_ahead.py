@@ -27,7 +27,6 @@ from dfo_apis.datasets.serving.operations.render_ahead_queue import (
 )
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
@@ -40,6 +39,7 @@ from dfo_apis.maintenance import (
 )
 from dfo_apis.maintenance import render_ahead as maintenance_render_ahead
 from dfo_apis.maintenance.recipes import restore, upgrades
+from dfo_apis.stores.database import clock
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
@@ -345,7 +345,7 @@ def test_the_maintenance_run_renders_from_each_read_head_within_the_total_cap(
 
 
 def test_heads_read_since_lists_no_dataset_nobody_read() -> None:
-    assert heads_read_since(FakeVersionRecordDatasetStore(), read_since=current.utc_now()) == []
+    assert heads_read_since(FakeVersionRecordDatasetStore(), read_since=clock.utc_now()) == []
 
 
 def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(

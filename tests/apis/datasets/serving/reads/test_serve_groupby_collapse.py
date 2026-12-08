@@ -20,7 +20,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
-import dfo_apis.datasets.serving.reads.frame_rendering as current_module
 import dfo_apis.datasets.serving.reads.serve as serve_module
 from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.manifests.description_record import served_record
@@ -303,7 +302,7 @@ def test_a_repeat_collapsed_mint_answers_from_the_recorded_version(
     """The second mint finds the collapsed version on record and answers from its stored facts,
     with the warnings the first mint returned."""
     persisted_versions: list[str] = []
-    persisted_response = current_module.persisted_response
+    persisted_response = stored_reads.persisted_response
 
     def _recording_persisted_response(**kwargs):
         persisted_versions.append(kwargs["persisted"].content_version)

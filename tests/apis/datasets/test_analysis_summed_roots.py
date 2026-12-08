@@ -1339,7 +1339,7 @@ def test_an_aged_head_whose_year_coverage_was_never_counted_rebuilds_without_ren
         )
     monkeypatch.setattr(head_freshness, "year_coverage_counted", lambda _coverage: False)
     renewed: list[str] = []
-    renew = current.renew_location
+    renew = heads_current.renew_location
 
     def renewing(**kwargs: Any) -> Any:
         renewed.append(kwargs["content_version"])
