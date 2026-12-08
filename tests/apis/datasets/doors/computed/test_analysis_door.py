@@ -46,6 +46,9 @@ from dfo_apis.datasets.analysis.published import (
 )
 from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.roots.plans import CarriedReads
+from dfo_apis.datasets.analysis.runner import answers as runner_answers
+from dfo_apis.datasets.analysis.runner import computing, verification
+from dfo_apis.datasets.analysis.runner import recording as runner_recording
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     LocatedRoot,
@@ -924,11 +927,11 @@ def test_an_answer_stored_after_a_run_keyed_answers_without_computing(
         reads, versions = roots.reads, stores.version_count()
         looks: list[bool] = []
 
-        def first_look_misses(prepared: Any, **kwargs: Any) -> analysis.Answered | None:
+        def first_look_misses(prepared: Any, **kwargs: Any) -> runner_answers.Answered | None:
             looks.append(True)
             if len(looks) == 1:
                 return None
-            return analysis.stored_answered(prepared, **kwargs)
+            return runner_answers.stored_answered(prepared, **kwargs)
 
         monkeypatch.setattr(analysis_door, "stored_answered", first_look_misses)
         again = client.post(_PATH, json={"tree": _TREE})
@@ -1447,7 +1450,7 @@ def test_verify_answers_a_failed_read_of_the_stored_frame_as_its_error_not_a_ref
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
         stored = _stored_pair(client)
         roots.renamed = True
-        monkeypatch.setattr(analysis, "linked_stored_frame", refused)
+        monkeypatch.setattr(runner_recording, "linked_stored_frame", refused)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
     assert response.status_code == 422, response.text
@@ -1495,11 +1498,22 @@ def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
         stored = _stored_pair(client)
-        monkeypatch.setattr(analysis, "_planned_request", _planning_refused)
+        monkeypatch.setattr(computing, "_planned_request", _planning_refused)
+        monkeypatch.setattr(verification, "_planned_request", _planning_refused)
         if not hashed:
-            held_file = analysis._held_file
+            held_file = runner_recording._held_file
             monkeypatch.setattr(
-                analysis,
+                runner_recording,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+            monkeypatch.setattr(
+                runner_answers,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+            monkeypatch.setattr(
+                verification,
                 "_held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
@@ -1575,7 +1589,7 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     computed: list[weakref.ref[object]] = []
     alive_at_release: list[int] = []
 
-    class Tracked(analysis.Computed):
+    class Tracked(computing.Computed):
         def __init__(self, **fields: Any) -> None:
             super().__init__(**fields)
             computed.append(weakref.ref(self))
@@ -1590,7 +1604,8 @@ def test_a_verification_frees_its_computed_frame_before_it_gives_its_bytes_back(
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
         stored = _stored_pair(client)
         roots.renamed = True
-        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(computing, "Computed", Tracked)
+        monkeypatch.setattr(runner_recording, "Computed", Tracked)
         monkeypatch.setattr(Reservation, "release", recorded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
@@ -1648,13 +1663,23 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         if not hashed:
-            held_file = analysis._held_file
+            held_file = runner_recording._held_file
             monkeypatch.setattr(
-                analysis,
+                runner_recording,
                 "_held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
-        monkeypatch.setattr(analysis, "linked_stored_frame", recorded)
+            monkeypatch.setattr(
+                runner_answers,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+            monkeypatch.setattr(
+                verification,
+                "_held_file",
+                lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
+            )
+        monkeypatch.setattr(runner_recording, "linked_stored_frame", recorded)
         monkeypatch.setattr(render, "read_stored_frame", decoded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
         locations = {
@@ -1709,7 +1734,7 @@ def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_
     roots = _CopyingSource(source(stores), alive)
     alive_at_release: list[int] = []
 
-    class Tracked(analysis.Computed):
+    class Tracked(computing.Computed):
         def __init__(self, **fields: Any) -> None:
             super().__init__(**fields)
             alive.append(weakref.ref(self))
@@ -1725,7 +1750,8 @@ def test_a_door_frees_every_frame_it_read_or_computed_before_it_gives_its_bytes_
         stored = _stored_pair(client) if call == "verify" else None
         roots.renamed = call == "verify"
         alive.clear()
-        monkeypatch.setattr(analysis, "Computed", Tracked)
+        monkeypatch.setattr(computing, "Computed", Tracked)
+        monkeypatch.setattr(runner_recording, "Computed", Tracked)
         monkeypatch.setattr(Reservation, "release", recorded)
         if call == "verify":
             response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
@@ -1758,18 +1784,21 @@ def test_verify_reports_a_refused_computation_as_different(
     with _client(stores, roots, monkeypatch, verify_principal=_PROBE_PRINCIPAL) as client:
         stored = _stored_pair(client)
         if refusal == "output-cap":
-            monkeypatch.setattr(analysis, "PUBLISH_MAX_ROWS", 1)
+            monkeypatch.setattr(computing, "PUBLISH_MAX_ROWS", 1)
+            monkeypatch.setattr(runner_recording, "PUBLISH_MAX_ROWS", 1)
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         writes = _writes(stores)
-        held_file = analysis._held_file
+        held_file = runner_recording._held_file
         held_at_read: list[bool] = []
 
         def recorded(*args: Any, **kwargs: Any) -> Any:
             held_at_read.append(holding())
             return held_file(*args, **kwargs)
 
-        monkeypatch.setattr(analysis, "_held_file", recorded)
+        monkeypatch.setattr(runner_recording, "_held_file", recorded)
+        monkeypatch.setattr(runner_answers, "_held_file", recorded)
+        monkeypatch.setattr(verification, "_held_file", recorded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
     assert held_at_read == [False]
@@ -2127,13 +2156,13 @@ def test_a_large_answer_sends_and_stores_its_summary_bounded(
     hit sets the facts of the frame's record into the same summary (`analysis._with_record`)."""
     stores = Stores()
     stated: list[dict[str, Any]] = []
-    with_record = analysis._with_record
+    with_record = runner_answers._with_record
 
     def recording(*args: Any) -> dict[str, Any]:
         stated.append(with_record(*args))
         return stated[-1]
 
-    monkeypatch.setattr(analysis, "_with_record", recording)
+    monkeypatch.setattr(runner_answers, "_with_record", recording)
     roots = source(
         stores,
         frames={(AID, AID_V1): _wide_aid_frame(3000, ("2020", "2021", "2022"))},
@@ -2186,13 +2215,15 @@ def test_an_answer_stored_with_its_full_summary_is_not_served(
     stores = Stores()
     roots = source(stores)
     with monkeypatch.context() as earlier:
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/6")
+        earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/6")
+        earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/6")
         earlier.setattr(
             engine_calls,
             "bounded_summary",
             lambda header, result, **_: {**header, "result": facts_json(result, top=True)},
         )
         earlier.setattr(analysis, "wire_summary", lambda summary, **_: dict(summary))
+        earlier.setattr(runner_answers, "wire_summary", lambda summary, **_: dict(summary))
         with _client(stores, roots, monkeypatch) as client:
             full = client.post(_PATH, json={"tree": _TREE})
     with _client(stores, roots, monkeypatch) as client:
@@ -2580,7 +2611,7 @@ def test_a_computed_run_times_its_evaluation_under_a_named_phase(
         time.sleep(_STAGE_DELAY_SECONDS)
         return real_evaluate(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "evaluate", slow_evaluate)
+    monkeypatch.setattr(computing, "evaluate", slow_evaluate)
     with _client(stores, roots, monkeypatch) as client:
         computed = client.post(_PATH, json={"tree": _TREE})
 

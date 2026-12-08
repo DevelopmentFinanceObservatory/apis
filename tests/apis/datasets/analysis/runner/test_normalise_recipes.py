@@ -32,14 +32,18 @@ from dfo_apis.datasets.analysis.recipes import normal_form as recipes_normal_for
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
+from dfo_apis.datasets.analysis.runner.answers import (
+    prepare_analysis,
+    run_analysis,
+    stored_answer,
+)
+from dfo_apis.datasets.analysis.runner.computing import (
+    compute_analysis,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
     RecipeNotMigrated,
-    compute_analysis,
-    prepare_analysis,
-    run_analysis,
-    stored_answer,
 )
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
 from dfo_apis.datasets.serving.heads.kinds.spec_id import _served_identity

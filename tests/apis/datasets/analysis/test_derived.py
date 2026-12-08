@@ -35,7 +35,8 @@ from dfo_apis.datasets.analysis.derived import (
     roots_citation,
 )
 from dfo_apis.datasets.analysis.recipes.store import StoredRecipeInvalid
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, run_analysis
+from dfo_apis.datasets.analysis.runner.answers import run_analysis
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.doors.computed.derived import (
     DerivedManifestRoot,
     _HeldFileResponse,

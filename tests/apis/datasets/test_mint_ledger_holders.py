@@ -33,6 +33,7 @@ from dfo_analysis_engine.spec.recipe import pair
 from dfo_apis.datasets.admission.ledger import holding
 from dfo_apis.datasets.analysis import published
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.runner import answers, computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.doors.computed import analysis as analysis_door_module
 from dfo_apis.datasets.doors.computed import publish as publish_door
@@ -894,14 +895,15 @@ class _AnalysisScenarios:
 def _renamed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> None:
     """Make every later run compute the frame it computes now under the pair `ref`, as one
     whose root a later derivation of `analysis_roots.frame_ref_for` names apart does."""
-    evaluated = analysis._evaluated
+    evaluated = computing._evaluated
 
     def renamed(*args, **kwargs):
         computed = evaluated(*args, **kwargs)
         moved = dataclasses.replace(computed.evaluation, ref=ref)
         return dataclasses.replace(computed, evaluation=moved)
 
-    monkeypatch.setattr(analysis, "_evaluated", renamed)
+    monkeypatch.setattr(computing, "_evaluated", renamed)
+    monkeypatch.setattr(answers, "_evaluated", renamed)
 
 
 def _answered(response) -> tuple[int, object]:
@@ -1026,7 +1028,7 @@ def test_an_analysis_run_s_frame_is_freed_when_its_slot_exits(monkeypatch: pytes
         gc.collect()
         freed.append(all(table() is None for table in tables))
 
-    monkeypatch.setattr(analysis, "store_published_frame", watched_store)
+    monkeypatch.setattr(answers, "store_published_frame", watched_store)
     monkeypatch.setattr(analysis_door_module, "bounded_materialise_slot", watched_slot)
     stores = analysis_doubles.Stores()
     with analysis_door_client(stores, analysis_doubles.source(stores), monkeypatch) as client:
@@ -1042,8 +1044,8 @@ def test_what_an_analysis_run_hands_on_from_its_slot_holds_no_frame():
     """`analysis._Evaluated`, which a run's reservation hands to its record, and
     `analysis.AnalysisResult` name no type that holds a frame's rows, in any field or any field
     of the dataclasses their fields name, while `analysis.Computed` does."""
-    computed = _held_types(analysis.Computed, seen=set())
-    for handed in (analysis._Evaluated, analysis.AnalysisResult):
+    computed = _held_types(computing.Computed, seen=set())
+    for handed in (recording._Evaluated, analysis.AnalysisResult):
         held = _held_types(handed, seen=set()) - {handed}
         assert set(_FRAME_HOLDERS) & held == set(), handed
     assert Frame in computed
@@ -1060,7 +1062,7 @@ def _counted_frame_reads(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
         reads.append(None if frame is None else "frame")
         return frame
 
-    monkeypatch.setattr(analysis, "linked_stored_frame", counted)
+    monkeypatch.setattr(recording, "linked_stored_frame", counted)
     return reads
 
 

@@ -25,6 +25,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from dfo_apis.datasets.admission import ledger, pricing
+from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
 from dfo_apis.datasets.frames import move_facts
@@ -223,7 +224,7 @@ def _counting_evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
         evaluations.append(args[0])
         return evaluate(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "evaluate", counted)
+    monkeypatch.setattr(computing, "evaluate", counted)
     return evaluations
 
 

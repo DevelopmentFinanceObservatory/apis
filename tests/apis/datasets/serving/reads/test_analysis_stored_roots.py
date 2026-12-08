@@ -33,6 +33,7 @@ from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import plans
+from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.reshape import stored_artifact_entry
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -378,7 +379,7 @@ def test_an_answer_whose_record_its_keyed_roots_contradict_is_computed_again(
     evaluations: list[object] = []
     evaluate = analysis.evaluate
     monkeypatch.setattr(
-        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+        computing, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
     )
     second = rig.stored(_UNSUMMED)
 
@@ -851,7 +852,7 @@ def _pair_link(rig: _Rig, member: dict[str, Any]) -> dict[str, Any]:
 def _plant(rig: _Rig, row: dict[str, Any], facts: dict[str, Any]) -> None:
     """Store `facts` as the derived record of the file of the pair's link `row`, under the
     serving stamp, in place of every record the pair stores."""
-    stamp = analysis.derived_facts_stamp(serving_facts_stamp(_code_index()))
+    stamp = computing.derived_facts_stamp(serving_facts_stamp(_code_index()))
     _store_link(
         rig,
         row,
@@ -998,7 +999,7 @@ def _evaluations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
     evaluations: list[object] = []
     evaluate = analysis.evaluate
     monkeypatch.setattr(
-        analysis, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
+        computing, "evaluate", lambda *a, **k: evaluations.append(a) or evaluate(*a, **k)
     )
     return evaluations
 
@@ -1536,7 +1537,7 @@ def test_two_serving_stamps_each_compute_once_and_then_both_serve_from_storage(
     stands beside the other's, so every later request under either serves from storage."""
     rig = _Rig(monkeypatch)
     serving = ["old"]
-    stamp = analysis.derived_facts_stamp
+    stamp = computing.derived_facts_stamp
 
     def alternating(index: Any) -> str:
         return f"{stamp(index)}+{serving[0]}"

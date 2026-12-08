@@ -37,6 +37,12 @@ from dfo_apis.datasets.analysis.derived import root_rendering
 from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, stat_vars
 from dfo_apis.datasets.analysis.recipes.replay_verdict import recorded_roots
 from dfo_apis.datasets.analysis.recipes.root_options import read_options
+from dfo_apis.datasets.analysis.runner.computing import (
+    compute_analysis,
+    locate_roots,
+    plan_roots,
+    resolve_roots,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
@@ -46,10 +52,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     LocatedRoot,
     ResolvedRoot,
     SpecRoot,
-    compute_analysis,
-    locate_roots,
-    plan_roots,
-    resolve_roots,
 )
 from dfo_apis.maintenance.recipes.replay import StoredRootSource, frame_facts
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation

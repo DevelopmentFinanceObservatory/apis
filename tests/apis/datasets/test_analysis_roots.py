@@ -49,12 +49,15 @@ from dfo_apis.datasets.analysis.roots.source import (
     LiveRootSource,
     frame_from_frame_layout,
 )
+from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.planning import (
+    PlannedRoot,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
     DatasetRoot,
     HeadsUnsettled,
-    PlannedRoot,
     ResolvedRoot,
     RootExpired,
     SpecRoot,
@@ -310,7 +313,7 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
     planned = [PlannedRoot(root=SpecRoot(spec_id=spec_id)) for spec_id in (_SPEC, other, third)]
 
     with pytest.raises(HeadsUnsettled) as unsettled:
-        analysis.resolve_roots(planned, source=roots, latest=False, trace_id=None)
+        computing.resolve_roots(planned, source=roots, latest=False, trace_id=None)
 
     assert unsettled.value.heads == {other: other, third: third}
 
@@ -376,7 +379,7 @@ def test_a_root_still_building_answers_pending_before_one_that_needs_a_render() 
     ]
 
     with pytest.raises(AnalysisPending) as pending:
-        analysis.resolve_roots(planned, source=_NeedsOrWaits(), latest=False, trace_id=None)
+        computing.resolve_roots(planned, source=_NeedsOrWaits(), latest=False, trace_id=None)
 
     assert pending.value.operations == ("op_building",)
 
@@ -1371,14 +1374,14 @@ def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
         monkeypatch.setattr(analysis_roots, name, tracked(getattr(analysis_roots, name)))
     monkeypatch.setattr(current, "UnstoredRendering", tracked(current.UnstoredRendering))
     reachable_at_read: list[int] = []
-    compared = analysis._verified
+    compared = verification._verified
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
         gc.collect()
         reachable_at_read.append(sum(ref() is not None for ref in alive))
         return compared(*args, **kwargs)
 
-    monkeypatch.setattr(analysis, "_verified", recorded)
+    monkeypatch.setattr(verification, "_verified", recorded)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(
@@ -2135,11 +2138,11 @@ def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_row
         PlannedRoot(root=root, path_words=frozenset({"year"})),
     ]
 
-    staged = analysis._staged_roots(
+    staged = verification._staged_roots(
         planned,
         source=Needing(),  # ty: ignore[invalid-argument-type]
         trace_id=None,
-        unavailable=analysis._Unavailable(),
+        unavailable=verification._Unavailable(),
         cap=10,
     )
 
@@ -2167,10 +2170,10 @@ def test_request_roots_needing_one_version_s_stat_vars_count_once_per_rendering(
 
     if refused:
         with pytest.raises(analysis.AnalysisTooLarge) as raised:
-            analysis._bounded(staged, cap=10)
+            verification._bounded(staged, cap=10)
         assert raised.value.count == 12
     else:
-        analysis._bounded(staged, cap=10)
+        verification._bounded(staged, cap=10)
 
 
 def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
@@ -2191,10 +2194,10 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
     )
 
     with pytest.raises(AssertionError, match=_CV):
-        analysis._made_in_memory(
+        verification._made_in_memory(
             [(PlannedRoot(root=root, path_words=None), needed)],
             source=Rendering(),  # ty: ignore[invalid-argument-type]
-            unavailable=analysis._Unavailable(),
+            unavailable=verification._Unavailable(),
         )
 
 

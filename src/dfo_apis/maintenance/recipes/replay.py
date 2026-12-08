@@ -94,10 +94,14 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
 from dfo_apis.datasets.analysis.roots.source import frame_from_frame_layout
+from dfo_apis.datasets.analysis.runner.computing import (
+    Computed,
+    compute_analysis,
+    matched_root_variables,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     AnalysisTooLarge,
-    Computed,
     DatasetRoot,
     DerivedRoot,
     FrameUnavailable,
@@ -110,8 +114,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootNotStored,
     RootRenderingUnreadable,
     SpecRoot,
-    compute_analysis,
-    matched_root_variables,
 )
 from dfo_apis.datasets.render.reshape import (
     artifact_rendering,

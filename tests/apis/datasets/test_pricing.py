@@ -24,7 +24,7 @@ from dfo_apis.datasets.admission.ledger import (
     admitting_as,
 )
 from dfo_apis.datasets.admission.pricing import OperatorClass, PriceKind, RootRead, Step
-from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.doors.computed import export_files as exports
 from dfo_apis.datasets.doors.deps import build_ledger
 from dfo_apis.datasets.doors.stored import files as files_door
@@ -218,8 +218,8 @@ def test_a_recorded_filter_and_join_prices_from_its_roots_rows() -> None:
     def price(steps: list[Step]) -> int:
         return pricing.analysis_bytes(roots=roots, steps=steps, max_join_rows=250_000)
 
-    assert price(analysis.tree_steps(tree, rows)) <= cap < price(analysis.tree_steps(tree))
-    assert price(analysis.tree_steps(tree, rows)) - price(analysis.tree_steps(tree)) == (
+    assert price(computing.tree_steps(tree, rows)) <= cap < price(computing.tree_steps(tree))
+    assert price(computing.tree_steps(tree, rows)) - price(computing.tree_steps(tree)) == (
         1_750 * (2 * 7_842 - 250_000)
     )
 
