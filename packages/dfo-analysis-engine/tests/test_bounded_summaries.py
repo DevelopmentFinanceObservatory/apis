@@ -677,6 +677,44 @@ def test_a_period_aggregate_states_its_series_points_beyond_its_cut() -> None:
     ]
 
 
+def _period_aggregate_by_reporter(
+    rng: random.Random,
+) -> tuple[dict[str, Frame], dict[str, Any]]:
+    rows = [_row(_reporter(i), year, _tied(rng)) for i in range(50) for year in _years(3)]
+    return {"frame_ref": _frame(rows)}, {
+        "group_by": ["reporter", "time_period"],
+        "aggregation": "sum",
+    }
+
+
+@pytest.mark.parametrize(
+    ("verb", "case"),
+    [
+        pytest.param("aggregate", _period_aggregate_by_reporter, id="aggregate"),
+        pytest.param("share_of", _share_of_keyed, id="share_of"),
+    ],
+)
+def test_a_list_of_more_keys_than_its_cap_holds_no_point_state_past_its_cap(
+    verb: str, case: Case, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A per-period list of more than `LIST_CAP` keys states no `series_points`, and the
+    state its reader holds stops growing at the key past the cap."""
+    frames, parameters = case(random.Random(0))
+    held: list[int] = []
+    read = summary._SeriesPoints.read
+
+    def recording(self: summary._SeriesPoints, *args: Any) -> None:
+        read(self, *args)
+        held.append(-1 if self.held is None else len(self.held))
+
+    monkeypatch.setattr(summary._SeriesPoints, "read", recording)
+    stated = _call(verb, frames, parameters).summary()[BOUNDED_MEMBER]
+
+    assert SERIES_POINTS_MEMBER not in stated
+    assert max(held) == LIST_CAP
+    assert held[-1] == -1
+
+
 def test_a_named_list_holds_its_head() -> None:
     _, bounded = _summaries("quotient_of", lambda: _quotient_of_keyed(random.Random(1)))
     result = bounded[BOUNDED_MEMBER]
