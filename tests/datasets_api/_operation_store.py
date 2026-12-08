@@ -51,10 +51,18 @@ CREATE TABLE datasets.operation (
     confirmed_at TEXT,
     family TEXT,
     submission_attempts INTEGER,
-    submission_attempts_of INTEGER
+    submission_attempts_of INTEGER,
+    resume_state TEXT
 );
--- `maintenance.run_age_operations` deletes aged rows of this table beside aged operations,
--- and `_version_record_store` takes it from here with the rest of this schema.
+-- `maintenance.run_age_operations` deletes aged rows of this table and of the next beside aged
+-- operations, and `_version_record_store` takes them from here with the rest of this schema.
+CREATE TABLE datasets.file_read (
+    subject_id TEXT NOT NULL,
+    content_version TEXT NOT NULL,
+    artifact_digest TEXT NOT NULL,
+    read_at TEXT NOT NULL,
+    PRIMARY KEY (subject_id, content_version, artifact_digest)
+);
 CREATE TABLE datasets.version_sum_refusal (
     subject_id TEXT NOT NULL,
     content_version TEXT NOT NULL,
@@ -115,7 +123,7 @@ def _sqlite_param(value: object) -> object:
     return value
 
 
-_JSON_COLUMNS = frozenset({"request_identity", "options", "refusal", "family"})
+_JSON_COLUMNS = frozenset({"request_identity", "options", "refusal", "family", "resume_state"})
 _TIMESTAMP_COLUMNS = frozenset(
     {
         "claimed_at",

@@ -215,6 +215,7 @@ from datasets_api.render import (
     resolved_rendering_keys,
     servable_frame_location,
     states_move_facts,
+    states_rendered_move_facts,
 )
 from datasets_api.render_ahead import mark_recorded_read, mark_root_read, read_recently
 from datasets_api.root_options import BASE_OPTIONS, mint_options
@@ -2330,10 +2331,14 @@ class LiveRootSource:
     def _refills(
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> tuple[_Effect, ...]:
-        """The refill queue of `artifacts`, files of `{spec_id, content_version}`, offered
-        (`_offer_refills`) once a request when one of them `refill_due` names. A verification
-        (`render` false) queues nothing."""
-        if not self._render or not any(refill_due(entry) for entry in artifacts):
+        """The refill queue of `artifacts`, files of `{spec_id, content_version}`, and the write
+        of the read of each bare frame-layout Parquet file among them, offered
+        (`_offer_refills`) once a request when one of them is such a file, which
+        `offer_served_refills` queues when `refill_due` names it and records as read at most
+        once an hour. A verification (`render` false) queues and records nothing."""
+        if not self._render or not any(
+            states_rendered_move_facts(entry.rendering) for entry in artifacts
+        ):
             return ()
         return (
             _Effect(
@@ -2351,9 +2356,9 @@ class LiveRootSource:
     def _offer_refills(
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> None:
-        """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}` one of
-        which `refill_due` names, to `deps.task_creates` (`offer_served_refills`), so its
-        links read, operation row and task create run beside the request on the surface's
+        """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}`, and
+        the write of their read to `deps.task_creates` (`offer_served_refills`), so its links
+        read, operation row, task create and read mark run beside the request on the surface's
         pool. Every door that reads a root joins it before it answers, for at most
         `move_facts_refill.REFILL_OFFER_JOIN_SECONDS`: the analysis door, the export door and
         the Presentation frames, components and shares doors. A read with no join open refuses

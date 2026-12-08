@@ -1906,6 +1906,36 @@ def test_a_refill_offered_after_its_door_s_join_started_is_queued_unjoined(
     assert f"offer={move_facts_refill.RefillOffer.UNJOINED}:" in line
 
 
+def test_every_listing_of_a_frame_file_records_its_read_once_an_hour_a_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each door that lists a frame-layout file records its read (`datasets.file_read`), the
+    read a move facts sweep selects by, whether or not its facts are stored: the mint that made
+    it, then a snapshot read an hour later. A read within the hour writes nothing."""
+    move_facts_refill.forget_read_marks()
+    marks: list[tuple[str, str, tuple[str, ...]]] = []
+    mark = LiveVersionLister.mark_files_read
+
+    def recorded(self: LiveVersionLister, subject_id: str, **kwargs: Any) -> None:
+        marks.append((subject_id, kwargs["content_version"], tuple(kwargs["artifact_digests"])))
+        mark(self, subject_id, **kwargs)
+
+    monkeypatch.setattr(LiveVersionLister, "mark_files_read", recorded)
+    now = [0.0]
+    monkeypatch.setattr(move_facts_refill, "_monotonic", lambda: now[0])
+    client, _operations, _tasks, _releases, _later, (minted, _deps) = _flow_frame_rig(monkeypatch)
+    spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
+    digest = _frame_entry(minted)["artifact_digest"]
+
+    within = client.get(f"/api/datasets/{spec_id}/{content_version}")
+    now[0] += move_facts_refill.READ_MARK_INTERVAL.total_seconds()
+    after = client.get(f"/api/datasets/{spec_id}/{content_version}")
+
+    assert (within.status_code, after.status_code) == (200, 200)
+    assert "move_facts" in _frame_entry(within.json())
+    assert marks == [(spec_id, content_version, (digest,))] * 2
+
+
 # The modules that may call `delivery.record_manifest`: its own, and `deliver_manifest`'s.
 _RECORD_MANIFEST_CALLERS = {
     "datasets_api/delivery.py",

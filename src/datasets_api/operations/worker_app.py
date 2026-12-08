@@ -53,9 +53,10 @@ kind of operation on the queue (mints, exports and head checks, renewals, render
 the same path, since each one's transient failure is a released row that any delivery can claim.
 A run that moved its row to a new submission (`OperationRequeued`, a move facts sweep that
 yields) has the route create that submission's first task, named `-retry0` after it, the
-delay it asks ahead, record its dispatch, and answer 200 `requeued`. With no retry client, or
-when that create fails, the row stays `pending` with no dispatch, which the next queue of the
-sweep recovers (`move_facts_sweep.recover_sweep`, `ensure_sweep`).
+delay it asks ahead, record its dispatch, and answer 200 `requeued`. When that create fails,
+it creates the submission's first-delivery task at once instead. With no retry client, or when
+both creates fail, the row stays `pending` with no dispatch, which the next queue of the sweep
+recovers (`move_facts_sweep.recover_sweep`, `ensure_sweep`).
 
 Tests can inject every dependency. With dependencies omitted, `build_worker_app` resolves live
 services in its lifespan from shared and worker-specific settings.
@@ -103,6 +104,7 @@ from datasets_api.operations.oidc import LiveOidcVerifier, OidcRejected, OidcVer
 from datasets_api.operations.task_client import (
     LiveTaskClient,
     RetryTaskClient,
+    TaskClient,
     build_live_task_client,
 )
 from datasets_api.operations.worker import (
@@ -557,8 +559,11 @@ def build_worker_app(
     ) -> JSONResponse:
         """Create the first task of the submission a run moved its row to
         (`OperationRequeued`), `delay_seconds` ahead, record its dispatch and answer 200
-        `requeued`. With no retry client, or when the create fails, the row stays `pending`
-        with no dispatch, which the next queue of the operation recovers."""
+        `requeued`. When that create fails, the route creates the submission's first-delivery
+        task at once (`TaskClient.enqueue`), when the retry client makes one. With no retry
+        client, or when both creates fail, the row stays `pending` with no dispatch, which the
+        next queue of the operation recovers. A create whose dispatch record fails is logged
+        apart, and the recovery may create a second task, which the claim admits once."""
         retry_client = _retry_client
         operation_store = _operation_store
         assert operation_store is not None
@@ -570,14 +575,43 @@ def build_worker_app(
                 subject_id,
             )
             return JSONResponse({"status": "requeued"}, status_code=200)
+        delay_seconds = requeued.delay_seconds
         try:
             await asyncio.to_thread(
                 retry_client.enqueue_retry,
                 operation_id=operation.id,
                 submission_count=requeued.submission_count,
                 generation=0,
-                delay_seconds=requeued.delay_seconds,
+                delay_seconds=delay_seconds,
             )
+        except Exception:
+            logger.warning(
+                "Datasets worker: could not schedule requeued operation %r (subject_id=%r) "
+                "%d s ahead; creating its first delivery at once",
+                operation.id,
+                subject_id,
+                delay_seconds,
+                exc_info=True,
+            )
+            if not isinstance(retry_client, TaskClient):
+                return JSONResponse({"status": "requeued"}, status_code=200)
+            try:
+                await asyncio.to_thread(
+                    retry_client.enqueue,
+                    operation_id=operation.id,
+                    submission_count=requeued.submission_count,
+                )
+            except Exception:
+                logger.warning(
+                    "Datasets worker: could not create the first delivery of requeued "
+                    "operation %r (subject_id=%r); the next queue of it creates its task",
+                    operation.id,
+                    subject_id,
+                    exc_info=True,
+                )
+                return JSONResponse({"status": "requeued"}, status_code=200)
+            delay_seconds = 0
+        try:
             await asyncio.to_thread(
                 operation_store.mark_dispatched,
                 operation.id,
@@ -585,8 +619,9 @@ def build_worker_app(
             )
         except Exception:
             logger.warning(
-                "Datasets worker: could not schedule requeued operation %r (subject_id=%r); "
-                "the next queue of it creates its task",
+                "Datasets worker: requeued operation %r (subject_id=%r) has its task, but "
+                "recording its dispatch failed; a later queue may create a second, which the "
+                "claim admits once",
                 operation.id,
                 subject_id,
                 exc_info=True,
@@ -598,7 +633,7 @@ def build_worker_app(
             operation.id,
             subject_id,
             requeued.submission_count,
-            requeued.delay_seconds,
+            delay_seconds,
         )
         return JSONResponse({"status": "requeued"}, status_code=200)
 

@@ -4,6 +4,7 @@ Schema and capability checks cover document validity, stable ids, model agreemen
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -294,6 +295,23 @@ def test_unknown_operation_id_against_a_real_store_refuses_operation_not_found()
     )
 
     resp = client.get("/api/datasets/operations/op_never_created")
+
+    assert resp.status_code == 404
+    assert resp.json()["code"] == "operation_not_found"
+
+
+@_SCOPE_RELEASE
+def test_a_move_facts_sweep_s_id_refuses_operation_not_found() -> None:
+    """A sweep is the worker's own work, which names no version, so its poll finds nothing."""
+    sweep = dataclasses.replace(
+        _operation(state="done"), request_identity={"sweep_move_facts": "stamp"}
+    )
+    client = make_client(
+        registry=LiveSpecRegistry(store=FakeDatasetStore()),
+        operation_store=_FixedOperationStore({"op_1": sweep}),
+    )
+
+    resp = client.get("/api/datasets/operations/op_1")
 
     assert resp.status_code == 404
     assert resp.json()["code"] == "operation_not_found"

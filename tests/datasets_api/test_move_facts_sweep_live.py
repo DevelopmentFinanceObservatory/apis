@@ -1,6 +1,8 @@
-"""The move facts sweep's selection (`LiveSweptFiles`) and the operation store statements it
-runs (`LiveOperationStore.foreground_waiting`, `resubmit`, `finish`, and one row per stamp)
-against Postgres. Skipped unless DFO_DATASET_STORE_LIVE_DSN is set, as `test_live.py` is."""
+"""The move facts sweep's selection (`LiveSweptFiles`), the read mark it selects by
+(`LiveVersionLister.mark_files_read`), and the operation store statements it runs
+(`LiveOperationStore.foreground_waiting`, `record_resume_state`, `resubmit`, `finish`, and one
+row per stamp) against Postgres. Skipped unless DFO_DATASET_STORE_LIVE_DSN is set, as
+`test_live.py` is."""
 
 from __future__ import annotations
 
@@ -11,17 +13,22 @@ from types import SimpleNamespace
 import pytest
 
 from dataset_store import LiveDatasetStore
+from datasets_api import maintenance
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import LiveOperationStore
+from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
 from datasets_api.operations.move_facts_refill import REFILL_MARKER
 from datasets_api.operations.move_facts_sweep import (
+    FILE_READ_RETENTION,
     LiveSweptFiles,
+    SweepCursor,
     SweptFile,
     ensure_sweep,
     sweep_operation_id,
 )
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import BACKGROUND_MARKERS
+from datasets_api.version_store import LiveVersionLister
 from series_coverage.index import Estimate
 from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
 from tests.dataset_store.test_live import _DSN, _pool
@@ -55,7 +62,6 @@ def _facts_row(
     digest: str,
     *,
     stamp: str,
-    written_at: datetime,
     judged: str = "judged",
 ) -> None:
     with store.transaction() as tx:
@@ -63,41 +69,100 @@ def _facts_row(
             "INSERT INTO datasets.move_facts "
             "(subject_id, content_version, artifact_digest, stamp, judged, move_facts, "
             "written_at) VALUES (%s, 'cv_1', %s, %s, %s, %s::jsonb, %s)",
-            (subject_id, digest, stamp, judged, json.dumps({"facts": None}), written_at),
+            (subject_id, digest, stamp, judged, json.dumps({"facts": None}), _NOW),
         )
 
 
-def test_the_sweep_selects_the_window_s_files_unread_under_its_stamp_newest_first(
+def _read(store: LiveDatasetStore, subject_id: str, digest: str, *, read_at: datetime) -> None:
+    LiveVersionLister(store=store).mark_files_read(
+        subject_id,
+        content_version="cv_1",
+        artifact_digests=[digest],
+        read_at=read_at,
+        unless_read_since=read_at - timedelta(hours=1),
+    )
+
+
+def _read_at(store: LiveDatasetStore, subject_id: str, digest: str) -> datetime:
+    with store.transaction() as tx:
+        row = tx.fetch_one(
+            "SELECT read_at FROM datasets.file_read WHERE subject_id = %s "
+            "AND content_version = 'cv_1' AND artifact_digest = %s",
+            (subject_id, digest),
+        )
+    assert row is not None
+    read_at = row["read_at"]
+    assert isinstance(read_at, datetime)
+    return read_at
+
+
+def test_the_sweep_selects_the_files_read_in_the_window_unread_under_its_stamp(
     live_store: LiveDatasetStore,
 ) -> None:
     hours = [_NOW - timedelta(hours=hour) for hour in range(5)]
-    _facts_row(live_store, "spec_older", "sha256:older", stamp=_OLD, written_at=hours[3])
-    _facts_row(live_store, "spec_newer", "sha256:newer", stamp=_OLD, written_at=hours[2])
-    # Read twice under older stamps: selected once, at its latest read.
-    _facts_row(live_store, "spec_twice", "sha256:twice", stamp=_OLD, written_at=hours[4])
-    _facts_row(live_store, "spec_twice", "sha256:twice", stamp="x", written_at=hours[1])
+    _read(live_store, "spec_older", "sha256:older", read_at=hours[3])
+    _read(live_store, "spec_newer", "sha256:newer", read_at=hours[2])
+    _read(live_store, "spec_twin_b", "sha256:twin", read_at=hours[1])
+    _read(live_store, "spec_twin_a", "sha256:twin", read_at=hours[1])
     # Read already under the sweep's stamp, under another judged digest as well.
-    _facts_row(live_store, "spec_done", "sha256:done", stamp=_OLD, written_at=hours[0])
-    _facts_row(live_store, "spec_done", "sha256:done", stamp=_NEW, written_at=hours[0], judged="j2")
-    # A derived version's record, and a read before the window opened.
-    _facts_row(live_store, "ops_derived", "sha256:derived", stamp=_OLD, written_at=hours[0])
-    _facts_row(
-        live_store,
-        "spec_stale",
-        "sha256:stale",
-        stamp=_OLD,
-        written_at=_SINCE - timedelta(seconds=1),
+    _read(live_store, "spec_done", "sha256:done", read_at=hours[0])
+    _facts_row(live_store, "spec_done", "sha256:done", stamp=_NEW, judged="j2")
+    # Refilled under an older stamp, by a sweep or a refill, with no reader since the window
+    # opened: a refill writes no read.
+    _facts_row(live_store, "spec_refilled", "sha256:refilled", stamp=_OLD)
+    _read(live_store, "spec_stale", "sha256:stale", read_at=_SINCE - timedelta(seconds=1))
+    _read(live_store, "ops_derived", "sha256:derived", read_at=hours[0])
+
+    files = LiveSweptFiles(store=live_store)
+    selected = files.select(stamp=_NEW, since=_SINCE, after=None, limit=10)
+    page = files.select(stamp=_NEW, since=_SINCE, after=None, limit=2)
+    rest = files.select(
+        stamp=_NEW,
+        since=_SINCE,
+        after=SweepCursor(
+            read_at=page[-1].read_at,
+            subject_id=page[-1].subject_id,
+            content_version=page[-1].content_version,
+            artifact_digest=page[-1].artifact_digest,
+        ),
+        limit=10,
     )
 
-    selected = LiveSweptFiles(store=live_store).select(stamp=_NEW, since=_SINCE, limit=10)
-    limited = LiveSweptFiles(store=live_store).select(stamp=_NEW, since=_SINCE, limit=2)
-
-    assert selected == [
-        SweptFile("spec_twice", "cv_1", "sha256:twice"),
-        SweptFile("spec_newer", "cv_1", "sha256:newer"),
-        SweptFile("spec_older", "cv_1", "sha256:older"),
+    assert [(file.subject_id, file.read_at) for file in selected] == [
+        ("spec_twin_b", hours[1]),
+        ("spec_twin_a", hours[1]),
+        ("spec_newer", hours[2]),
+        ("spec_older", hours[3]),
     ]
-    assert limited == selected[:2]
+    assert selected[0] == SweptFile("spec_twin_b", "cv_1", "sha256:twin", hours[1])
+    assert page + rest == selected
+
+
+def test_a_read_mark_moves_at_most_once_an_hour(live_store: LiveDatasetStore) -> None:
+    _read(live_store, "spec_a", "sha256:a", read_at=_NOW)
+    _read(live_store, "spec_a", "sha256:a", read_at=_NOW + timedelta(minutes=59))
+    within = _read_at(live_store, "spec_a", "sha256:a")
+    _read(live_store, "spec_a", "sha256:a", read_at=_NOW + timedelta(minutes=61))
+
+    assert within == _NOW
+    assert _read_at(live_store, "spec_a", "sha256:a") == _NOW + timedelta(minutes=61)
+
+
+def test_age_operations_deletes_the_reads_past_the_sweep_s_retention(
+    live_store: LiveDatasetStore,
+) -> None:
+    cutoff = _NOW - FILE_READ_RETENTION
+    _read(live_store, "spec_aged", "sha256:aged", read_at=cutoff - timedelta(seconds=1))
+    _read(live_store, "spec_kept", "sha256:kept", read_at=cutoff)
+
+    code = maintenance.run_age_operations(
+        store=live_store, deadline=timedelta(hours=10), now=lambda: _NOW
+    )
+
+    with live_store.transaction() as tx:
+        rows = tx.fetch_all("SELECT subject_id FROM datasets.file_read")
+    assert code == 0
+    assert [row["subject_id"] for row in rows] == ["spec_kept"]
 
 
 def _operations(store: LiveDatasetStore) -> LiveOperationStore:
@@ -130,6 +195,33 @@ def test_a_pending_mint_alone_waits_for_the_sweep_s_slot(
         _pending(operations, identity)
 
     assert operations.foreground_waiting(background_markers=BACKGROUND_MARKERS) is waiting
+
+
+def _later(store: LiveDatasetStore, seconds: float) -> LiveOperationStore:
+    return LiveOperationStore(
+        store=store,
+        now=lambda: _NOW + timedelta(seconds=seconds),
+        backlog_max=20,
+        deadline_seconds=3600,
+    )
+
+
+def test_a_mint_on_a_scheduled_retry_or_a_lost_create_waits_for_no_slot(
+    live_store: LiveDatasetStore,
+) -> None:
+    operations = _operations(live_store)
+    released = _pending(operations, {"subject_id": "spec_retry"})
+    operations.mark_dispatched(released, submission_count=0)
+    claimed = operations.claim(released, submission_count=0, lease_seconds=60, final_delivery=False)
+    assert claimed is not None
+    operations.release(released, attempt=claimed.attempt_count)
+    lost = _pending(operations, {"subject_id": "spec_lost"})
+    dispatched = _later(live_store, ENQUEUE_RECOVERY_SECONDS + 1)
+
+    assert operations.foreground_waiting(background_markers=BACKGROUND_MARKERS) is True
+    assert dispatched.foreground_waiting(background_markers=BACKGROUND_MARKERS) is False
+    dispatched.mark_dispatched(lost, submission_count=0)
+    assert dispatched.foreground_waiting(background_markers=BACKGROUND_MARKERS) is True
 
 
 def test_a_mint_running_or_abandoned_waits_for_no_slot(live_store: LiveDatasetStore) -> None:
@@ -165,6 +257,9 @@ def test_one_sweep_row_per_stamp_resubmits_and_finishes_naming_no_version(
     claimed = operations.claim(sweep_id, submission_count=0, lease_seconds=60, final_delivery=True)
     assert claimed is not None
 
+    recorded = operations.record_resume_state(
+        sweep_id, attempt=claimed.attempt_count, resume_state={"files": 3}
+    )
     requeued = operations.resubmit(sweep_id, attempt=claimed.attempt_count)
     assert requeued is not None
     reclaimed = operations.claim(
@@ -181,6 +276,8 @@ def test_one_sweep_row_per_stamp_resubmits_and_finishes_naming_no_version(
         None,
     )
     assert reclaimed.submission_attempts == 1
+    assert recorded is not None
+    assert (recorded.resume_state, reclaimed.resume_state) == ({"files": 3}, {"files": 3})
     assert finished is not None
     assert (finished.state, finished.subject_id, finished.content_version) == ("done", None, None)
     assert operations.resubmit(sweep_id, attempt=claimed.attempt_count) is None

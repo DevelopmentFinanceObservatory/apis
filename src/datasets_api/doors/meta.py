@@ -4,7 +4,8 @@ Its static routes mount before other doors. Subject routes accept only `spec_`
 ids, which occupy a separate route shape.
 
 `GET /api/datasets/operations/{operation_id}` reads `datasets.operation`.
-Unknown ids return `operation_not_found` (404). Pending and running operations
+Unknown ids, and the id of a move facts sweep (`operations.move_facts_sweep`), which no caller
+submits, return `operation_not_found` (404). Pending and running operations
 return progress (200), with rows written against the estimate. Failed operations
 return `operation_failed` (500) as RFC 9457 problem details, with the stored
 refusal code in `cause.code`. A deterministic failure also stores the refusal the
@@ -109,6 +110,7 @@ from datasets_api.operation_store import (
 )
 from datasets_api.operations.dispatch import claim_and_dispatch
 from datasets_api.operations.move_facts_refill import deliver_manifest
+from datasets_api.operations.move_facts_sweep import sweep_stamp
 from datasets_api.operations.submit import poll_interval_ms, retry_after_headers
 from datasets_api.operations.task_client import (
     TaskClient,
@@ -370,7 +372,8 @@ def _resolve_operation(
         # Requests before lifespan setup follow the unknown-id path.
         raise OperationNotFound(operation_id=operation_id)
     operation = operation_store.get(operation_id)
-    if operation is None:
+    if operation is None or sweep_stamp(operation.request_identity) is not None:
+        # A move facts sweep is the worker's own work, which no caller submits or polls.
         raise OperationNotFound(operation_id=operation_id)
     # Each row is judged on the store's clock when the store read it (`Operation.read_at`),
     # the clock that stamped it, so a poll on an instance whose clock is skewed answers as every

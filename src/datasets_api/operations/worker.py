@@ -51,11 +51,12 @@ that left a file's move facts unread or an analysis root read that found them un
 (`operations.move_facts_refill`), reads and stores those facts with no render and completes
 naming the version that links the file. A move facts sweep, which a process that opens a
 release ensures for the stamp it serves (`operations.move_facts_sweep`), reads the facts of
-the files read recently under another stamp, one after another as a refill reads one
-(`sweep_move_facts`), and completes naming no version (`OperationStore.finish`). Before each
-file it hands its slot back when a mint, export or head check waits, or its work deadline
-nears, by moving its row to a new submission (`OperationStore.resubmit`) and raising
-`OperationRequeued`, which the worker route schedules.
+the files callers read in the last week, one after another as a refill reads one
+(`sweep_move_facts`), records after each where its next run resumes
+(`OperationStore.record_resume_state`), and completes naming no version
+(`OperationStore.finish`). Before each file it hands its slot back when a mint, export or head
+check waits, or its work deadline nears, by moving its row to a new submission
+(`OperationStore.resubmit`) and raising `OperationRequeued`, which the worker route schedules.
 """
 
 from __future__ import annotations
@@ -88,6 +89,8 @@ from datasets_api.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from datasets_api.operations.move_facts_refill import (
     REFILL_BUDGET_S,
     REFILL_MARKER,
+    FactsNamesUnread,
+    FactsUnread,
     FactsUnreadable,
     RefillOutcome,
     RefillTarget,
@@ -100,6 +103,8 @@ from datasets_api.operations.move_facts_sweep import (
     SWEEP_MAX_FILES,
     SWEEP_RETRY_SECONDS,
     SWEEP_WINDOW,
+    SWEEP_YIELD_BUDGET,
+    SweepProgress,
     SweptFile,
     SweptFiles,
     sweep_stamp,
@@ -682,13 +687,27 @@ SWEEP_FILE_RESERVE_S = REFILL_BUDGET_S + 15.0
 """The least of a run's work deadline a move facts sweep keeps before it starts another file:
 one refill's budget and the writes after it."""
 
+SWEEP_FAILURE_STREAK = 5
+"""How many files in a row may fail a sweep run for a reason not of their own before the run
+fails as an outage (`SweepOutage`)."""
+
 BACKGROUND_MARKERS = (REFILL_MARKER, SWEEP_MARKER, RENEW_MARKER, RENDER_AHEAD_MARKER)
 """The markers of the operations a move facts sweep does not hand its slot back to. Every other
 operation is a mint, an export or a head check (`operation_kind`)."""
 
+# What fails a sweep run at once, before the file's cursor: a store failure, a failed read of
+# the names its facts ask, as when the graph is out, and a declined ledger reservation. None
+# says anything of the file, so the next run tries it again.
+_SWEEP_TRANSIENT = (DatasetsStoreUnavailable, FactsNamesUnread, MintBackpressure)
+
+
+class SweepOutage(RuntimeError):
+    """Raised by a sweep run whose files failed for reasons not their own: `SWEEP_FAILURE_STREAK`
+    in a row, or more than half the files the run reached. It takes the transient path."""
+
 
 class SweepOutcome(StrEnum):
-    """How a sweep run ended. `FINISHED`: it read every selected file. `YIELDED`: a mint,
+    """How a sweep run ended. `FINISHED`: it passed every selected file. `YIELDED`: a mint,
     export or head check waited, so it handed its slot back. `DEADLINE`: too little of its
     work deadline remained for another file. `OTHER_INDEX`: the worker serves another stamp,
     so it read nothing."""
@@ -701,14 +720,17 @@ class SweepOutcome(StrEnum):
 
 @dataclasses.dataclass(frozen=True)
 class SweepResult:
-    """A sweep run's outcome and what it did to the files it reached: read and stored
-    (`refilled`), ended for good with nothing stored (`unreadable`), or left without facts for
-    the lazy refill (`unread`)."""
+    """A sweep run's outcome, the progress it stopped at, and what it did to the files it
+    reached: read and stored (`refilled`), ended for good with nothing stored (`unreadable`),
+    left without facts for a reason of the file's own (`unread`), or failed for another reason
+    (`failed`)."""
 
     outcome: SweepOutcome
+    progress: SweepProgress
     refilled: int = 0
     unreadable: int = 0
     unread: int = 0
+    failed: int = 0
 
 
 def sweep_move_facts(
@@ -716,31 +738,50 @@ def sweep_move_facts(
     stamp: str,
     deps: DefinitionDeps,
     swept_files: SweptFiles | None,
+    progress: SweepProgress,
     waiting: Callable[[], bool],
+    record: Callable[[SweepProgress], None],
     deadline: float | None,
     monotonic: Callable[[], float] = time.monotonic,
 ) -> SweepResult:
-    """Read and store the move facts of the files `swept_files` selects for `stamp`, none when
-    it is `None`, in this process (`refill_move_facts`), until every one is read, `waiting`
-    says a mint, export or head check waits, or less than `SWEEP_FILE_RESERVE_S` remains
-    before `deadline` on `monotonic`. A file whose read ends without facts is logged and left
-    to the lazy refill. `OTHER_INDEX`, reading nothing, when `stamp` is not the facts stamp
-    of the code index and release `deps` serve. See `operations.move_facts_sweep`.
+    """Read and store the move facts of the files `swept_files` selects for `stamp` after
+    `progress`'s cursor, none when it is `None`, in this process (`refill_move_facts`), until
+    every one is read, `waiting` says a mint, export or head check waits, or less than
+    `SWEEP_FILE_RESERVE_S` remains before `deadline` on `monotonic`. `record` stores the
+    progress after each file whose read ended, with facts or for a reason of its own, which is
+    logged and left to the lazy refill. `OTHER_INDEX`, reading nothing, when `stamp` is not the
+    facts stamp of the code index and release `deps` serve. See `operations.move_facts_sweep`.
 
     Raises:
-        DatasetsStoreUnavailable: The selection or `waiting` failed to read the store.
+        DatasetsStoreUnavailable: A store read or write failed.
+        FactsNamesUnread: A file's read of names failed.
+        MintBackpressure: The ledger declined a file's reservation.
+        SweepOutage: Too many files failed for other reasons.
     """
     if stamp != deps.facts_stamp:
-        return SweepResult(outcome=SweepOutcome.OTHER_INDEX)
+        return SweepResult(outcome=SweepOutcome.OTHER_INDEX, progress=progress)
+    remaining = SWEEP_MAX_FILES - progress.files
     files = (
         []
-        if swept_files is None
-        else swept_files.select(stamp=stamp, since=deps.now() - SWEEP_WINDOW, limit=SWEEP_MAX_FILES)
+        if swept_files is None or remaining <= 0
+        else swept_files.select(
+            stamp=stamp,
+            since=deps.now() - SWEEP_WINDOW,
+            after=progress.cursor,
+            limit=remaining,
+        )
     )
-    refilled = unreadable = unread = 0
+    refilled = unreadable = unread = failed = streak = 0
 
     def result(outcome: SweepOutcome) -> SweepResult:
-        return SweepResult(outcome=outcome, refilled=refilled, unreadable=unreadable, unread=unread)
+        return SweepResult(
+            outcome=outcome,
+            progress=progress,
+            refilled=refilled,
+            unreadable=unreadable,
+            unread=unread,
+            failed=failed,
+        )
 
     for file in files:
         if deadline is not None and monotonic() > deadline - SWEEP_FILE_RESERVE_S:
@@ -749,29 +790,49 @@ def sweep_move_facts(
             return result(SweepOutcome.YIELDED)
         try:
             stored = _refill_file(file, stamp=stamp, deps=deps)
+        except _SWEEP_TRANSIENT:
+            raise
         except FactsUnreadable as exc:
             unreadable += 1
-            logger.warning(
-                "Datasets move facts sweep: %r %r file %r unreadable (%s)",
-                file.subject_id,
-                file.content_version,
-                file.artifact_digest,
-                exc.reason,
-            )
-            continue
-        except Exception:
+            _log_swept_file(file, f"unreadable ({exc.reason})")
+        except FactsUnread as exc:
             unread += 1
+            _log_swept_file(file, f"left to the lazy refill ({exc})")
+        except Exception:
+            failed += 1
+            streak += 1
             logger.warning(
-                "Datasets move facts sweep: %r %r file %r left to the lazy refill",
+                "Datasets move facts sweep: %r %r file %r failed",
                 file.subject_id,
                 file.content_version,
                 file.artifact_digest,
                 exc_info=True,
             )
+            if streak >= SWEEP_FAILURE_STREAK:
+                raise SweepOutage(f"{streak} files in a row failed") from None
+            # The cursor stays before the file until a later file's read ends.
             continue
-        if stored:
-            refilled += 1
+        else:
+            if stored:
+                refilled += 1
+            else:
+                unread += 1
+        streak = 0
+        progress = progress.passed(file)
+        record(progress)
+    if failed * 2 > refilled + unreadable + unread + failed:
+        raise SweepOutage(f"{failed} of the run's files failed")
     return result(SweepOutcome.FINISHED)
+
+
+def _log_swept_file(file: SweptFile, what: str) -> None:
+    logger.warning(
+        "Datasets move facts sweep: %r %r file %r %s",
+        file.subject_id,
+        file.content_version,
+        file.artifact_digest,
+        what,
+    )
 
 
 def _refill_file(file: SweptFile, *, stamp: str, deps: DefinitionDeps) -> bool:
@@ -806,24 +867,57 @@ def _run_move_facts_sweep(
     store: OperationStore,
     is_final_attempt: bool,
 ) -> None:
-    """Run a move facts sweep (`operations.move_facts_sweep`) under the run's work deadline,
+    """Run a move facts sweep (`operations.move_facts_sweep`) under the run's work deadline from
+    the progress its row records (`SweepProgress`), recording it after each file it passes and
     handing its slot back before each file when a mint, export or head check waits
-    (`OperationStore.foreground_waiting`). A sweep that read every file finishes its row naming
-    no version. One that yielded, that ran short of its deadline, or that this worker read
-    nothing of because it serves another stamp moves its row to a new submission and raises
-    `OperationRequeued`, so the worker app schedules it `SWEEP_RETRY_SECONDS` ahead, or at
-    once after a deadline. A sweep of another stamp than the worker's that is older than
+    (`OperationStore.foreground_waiting`), until it has spent `SWEEP_YIELD_BUDGET` handed back.
+    A sweep that passed every file finishes its row naming no version. One that yielded, that
+    ran short of its deadline, or that this worker read nothing of because it serves another
+    stamp records its progress, moves its row to a new submission and raises
+    `OperationRequeued`, so the worker app schedules it `SWEEP_RETRY_SECONDS` ahead, or at once
+    after a deadline. A sweep of another stamp than the worker's that is older than
     `SWEEP_INDEX_WAIT` finishes, since no worker serving its stamp is still expected. A store
-    failure takes the transient path, and on the last attempt fails the row retryable, which
-    the next ensure resets."""
+    failure, a failed name read, a declined reservation and an outage (`SweepOutage`) take the
+    transient path, and on the last attempt fail the row retryable, which the next listing of a
+    due file resets (`move_facts_sweep.recover_sweep`)."""
+
+    def record(progress: SweepProgress) -> None:
+        if (
+            store.record_resume_state(
+                operation.id, attempt=operation.attempt_count, resume_state=progress.to_json()
+            )
+            is None
+        ):
+            raise OperationSuperseded(f"operation {operation.id!r} moved on while it swept")
+
+    progress = SweepProgress.of(operation.resume_state)
+    may_yield = True
     try:
+        if progress.yielding:
+            # The row was resubmitted when it yielded, so the time since is its wait.
+            waited = (operation.read_at - operation.submitted_at).total_seconds()
+            progress = dataclasses.replace(
+                progress,
+                yielded_seconds=progress.yielded_seconds + max(0.0, waited),
+                yielding=False,
+            )
+            record(progress)
+        may_yield = progress.yielded_seconds < SWEEP_YIELD_BUDGET.total_seconds()
         result = sweep_move_facts(
             stamp=stamp,
             deps=deps,
             swept_files=deps.swept_files,
-            waiting=lambda: store.foreground_waiting(background_markers=BACKGROUND_MARKERS),
+            progress=progress,
+            waiting=(
+                (lambda: store.foreground_waiting(background_markers=BACKGROUND_MARKERS))
+                if may_yield
+                else (lambda: False)
+            ),
+            record=record,
             deadline=deps.work_deadline,
         )
+    except OperationSuperseded:
+        raise
     except Exception as exc:
         logger.warning(
             "Datasets operation %r: the move facts sweep of stamp %r failed",
@@ -842,13 +936,17 @@ def _run_move_facts_sweep(
         return
     logger.info(
         "datasets_move_facts_sweep operation=%s stamp=%s outcome=%s refilled=%d "
-        "unreadable=%d unread=%d",
+        "unreadable=%d unread=%d failed=%d passed=%d yielded_s=%.0f yields=%s",
         operation.id,
         stamp,
         result.outcome.value,
         result.refilled,
         result.unreadable,
         result.unread,
+        result.failed,
+        result.progress.files,
+        result.progress.yielded_seconds,
+        "on" if may_yield else "spent",
     )
     expired = (
         result.outcome is SweepOutcome.OTHER_INDEX
@@ -858,6 +956,7 @@ def _run_move_facts_sweep(
         if store.finish(operation.id, attempt=operation.attempt_count) is None:
             raise OperationSuperseded(f"operation {operation.id!r} moved on before it finished")
         return
+    record(dataclasses.replace(result.progress, yielding=result.outcome is SweepOutcome.YIELDED))
     requeued = store.resubmit(operation.id, attempt=operation.attempt_count)
     if requeued is None:
         raise OperationSuperseded(f"operation {operation.id!r} moved on before it was requeued")

@@ -93,8 +93,12 @@ with no recorded dispatch, as a reset does, for a run that hands its work to a l
 without spending the submission's attempts (a move facts sweep that yields). `finish` marks a
 `running` row `done` naming no version, for an operation that serves none (a move facts sweep);
 the `subject_id` and `content_version` stay NULL, which the version foreign key admits.
-`foreground_waiting` answers whether a live `pending` row's identity names none of the markers
-it is given, the background kinds, so a sweep can tell a mint, an export or a head check waits.
+`record_resume_state` writes where a running sweep's next run starts (`resume_state`), which no
+reset clears. `foreground_waiting` answers whether a `pending` row whose identity names none of
+the markers it is given, the background kinds, waits for a worker now, so a sweep can tell a
+mint, an export or a head check waits: its current submission has made no claim, so no
+scheduled retry holds it, and its task create is recorded or started within
+`ENQUEUE_RECOVERY_SECONDS`, so it is no lost create.
 
 `fail_unservable_done` fails a `done` row as retryable `internal_error` in one update guarded by
 `state = 'done'` and the `attempt_count` the poll read. The operations poll calls it when the
@@ -156,7 +160,8 @@ _COLUMNS = (
     "estimate_requests, rows_written, subject_id, content_version, refusal_code, "
     "attempt_count, claimed_at, lease_seconds, created_at, updated_at, "
     "submission_count, retryable, dispatched_at, submitted_at, origin_catalogue_build_id, "
-    "refusal, final_delivery, confirmed_at, family, submission_attempts, submission_attempts_of"
+    "refusal, final_delivery, confirmed_at, family, submission_attempts, submission_attempts_of, "
+    "resume_state"
 )
 
 # The count a claim gives the current submission, read from the row before the claim.
@@ -370,7 +375,9 @@ class Operation:
     is the catalogue build the submitting request was bound to, `None` on a row submitted
     before the column existed. `read_at` is the store's clock, the database's on a live store,
     at the statement that read or wrote this row, and for a claim the instant it stamped
-    `claimed_at`. Every row a store returns includes it.
+    `claimed_at`. Every row a store returns includes it. `resume_state` is where a move facts
+    sweep's next run starts (`record_resume_state`), `None` on every other operation; no reset
+    clears it.
     """
 
     id: str
@@ -398,6 +405,7 @@ class Operation:
     confirmed_at: datetime | None = None
     family: RecordedFamily | None = None
     submission_attempts: int = 0
+    resume_state: Mapping[str, object] | None = None
     # The read instant is not part of the row, so two reads of one row compare equal.
     read_at: datetime = field(kw_only=True, compare=False)
 
@@ -564,9 +572,20 @@ class OperationStore(Protocol):
         left `running`."""
         ...
 
+    def record_resume_state(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object]
+    ) -> Operation | None:
+        """Records `resume_state` on a running row of this attempt, where its next run starts
+        (a move facts sweep's cursor). No reset clears it. Returns `None` when the token is
+        stale or the row left `running`."""
+        ...
+
     def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
-        """Whether a live `pending` row's request identity names none of
-        `background_markers`, so a mint, an export or a head check waits for a worker."""
+        """Whether a live `pending` row whose request identity names none of
+        `background_markers`, a mint, an export or a head check, waits for a worker now: its
+        current submission has made no claim, so it waits on no scheduled retry, and its task
+        create is recorded, or was started within `ENQUEUE_RECOVERY_SECONDS`, so it is no lost
+        create."""
         ...
 
     def get(self, id: str) -> Operation | None:
@@ -674,6 +693,11 @@ class NullOperationStore:
     def finish(self, id: str, *, attempt: int) -> Operation | None:
         return None
 
+    def record_resume_state(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object]
+    ) -> Operation | None:
+        return None
+
     def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
         return False
 
@@ -719,6 +743,7 @@ def _operation_from_row(row: Mapping[str, object], *, read_at: datetime) -> Oper
         confirmed_at=cast("datetime | None", row["confirmed_at"]),
         family=parse_recorded_family(row["family"]),
         submission_attempts=_submission_attempts(row),
+        resume_state=cast("Mapping[str, object] | None", row["resume_state"]),
     )
 
 
@@ -1178,7 +1203,22 @@ class LiveOperationStore:
             where_params=(id, attempt),
         )
 
+    def record_resume_state(
+        self, id: str, *, attempt: int, resume_state: Mapping[str, object]
+    ) -> Operation | None:
+        return self._update_one(
+            "recording where it resumes for",
+            id,
+            set_sql="resume_state = %s",
+            set_params=(dict(resume_state),),
+            where_sql="id = %s AND state = 'running' AND attempt_count = %s",
+            where_params=(id, attempt),
+        )
+
     def foreground_waiting(self, *, background_markers: Collection[str]) -> bool:
+        # The import is deferred: `dispatch` imports this module.
+        from datasets_api.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+
         for marker in background_markers:
             if not _MARKER.fullmatch(marker):
                 raise ValueError(f"{marker!r} is not a request identity marker")
@@ -1188,9 +1228,19 @@ class LiveOperationStore:
             f" AND (request_identity -> '{marker}') IS NULL" for marker in background_markers
         )
         live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
+        # A claim of the current submission means it was released for a scheduled retry, and a
+        # create unrecorded past the recovery window was lost; neither runs now.
+        unclaimed = (
+            "(submission_attempts_of IS DISTINCT FROM submission_count "
+            "OR COALESCE(submission_attempts, 0) = 0)"
+        )
+        dispatched = (
+            f"(dispatched_at IS NOT NULL OR submitted_at >= {_now_minus(ENQUEUE_RECOVERY_SECONDS)})"
+        )
         sql = (
             "SELECT EXISTS (SELECT 1 FROM datasets.operation, "
-            f"{_CLOCK} WHERE state = 'pending' AND {live}{unmarked}) AS waiting"
+            f"{_CLOCK} WHERE state = 'pending' AND {live} AND {unclaimed} AND {dispatched}"
+            f"{unmarked}) AS waiting"
         )
 
         def _run() -> bool:

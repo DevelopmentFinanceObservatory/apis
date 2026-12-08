@@ -631,6 +631,31 @@ class TestRequeue:
         assert retries.retries == [(operation_id, count, 0, 30) for count in (1, 2, 3)]
         assert operation_store.get(operation_id).dispatched_at is not None
 
+    def test_a_requeue_whose_scheduled_create_fails_creates_its_first_delivery_at_once(self):
+        operation_store = _operation_store()
+        operation_id = _submit(operation_store)
+        retries = _UnschedulableTaskClient()
+
+        client = _client(
+            operation_store=operation_store,
+            run_in_thread=_requeue_run,
+            retry_client=retries,
+        )
+
+        answer = _deliver(client, operation_id).json()
+
+        assert answer == {"status": "requeued"}
+        assert retries.enqueued == [(operation_id, 1)]
+        assert (requeued := operation_store.get(operation_id)) is not None
+        assert requeued.dispatched_at is not None
+
+
+class _UnschedulableTaskClient(FakeTaskClient):
+    """A task client whose scheduled creates fail and whose first-delivery creates succeed."""
+
+    def enqueue_retry(self, **_: object) -> None:
+        raise TimeoutError("the scheduled create never returned")
+
 
 class TestTransientRetry:
     """A transient failure that released its row schedules the next run as a new task and
