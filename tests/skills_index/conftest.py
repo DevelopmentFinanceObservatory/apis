@@ -6,7 +6,16 @@ import json
 from collections.abc import Sequence
 from enum import StrEnum
 
+import pytest
+
+import skills_index.build as build_module
 from skills_index.graph import SubjectsCoverage, SubjectsPage
+
+
+@pytest.fixture(autouse=True)
+def _no_read_retry_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tries a failed graph read again at once, so a fake that always fails costs no wait."""
+    monkeypatch.setattr(build_module, "_pause", lambda _seconds: None)
 
 
 def stored(markdown: str) -> str:

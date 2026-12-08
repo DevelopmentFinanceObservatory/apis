@@ -94,6 +94,7 @@ _COLUMNS_FLOW = (
 )
 _HEALTH_SV = "Aid_Health"
 _EDU_SV = "Aid_Education"
+_GROWTH_SV = "GrowthRate_Amount_EconomicActivity_GrossDomesticProduction"
 _LABELS = {
     "country/KEN": "Kenya",
     "country/GHA": "Ghana",
@@ -110,8 +111,9 @@ _LABELS = {
 
 
 def _index() -> CodeIndex:
-    """One CRS code row whose label drops the graph's suffix, the health StatVar's row, and the
-    flow's parties. The education StatVar is left to the graph's arcs."""
+    """One CRS code row whose label drops the graph's suffix, the health and growth-rate
+    StatVars' rows, and the flow's parties. The education StatVar is left to the graph's
+    arcs."""
     return CodeIndex(
         stamp=IndexStamp(
             graph_endpoint="test",
@@ -140,6 +142,17 @@ def _index() -> CodeIndex:
                 measurement_denominator=None,
                 observation_properties=("provider", "recipient"),
                 constraint_properties={"crsPurpose": "CRSPurposeCode121"},
+            ),
+            # A `growthRate`, whose unitless rows a mint now states in `Percent`.
+            StatVarRow(
+                dcid=_GROWTH_SV,
+                population_type="EconomicActivity",
+                measured_property="amount",
+                stat_type="growthRate",
+                measurement_qualifier=None,
+                measurement_denominator=None,
+                observation_properties=("observationAbout",),
+                constraint_properties={},
             ),
         ),
         parties=(
@@ -715,6 +728,26 @@ def test_a_per_series_version_returns_every_series_labelled_and_sourced():
         "label": "Grant equivalent",
     }
     assert kenya["facet"]["unit"]["ref"] == "USD"
+
+
+@pytest.mark.parametrize(("stored", "shown"), [(None, None), ("Percent", "Percent")])
+def test_a_version_shows_the_unit_its_stored_frame_holds(stored, shown):
+    """A version minted before a `growthRate`'s unitless rows were stated in `Percent` holds
+    a null unit cell, and its door shows none though the code index now types the
+    `StatVar`: an exact-version read serves what the version holds, as its download does."""
+    rows = [_standard_row(_GROWTH_SV, "country/KEN", "2021", 5.6, unit=stored)]
+    body = _body(
+        entities={"observationAbout": ["country/KEN"]},
+        roles=["observationAbout"],
+        members=[_GROWTH_SV],
+        places=1,
+        series_count=1,
+    )
+    response = _World(body, _frame(_COLUMNS_STANDARD, rows)).get()
+
+    assert response.status_code == 200
+    (series,) = response.json()["series"]
+    assert series["facet"].get("unit", {}).get("ref") == shown
 
 
 _NORTH = "provenance/LedgerNorth"

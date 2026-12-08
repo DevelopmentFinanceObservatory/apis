@@ -17,11 +17,11 @@ from code_index.labels import (
     compose_measure_label,
     identity_bound_refs,
 )
+from code_index.party_kinds import party_split
 from code_index.shared import get_index, get_measure_index
 from code_index.types import PartitionLabelMatch, PartyRow
 from description.blocks import ranked_values
 from dfo_platform.roles import role_key_axis
-from materialise.enrichment import party_split
 from origin_catalogue import ORIGINS, current_catalogue
 from search.engine import multilaterals
 from search.engine.bind import SlotBindingDraft, slot_label

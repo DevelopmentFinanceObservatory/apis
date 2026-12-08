@@ -9,7 +9,7 @@ bound when the served identity's `entities` name an entity on its axis
 (`datasets_api.surgery.apply_scope_surgery`). Every other party role of the frame is open.
 
 For each open party role, in column-name order, the rows whose party the code index declares a
-`total` in the row's dataset (`materialise.enrichment.party_kind_of` for the row's `provenance`)
+`total` in the row's dataset (`code_index.party_kinds.party_kind_of` for the row's `provenance`)
 can be left out, each role reading the rows the roles before it kept. A party can be a total in
 one dataset and a party in another (`code_index.types.PartyRow.dataset_kinds`), so the cut keys
 on the party and the dataset together. A composite's rows read the kind of its component
@@ -71,6 +71,7 @@ from dfo_frame_grammar import (
 )
 from pydantic import JsonValue
 
+from code_index.party_kinds import party_kind_of
 from code_index.types import PartyRow
 from datasets_api.manifest_models import PartyTotalsKeptSeriesModel, PartyTotalsLeftOutModel
 from dfo_platform.columns import PROVENANCE_COLUMN, REPORTING_ORGANISATION_COLUMN
@@ -79,7 +80,6 @@ from materialise.content_version import stream_frame_sha256
 from materialise.enrichment import (
     PARTY_WHOLE_FIELD,
     is_party_role,
-    party_kind_of,
     row_party_cell,
 )
 

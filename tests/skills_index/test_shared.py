@@ -31,6 +31,13 @@ def _isolated_singleton():
         yield
 
 
+@pytest.fixture(autouse=True)
+def _one_try_per_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pace failures by build attempt, so a read that raises fails its build at
+    once; `tests/skills_index/test_build.py` covers the retries inside one build."""
+    monkeypatch.setattr(build_module, "SKILLS_GRAPH_READ_ATTEMPTS", 1)
+
+
 _real_sleep = asyncio.sleep
 
 

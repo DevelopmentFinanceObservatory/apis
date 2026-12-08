@@ -29,9 +29,11 @@ lands on the UTC day that spent the unit.
 `WORKING_TIER_RETENTION` ago, the window the capabilities document publishes as
 `operation_retention_days`, then the refused sums analysis roots recorded
 (`datasets.version_sum_refusal`) more than that window ago, which a later read folds again
-(`version_store.delete_aged_sum_refusals`), and writes one `datasets_operations_aged` line with
-the three counts. When deleting the refusals fails it writes the line with
-`deleted_sum_refusals` null, writes a `datasets_maintenance_failed` line and exits 1. It reads
+(`version_store.delete_aged_sum_refusals`), then the files' last reads (`datasets.file_read`)
+older than `move_facts_sweep.FILE_READ_RETENTION`, the move facts sweep's window and a day
+(`version_store.delete_aged_file_reads`), and writes one `datasets_operations_aged` line with
+the four counts. When deleting the refusals or the reads fails it writes the line with that
+count null, writes a `datasets_maintenance_failed` line naming the step and exits 1. It reads
 the runtime database settings and `DATASETS_OPERATION_DEADLINE_SECONDS`, whose default is the
 API's settings.
 
@@ -862,6 +864,7 @@ from datasets_api.operation_store import (
     fail_abandoned_operations,
     utc_now,
 )
+from datasets_api.operations.move_facts_sweep import FILE_READ_RETENTION
 from datasets_api.operations.worker_app import _live_deps_factory
 from datasets_api.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from datasets_api.party_totals import PartyTotalsCut, cut_frame
@@ -942,6 +945,7 @@ from datasets_api.version_descriptions import mint_title
 from datasets_api.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
+    delete_aged_file_reads,
     delete_aged_sum_refusals,
     lock_version_links,
     rendering_key,
@@ -1115,9 +1119,10 @@ def run_age_operations(
     *, store: DatasetStore, deadline: timedelta, now: Clock | None = None
 ) -> int:
     """Fail abandoned operations, delete terminal ones and recorded sum refusals past the
-    published retention, and emit the three counts. A failed refusal delete is logged, its
-    count emitted as `None` beside the other two, and returned as one failure. Operations are
-    judged on the database's clock, which `now` replaces in a test."""
+    published retention and file reads past `FILE_READ_RETENTION`, and emit the four counts.
+    A failed refusal or read delete is logged, its count emitted as `None` beside the others,
+    and returned as one failure. Operations are judged on the database's clock, which `now`
+    replaces in a test."""
     failed = fail_abandoned_operations(store=store, deadline=deadline, now=now)
     deleted = delete_terminal_operations(store=store, older_than=WORKING_TIER_RETENTION, now=now)
     refusals: int | None = None
@@ -1135,13 +1140,29 @@ def run_age_operations(
             step="delete_aged_sum_refusals",
             error=str(exc),
         )
+    reads: int | None = None
+    try:
+        reads = delete_aged_file_reads(
+            store=store,
+            older_than=FILE_READ_RETENTION,
+            now=now if now is not None else utc_now,
+        )
+    except DatasetsStoreUnavailable as exc:
+        emit(
+            "datasets_maintenance_failed",
+            severity="ERROR",
+            task="age-operations",
+            step="delete_aged_file_reads",
+            error=str(exc),
+        )
     emit(
         "datasets_operations_aged",
         failed_abandoned_operations=failed,
         deleted_operations=deleted,
         deleted_sum_refusals=refusals,
+        deleted_file_reads=reads,
     )
-    return 0 if refusals is not None else 1
+    return 0 if refusals is not None and reads is not None else 1
 
 
 def _age_operations() -> int:

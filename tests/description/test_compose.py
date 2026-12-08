@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from code_index import CodeIndex
+from code_index.types import PartyRow, WholeMarker
 from description import blocks as description_blocks
 from description.caveats_text import reporters_combined_text
 from description.compose import change_step, describe_card, describe_version
@@ -43,6 +44,7 @@ from description.steps import (
 )
 from description.stored import TEXT_MAX_LENGTH
 from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
+from tests.description._kit import validate_description
 from tests.description.test_accept_compose import (
     _BASIC_HEALTH,
     _CRS,
@@ -142,6 +144,145 @@ def test_title_words_a_fixed_code_as_the_search_heading_does(
     )
 
     assert served["title"] == title
+
+
+def _with_parties(parties: list[PartyRow], labels: dict[str, str]) -> Vocabulary:
+    """Today's words, with the index listing `parties` and the vocabulary labelling `labels`."""
+    words = _words()
+    index = CodeIndex(
+        stamp=words.index.stamp,
+        declarations=words.index.declarations.values(),
+        codes=words.index.codes,
+        statvars=(),
+        parties=parties,
+    )
+    return replace(words, index=index, labels={**words.labels, **labels})
+
+
+_FROM_CRS = ((_CRS, "origin"),)
+_TO_CRS = ((_CRS, "destination"),)
+_KIND_PARTIES = [
+    PartyRow(dcid="country/FRA", kind="party", published=_FROM_CRS),
+    PartyRow(dcid="country/DEU", kind="party", published=_FROM_CRS),
+    PartyRow(dcid="DACCountriesTotal", kind="total", published=_FROM_CRS),
+    PartyRow(dcid="GroupOfSeven", kind="total", published=_FROM_CRS),
+    PartyRow(
+        dcid="DACOfficialDonors",
+        kind="total",
+        published=_FROM_CRS,
+        whole=(WholeMarker(dataset=_CRS, covers=("official",)),),
+    ),
+    PartyRow(dcid="country/KEN", kind="party", published=_TO_CRS),
+    PartyRow(dcid="AfricaUnallocated", kind="residual", published=_TO_CRS),
+]
+_KIND_LABELS = {
+    "country/FRA": "France",
+    "country/DEU": "Germany",
+    "DACCountriesTotal": "DAC countries",
+    "GroupOfSeven": "G7",
+    "DACOfficialDonors": "official donors (DAC)",
+}
+
+
+@pytest.mark.parametrize(
+    ("dimension", "values", "kinds"),
+    [
+        pytest.param(
+            "financingProvider",
+            {
+                "country/FRA": 2,
+                "country/DEU": 2,
+                "dc/o/unlisted": 1,
+                "DACCountriesTotal": 1,
+                "GroupOfSeven": 1,
+                "DACOfficialDonors": 2,
+            },
+            {
+                "party": 3,
+                "total": 3,
+                "residual": 0,
+                "example_total": {"ref": "DACCountriesTotal", "label": "DAC countries"},
+            },
+            id="providers-with-totals-name-a-total-other-than-the-whole",
+        ),
+        pytest.param(
+            "financingProvider",
+            {"country/FRA": 1, "DACOfficialDonors": 1},
+            {
+                "party": 1,
+                "total": 1,
+                "residual": 0,
+                "example_total": {"ref": "DACOfficialDonors", "label": "official donors (DAC)"},
+            },
+            id="a-whole-total-alone-is-the-example",
+        ),
+        pytest.param(
+            "financingRecipient",
+            {"country/KEN": 1, "AfricaUnallocated": 1},
+            {"party": 1, "total": 0, "residual": 1},
+            id="recipients-with-a-residual-and-no-total",
+        ),
+    ],
+)
+def test_an_open_flow_role_counts_its_values_by_party_kind(
+    dimension: str, values: dict[str, int], kinds: dict[str, Any]
+) -> None:
+    """A flow role's `about.varies` entry splits its values as search counts an open role's
+    members, and names one group total: a total other than the side's whole total first,
+    then the one most variables hold."""
+    variables = _variables(
+        [
+            DimensionFacts(
+                property=dimension,
+                within=None,
+                values=[DimensionValue(value=ref, variables=n) for ref, n in values.items()],
+                undeclared_variables=0,
+                partial=False,
+            )
+        ]
+    )
+
+    served = describe_version(
+        _dataset_record(variables=variables), _with_parties(_KIND_PARTIES, _KIND_LABELS)
+    )
+
+    validate_description(served)
+    (varies,) = served["about"]["varies"]
+    assert varies["party_kinds"] == kinds
+
+
+def _party_kinds_description() -> dict[str, Any]:
+    """The description of a version whose open providers hold three parties and three group
+    totals, one of them the side's whole total, as the kit's `description-party-kinds` vector
+    records it."""
+    held = {
+        "country/FRA": 2,
+        "country/DEU": 2,
+        "dc/o/unlisted": 1,
+        "DACCountriesTotal": 1,
+        "GroupOfSeven": 1,
+        "DACOfficialDonors": 2,
+    }
+    variables = _variables(
+        [
+            DimensionFacts(
+                property="financingProvider",
+                within=None,
+                values=[DimensionValue(value=ref, variables=n) for ref, n in held.items()],
+                undeclared_variables=0,
+                partial=False,
+            )
+        ]
+    )
+    return describe_version(
+        _dataset_record(variables=variables), _with_parties(_KIND_PARTIES, _KIND_LABELS)
+    )
+
+
+def test_the_kits_party_kinds_vector_is_the_composers_description() -> None:
+    """The kit's accepted `party_kinds` vector is this composer's description, so the kit
+    pins the shape dfo-apis serves."""
+    assert _party_kinds_description() == _kit_vector("description-party-kinds")
 
 
 _PROVIDER_DIMENSION = DimensionFacts(

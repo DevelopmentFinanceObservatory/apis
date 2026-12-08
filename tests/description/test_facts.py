@@ -553,10 +553,15 @@ def _kit_vectors() -> list[dict[str, Any]]:
     ]
 
 
+# The structure rules the step models check as well as the kit's `check_steps`.
+_MODEL_STRUCTURE_RULES = frozenset({"unranked_role_not_ranked"})
+
+
 def test_step_models_agree_with_every_kit_vector():
     """Every steps vector the kit's schema accepts validates and dumps back to the same
     JSON; every one it refuses is refused. A structure-rule rejection passes the schema, so
-    the models accept it, and the kit's `check_steps` (a steps vector) or `check_description`
+    the models accept it, unless they check the rule too (`_MODEL_STRUCTURE_RULES`), and the
+    kit's `check_steps` (a steps vector) or `check_description`
     (a description vector) refuses it with the vector's reason. A description vector's step
     list is checked when the description is accepted or breaks a structure rule. The run
     sees a vector of each kind, accepted, schema and structure. A value JSON cannot carry
@@ -582,7 +587,7 @@ def test_step_models_agree_with_every_kit_vector():
                 ]
         if isinstance(steps, list):
             assert schema.is_valid(steps) is (kind != "schema"), vector["id"]
-            if kind == "schema":
+            if kind == "schema" or error.get("reason") in _MODEL_STRUCTURE_RULES:
                 with pytest.raises(ValidationError):
                     _STEPS.validate_python(steps)
             else:
@@ -639,22 +644,45 @@ _CONSTANT_NGN_BY_DONOR = {
 }
 
 
+# A rank of providers that left one provider total out, its members counted or not.
+_PROVIDER_TOTAL_LEFT_OUT = {"reason": "party_total", "count": 1, "of": "pooled_entities"}
+
+
 @pytest.mark.parametrize(
-    ("within_set", "unit", "lowest"),
+    ("within_set", "unit", "left_out", "lowest"),
     [
-        (None, None, 1),
-        (["CRSPurposeCode121", "CRSPurposeCode122"], None, 2),
-        (None, _CONSTANT_NGN_BY_DONOR, 3),
-        (None, {"numerator": _CONSTANT_NGN_BY_DONOR, "denominator": {"ref": "Person"}}, 3),
+        (None, None, None, 1),
+        (["CRSPurposeCode121", "CRSPurposeCode122"], None, None, 2),
+        (None, _CONSTANT_NGN_BY_DONOR, None, 3),
+        (None, {"numerator": _CONSTANT_NGN_BY_DONOR, "denominator": {"ref": "Person"}}, None, 3),
+        (None, None, _PROVIDER_TOTAL_LEFT_OUT, 1),
+        (
+            None,
+            None,
+            {**_PROVIDER_TOTAL_LEFT_OUT, "unranked_members": 0, "undeclared_totals": 0},
+            7,
+        ),
     ],
-    ids=["no-set", "set", "deflation-basis", "deflation-basis-in-a-side"],
+    ids=[
+        "no-set",
+        "set",
+        "deflation-basis",
+        "deflation-basis-in-a-side",
+        "ranked-total-uncounted",
+        "ranked-total-counted",
+    ],
 )
 def test_a_record_is_of_the_lowest_version_that_describes_it_or_a_later_one(
-    within_set: list[str] | None, unit: dict[str, object] | None, lowest: int
+    within_set: list[str] | None,
+    unit: dict[str, object] | None,
+    left_out: dict[str, object] | None,
+    lowest: int,
 ):
-    """Version 1 lacks `within_set` and version 2 `deflation_basis`, so a record narrowing a
-    dimension to a set is of version 2 or later, one holding a unit that names its deflation
-    basis of version 3, and any other record of version 1 or later."""
+    """Version 1 lacks `within_set`, version 2 `deflation_basis` and version 6
+    `unranked_members` and `undeclared_totals`, so a record narrowing a dimension to a set is of version 2 or later,
+    one holding a unit that names its deflation basis of version 3, one whose rank step counts
+    the members of the totals it left out of version 7, and any other record of version 1 or
+    later."""
     variables = _worked_example().variables
     assert variables is not None
     assert variables.dimensions is not None
@@ -665,6 +693,15 @@ def test_a_record_is_of_the_lowest_version_that_describes_it_or_a_later_one(
     payload = json.loads(_worked_example(variables=narrowed).model_dump_json())
     if unit is not None:
         payload["series"]["by_source_unit"][0]["unit"] = unit
+    if left_out is not None:
+        payload["steps"] = [
+            {
+                "id": "s1",
+                "op": "rank",
+                "params": {"rank_by": ["financingProvider"]},
+                "left_out": [{**left_out, "role": "financingProvider"}],
+            }
+        ]
     record = DescriptionRecord.model_validate({**payload, "schema_version": SCHEMA_VERSION})
 
     assert (

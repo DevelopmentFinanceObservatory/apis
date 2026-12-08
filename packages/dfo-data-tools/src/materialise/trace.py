@@ -307,6 +307,10 @@ class ManifestTrace:
     # Each component a composite's frame was composed from
     # (`materialise.composite.ComponentSummary.as_trace_entry`), in declaration order. Empty
     # for a plain definition, and omitted from `to_dict()` then.
+    stated_units: tuple[dict[str, object], ...] = ()
+    # Each `StatVar` whose rows the mint wrote a unit into because their source states none
+    # (`materialise.stated_unit.StatedUnit.as_trace_entry`): `stat_var`, `unit`, `reason` and
+    # `stat_type`, by `stat_var`. Omitted from `to_dict()` when empty.
 
     @property
     def family_statement(self) -> StatedFamily:
@@ -346,6 +350,8 @@ class ManifestTrace:
             result["choices"] = list(self.choices)
         if self.continuations:
             result["continuations"] = list(self.continuations)
+        if self.stated_units:
+            result["stated_units"] = list(self.stated_units)
         if self.origin_gaps:
             result["origin_gaps"] = list(self.origin_gaps)
         if self.party_totals_left_out:

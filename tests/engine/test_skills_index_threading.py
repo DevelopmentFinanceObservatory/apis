@@ -5,27 +5,32 @@ Hand-built results cover assembly; real indexes cover budget and rejected-resour
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 from pydantic import ValidationError
 
 import skills_index.build as build_module
 from search.engine.assemble import (
-    SKILLS_INDEX_INCOMPLETE,
     SKILLS_INDEX_UNAVAILABLE,
     SKILLS_NOT_MATCHABLE,
     build_no_data_part,
     build_unsupported_part,
-    skills_index_incomplete_warning,
     skills_index_unavailable_warning,
 )
 from search.engine.conjoin import assemble_region
-from search.engine.envelope import now_ms
+from search.engine.envelope import (
+    SKILLS_INDEX_INCOMPLETE,
+    now_ms,
+    skills_index_incomplete_warning,
+)
 from search.engine.region import RegionResult
 from search.models import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     ResolveOptions,
+    Skill,
     Unsupported,
     UnsupportedPart,
 )
@@ -124,115 +129,125 @@ class TestSkillsIndexUnavailableOnEnvelope:
 
 
 # ---------------------------------------------------------------------------
-# skills_index_incomplete_warning (assemble.py's own pure helper)
+# skills_index_incomplete_warning (envelope.py's own pure helper)
 # ---------------------------------------------------------------------------
+
+_MATCHED = {
+    "skill-a": Skill(id="skill-a", name="skill-a", description="Does things.", content_version="v")
+}
 
 
 class TestSkillsIndexIncompleteWarningHelper:
-    def test_none_when_flag_false(self):
-        assert (
-            skills_index_incomplete_warning(include_skills=False, skills_index=_INCOMPLETE_INDEX)
-            is None
-        )
+    @pytest.mark.parametrize(
+        ("skills", "skills_index"),
+        [
+            pytest.param(None, _INCOMPLETE_INDEX, id="skills-not-requested"),
+            pytest.param({}, _INCOMPLETE_INDEX, id="no-skill-matched"),
+            pytest.param(_MATCHED, None, id="snapshot-absent"),
+            pytest.param(_MATCHED, _EMPTY_INDEX, id="snapshot-complete"),
+        ],
+    )
+    def test_none(self, skills, skills_index):
+        assert skills_index_incomplete_warning(skills=skills, skills_index=skills_index) is None
 
-    def test_none_when_snapshot_absent(self):
-        # skills_index_unavailable is the one that fires here, not this code.
-        assert skills_index_incomplete_warning(include_skills=True, skills_index=None) is None
-
-    def test_none_when_snapshot_complete(self):
-        assert (
-            skills_index_incomplete_warning(include_skills=True, skills_index=_EMPTY_INDEX) is None
-        )
-
-    def test_present_when_flag_true_and_snapshot_incomplete(self):
-        warning = skills_index_incomplete_warning(
-            include_skills=True, skills_index=_INCOMPLETE_INDEX
-        )
+    def test_present_when_skills_matched_from_an_incomplete_snapshot(self):
+        warning = skills_index_incomplete_warning(skills=_MATCHED, skills_index=_INCOMPLETE_INDEX)
         assert warning is not None
         assert warning.code == SKILLS_INDEX_INCOMPLETE
         assert warning.severity == "warn"
 
 
 # ---------------------------------------------------------------------------
-# skills_index_incomplete on the envelope, via assemble_region: the flag set
-# by hand and by a budget-exhausted corpus reaches the envelope, and a
-# rejected resource leaves it false. tests/skills_index/test_build.py covers
-# the flag itself; this covers only that it reaches the response envelope.
+# skills_index_incomplete on the envelope, via assemble_region: a skill matched
+# from an index whose flag is set, by hand or by a budget-exhausted corpus,
+# reaches the envelope, and an index whose skills match nothing, or a rejected
+# resource, raises nothing. tests/skills_index/test_build.py covers the flag
+# itself; this covers only that it reaches the response envelope.
 # ---------------------------------------------------------------------------
 
 
+def _person_skill_index(*, may_omit: bool) -> SkillsIndex:
+    """A built index whose one skill applies to `Person`, which `_PERSON_SHAPE` names, with
+    `may_omit_published_skills` set to `may_omit`."""
+    graph = FakeSkillsGraph(
+        subjects={
+            ("AgentSkill", "typeOf"): ["skill/skill-a"],
+            ("Person", "populationType"): ["sv-1"],
+        },
+        arcs={"skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)}},
+    )
+    index = build_module.build_index(graph=graph)
+    assert index.skills["skill-a"].reach.excluded is False
+    return dataclasses.replace(index, may_omit_published_skills=may_omit)
+
+
+def _envelope_codes(skills_index: SkillsIndex | None, *, include_skills: bool = True) -> list[str]:
+    region = _region(_spec(_PERSON_SHAPE, "any"), "population")
+    response = assemble_region(
+        region, **_assemble_kwargs(include_skills=include_skills, skills_index=skills_index)
+    )
+    return [w.code for w in response.diagnostics.warnings]
+
+
 class TestSkillsIndexIncompleteOnEnvelope:
-    def test_appears_when_option_set_and_snapshot_incomplete(self):
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(
-            region, **_assemble_kwargs(include_skills=True, skills_index=_INCOMPLETE_INDEX)
-        )
-        codes = [w.code for w in response.diagnostics.warnings]
-        assert SKILLS_INDEX_INCOMPLETE in codes
+    def test_appears_when_a_skill_matched_from_an_incomplete_snapshot(self):
+        assert SKILLS_INDEX_INCOMPLETE in _envelope_codes(_person_skill_index(may_omit=True))
+
+    def test_absent_when_no_skill_matched(self):
+        """An incomplete index whose skills match nothing the answer names raises nothing:
+        the warning qualifies matches, and there are none."""
+        assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(_INCOMPLETE_INDEX)
 
     def test_absent_when_option_absent(self):
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(region, **_assemble_kwargs(skills_index=_INCOMPLETE_INDEX))
-        codes = [w.code for w in response.diagnostics.warnings]
+        codes = _envelope_codes(_person_skill_index(may_omit=True), include_skills=False)
         assert SKILLS_INDEX_INCOMPLETE not in codes
 
     def test_absent_when_snapshot_complete(self):
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(
-            region, **_assemble_kwargs(include_skills=True, skills_index=_EMPTY_INDEX)
-        )
-        codes = [w.code for w in response.diagnostics.warnings]
-        assert SKILLS_INDEX_INCOMPLETE not in codes
+        assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(_person_skill_index(may_omit=False))
 
     def test_absent_when_snapshot_none(self):
         """skills_index_unavailable fires instead; this code never does
         without an available snapshot to read the flag off of."""
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(
-            region, **_assemble_kwargs(include_skills=True, skills_index=None)
-        )
-        codes = [w.code for w in response.diagnostics.warnings]
+        codes = _envelope_codes(None)
         assert SKILLS_INDEX_INCOMPLETE not in codes
         assert SKILLS_INDEX_UNAVAILABLE in codes
 
     def test_budget_exhausted_corpus_triggers_the_warning(self, monkeypatch):
         """A valid skill left out under skills_corpus_budget_exhausted is one
         search cannot match, so a real index built off a corpus that trips the
-        budget reaches the envelope with skills_index_incomplete."""
+        budget, whose served skill matches, reaches the envelope with
+        skills_index_incomplete."""
         monkeypatch.setattr(build_module, "_FRONT_MATTER_CHUNK_SIZE", 1)
         monkeypatch.setattr(build_module, "SKILLS_CORPUS_CONTENT_BUDGET_BYTES", 5)
         graph = FakeSkillsGraph(
-            subjects={("AgentSkill", "typeOf"): ["skill/skill-a", "skill/skill-b"]},
+            subjects={
+                ("AgentSkill", "typeOf"): ["skill/skill-a", "skill/skill-b"],
+                ("Person", "populationType"): ["sv-1"],
+            },
             arcs={
-                "skill/skill-a": skill_node("skill-a"),
+                "skill/skill-a": skill_node("skill-a") | {"skillAppliesTo": ("Person",)},
                 "skill/skill-b": skill_node("skill-b"),
             },
         )
         index = build_module.build_index(graph=graph)
         assert any(issue.code == "skills_corpus_budget_exhausted" for issue in index.issues)
+        assert "skill-a" in index.skills
         assert index.may_omit_published_skills is True
 
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(
-            region, **_assemble_kwargs(include_skills=True, skills_index=index)
-        )
-        codes = [w.code for w in response.diagnostics.warnings]
-        assert SKILLS_INDEX_INCOMPLETE in codes
+        assert SKILLS_INDEX_INCOMPLETE in _envelope_codes(index)
 
     def test_rejected_resource_does_not_trigger_the_warning(self):
         """A rejected resource omits no skill either, so a real index
         built off a corpus with one must still reach the envelope with no
         skills_index_incomplete warning."""
         graph = FakeSkillsGraph(
-            subjects={("AgentSkill", "typeOf"): ["skill/skill-a"]},
+            subjects={
+                ("AgentSkill", "typeOf"): ["skill/skill-a"],
+                ("Person", "populationType"): ["sv-1"],
+            },
             arcs={
                 "skill/skill-a": skill_node("skill-a")
-                | {"agentSkillReferences": ("skill/skill-a/notes",)},
+                | {"skillAppliesTo": ("Person",), "agentSkillReferences": ("skill/skill-a/notes",)},
                 "skill/skill-a/notes": {"name": ("references/notes.md",)},
             },
         )
@@ -240,18 +255,15 @@ class TestSkillsIndexIncompleteOnEnvelope:
         assert any(issue.code == "skill_resource_rejected" for issue in index.issues)
         assert index.may_omit_published_skills is False
 
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(
-            region, **_assemble_kwargs(include_skills=True, skills_index=index)
-        )
-        codes = [w.code for w in response.diagnostics.warnings]
-        assert SKILLS_INDEX_INCOMPLETE not in codes
+        assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(index)
 
-    def test_skill_excluded_by_a_failed_reach_read_triggers_the_warning(self):
+    def test_skill_excluded_by_a_failed_reach_read_matches_nothing_and_warns_nothing(self):
         """A reach read that stops at its page budget excludes the skill under
-        skill_build_unconfirmed, so search may miss a skill that applies and
-        the envelope carries skills_index_incomplete."""
+        skill_build_unconfirmed and sets the flag. An excluded skill matches nothing, and
+        the warning qualifies the matches a response returns, so a response with none
+        carries no warning. It stays out of the response cache instead
+        (`test_dispositions.test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cached`),
+        so the next build's index answers the repeat."""
         graph = FakeSkillsGraph(
             subjects={
                 ("AgentSkill", "typeOf"): ["skill/skill-a"],
@@ -262,14 +274,9 @@ class TestSkillsIndexIncompleteOnEnvelope:
         )
         index = build_module.build_index(graph=graph)
         assert index.skills["skill-a"].reach.excluded is True
+        assert index.may_omit_published_skills is True
 
-        spec = _spec(_PERSON_SHAPE, "any")
-        region = _region(spec, "population")
-        response = assemble_region(
-            region, **_assemble_kwargs(include_skills=True, skills_index=index)
-        )
-        codes = [w.code for w in response.diagnostics.warnings]
-        assert SKILLS_INDEX_INCOMPLETE in codes
+        assert SKILLS_INDEX_INCOMPLETE not in _envelope_codes(index)
 
 
 # ---------------------------------------------------------------------------

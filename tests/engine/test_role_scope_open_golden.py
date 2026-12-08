@@ -247,7 +247,14 @@ def test_a_latest_bulk_read_of_open_oda_reads_the_family_year_once(
     fetch = _plan_role_bulk_fetch(plan)
     sdmx = CountingSdmxClient(observations=plan_observations(plan))
 
-    _bulk_role_series(plan, list(plan.members), sdmx=sdmx, graph=FakeGraph(), facet_filter=None)
+    _bulk_role_series(
+        plan,
+        list(plan.members),
+        sdmx=sdmx,
+        graph=FakeGraph(),
+        facet_filter=None,
+        stated_units={},
+    )
 
     (newest,) = sdmx.series_calls
     assert (newest["variables"], newest["time_period"]) == (fetch.facet_svs, "LATEST")

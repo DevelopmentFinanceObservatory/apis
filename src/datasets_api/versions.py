@@ -664,6 +664,23 @@ class VersionLister(Protocol):
         or after `unless_read_since`. A link with no row for that head records nothing."""
         ...
 
+    def mark_files_read(
+        self,
+        subject_id: str,
+        *,
+        content_version: str,
+        artifact_digests: Sequence[str],
+        read_at: datetime,
+        unless_read_since: datetime,
+    ) -> None:
+        """Record `read_at` as the last read of each file of `artifact_digests` linked under
+        `{subject_id, content_version}` (`datasets.file_read`), the read a move facts sweep
+        selects by, unless its row records a read at or after `unless_read_since`.
+
+        Raises:
+            DatasetsStoreUnavailable: The write failed."""
+        ...
+
     def read_frame_stat_vars(self, subject_id: str, content_version: str) -> list[str] | None:
         """Return the statistical variables with rows in the version's stored frame, as bare dcids, as an
         analysis read recorded them (`record_frame_stat_vars`), or `None` when none did."""

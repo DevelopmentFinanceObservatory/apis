@@ -71,8 +71,8 @@ from search.models import (
 )
 from search.render.departures import (
     WHOLE_MEMBER_NOUNS,
+    all_population_text,
     private_outside,
-    whole_population_text,
     whole_residual_text,
 )
 from search.scope_window import first_read_year
@@ -596,7 +596,8 @@ def _population_message(reading: WholeReading, population: RolePopulation) -> st
     """The `whole_total_available` message for a side read open within `population`: the
     total of the side it names."""
     return (
-        f"The source publishes the total of {population.source.rebound_words} as {reading.label}."
+        f"The source also publishes a total for {population.source.rebound_words}, "
+        f'"{reading.label}".'
     )
 
 
@@ -611,16 +612,16 @@ def _identity_window(window: IdentityWindow) -> TimeWindow | None:
 
 def _available_message(reading: WholeReading, *, dataset: str) -> str:
     """The `whole_total_available` message for a side whose dataset publishes `reading`:
-        what the total represents, and how a sum of the listed members differs from it. A provider
-    total that has no private provider says the listed providers include them where `dataset`
-    publishes private providers on that side."""
+    what the total represents, and that adding up the listed members gives another figure. A
+    provider total that has no private provider says the listed providers include them where
+    `dataset` publishes private providers on that side."""
     noun = WHOLE_MEMBER_NOUNS.get(reading.axis, "member")
-    population = whole_population_text(reading.axis, reading.whole_of)
+    population = all_population_text(reading.axis, reading.whole_of)
     holds = whole_residual_text(reading.whole_of)
     side = side_classes(reading.axis, datasets=(dataset,))
     private = private_outside(reading.axis, reading.whole_of, side)
-    differs = " includes private donors and" if private else ""
+    including = ", which include private donors," if private else ""
     return (
-        f"The source publishes the total of {population} as {reading.label}{holds}; "
-        f"a sum of the listed {noun}s{differs} differs from it."
+        f'The source also publishes a total for {population}, "{reading.label}"{holds}. '
+        f"Adding up the listed {noun}s{including} gives a different figure."
     )

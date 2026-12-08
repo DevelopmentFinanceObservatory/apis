@@ -57,7 +57,8 @@ from search.models import (
     Warning,
 )
 
-# Warnings that mark an answer a dependency could not complete: the skills index, a UN
+# Warnings that mark an answer a dependency could not complete: the skills index not yet
+# built (an index that may omit published skills is judged by its state, `is_storable`), a UN
 # System Data Commons read that failed (`_is_unstorable_warning`), the member walk that settles a role-bearing answer's members, the
 # role declarations a population re-reads, the conversion catalogue its unit conversion
 # offer reads, the presence read of an alternate, and the option-coverage, availability and
@@ -66,7 +67,6 @@ from search.models import (
 _UNSTORABLE_WARNING_CODES = frozenset(
     {
         "skills_index_unavailable",
-        "skills_index_incomplete",
         UN_SYSTEM_UNAVAILABLE,
         ALTERNATES_UNEVALUATED,
         MEMBERSHIP_UNVERIFIED,
@@ -742,6 +742,7 @@ def is_bundle_storable(
     degraded_leg: bool,
     trailing_incomplete: bool,
     refused_at_build: frozenset[str],
+    skills_index_incomplete: bool,
 ) -> bool:
     """Return whether a finished SSE stream is complete and safe to cache.
 
@@ -749,7 +750,7 @@ def is_bundle_storable(
     its timeout flag and the warnings of a probe that failed or ran past the deadline.
     `trailing_incomplete` rejects a stream that dropped a slot-options or observations
     event, which the events do not show. Place options are not in a bundle.
-    `refused_at_build` follows `is_storable`.
+    `refused_at_build` and `skills_index_incomplete` follow `is_storable`.
     """
     if trailing_incomplete:
         return False
@@ -762,6 +763,7 @@ def is_bundle_storable(
         timed_out=timed_out or done.timed_out,
         degraded_leg=degraded_leg,
         refused_at_build=refused_at_build,
+        skills_index_incomplete=skills_index_incomplete,
     )
 
 
@@ -771,17 +773,24 @@ def is_storable(
     timed_out: bool,
     degraded_leg: bool,
     refused_at_build: frozenset[str],
+    skills_index_incomplete: bool,
 ) -> bool:
     """Return whether the response is complete and safe to cache.
 
-    Reject timeouts, degraded legs, unavailable-skills, failed-UN-read and
+    Reject timeouts, degraded legs, a skills-requesting answer read from an index that may
+    omit published skills (`skills_index_incomplete`), unavailable-skills, failed-UN-read and
     unverified-membership warnings (`_is_unstorable_warning`), and an unresolved-variable
     placeholder alongside a resolved part. A catalogue or
-    declined answer has no parts, so only the first three checks apply to it.
+    declined answer has no parts, so only the first four checks apply to it.
     `refused_at_build` is the refused-place set of the origin catalogue build the request
     bound. An empty one stores no answer that names a refused place.
+
+    `skills_index_incomplete` is judged from the request's index snapshot and not from the
+    response's warnings: an answer that matched no skill does not have a
+    `skills_index_incomplete` warning, yet a skill the index left out might have matched it,
+    and the cache key does not name the index build, so storing it would outlive the rebuild.
     """
-    if timed_out or degraded_leg:
+    if timed_out or degraded_leg or skills_index_incomplete:
         return False
 
     parts = response.parts if response.kind == "resolution" else []

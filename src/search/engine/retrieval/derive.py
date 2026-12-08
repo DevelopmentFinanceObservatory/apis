@@ -83,7 +83,7 @@ from search.engine.shape import (
     is_role_bearing,
     shape_draft_from,
 )
-from search.heading.measure_noun import denominator_noun
+from unit_words.unit_class import denominator_noun
 
 if TYPE_CHECKING:
     from code_index.ratio_twins import RatioTwins
