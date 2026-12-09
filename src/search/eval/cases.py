@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self, get_args
+from typing import Annotated, Any, Literal, Self, TypedDict, get_args
 
 import yaml
 from pydantic import (
@@ -38,6 +38,7 @@ from pydantic import (
     field_validator,
     model_serializer,
     model_validator,
+    with_config,
 )
 from yaml.constructor import ConstructorError
 
@@ -96,10 +97,122 @@ ShapeKey = Literal[
 
 _NonEmpty = Annotated[str, StringConstraints(min_length=1)]
 _FamilyId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+(\.[a-z0-9_]+)*$")]
+_IntentId = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+([_-][a-z0-9]+)*$")]
+_OneLine = Annotated[str, StringConstraints(min_length=1, max_length=200, pattern=r"^[^\n]+$")]
 
 
 class _CaseModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+# The closed tag vocabulary, one Literal per axis. A tag takes one value or a list of them.
+Theme = Literal[
+    "aid",
+    "climate",
+    "climate_energy",
+    "debt",
+    "demography",
+    "education",
+    "gender",
+    "governance",
+    "health",
+    "humanitarian",
+    "macro",
+    "none",
+    "poverty",
+]
+EntityTag = Literal["country", "none", "organisation", "region_group", "two_countries", "two_roles"]
+DirectionTag = Literal["both", "destination_only", "none", "origin_only", "subject"]
+DoorTag = Literal["parsed", "raw_text"]
+OperationTag = Literal[
+    "aggregate", "compare", "exclusion", "forecast", "growth", "none", "rank", "share_of", "union"
+]
+TimeTag = Literal["latest", "none", "projection", "range", "year"]
+BreakdownTag = Literal[
+    "age",
+    "commitment_vs_disbursement",
+    "creditor_class",
+    "disability",
+    "flow_type",
+    "instrument",
+    "modality",
+    "none",
+    "objective",
+    "residence",
+    "sector",
+    "sex",
+    "wealth",
+]
+PhrasingTag = Literal["casual", "misspelt", "technical", "terse"]
+UnitTag = Literal["base_year", "constant", "currency", "default", "unsupported"]
+ProbeTag = Literal[
+    "constant_synonym_miss",
+    "crs_quirk",
+    "ids_projection",
+    "income_group",
+    "missing_data",
+    "mls_channel",
+    "sector_binding",
+    "source_code",
+    "source_election",
+    "stability",
+    "unsupported_unit",
+    "waf_blocked",
+    "weo_unpublished",
+]
+OverlapTag = Literal[
+    "crs",
+    "dac1",
+    "dac2a",
+    "eclac",
+    "ids",
+    "iom",
+    "mls",
+    "sdg_base",
+    "sdg_un",
+    "unaids",
+    "unhcr",
+    "unicef",
+    "unodc",
+    "wb_datasets",
+    "wdi",
+    "weo",
+    "who_un",
+]
+DatasetTag = Literal["described", "excluded", "named", "none", "undeclared"]
+LanguageTag = Literal["es", "fr"]
+ConjunctionTag = Literal["cross_shape", "none", "same_shape", "two_questions", "two_variables"]
+FeatureTag = Literal["skills"]
+ProfileTag = Literal["expert", "informed", "novice"]
+"""Who asks: a domain expert, an informed user, or a novice."""
+
+type _OneOrMany[T] = T | Annotated[list[T], Field(min_length=1)]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class Tags(TypedDict, total=False):
+    """A case's tags: each key a closed axis, each value from that axis's vocabulary.
+
+    Tags describe a case for reports; they never change what it asserts, so they stay out
+    of ``expectation_hash``.
+    """
+
+    theme: _OneOrMany[Theme]
+    entity: _OneOrMany[EntityTag]
+    direction: _OneOrMany[DirectionTag]
+    door: _OneOrMany[DoorTag]
+    operation: _OneOrMany[OperationTag]
+    time: _OneOrMany[TimeTag]
+    breakdown: _OneOrMany[BreakdownTag]
+    phrasing: _OneOrMany[PhrasingTag]
+    unit: _OneOrMany[UnitTag]
+    probe: _OneOrMany[ProbeTag]
+    overlap: _OneOrMany[OverlapTag]
+    dataset: _OneOrMany[DatasetTag]
+    language: _OneOrMany[LanguageTag]
+    conjunction: _OneOrMany[ConjunctionTag]
+    feature: _OneOrMany[FeatureTag]
+    profile: _OneOrMany[ProfileTag]
 
 
 class Gl(_CaseModel):
@@ -631,7 +744,18 @@ class Case(_CaseModel):
     )
     why: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     reuse: _NonEmpty | None = Field(default=None, description="a sentence-panel id")
-    tags: dict[_NonEmpty, _NonEmpty | list[_NonEmpty]] = Field(default_factory=dict)
+    intent: _IntentId | None = Field(
+        default=None,
+        description=(
+            "the information need the case is one variant of; cases sharing it share their "
+            "expect unless they set intent_delta"
+        ),
+    )
+    intent_delta: _OneLine | None = Field(
+        default=None,
+        description="why this variant's expect differs from the rest of its intent's",
+    )
+    tags: Tags = Field(default_factory=lambda: Tags())
     known_failure: KnownFailure | None = None
     repeat: int | None = Field(
         default=None,
@@ -649,6 +773,12 @@ class Case(_CaseModel):
         if "\n" in why:
             raise ValueError("why must be one line")
         return why
+
+    @model_validator(mode="after")
+    def _intent_delta_needs_an_intent(self) -> Self:
+        if self.intent_delta is not None and self.intent is None:
+            raise ValueError("intent_delta needs intent")
+        return self
 
     @model_validator(mode="after")
     def _door_payload_matches_door(self) -> Self:
@@ -741,8 +871,8 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
     """Load ``corpus_dir/*.yaml`` keyed by file stem, with ``corpus_dir/families`` expanded.
 
     Raises:
-        CorpusError: listing every parse error, schema error, unknown family, and id
-            repeated across files.
+        CorpusError: listing every parse error, schema error, unknown family, id
+            repeated across files, and intent whose variants differ (``check_intents``).
     """
     families, errors = _load_families(corpus_dir / "families")
     by_file: dict[str, list[Case]] = {}
@@ -764,9 +894,40 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
                 cases.append(validate_case(item, families=families))
             except ValidationError as exc:
                 errors.extend(_validation_errors(prefix, exc))
+    errors.extend(check_intents([case for cases in by_file.values() for case in cases]))
     if errors:
         raise CorpusError(errors)
     return by_file
+
+
+def _expanded_expect(case: Case) -> str:
+    return json.dumps(
+        case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True}),
+        sort_keys=True,
+    )
+
+
+def check_intents(cases: Iterable[Case]) -> list[str]:
+    """Every intent whose cases without ``intent_delta`` expect different answers.
+
+    Variants of one intent ask the same question in other words, so they share the
+    expanded ``expect``; the request (query, door, payload) may differ. A variant whose
+    answer legitimately differs sets ``intent_delta`` and is left out of the comparison.
+    """
+    by_intent: dict[str, list[Case]] = {}
+    for case in cases:
+        if case.intent is not None and case.intent_delta is None:
+            by_intent.setdefault(case.intent, []).append(case)
+    errors = []
+    for intent, variants in by_intent.items():
+        expects = {_expanded_expect(case) for case in variants}
+        if len(expects) > 1:
+            ids = ", ".join(case.id for case in variants)
+            errors.append(
+                f"intent {intent}: cases {ids} expect different answers; make them equal or "
+                "set intent_delta on the variant that differs"
+            )
+    return errors
 
 
 def load_cases(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> list[Case]:
@@ -796,8 +957,8 @@ def expectation_hash(case: Case) -> str:
     """sha256 over the normalised expectation (families expanded), query, door, payload and
     ``repeat``.
 
-    Editing ``why``, ``tags``, ``slice``, ``activation``, ``tier``, ``reuse`` or
-    ``known_failure`` leaves it unchanged. Editing a family changes it for every case citing the family.
+    Editing ``why``, ``tags``, ``intent``, ``intent_delta``, ``slice``, ``activation``,
+    ``tier``, ``reuse`` or ``known_failure`` leaves it unchanged. Editing a family changes it for every case citing the family.
     """
     canonical = json.dumps(
         _normalised(case), sort_keys=True, separators=(",", ":"), ensure_ascii=False

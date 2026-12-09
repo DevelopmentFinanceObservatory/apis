@@ -300,8 +300,8 @@ def test_the_record_holds_one_trial_per_eligible_case(tmp_path, monkeypatch, ctx
     by_case = {r.case_id: r for r in record.results}
     assert sorted(by_case) == ["eth", "ken", "ken-known"]
     assert all(r.trial == 1 for r in record.results)
-    assert by_case["ken"].tags == ("corpus/ken.yaml",)
-    assert by_case["eth"].tags == ("corpus/eth.yaml",)
+    assert by_case["ken"].tags == ("corpus/ken.yaml", "answerability:answer")
+    assert by_case["eth"].tags == ("corpus/eth.yaml", "answerability:answer")
     assert by_case["ken"].trace_id == "t-ken"
     checks = {c.name: c.verdict for c in by_case["ken"].checks}
     assert checks["entities"] == "fail" and checks["answer"] == "fail"

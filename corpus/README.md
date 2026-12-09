@@ -6,7 +6,7 @@ The cases the Search eval sends to the engine, and what a correct answer to each
 
 Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `corpus/families/<source>.yaml`, each a mapping from family id to family. A family id is unique across files. `corpus/direction/` is a separate harness with its own format.
 
-`just corpus-check` (`scripts/eval_corpus.py check`) loads every case with its families and fails on a schema error, a duplicate id or YAML key, an unknown family, a `why` over 200 characters, or a `known_failure` naming an unknown check. It also prints each case that cannot gate, with the reasons.
+`just corpus-check` (`scripts/eval_corpus.py check`) loads every case with its families and fails on a schema error (a tag outside its axis's vocabulary among them), a duplicate id or YAML key, an unknown family, a `why` over 200 characters, a `known_failure` naming an unknown check, or an intent whose variants expect different answers. It also prints each case that cannot gate, with the reasons.
 
 ## A case
 
@@ -42,7 +42,9 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
 | `tier`                 | `full` (default) or `core`. Core cases run on every pull request's eval gate; every eligible case runs in the nightly.           |
 | `why`                  | Required. One line of at most 200 characters stating, in the present tense, why the expected answer is right.                    |
 | `reuse`                | Optional sentence-panel id.                                                                                                      |
-| `tags`                 | A mapping of tag name to a value or list of values.                                                                              |
+| `intent`               | Optional. The information need the case is one variant of, in lower-case snake or kebab case. See [Intents](#intents).           |
+| `intent_delta`         | One line on why this variant's `expect` differs from the rest of its intent's. Needs `intent`.                                   |
+| `tags`                 | A mapping of tag axis to a value or list of values from that axis's vocabulary. See [Tags](#tags).                               |
 | `known_failure`        | `{issue, checks}`: checks that fail on the current engine, with the issue tracking the fault.                                    |
 | `repeat`               | Fresh runs the case takes on each side of the gate, at least two. The `agreement` check fails unless every run gives one answer. |
 | `expect`               | What a correct answer looks like.                                                                                                |
@@ -53,22 +55,22 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
 
 The status keys `definite`, `candidates`, `no_data`, `unsupported` and `mixed` are the statuses a resolution may return. A resolution case needs at least one. Fields under a status key apply only when that status returns. The fields beside the status keys apply to every accepted status, and a status key may not repeat one of them. Write `definite: {}` to accept a status with nothing of its own to assert.
 
-| Field                        | Where            | Meaning                                                                                                                             |
-| ---------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `measure`                    | shared or status | `family` (one id or a list, any matching) or an inline `shape`; plus `bound`, `open` and `stat_vars`.                               |
-| `entities`                   | shared or status | The exact set of `{dcid, role}`, role `origin`, `destination` or `observationAbout`; `expands: true` marks a group read as members. |
-| `provenance`                 | shared or status | `{origin, dataset, bound}`: the Data Commons and provenance dcid, replacing the family's, and whether the identity binds it.        |
-| `window`                     | shared or status | `{kind: all}`, `{kind: latest}`, or `{kind: range, start, end}` with either end open.                                               |
-| `unit`                       | shared or status | `{currency, prices, base_year}` as the identity's unit request, or `none`.                                                          |
-| `operations`                 | shared or status | `[{verb, over, target_year}]` in query order; `[]` asserts none.                                                                    |
-| `warnings`                   | shared or status | Warning codes the answer must carry; extra warnings pass.                                                                           |
-| `assumptions`                | shared or status | `[{kind, binding_ref, text}]` in clause order; `kind` is required and the others are asserted when set. `[]` asserts none.                 |
+| Field                        | Where            | Meaning                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `measure`                    | shared or status | `family` (one id or a list, any matching) or an inline `shape`; plus `bound`, `open` and `stat_vars`.                                                                                                                                                                                                                                                                    |
+| `entities`                   | shared or status | The exact set of `{dcid, role}`, role `origin`, `destination` or `observationAbout`; `expands: true` marks a group read as members.                                                                                                                                                                                                                                      |
+| `provenance`                 | shared or status | `{origin, dataset, bound}`: the Data Commons and provenance dcid, replacing the family's, and whether the identity binds it.                                                                                                                                                                                                                                             |
+| `window`                     | shared or status | `{kind: all}`, `{kind: latest}`, or `{kind: range, start, end}` with either end open.                                                                                                                                                                                                                                                                                    |
+| `unit`                       | shared or status | `{currency, prices, base_year}` as the identity's unit request, or `none`.                                                                                                                                                                                                                                                                                               |
+| `operations`                 | shared or status | `[{verb, over, target_year}]` in query order; `[]` asserts none.                                                                                                                                                                                                                                                                                                         |
+| `warnings`                   | shared or status | Warning codes the answer must carry; extra warnings pass.                                                                                                                                                                                                                                                                                                                |
+| `assumptions`                | shared or status | `[{kind, binding_ref, text}]` in clause order; `kind` is required and the others are asserted when set. `[]` asserts none.                                                                                                                                                                                                                                               |
 | `exclusions`                 | shared or status | `{sources, organisation_warnings}`: the exact set of references the part leaves out (`asked.excluded_datasets` and each excluding `restatement.sources` ref), the exact list of its organisation warnings' `{organisations, roles, evidence}`, and `not_applied`, the exact phrases its `measure_not_applied` departures quote, `[]` asserting none. Any may be omitted. |
-| `skills`                     | `definite`       | `{present, ids}`.                                                                                                                   |
-| `include_families`           | `candidates`     | Families the offered candidates must include.                                                                                       |
-| `reason`, `category`, `gate` | `no_data`        | The refusal; `reason` may be a list of accepted reasons.                                                                            |
-| `code`                       | `unsupported`    | The unsupported code.                                                                                                               |
-| `parts`                      | top level        | One status-keyed block per part, in query order. Exclusive with top-level status keys and shared fields.                            |
+| `skills`                     | `definite`       | `{present, ids}`.                                                                                                                                                                                                                                                                                                                                                        |
+| `include_families`           | `candidates`     | Families the offered candidates must include.                                                                                                                                                                                                                                                                                                                            |
+| `reason`, `category`, `gate` | `no_data`        | The refusal; `reason` may be a list of accepted reasons.                                                                                                                                                                                                                                                                                                                 |
+| `code`                       | `unsupported`    | The unsupported code.                                                                                                                                                                                                                                                                                                                                                    |
+| `parts`                      | top level        | One status-keyed block per part, in query order. Exclusive with top-level status keys and shared fields.                                                                                                                                                                                                                                                                 |
 
 A measure's `shape` keys are `population_type`, `measured_property`, `stat_type`, `measurement_qualifier` and `measurement_denominator`. An omitted key is not asserted and `null` asserts absence. `bound` maps a slot to a value, or to a list for a set binding. `open` lists slots that must stay unbound. `stat_vars` pins exact StatVars only where the StatVar is the answer.
 
@@ -95,6 +97,47 @@ crs.disbursement_gross:
 
 A family fixes what every query of one kind resolves to: the Data Commons `origin`, the provenance dcid `dataset`, a partial `shape`, the `fixed` slots every member binds, and optional `stat_vars`. The loader expands each family a case names into `Measure.forms`, one form per family, merging the case's `bound` over the family's `fixed`; a case binding a fixed slot to another value is an error. A case with an inline shape gets one form with no provenance.
 
+## Intents
+
+An intent groups the ways different people ask one question: an expert's wording, an informed user's and a novice's, or the base question with typing noise. Every case with the same `intent`, in any file, must have the same `expect` once families are expanded; the query, door and door payload may differ. `just corpus-check` fails on an intent whose variants differ.
+
+A variant whose correct answer differs for a reason, such as a novice wording that leaves the measure too vague to bind, sets `intent_delta` to that reason and is left out of the comparison:
+
+```yaml
+- id: u5mr-trend-novice
+  query: are fewer babies dying in nigeria
+  intent: u5mr-trend
+  intent_delta: The novice wording names no measure, so a decline asking for one is right.
+  why: ...
+```
+
+## Tags
+
+Tags describe a case for reports and never change what it asserts. Each key is one of the axes below, and each value comes from that axis's list; a tag takes one value or a list of them. Any other key or value fails the load, naming the case.
+
+| Axis          | Values                                                                                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`       | `aid`, `climate`, `climate_energy`, `debt`, `demography`, `education`, `gender`, `governance`, `health`, `humanitarian`, `macro`, `poverty`, `none`                                                                          |
+| `entity`      | `country`, `two_countries`, `two_roles`, `region_group`, `organisation`, `none`                                                                                                                                              |
+| `direction`   | `destination_only`, `origin_only`, `both`, `subject`, `none`                                                                                                                                                                 |
+| `door`        | `raw_text`, `parsed`                                                                                                                                                                                                         |
+| `operation`   | `aggregate`, `compare`, `exclusion`, `forecast`, `growth`, `rank`, `share_of`, `union`, `none`                                                                                                                               |
+| `time`        | `year`, `range`, `latest`, `projection`, `none`                                                                                                                                                                              |
+| `breakdown`   | `sector`, `commitment_vs_disbursement`, `creditor_class`, `flow_type`, `objective`, `modality`, `instrument`, `sex`, `age`, `residence`, `wealth`, `disability`, `none`                                                      |
+| `phrasing`    | `casual`, `technical`, `terse`, `misspelt`                                                                                                                                                                                   |
+| `unit`        | `default`, `currency`, `constant`, `base_year`, `unsupported`                                                                                                                                                                |
+| `probe`       | `sector_binding`, `missing_data`, `crs_quirk`, `income_group`, `source_election`, `stability`, `unsupported_unit`, `weo_unpublished`, `ids_projection`, `source_code`, `mls_channel`, `waf_blocked`, `constant_synonym_miss` |
+| `overlap`     | `crs`, `dac1`, `dac2a`, `eclac`, `ids`, `iom`, `mls`, `sdg_base`, `sdg_un`, `unaids`, `unhcr`, `unicef`, `unodc`, `wb_datasets`, `wdi`, `weo`, `who_un`                                                                      |
+| `dataset`     | `named`, `described`, `excluded`, `undeclared`, `none`                                                                                                                                                                       |
+| `language`    | `es`, `fr`                                                                                                                                                                                                                   |
+| `conjunction` | `two_variables`, `two_questions`, `cross_shape`, `same_shape`, `none`                                                                                                                                                        |
+| `feature`     | `skills`                                                                                                                                                                                                                     |
+| `profile`     | `expert`, `informed`, `novice`: who asks                                                                                                                                                                                     |
+
+`climate` tags climate finance; `climate_energy` tags the wider set of energy, emissions and pollution questions. To add a value, add it to its axis's `Literal` in `src/search/eval/cases.py` and to this table.
+
+A run record tags each case with its case file (`corpus/dac.yaml`), then `axis:value` for each tag, `intent:<id>`, and `answerability:<kind>` for each kind of answer the case accepts: `answer` (definite, mixed or catalogue), `candidates`, `no_data`, or `decline` (unsupported, declined or a problem document). The results page reports pass rates by each of these tags.
+
 ## Eligibility
 
 A case gates when it sits in the `main` slice, its activation is `live`, it holds no `gl` value (its families included), and every check its `expect` asserts has an evaluator. `scripts/eval_corpus.py check` prints the reasons for every other case, and fails on a `core` case that cannot gate.
@@ -109,4 +152,4 @@ A pull request that breaks a full case it does not change passes the gate and sh
 
 ## Expectation hash
 
-`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new. A case that drops a check from its `known_failure` also runs on a pull request: the gate judges the dropped checks as new and compares its other checks with base.
+`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `intent`, `intent_delta`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new. A case that drops a check from its `known_failure` also runs on a pull request: the gate judges the dropped checks as new and compares its other checks with base.

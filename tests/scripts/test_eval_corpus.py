@@ -109,3 +109,28 @@ def test_schema_prints_the_case_file_schema(capsys):
     assert m.main(["schema"]) == 0
     schema = json.loads(capsys.readouterr().out)
     assert schema["items"] == {"$ref": "#/$defs/Case"}
+
+
+def test_check_fails_on_an_intent_whose_variants_differ(tmp_path: Path, all_checks, capsys):
+    (tmp_path / "standard.yaml").write_text(
+        "- id: expert\n  query: population of Kenya\n  why: w\n  intent: population-kenya\n"
+        "  expect: {definite: {measure: {stat_vars: [Count_Person]}}}\n"
+        "- id: novice\n  query: how many people in kenya\n  why: w\n  intent: population-kenya\n"
+        "  expect: {no_data: {reason: entity_ambiguous}}\n"
+    )
+    assert m.main(["check", "--corpus-dir", str(tmp_path)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "CORPUS CHECK FAILED (1 error(s)):",
+        "  - intent population-kenya: cases expert, novice expect different answers; make "
+        "them equal or set intent_delta on the variant that differs",
+    ]
+
+
+def test_check_fails_on_a_tag_outside_the_vocabulary(tmp_path: Path, all_checks, capsys):
+    (tmp_path / "standard.yaml").write_text(
+        "- id: tagged\n  query: q\n  why: w\n  tags: {domain: standard}\n  expect: {definite: {}}\n"
+    )
+    assert m.main(["check", "--corpus-dir", str(tmp_path)]) == 1
+    assert "  - standard.yaml: tagged: tags.domain: Extra inputs are not permitted" in (
+        capsys.readouterr().out.splitlines()
+    )
