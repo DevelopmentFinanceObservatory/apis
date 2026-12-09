@@ -45,6 +45,7 @@ from search.models import (
     AssumptionKind,
     DataCommonsId,
     DeclinedReason,
+    DepartureCode,
     EntityRoleKey,
     EntryPath,
     IdentityCurrency,
@@ -72,6 +73,7 @@ CheckName = Literal[
     "warnings",
     "assumptions",
     "exclusions",
+    "departures",
     "candidates",
     "parts",
     "skills",
@@ -371,6 +373,23 @@ class ExpectedExclusions(_CaseModel):
         return self
 
 
+class ExpectedDepartures(_CaseModel):
+    """The departure codes the part must carry (``present``, extras pass) and must not carry
+    (``absent``). An omitted field is unasserted."""
+
+    present: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
+    absent: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
+
+    @model_validator(mode="after")
+    def _asserts_something_consistent(self) -> Self:
+        if self.present is None and self.absent is None:
+            raise ValueError("departures asserts nothing; omit it")
+        both = set(self.present or ()) & set(self.absent or ())
+        if both:
+            raise ValueError(f"departure code(s) {sorted(both)} are both present and absent")
+        return self
+
+
 class ExpectedUnit(_CaseModel):
     """The unit request the identity carries. An omitted field is unasserted."""
 
@@ -408,6 +427,9 @@ class _Assertions(_CaseModel):
     warnings: list[Pending] | None = Field(
         default=None, description="warning codes the answer must carry; extra warnings pass"
     )
+    warnings_absent: Annotated[list[_NonEmpty], Field(min_length=1)] | None = Field(
+        default=None, description="warning codes the answer must not carry"
+    )
     assumptions: list[ExpectedAssumption] | None = Field(
         default=None,
         description="the part's assumptions in clause order; [] asserts none",
@@ -415,6 +437,9 @@ class _Assertions(_CaseModel):
     exclusions: ExpectedExclusions | None = Field(
         default=None,
         description="the sources the part leaves out and the organisation warnings it carries",
+    )
+    departures: ExpectedDepartures | None = Field(
+        default=None, description="departure codes the part must and must not carry"
     )
 
     @field_validator("entities")
@@ -426,6 +451,19 @@ class _Assertions(_CaseModel):
         if len(set(keys)) != len(keys):
             raise ValueError("entities repeat a (dcid or label, role) pair")
         return entities
+
+    @model_validator(mode="after")
+    def _warnings_required_or_absent(self) -> Self:
+        _refuse_warning_conflicts(self)
+        return self
+
+
+def _refuse_warning_conflicts(block: _Assertions) -> None:
+    """Raise when ``block`` both requires and forbids a warning code."""
+    required = {code for code in block.warnings or [] if isinstance(code, str)}
+    both = required & set(block.warnings_absent or ())
+    if both:
+        raise ValueError(f"warning code(s) {sorted(both)} are both required and absent")
 
 
 SHARED_FIELDS: tuple[str, ...] = tuple(_Assertions.model_fields)
@@ -563,6 +601,9 @@ class _StatusKeyed(_Assertions):
             repeated = shared & getattr(self, status).model_fields_set
             if repeated:
                 raise ValueError(f"{status} repeats shared field(s) {sorted(repeated)}")
+            merged = self.for_status(status)
+            if merged is not None:
+                _refuse_warning_conflicts(merged)
         return self
 
 
@@ -886,12 +927,14 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("request")
     if "operations" in fields:
         checks.add("operations")
-    if "warnings" in fields:
+    if fields & {"warnings", "warnings_absent"}:
         checks.add("warnings")
     if "assumptions" in fields:
         checks.add("assumptions")
     if "exclusions" in fields:
         checks.add("exclusions")
+    if "departures" in fields:
+        checks.add("departures")
     if isinstance(block, DefiniteExpect | MixedExpect):
         checks.add("materialisation")
     if isinstance(block, DefiniteExpect) and "skills" in fields:

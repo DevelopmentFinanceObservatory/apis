@@ -1308,6 +1308,7 @@ ASSERTING = {
     "warnings": {"definite": {"warnings": ["role_scope_defaulted"]}},
     "assumptions": {"definite": {"assumptions": []}},
     "exclusions": {"definite": {"exclusions": {"organisation_warnings": []}}},
+    "departures": {"definite": {"departures": {"absent": ["closest_match"]}}},
     "skills": {"definite": {"skills": {"present": True}}},
     "candidates": {"candidates": {"include_families": ["crs.flow"]}},
     "refusal": {"no_data": {"reason": "no_observations"}},

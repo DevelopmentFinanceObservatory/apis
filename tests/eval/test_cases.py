@@ -395,6 +395,8 @@ def test_the_hash_ignores_fields_outside_the_request_and_expectation(raw_example
         lambda raw: raw["expect"]["no_data"].update(category="unresolved"),
         lambda raw: raw["expect"]["definite"]["measure"]["bound"].update(crsPurpose="X"),
         lambda raw: raw.update(repeat=5),
+        lambda raw: raw["expect"]["definite"].update(warnings_absent=["slot_defaulted"]),
+        lambda raw: raw["expect"]["definite"].update(departures={"absent": ["closest_match"]}),
     ],
 )
 def test_the_hash_moves_with_the_request_and_expectation(raw_examples, families, edit):
