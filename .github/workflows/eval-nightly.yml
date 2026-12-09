@@ -30,6 +30,13 @@ name: Eval nightly
 # account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
 # from the service is a crash (2), which fails the job. An eval the service
 # refuses measures nothing.
+#
+# Every post sets response_options.skip_cache, so the service answers each
+# case as a first-time query. The service allows it only for the eval reader
+# when its SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS lists that account, and a refusal
+# is a crash (2). A case whose first sample fails takes up to two more samples,
+# and only a check that fails on every sample is an unmarked failure (1); one
+# that passes on some is listed as unstable in the summary.
 
 on:
   schedule:

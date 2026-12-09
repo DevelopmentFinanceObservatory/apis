@@ -472,7 +472,9 @@ sentence-panel *ARGS:
 
 # Needs LANGFUSE_PROJECT_ID, the project the keys must name, and writes only changed items.
 # Pass --nightly URL [--summary FILE] [--records DIR] to also run the nightly on the app at URL and
-# push its run record to Langfuse; it exits 0, 1 or 3. The nightly also
+# push its run record to Langfuse; it exits 0, 1 or 3, and 2 when the app refuses skip_cache to
+# the caller (SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS). Pass --no-skip-cache for a local eval app,
+# which serves no token and has its caches off. The nightly also
 # opens GRAPH_RELEASE_URI's release, with Google credentials for a gs:// URI. A release that does not
 # open exits 3, an unset URI 2.
 #
