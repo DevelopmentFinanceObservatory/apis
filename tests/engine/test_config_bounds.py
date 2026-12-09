@@ -246,3 +246,35 @@ class TestUnitDefaultCurrency:
         default = config.SearchSettings().capability_version
         monkeypatch.setenv("SEARCH_UNIT_DEFAULT_CURRENCY", "EUR")
         assert config.SearchSettings().capability_version != default
+
+
+class TestSkipCacheServiceAccounts:
+    def test_empty_by_default(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.delenv("SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS", raising=False)
+        assert config.SearchSettings().skip_cache_service_accounts == frozenset()
+
+    def test_splits_folds_and_drops_blanks(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv(
+            "SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS",
+            " Eval-Reader@dfo-dev.iam.gserviceaccount.com, ,bench-runner@dfo-dev.iam.gserviceaccount.com",
+        )
+        assert config.SearchSettings().skip_cache_service_accounts == {
+            "eval-reader@dfo-dev.iam.gserviceaccount.com",
+            "bench-runner@dfo-dev.iam.gserviceaccount.com",
+        }
+
+    @pytest.mark.parametrize(
+        "listed",
+        [
+            "someone@example.org",
+            "someone@gmail.com",
+            "service-123@gcp-sa-run.gserviceaccount.com",
+            "eval-reader@dfo-dev.iam.gserviceaccount.com.evil.org",
+        ],
+    )
+    def test_refuses_anything_but_a_service_account(
+        self, monkeypatch: pytest.MonkeyPatch, listed: str
+    ):
+        monkeypatch.setenv("SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS", listed)
+        with pytest.raises(ValueError, match="SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS"):
+            config.SearchSettings()
