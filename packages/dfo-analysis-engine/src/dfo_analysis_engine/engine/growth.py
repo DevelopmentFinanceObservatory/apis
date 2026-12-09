@@ -79,6 +79,7 @@ from dfo_analysis_engine.engine.common import (
     ExclusionReason,
     Exclusions,
     FacetSelection,
+    ResolvedUnitAndFacets,
     available_entity_columns,
     facet_columns,
     frame_keeping_role_types,
@@ -285,31 +286,35 @@ def _endpoints_missing(
     )
 
 
-def run_growth(
+@dataclass(frozen=True, kw_only=True)
+class _Endpoints:
+    """What every change of a growth reads: the frame narrowed to its unit (`table`,
+    `resolved`, `exclusions`), its in-window rows by entity (`windowed`, `groups`), the
+    positions of the groups with both endpoints (`kept`), and their start and end values."""
+
+    stat_var: str
+    entity_by: Sequence[str]
+    table: pa.Table
+    resolved: ResolvedUnitAndFacets
+    exclusions: Exclusions
+    windowed: pa.Table
+    groups: Groups
+    expected_years: list[str]
+    kept: list[int]
+    starts_at: list[float]
+    ends_at: list[float]
+
+
+def _read_endpoints(
     frame: Frame,
     *,
     window_start: str,
     window_end: str,
     entity_by: Sequence[str],
-    change: GrowthChange = "relative",
-    pinned_unit: UnitCell | None = None,
-    overlapping_reporters: frozenset[str] = frozenset(),
-    measure_is_count: bool | None = None,
-) -> GrowthResult:
-    """Compute each entity's growth across `[window_start, window_end]`
-    (whole calendar years) -- a relative rate or an absolute change per
-    `change`. See the module docstring for the endpoint and non-finite-base
-    policies. See each raised exception's docstring for its refusal
-    condition. An `entity_by` ISO code column whose window rows read
-    `untyped` for more than one place refuses
-    (`aggregate.refuse_untyped_code_groups`), since those places would grow
-    as one observation group.
-    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
-    reporter cell continues those its `window_end` row read, the current period
-    (`columnar.agreed_cells`). A growth rate adds none.
-    `measure_is_count` is whether `frame`'s values are counts, which the result states as given
-    (`GrowthResult.measure_is_count`).
-    """
+    pinned_unit: UnitCell | None,
+) -> _Endpoints:
+    """The endpoints every change of a growth over `frame` reads, or the refusal they give
+    whatever the change."""
     stat_var = require_single_stat_var(frame)
     entity_by = validate_entity_columns(frame, entity_by)
     # `exclude_unitless=True`: `resolved.unit` is one frame-wide label for
@@ -365,35 +370,51 @@ def run_growth(
             window_end=window_end,
         )
 
-    kept_set = set(kept)
-    exclusions = record_exclusion(
-        exclusions,
-        frame=frame,
-        reason="endpoint_missing",
-        dropped=windowed.take(
-            _group_rows([index for index in range(groups.count) if index not in kept_set], groups)
+    values = windowed.column(VALUE_COLUMN)
+    return _Endpoints(
+        stat_var=stat_var,
+        entity_by=entity_by,
+        table=table,
+        resolved=resolved,
+        exclusions=exclusions,
+        windowed=windowed,
+        groups=groups,
+        expected_years=expected_years,
+        kept=kept,
+        starts_at=cast(
+            "list[float]",
+            values.take(_indices(groups.offsets[index] for index in kept)).to_pylist(),
+        ),
+        ends_at=cast(
+            "list[float]",
+            values.take(_indices(groups.offsets[index + 1] - 1 for index in kept)).to_pylist(),
         ),
     )
 
-    keys = (
-        list(zip(*(groups.keys.column(column).to_pylist() for column in entity_by), strict=True))
-        if entity_by
-        else [()]
-    )
-    values = windowed.column(VALUE_COLUMN)
-    starts_at = cast(
-        "list[float]", values.take(_indices(groups.offsets[index] for index in kept)).to_pylist()
-    )
-    ends_at = cast(
-        "list[float]",
-        values.take(_indices(groups.offsets[index + 1] - 1 for index in kept)).to_pylist(),
-    )
 
-    entity_growths: list[EntityGrowth] = []
-    computed: list[int] = []
+@dataclass(frozen=True, kw_only=True)
+class _Grown:
+    """A change over a growth's endpoints: each computed group's position with its start,
+    end and growth value, and the positions of the groups left out for a zero or
+    sign-crossing base and for a non-finite value."""
+
+    computed: list[tuple[int, float, float, float]]
+    undefined_base: list[int]
+    non_finite: list[int]
+
+
+def _grow(endpoints: _Endpoints, change: GrowthChange) -> _Grown:
+    """Each kept group's growth under `change`, or the refusal when none is finite.
+
+    Raises:
+        GrowthNonFiniteResultError: no kept group has a finite value under `change`.
+    """
+    computed: list[tuple[int, float, float, float]] = []
     undefined_base: list[int] = []
     non_finite: list[int] = []
-    for index, value_start, value_end in zip(kept, starts_at, ends_at, strict=True):
+    for index, value_start, value_end in zip(
+        endpoints.kept, endpoints.starts_at, endpoints.ends_at, strict=True
+    ):
         if change == "relative":
             if value_start == 0.0 or value_end == 0.0 or (value_start < 0) != (value_end < 0):
                 undefined_base.append(index)
@@ -410,26 +431,121 @@ def run_growth(
         # Normalised here, at the engine boundary, not left to the digest's
         # render-time `+ 0.0` -- signed zero is an engine-level
         # invariant this toolkit states for every verb, not a render patch.
-        growth_rate += 0.0
-
-        computed.append(index)
-        size = groups.offsets[index + 1] - groups.offsets[index]
-        entity_growths.append(
-            EntityGrowth(
-                entity_key=tuple(zip(entity_by, cast("tuple[str, ...]", keys[index]), strict=True)),
-                value_start=value_start,
-                value_end=value_end,
-                growth_rate=growth_rate,
-                realised_coverage_fraction=size / len(expected_years),
-            )
-        )
-
+        computed.append((index, value_start, value_end, growth_rate + 0.0))
     if not computed:
         raise GrowthNonFiniteResultError(
-            entity_count=len(kept),
+            entity_count=len(endpoints.kept),
             zero_or_sign_crossing_base=len(undefined_base),
             non_finite=len(non_finite),
         )
+    return _Grown(computed=computed, undefined_base=undefined_base, non_finite=non_finite)
+
+
+def growth_refusals(
+    frame: Frame,
+    *,
+    window_start: str,
+    window_end: str,
+    entity_by: Sequence[str],
+    changes: Sequence[GrowthChange],
+    pinned_unit: UnitCell | None = None,
+) -> dict[GrowthChange, GrowthNonFiniteResultError | None]:
+    """For each of `changes`, the error `run_growth` raises over the same arguments, None
+    where it computes, read from one pass over `frame`'s rows. Every error but
+    `GrowthNonFiniteResultError` is read before the change matters, so it is raised here for
+    all of `changes`. After the endpoints, `run_growth` builds its result from the groups it
+    computed and refuses nothing more, so these are the outcomes of a run of each change.
+
+    Raises:
+        Every error `run_growth` raises but `GrowthNonFiniteResultError`.
+    """
+    endpoints = _read_endpoints(
+        frame,
+        window_start=window_start,
+        window_end=window_end,
+        entity_by=entity_by,
+        pinned_unit=pinned_unit,
+    )
+    refusals: dict[GrowthChange, GrowthNonFiniteResultError | None] = {}
+    for change in changes:
+        try:
+            _grow(endpoints, change)
+        except GrowthNonFiniteResultError as refused:
+            refusals[change] = refused
+        else:
+            refusals[change] = None
+    return refusals
+
+
+def run_growth(
+    frame: Frame,
+    *,
+    window_start: str,
+    window_end: str,
+    entity_by: Sequence[str],
+    change: GrowthChange = "relative",
+    pinned_unit: UnitCell | None = None,
+    overlapping_reporters: frozenset[str] = frozenset(),
+    measure_is_count: bool | None = None,
+) -> GrowthResult:
+    """Compute each entity's growth across `[window_start, window_end]`
+    (whole calendar years) -- a relative rate or an absolute change per
+    `change`. See the module docstring for the endpoint and non-finite-base
+    policies. See each raised exception's docstring for its refusal
+    condition. An `entity_by` ISO code column whose window rows read
+    `untyped` for more than one place refuses
+    (`aggregate.refuse_untyped_code_groups`), since those places would grow
+    as one observation group. Every refusal is raised before the result is built
+    (`growth_refusals`).
+    `overlapping_reporters` names the member provenances whose accounts overlap. Each row's
+    reporter cell continues those its `window_end` row read, the current period
+    (`columnar.agreed_cells`). A growth rate adds none.
+    `measure_is_count` is whether `frame`'s values are counts, which the result states as given
+    (`GrowthResult.measure_is_count`).
+    """
+    endpoints = _read_endpoints(
+        frame,
+        window_start=window_start,
+        window_end=window_end,
+        entity_by=entity_by,
+        pinned_unit=pinned_unit,
+    )
+    grown = _grow(endpoints, change)
+    stat_var, entity_by = endpoints.stat_var, endpoints.entity_by
+    table, resolved, windowed, groups = (
+        endpoints.table,
+        endpoints.resolved,
+        endpoints.windowed,
+        endpoints.groups,
+    )
+    kept_set = set(endpoints.kept)
+    exclusions = record_exclusion(
+        endpoints.exclusions,
+        frame=frame,
+        reason="endpoint_missing",
+        dropped=windowed.take(
+            _group_rows([index for index in range(groups.count) if index not in kept_set], groups)
+        ),
+    )
+
+    keys = (
+        list(zip(*(groups.keys.column(column).to_pylist() for column in entity_by), strict=True))
+        if entity_by
+        else [()]
+    )
+    computed = [index for index, *_ in grown.computed]
+    undefined_base, non_finite = grown.undefined_base, grown.non_finite
+    entity_growths = [
+        EntityGrowth(
+            entity_key=tuple(zip(entity_by, cast("tuple[str, ...]", keys[index]), strict=True)),
+            value_start=value_start,
+            value_end=value_end,
+            growth_rate=growth_rate,
+            realised_coverage_fraction=(groups.offsets[index + 1] - groups.offsets[index])
+            / len(endpoints.expected_years),
+        )
+        for index, value_start, value_end, growth_rate in grown.computed
+    ]
     exclusions = record_exclusion(
         exclusions,
         frame=frame,
@@ -500,7 +616,7 @@ def run_growth(
         entities_left_out={
             reason: count
             for reason, count in (
-                ("endpoint_missing", group_rows(table, entity_by).count - len(kept)),
+                ("endpoint_missing", group_rows(table, entity_by).count - len(endpoints.kept)),
                 ("zero_or_sign_crossing_base", len(undefined_base)),
                 ("non_finite", len(non_finite)),
             )

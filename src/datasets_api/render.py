@@ -3197,7 +3197,8 @@ it again once the fold ends and before each of the engine's checks (`move_facts.
 `calls.move_facts`). A check that finds it passed skips the facts. A step that starts before it
 can end past it, so the facts end at most one step late: a stage of the fold, the longest
 0.73 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most), or one of
-the engine's checks over at most 100,000 cells, the longest a growth run of 86 ms.
+the engine's checks over at most 100,000 cells, the longest the one read of the rows that
+gives both growths' codes, about 40 ms (`calls._growth_codes`).
 
 8 s keeps the facts of a 2,000,000-row CRS-like frame in place: reading plus facts took 2.7 to
 7.4 s over three runs at that size (median 4.3 s), the slowest 7.4 s leaving an 8% margin. A

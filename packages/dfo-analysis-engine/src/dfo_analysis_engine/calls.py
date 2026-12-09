@@ -127,7 +127,7 @@ from dfo_analysis_engine.engine.common import (
 )
 from dfo_analysis_engine.engine.compare import run_compare
 from dfo_analysis_engine.engine.filter import run_filter
-from dfo_analysis_engine.engine.growth import run_growth
+from dfo_analysis_engine.engine.growth import GrowthChange, growth_refusals, run_growth
 from dfo_analysis_engine.engine.join import run_join
 from dfo_analysis_engine.engine.move_facts import (
     MoveFacts,
@@ -1421,9 +1421,8 @@ RESULT_FACTS_BUDGET_S = 2.0
 A rendered file's facts have a budget of their own, 8 s for the reading of its row groups and
 the checks together (`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it
 before each of its checks, so the checks end within one check of it, or are dropped for the
-facts the result's columns give (`unchecked_move_facts`). The longest check is a growth run,
-86 ms over 100,000 rows, of which the facts make two, one per change (`_stated_calls`). A
-deadline that passes before the second leaves that growth out and keeps the other checks."""
+facts the result's columns give (`unchecked_move_facts`). The longest check is the growths',
+one read of the rows for both changes (`_growth_codes`), about 40 ms over 100,000 rows."""
 
 
 def _result_facts(
@@ -1734,11 +1733,11 @@ def _stated_calls(
     (`role_ambiguous`) where a sum would add values that do not add, as two rates.
 
     Both growth changes are stated, each with its own code, so a caller asking for either
-    change finds it stated. The preferred change comes first and runs first: `relative` where
-    the measure has a unit (`dimensionless` False) or is a count (`measure_is_count` True), as
-    a population with no unit, and `absolute` otherwise, as a percentage. A deadline that
-    passes before the second growth's check leaves that growth out and keeps every call
-    stated before it. One that passes before any earlier check raises `TimeoutError`."""
+    change finds it stated. The preferred change comes first: `relative` where the measure has
+    a unit (`dimensionless` False) or is a count (`measure_is_count` True), as a population
+    with no unit, and `absolute` otherwise, as a percentage. Both codes come from one read of
+    the frame's rows (`_growth_codes`), so stating the second change costs no second growth
+    run."""
     through = periods.complete_through
     if through is None or _CALENDAR_YEAR.fullmatch(through) is None:
         return ()
@@ -1756,23 +1755,19 @@ def _stated_calls(
     first = periods.first
     if first is not None and _CALENDAR_YEAR.fullmatch(first) is not None and first < through:
         relative_first = dimensionless is False or measure_is_count is True
-        changes = ("relative", "absolute") if relative_first else ("absolute", "relative")
-        for position, change in enumerate(changes):
-            arguments = {
-                "window_start": first,
-                "window_end": through,
-                "entity_by": [role.column for role in roles if role.count > 1],
-                "change": change,
-            }
-            try:
-                in_time()
-            except TimeoutError:
-                if position == 0:
-                    raise
-                break
-            stated.append(
-                StatedCall(verb="growth", arguments=arguments, code=_growth_code(arguments, frame))
-            )
+        changes: tuple[GrowthChange, GrowthChange] = (
+            ("relative", "absolute") if relative_first else ("absolute", "relative")
+        )
+        window = {
+            "window_start": first,
+            "window_end": through,
+            "entity_by": [role.column for role in roles if role.count > 1],
+        }
+        in_time()
+        stated.extend(
+            StatedCall(verb="growth", arguments={**window, "change": change}, code=code)
+            for change, code in zip(changes, _growth_codes(window, changes, frame), strict=True)
+        )
     return tuple(stated)
 
 
@@ -1812,20 +1807,53 @@ def _rank_code(
     return None
 
 
-def _growth_code(
-    arguments: Mapping[str, object], frame: Input | AnalysisRefused
-) -> RefusalCode | None:
-    """The code of the refusal a `growth` call of `arguments` over `frame` gives when it
-    runs (`_growth`), the facts from `frame` when it is a refusal, None when it computes."""
+def _growth_codes(
+    arguments: Mapping[str, object],
+    changes: Sequence[GrowthChange],
+    frame: Input | AnalysisRefused,
+) -> list[RefusalCode | None]:
+    """For each of `changes`, the code of the refusal a `growth` call of `arguments` with
+    that change over `frame` gives when it runs (`_growth`), the facts from `frame` when it
+    is a refusal, None when it computes. The changes' input checks run as `_growth` runs
+    them (`_check_growth_input`), and every change still to answer reads `frame`'s rows
+    once (`engine.growth.growth_refusals`)."""
     if isinstance(frame, AnalysisRefused):
-        return frame.code
-    op_spec = build_op_spec({"verb": "growth", **arguments, "frame_ref": _SHAPE_FRAME_REF})
-    assert isinstance(op_spec, GrowthOpSpec)
-    try:
-        _growth(op_spec, frame, overlapping=frozenset())
-    except AnalysisRefused as refused:
-        return refused.code
-    return None
+        return [frame.code for _ in changes]
+    codes: dict[GrowthChange, RefusalCode | None] = {}
+    pending: list[GrowthOpSpec] = []
+    for change in changes:
+        op_spec = build_op_spec(
+            {"verb": "growth", **arguments, "change": change, "frame_ref": _SHAPE_FRAME_REF}
+        )
+        assert isinstance(op_spec, GrowthOpSpec)
+        try:
+            _check_growth_input(op_spec, frame)
+        except AnalysisRefused as refused:
+            codes[change] = refused.code
+        else:
+            pending.append(op_spec)
+    if pending:
+        first = pending[0]
+        try:
+            refusals = _run(
+                "growth",
+                lambda: growth_refusals(
+                    frame.frame,
+                    window_start=first.window_start,
+                    window_end=first.window_end,
+                    entity_by=canonical_columns(first.entity_by, description="entity_by"),
+                    changes=[op_spec.change for op_spec in pending],
+                    pinned_unit=first.unit,
+                ),
+                [frame],
+            )
+        except AnalysisRefused as refused:
+            codes.update(dict.fromkeys((op_spec.change for op_spec in pending), refused.code))
+        else:
+            for change, error in refusals.items():
+                refusal = None if error is None else refusal_for_engine_error("growth", error)
+                codes[change] = None if refusal is None else refusal.code
+    return [codes[change] for change in changes]
 
 
 def _step(
@@ -2087,12 +2115,19 @@ def _aggregate(
     )
 
 
-def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> _Outcome:
-    entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
+def _check_growth_input(op_spec: GrowthOpSpec, frame: Input) -> None:
+    """Refuse a growth's input before its rows are read: `derived_input_unusable` for one
+    labelled with one span, and, for a relative change, `derived_input_ordinal` for rank
+    positions."""
     if frame.span is not None:
         raise AnalysisRefused(Refusal.derived_input_unusable(span=frame.span))
     if op_spec.change == "relative":
         _require_measured([("this frame_ref", frame)])
+
+
+def _growth(op_spec: GrowthOpSpec, frame: Input, *, overlapping: frozenset[str]) -> _Outcome:
+    entity_by = canonical_columns(op_spec.entity_by, description="entity_by")
+    _check_growth_input(op_spec, frame)
     result = _run(
         "growth",
         lambda: run_growth(
