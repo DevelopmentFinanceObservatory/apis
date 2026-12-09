@@ -228,6 +228,13 @@ class Measure(_CaseModel):
         """The acceptable measures with families expanded. Any one matching passes."""
         return self._forms
 
+    @classmethod
+    def of_forms(cls, forms: list[MeasureForm]) -> Self:
+        """A measure whose forms are ``forms``, built without validation for scoring only."""
+        measure = cls.model_construct()
+        measure._forms = forms  # noqa: SLF001 -- its own class, on a constructed copy
+        return measure
+
     @model_validator(mode="after")
     def _expand(self, info: ValidationInfo) -> Self:
         if self.family is not None and self.shape is not None:
@@ -481,6 +488,25 @@ type StatusExpect = (
 )
 
 
+_CARRIED_FROM_CANDIDATES: tuple[str, ...] = ("entities", "window")
+"""The candidates-block fields a definite answer drawn from the candidate set must meet."""
+
+
+def _one_form_per_stat_var(measure: Measure | None) -> list[MeasureForm]:
+    """``measure``'s forms, with a form pinning several StatVars split into one per StatVar."""
+    if measure is None:
+        return []
+    return [
+        split
+        for form in measure.forms
+        for split in (
+            [form]
+            if form.stat_vars is None
+            else [form.model_copy(update={"stat_vars": [sv]}) for sv in form.stat_vars]
+        )
+    ]
+
+
 class _StatusKeyed(_Assertions):
     definite: DefiniteExpect | None = None
     candidates: CandidatesExpect | None = None
@@ -499,6 +525,33 @@ class _StatusKeyed(_Assertions):
             return None
         shared = {name: getattr(self, name) for name in self._shared_fields_set()}
         return block.model_copy(update=shared)
+
+    def definite_from_candidates(self) -> DefiniteExpect | None:
+        """The block a definite answer meets when this expectation accepts candidates and
+        has no ``definite`` block, or None otherwise.
+
+        A definite answer drawn from the candidate set passes: its measure is any candidate
+        form, with a form pinning several StatVars split into one form per StatVar, so the
+        answer serves exactly one of them, and each ``include_families`` family. It carries
+        the shared fields and the candidates block's ``entities`` and ``window``; the other
+        candidates-block fields describe the offering, not the answer. Built at scoring
+        time, it never enters the expectation hash.
+        """
+        if self.definite is not None or self.candidates is None:
+            return None
+        block = self.candidates
+        values: dict[str, Any] = {name: getattr(self, name) for name in self._shared_fields_set()}
+        values |= {
+            name: getattr(block, name)
+            for name in _CARRIED_FROM_CANDIDATES
+            if name in block.model_fields_set
+        }
+        measure = values.get("measure") or block.measure
+        forms = [*_one_form_per_stat_var(measure), *block.family_forms.values()]
+        values.pop("measure", None)
+        if forms:
+            values["measure"] = Measure.of_forms(forms)
+        return DefiniteExpect.model_construct(_fields_set=set(values), **values)
 
     def _shared_fields_set(self) -> set[str]:
         return self.model_fields_set & set(SHARED_FIELDS)

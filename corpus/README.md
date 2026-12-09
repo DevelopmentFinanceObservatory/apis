@@ -73,6 +73,8 @@ A measure's `shape` keys are `population_type`, `measured_property`, `stat_type`
 
 A `provenance` names the Data Commons (`dfo`, `base`, `un_system`) and the provenance dcid the answer's facets carry; naming either replaces the family's pair. `bound: true` asserts that `definition.identity.facets.provenance` is a value binding, which an answer carries when the part names or excludes a source, since the identity binds the provenance that served, or when bind elects a shape only an opt-in dataset publishes, which names that table, and `bound: false` asserts that it is not. Written alone, `bound` keeps the family's pair.
 
+A definite answer passes a block that accepts `candidates` and has no `definite` key when it is one of the candidates. Its measure must match a candidate form: a form pinning several `stat_vars` counts as one candidate per StatVar, so the answer must serve exactly one of them, and each `include_families` family is a candidate. It must also meet the shared fields and the candidates block's `entities` and `window`. The candidates block's other fields describe the offered set and do not apply to it. A case that writes a `definite` block is scored against that block alone.
+
 `{gl: "..."}` in place of a value marks it unconfirmed: the text says what the grounding pass must read from the graph.
 
 ## Families
