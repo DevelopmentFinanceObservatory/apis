@@ -1,0 +1,538 @@
+# Gap intents: information needs the rest of the corpus leaves uncovered, each asked by an
+# expert, an informed user and a novice. Variants of one intent share their expect unless
+# intent_delta says why the answer differs.
+
+# dpf-tax: tax revenue as a share of GDP.
+- id: gap-dpf-tax-expert
+  query: tax-to-GDP ratio in Ghana
+  why: WDI and the SDG database both publish Ghana's tax revenue as a percent of GDP, so either answers.
+  intent: dpf-tax
+  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert, overlap: [wb_datasets, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.wb_tax_revenue_share, un.sdg_tax_revenue_share]}
+      entities: [{dcid: country/GHA, role: observationAbout}]
+
+- id: gap-dpf-tax-informed
+  query: tax revenue as a share of GDP in Ghana
+  why: WDI and the SDG database both publish Ghana's tax revenue as a percent of GDP, so either answers.
+  intent: dpf-tax
+  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [wb_datasets, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.wb_tax_revenue_share, un.sdg_tax_revenue_share]}
+      entities: [{dcid: country/GHA, role: observationAbout}]
+
+- id: gap-dpf-tax-novice
+  query: how much tax does Ghana collect
+  why: Tax revenue as a percent of GDP (WDI or SDG) or in local currency (WDI) all say how much tax Ghana collects.
+  intent: dpf-tax
+  intent_delta: The novice names no unit, so tax revenue in local currency answers too.
+  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: [wb_datasets, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.wb_tax_revenue_share, un.sdg_tax_revenue_share, base.wb_tax_revenue_lcu]}
+      entities: [{dcid: country/GHA, role: observationAbout}]
+
+# dpf-health-spend: government health spending per person.
+- id: gap-dpf-health-spend-expert
+  query: Nigeria domestic general government health expenditure per capita
+  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO's own GHED import, when it lands, may add a form.
+  intent: dpf-health-spend
+  tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
+  # Known failure: search refuses qualifier_not_bound, reading "domestic general government" as a qualifier on WDI health spending per capita.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: un.who_ghed_government_per_capita}
+      entities: [{dcid: country/NGA, role: observationAbout}]
+
+- id: gap-dpf-health-spend-informed
+  query: government health spending per person in Nigeria
+  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO's own GHED import, when it lands, may add a form.
+  intent: dpf-health-spend
+  tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  # Known failure: search refuses qualifier_not_bound, reading "government" as a qualifier on WDI health spending per capita.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: un.who_ghed_government_per_capita}
+      entities: [{dcid: country/NGA, role: observationAbout}]
+
+- id: gap-dpf-health-spend-novice
+  query: how much does Nigeria's government spend on health per person
+  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO's own GHED import, when it lands, may add a form.
+  intent: dpf-health-spend
+  tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  # Known failure: search refuses qualifier_not_bound, reading "government" as a qualifier on WDI health spending per capita.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: un.who_ghed_government_per_capita}
+      entities: [{dcid: country/NGA, role: observationAbout}]
+
+# pf-fdi: foreign direct investment inflows.
+- id: gap-pf-fdi-expert
+  query: FDI net inflows, % of GDP, Ethiopia
+  why: WDI and the SDG database both publish Ethiopia's FDI net inflows as a percent of GDP, so either answers.
+  intent: pf-fdi
+  intent_delta: The expert asks for percent of GDP, so the dollar series no longer answer.
+  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: terse, profile: expert, overlap: [wb_datasets, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.wb_fdi_inflows_share, un.sdg_fdi_inflows_share]}
+      entities: [{dcid: country/ETH, role: observationAbout}]
+
+- id: gap-pf-fdi-informed
+  query: foreign direct investment into Ethiopia
+  why: WDI and the SDG database publish Ethiopia's FDI inflows in dollars and as a percent of GDP; with no unit named, any answers.
+  intent: pf-fdi
+  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [wb_datasets, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.wb_fdi_inflows, un.sdg_fdi_inflows, base.wb_fdi_inflows_share, un.sdg_fdi_inflows_share]}
+      entities: [{dcid: country/ETH, role: observationAbout}]
+
+- id: gap-pf-fdi-novice
+  query: how much do foreign companies invest in Ethiopia
+  why: WDI and the SDG database publish Ethiopia's FDI inflows in dollars and as a percent of GDP; with no unit named, any answers.
+  intent: pf-fdi
+  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: [wb_datasets, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.wb_fdi_inflows, un.sdg_fdi_inflows, base.wb_fdi_inflows_share, un.sdg_fdi_inflows_share]}
+      entities: [{dcid: country/ETH, role: observationAbout}]
+
+# debt-china-africa: debt owed to China by African debtors.
+- id: gap-debt-china-africa-expert
+  query: PPG external debt owed to China, Sub-Saharan African debtors, IDS
+  why: IDS publishes PPG debt stocks by creditor, so the answer binds PPG with China as creditor and the Sub-Saharan debtors as members.
+  intent: debt-china-africa
+  intent_delta: The expert names PPG debt and Sub-Saharan Africa, narrower than the others' all of Africa.
+  tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: terse, dataset: named, profile: expert}
+  expect:
+    definite:
+      measure: {family: ids.debt_stock, bound: {guaranteeStatus: PublicOrPubliclyGuaranteed}}
+      entities: [{dcid: country/CHN, role: origin}, {dcid: SubSaharanAfrica, role: destination, expands: true}]
+
+- id: gap-debt-china-africa-informed
+  query: external debt African governments owe to China
+  why: IDS publishes external debt stocks by creditor for each African debtor, so China as creditor and Africa's members answer.
+  intent: debt-china-africa
+  tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  expect:
+    definite:
+      measure: {family: ids.debt_stock}
+      entities: [{dcid: country/CHN, role: origin}, {dcid: africa, role: destination, expands: true}]
+
+- id: gap-debt-china-africa-novice
+  query: debt owed to China by African countries
+  why: IDS publishes external debt stocks by creditor for each African debtor, so China as creditor and Africa's members answer.
+  intent: debt-china-africa
+  tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  expect:
+    definite:
+      measure: {family: ids.debt_stock}
+      entities: [{dcid: country/CHN, role: origin}, {dcid: africa, role: destination, expands: true}]
+
+- id: gap-debt-china-africa-novice-lending
+  query: Chinese lending to African governments
+  why: Lending reads as IDS debt owed to China or IDS disbursements from China, with Africa's debtors as members.
+  intent: debt-china-africa
+  intent_delta: Lending may mean the flow as well as the stock, so IDS disbursements answer too.
+  tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  # Known failure: search reads CRS gross ODA from China for debt action and refuses no_observations.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: [ids.debt_stock, ids.disbursement]}
+      entities: [{dcid: country/CHN, role: origin}, {dcid: africa, role: destination, expands: true}]
+
+# cat-climate: which datasets hold climate finance.
+- id: gap-cat-climate-expert
+  query: which climate finance datasets does DFO hold (CRDF, BTR)?
+  why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
+  intent: cat-climate
+  tags: {theme: climate, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, dataset: named, profile: expert}
+  expect: {kind: catalogue, scope_place: null}
+
+- id: gap-cat-climate-informed
+  query: which datasets cover climate finance?
+  why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
+  intent: cat-climate
+  tags: {theme: climate, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: [informed, novice]}
+  # Known failure: search resolves ONE Data's climate finance gross disbursements instead of a catalogue.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect: {kind: catalogue, scope_place: null}
+
+# cat-debt: which datasets hold external debt.
+- id: gap-cat-debt-expert
+  query: which sources cover external debt, IDS or others?
+  why: The question asks which sources DFO holds and names no place, so a catalogue with no scope place answers.
+  intent: cat-debt
+  tags: {theme: debt, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, dataset: named, profile: expert}
+  expect: {kind: catalogue, scope_place: null}
+
+- id: gap-cat-debt-informed
+  query: which datasets cover external debt?
+  why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
+  intent: cat-debt
+  tags: {theme: debt, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: [informed, novice]}
+  # Known failure: search resolves IDS external debt stocks for every debtor instead of a catalogue.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect: {kind: catalogue, scope_place: null}
+
+# ge-ldc: grant-equivalent ODA to the least developed countries.
+- id: gap-ge-ldc-expert
+  query: ODA GE to LDCs from DAC members 2023
+  why: The CRS publishes grant equivalents by provider and recipient, so DAC members to the LDCs in 2023 answer, each group as its members.
+  intent: ge-ldc
+  intent_delta: The expert names DAC members as providers; the informed wording leaves the provider open.
+  tags: {theme: aid, entity: [region_group, two_roles], direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, profile: expert, overlap: crs}
+  # Known failure: search serves DAC2a net disbursements and drops grant equivalent without a note.
+  known_failure: {issue: 0, checks: [measure, provenance]}
+  expect:
+    definite:
+      measure: {family: crs.grant_equivalent}
+      entities: [{label: OECD Development Assistance Committee, role: origin, expands: true}, {label: Least Developed Countries, role: destination, expands: true}]
+      window: {kind: range, start: 2023, end: 2023}
+
+- id: gap-ge-ldc-informed
+  query: grant-equivalent ODA to least developed countries in 2023
+  why: The CRS publishes grant equivalents by recipient, so every provider's grant equivalents to the LDCs' members in 2023 answer.
+  intent: ge-ldc
+  tags: {theme: aid, entity: region_group, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: crs}
+  expect:
+    definite:
+      measure: {family: crs.grant_equivalent}
+      entities: [{label: Least Developed Countries, role: destination, expands: true}]
+      window: {kind: range, start: 2023, end: 2023}
+
+- id: gap-ge-ldc-novice
+  query: how much aid do rich countries give the poorest countries
+  why: Rich and poorest countries read as donors and the LDCs; with no measure basis named, DAC2a net or CRS grant-equivalent aid answers.
+  intent: ge-ldc
+  intent_delta: The novice names no measure basis or year, so net aid answers as well as grant equivalents.
+  tags: {theme: aid, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  # Known failure: search reads "rich countries" and "poorest countries" as places and refuses entity_not_resolved.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: [dac2a.oda_net_received, crs.grant_equivalent]}
+
+# basic-health-uganda: basic health care aid to Uganda.
+- id: gap-basic-health-uganda-expert
+  query: CRS purpose code 12220 disbursements to Uganda
+  why: CRS purpose 12220 is basic health care, and the CRS records gross disbursements under it to Uganda.
+  intent: basic-health-uganda
+  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical, dataset: named, profile: expert, probe: sector_binding}
+  # Known failure: search binds purpose 12220, then refuses "purpose code" as an unbound qualifier (qualifier_not_bound).
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
+      entities: [{dcid: country/UGA, role: destination}]
+
+- id: gap-basic-health-uganda-informed
+  query: basic health care aid to Uganda
+  why: Basic health care is CRS purpose 12220, and the CRS records gross disbursements under it to Uganda.
+  intent: basic-health-uganda
+  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, profile: informed, probe: sector_binding}
+  expect:
+    definite:
+      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
+      entities: [{dcid: country/UGA, role: destination}]
+
+- id: gap-basic-health-uganda-novice
+  query: How much aid for clinics has Uganda received
+  why: Aid for clinics is the novice's way to ask for basic health care, CRS purpose 12220, gross disbursements to Uganda.
+  intent: basic-health-uganda
+  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, profile: novice, probe: sector_binding}
+  # Known failure: search finds no vocabulary for "clinics" and refuses qualifier_not_bound.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
+      entities: [{dcid: country/UGA, role: destination}]
+
+# uk-constant: UK ODA since 2020 in constant prices.
+- id: gap-uk-constant-expert
+  query: UK ODA, constant prices, 2020-2024
+  why: DAC1 grant equivalents are the UK's headline ODA, served in constant prices for 2020 to 2024.
+  intent: uk-constant
+  intent_delta: The expert closes the window at 2024; the informed wording leaves it open.
+  tags: {theme: aid, entity: country, direction: origin_only, unit: constant, time: range, operation: none, breakdown: none, door: raw_text, phrasing: terse, profile: expert}
+  expect:
+    definite:
+      measure: {family: dac1.oda_grant_equivalent}
+      entities: [{dcid: country/GBR, role: origin}]
+      window: {kind: range, start: 2020, end: 2024}
+      unit: {prices: constant}
+
+- id: gap-uk-constant-informed
+  query: UK aid since 2020 in constant prices
+  why: DAC1 grant equivalents are the UK's headline ODA, served in constant prices from 2020.
+  intent: uk-constant
+  tags: {theme: aid, entity: country, direction: origin_only, unit: constant, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  expect:
+    definite:
+      measure: {family: dac1.oda_grant_equivalent}
+      entities: [{dcid: country/GBR, role: origin}]
+      window: {kind: range, start: 2020}
+      unit: {prices: constant}
+
+- id: gap-uk-constant-novice
+  query: how much has the UK cut aid since 2020
+  why: How much the UK cut is a judgement on a change, so requires_analysis fits; the UK's DAC1 grant equivalents since 2020 serve too.
+  intent: uk-constant
+  intent_delta: "'Cut' asks for a change and names no prices, so a requires_analysis decline or current prices answer."
+  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: range, operation: growth, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  expect:
+    kind: [declined, resolution]
+    definite:
+      measure: {family: dac1.oda_grant_equivalent}
+      entities: [{dcid: country/GBR, role: origin}]
+      window: {kind: range, start: 2020}
+    declined: {reason: requires_analysis}
+    scope_place: country/GBR
+
+# ida-ethiopia: IDA disbursements to Ethiopia.
+- id: gap-ida-ethiopia-expert
+  query: IDA gross disbursements to Ethiopia
+  why: IDA reports its flows to the CRS and DAC2a, so gross disbursements from IDA to Ethiopia answer from either.
+  intent: ida-ethiopia
+  tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: terse, profile: expert, overlap: [crs, dac2a]}
+  expect:
+    definite:
+      measure: {family: [crs.disbursement_gross, dac2a.oda_gross_received]}
+      provenance: {origin: dfo}
+      entities: [{dcid: InternationalDevelopmentAssociation, role: origin}, {dcid: country/ETH, role: destination}]
+
+- id: gap-ida-ethiopia-informed
+  query: World Bank IDA disbursements to Ethiopia
+  why: IDA reports its flows to the CRS and DAC2a, so gross disbursements from IDA to Ethiopia answer from either.
+  intent: ida-ethiopia
+  tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [crs, dac2a]}
+  # Known failure: search reads "IDA" as DAC1's contributions-to-IDA aid type and refuses qualifier_not_bound.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: [crs.disbursement_gross, dac2a.oda_gross_received]}
+      provenance: {origin: dfo}
+      entities: [{dcid: InternationalDevelopmentAssociation, role: origin}, {dcid: country/ETH, role: destination}]
+
+- id: gap-ida-ethiopia-novice
+  query: how much does the World Bank give Ethiopia
+  why: The World Bank lends through both IBRD and IDA, so the answer asks which arm with entity_ambiguous.
+  intent: ida-ethiopia
+  intent_delta: The novice names the World Bank, which is IBRD or IDA, so entity_ambiguous is right.
+  tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  expect:
+    no_data: {reason: entity_ambiguous}
+
+# u5mr-trend: under-five mortality in Nigeria over time.
+- id: gap-u5mr-trend-expert
+  query: U5MR Nigeria 2000 to latest
+  why: WDI, SDG 3.2.1 and UNICEF all publish under-five mortality for Nigeria; any answers from 2000 on.
+  intent: u5mr-trend
+  tags: {theme: health, entity: country, direction: subject, unit: default, time: range, operation: none, breakdown: age, door: raw_text, phrasing: terse, profile: expert, overlap: [wdi, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.u5mr, un.sdg_u5mr, un.unicef_child_mortality]}
+      entities: [{dcid: country/NGA, role: observationAbout}]
+      window: {kind: range, start: 2000}
+
+- id: gap-u5mr-trend-informed
+  query: under-five mortality in Nigeria since 2000
+  why: WDI, SDG 3.2.1 and UNICEF all publish under-five mortality for Nigeria; any answers from 2000 on.
+  intent: u5mr-trend
+  tags: {theme: health, entity: country, direction: subject, unit: default, time: range, operation: none, breakdown: age, door: raw_text, phrasing: casual, profile: informed, overlap: [wdi, sdg_un]}
+  expect:
+    definite:
+      measure: {family: [base.u5mr, un.sdg_u5mr, un.unicef_child_mortality]}
+      entities: [{dcid: country/NGA, role: observationAbout}]
+      window: {kind: range, start: 2000}
+
+- id: gap-u5mr-trend-novice
+  query: are fewer children dying in Nigeria than before
+  why: Whether fewer children die is a judgement on a trend, so requires_analysis fits; under-five mortality for Nigeria serves too.
+  intent: u5mr-trend
+  intent_delta: The novice asks for a judgement and leaves the window open, so a requires_analysis decline also answers.
+  tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: growth, breakdown: age, door: raw_text, phrasing: casual, profile: novice, overlap: [wdi, sdg_un]}
+  # Known failure: search offers candidates (a Nigeria Statistics mortality ratio and WDI under-five mortality) instead of one answer.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    kind: [declined, resolution]
+    definite:
+      measure: {family: [base.u5mr, un.sdg_u5mr, un.unicef_child_mortality]}
+      entities: [{dcid: country/NGA, role: observationAbout}]
+    declined: {reason: requires_analysis}
+    scope_place: country/NGA
+
+# aid-malaria: aid to Malawi and malaria deaths there.
+- id: gap-aid-malaria-expert
+  query: ODA to Malawi; malaria deaths in Malawi
+  why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
+  intent: aid-malaria
+  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: terse, conjunction: cross_shape, profile: expert}
+  expect:
+    parts:
+      - definite:
+          measure: {family: dac2a.oda_net_received}
+          provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+          entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/MWI, role: destination}]
+      - definite:
+          measure: {family: un.who_malaria_deaths}
+          entities: [{dcid: country/MWI, role: observationAbout}]
+
+- id: gap-aid-malaria-informed
+  query: aid to Malawi and malaria deaths there
+  why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
+  intent: aid-malaria
+  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, conjunction: cross_shape, profile: informed}
+  expect:
+    parts:
+      - definite:
+          measure: {family: dac2a.oda_net_received}
+          provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+          entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/MWI, role: destination}]
+      - definite:
+          measure: {family: un.who_malaria_deaths}
+          entities: [{dcid: country/MWI, role: observationAbout}]
+
+- id: gap-aid-malaria-novice
+  query: how much aid does Malawi get and how many people die of malaria there
+  why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
+  intent: aid-malaria
+  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, conjunction: cross_shape, profile: novice}
+  expect:
+    parts:
+      - definite:
+          measure: {family: dac2a.oda_net_received}
+          provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
+          entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/MWI, role: destination}]
+      - definite:
+          measure: {family: un.who_malaria_deaths}
+          entities: [{dcid: country/MWI, role: observationAbout}]
+
+# debt-projections: Zambia's projected debt service.
+- id: gap-debt-projections-expert
+  query: Zambia PPG debt service projections 2026 to 2030, IDS
+  why: IDS holds PPG debt service projections for 2026 to 2030 as data, so they serve with no forecast operation.
+  intent: debt-projections
+  intent_delta: The expert names PPG debt and a fixed window; the others leave both open.
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named, profile: expert, probe: ids_projection}
+  # Known failure: search reads "projections" as a forecast operation and serves 1970 to 2025 without the projected years.
+  known_failure: {issue: 0, checks: [request, operations]}
+  expect:
+    definite:
+      measure: {family: ids.debt_service, bound: {guaranteeStatus: PublicOrPubliclyGuaranteed}}
+      entities: [{dcid: country/ZMB, role: destination}]
+      window: {kind: range, start: 2026, end: 2030}
+      operations: []
+
+- id: gap-debt-projections-informed
+  query: Zambia's debt service due over the next five years
+  why: IDS holds projected debt service as data, so the coming years serve with no forecast operation.
+  intent: debt-projections
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, probe: ids_projection}
+  expect:
+    definite:
+      measure: {family: ids.debt_service}
+      entities: [{dcid: country/ZMB, role: destination}]
+      operations: []
+
+- id: gap-debt-projections-novice
+  query: how much will Zambia have to pay on its debts in coming years
+  why: IDS holds projected debt service as data, so the coming years serve with no forecast operation.
+  intent: debt-projections
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, probe: ids_projection}
+  # Known failure: search reads "in coming years" as a forecast it cannot compute and serves 1970 to 2025.
+  known_failure: {issue: 0, checks: [operations]}
+  expect:
+    definite:
+      measure: {family: ids.debt_service}
+      entities: [{dcid: country/ZMB, role: destination}]
+      operations: []
+
+# debt-sustainable: a judgement on debt sustainability.
+- id: gap-debt-sustainable-expert
+  query: is Ghana at high risk of debt distress?
+  why: A debt distress rating is the IMF-World Bank DSF's judgement, which DFO does not hold, so requires_analysis fits.
+  intent: debt-sustainable
+  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
+  # Known failure: search reads "risk of debt distress" as a measure and refuses variable_not_resolved.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    kind: declined
+    declined: {reason: requires_analysis}
+    scope_place: country/GHA
+
+- id: gap-debt-sustainable-informed
+  query: is Ghana's debt sustainable?
+  why: Whether Ghana's debt is sustainable is a judgement, not a series, so requires_analysis fits.
+  intent: debt-sustainable
+  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  expect:
+    kind: declined
+    declined: {reason: requires_analysis}
+    scope_place: country/GHA
+
+- id: gap-debt-sustainable-novice
+  query: will Ghana go bankrupt?
+  why: Whether Ghana goes bankrupt is a judgement on the future, not a series, so requires_analysis fits.
+  intent: debt-sustainable
+  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  expect:
+    kind: declined
+    declined: {reason: requires_analysis}
+    scope_place: country/GHA
+
+# debt-exports-ratio: debt service as a share of exports.
+- id: gap-debt-exports-ratio-expert
+  query: DT.TDS.DECT.EX.ZS Zambia
+  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), and IDS's ratio form answers too.
+  intent: debt-exports-ratio
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert, probe: source_code, overlap: [wb_datasets, ids]}
+  # Known failure: search reads only WEO and IDS series codes and refuses source_code_not_held.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: [base.wb_debt_service_exports, ids.debt_service_ratio]}
+      entities: [{dcid: country/ZMB, role: destination}]
+
+- id: gap-debt-exports-ratio-informed
+  query: Zambia debt service as a share of exports
+  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), and IDS's ratio form answers too.
+  intent: debt-exports-ratio
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [wb_datasets, ids]}
+  # Known failure: search finds no IDS debt service over exports and refuses denominator_not_available.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: [base.wb_debt_service_exports, ids.debt_service_ratio]}
+      entities: [{dcid: country/ZMB, role: destination}]
+
+- id: gap-debt-exports-ratio-novice
+  query: how much of Zambia's export earnings go on debt payments
+  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), and IDS's ratio form answers too.
+  intent: debt-exports-ratio
+  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: [wb_datasets, ids]}
+  # Known failure: search finds no IDS debt service over exports and refuses denominator_not_available.
+  known_failure: {issue: 0, checks: [disposition]}
+  expect:
+    definite:
+      measure: {family: [base.wb_debt_service_exports, ids.debt_service_ratio]}
+      entities: [{dcid: country/ZMB, role: destination}]
+
+# climate-nodata: climate finance from a provider that reports none.
+- id: gap-climate-nodata-informed
+  query: climate finance from Saudi Arabia to Kenya
+  why: Saudi Arabia reports no Rio-marked climate finance, so ONE Data's climate finance holds nothing from it to Kenya.
+  intent: climate-nodata
+  tags: {theme: climate, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, probe: missing_data}
+  expect:
+    no_data:
+      entities: [{dcid: country/SAU, role: origin}, {dcid: country/KEN, role: destination}]
+      reason: no_observations
+      category: absent

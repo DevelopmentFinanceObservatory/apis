@@ -231,3 +231,28 @@ base.wb_out_of_school_primary_rate:
   dataset: dc/base/WorldBankDatasets
   shape: {population_type: Person, measured_property: worldBank/SE_PRM_UNER_ZS, stat_type: measuredValue}
   stat_vars: [worldBank/SE_PRM_UNER_ZS]
+base.wb_tax_revenue_share:
+  origin: base
+  dataset: dc/base/WorldBankDatasets
+  shape: {measured_property: worldBank/GC_TAX_TOTL_GD_ZS, stat_type: measuredValue}
+  stat_vars: [worldBank/GC_TAX_TOTL_GD_ZS]
+base.wb_tax_revenue_lcu:
+  origin: base
+  dataset: dc/base/WorldBankDatasets
+  shape: {measured_property: worldBank/GC_TAX_TOTL_CN, stat_type: measuredValue}
+  stat_vars: [worldBank/GC_TAX_TOTL_CN]
+base.wb_fdi_inflows:
+  origin: base
+  dataset: dc/base/WorldBankDatasets
+  shape: {measured_property: worldBank/BX_KLT_DINV_CD_WD, stat_type: measuredValue}
+  stat_vars: [worldBank/BX_KLT_DINV_CD_WD]
+base.wb_fdi_inflows_share:
+  origin: base
+  dataset: dc/base/WorldBankDatasets
+  shape: {measured_property: worldBank/BX_KLT_DINV_WD_GD_ZS, stat_type: measuredValue}
+  stat_vars: [worldBank/BX_KLT_DINV_WD_GD_ZS]
+base.wb_debt_service_exports:
+  origin: base
+  dataset: dc/base/WorldBankDatasets
+  shape: {measured_property: worldBank/DT_TDS_DECT_EX_ZS, stat_type: measuredValue}
+  stat_vars: [worldBank/DT_TDS_DECT_EX_ZS]
