@@ -56,8 +56,11 @@ reservation, one batched graph read gives the `measuredProperty`, `statType` and
 leave unknown, as one whose trace entry was written before entries stated `measured_property`
 (`_stated_arcs`), so a version stored then states whether its measure is a count. No render or
 door reads them: a render whose facts need them defers the facts to the refill, which stores
-whatever the graph gives once. A failed read leaves the facts unread, since a row stored with
-the count unknown would be final for its key. Whether the facts read the graph at all comes
+whatever the graph gives once. A read that fails for a reason a later delivery may not meet, as
+its deadline, a transport error or an HTTP error status, leaves the facts unread, since a row
+stored with the count unknown would be final for its key. A read that fails the same way on
+every delivery (`_read_recurs`) stores the facts with the count unknown, as a graph that
+classifies none of the refs would. Whether the facts read the graph at all comes
 from the link's rendering (`render.reads_graph_names`), as it does for the render. It reads
 within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier has of
 those that serve the version (`recorded_rendering.serving_frames`), a derived version's and
@@ -154,6 +157,13 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord, VersionLister
+from dc_graph import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
 from materialise.formats import FRAME1_MEDIA_TYPE
 from materialise.graph import UNRESOLVED_NODE
 from materialise.trace import stated_five_tuples
@@ -1173,9 +1183,12 @@ def _stated_arcs(
     replaces the trace's. A denominator the graph cannot resolve sets
     `denominator_unresolved`, so the measure is no count
     (`code_index.additivity.measure_is_count`). An arc the graph states no single value of
-    keeps the trace's, and a node the graph lacks keeps its arcs as they were. `None` when the
-    read fails, which is logged and leaves the facts unread. Only a refill reads these arcs:
-    a render whose facts need them defers them to it (`move_facts.MoveFactsTap`)."""
+    keeps the trace's, and a node the graph lacks keeps its arcs as they were. A failed read is
+    logged. One that fails the same way on every delivery (`_read_recurs`) gives the trace's
+    arcs alone, so the facts are stored with the count unknown, final for their key. Any other
+    gives `None`, which leaves the facts unread for Cloud Tasks' next delivery. Only a refill
+    reads these arcs: a render whose facts need them defers them to it
+    (`move_facts.MoveFactsTap`)."""
     stated = stated_five_tuples(resolved)
     missing = unclassified_refs(
         deps.code_index,
@@ -1191,9 +1204,18 @@ def _stated_arcs(
             properties=(_MEASURED_PROPERTY, _STAT_TYPE, _MEASUREMENT_DENOMINATOR),
             deadline=deadline,
         )
-    except Exception:
-        # A failed read leaves the facts unread, so Cloud Tasks delivers the refill again. A
-        # row stored with the count unknown would be final for its key.
+    except Exception as exc:
+        if _read_recurs(exc):
+            logger.warning(
+                "Datasets move facts refill of %r: reading the arcs of %d statistical variables "
+                "fails on every read, so the facts are stored with the count unknown",
+                subject_id,
+                len(missing),
+                exc_info=True,
+            )
+            return stated
+        # Cloud Tasks delivers the refill again. A row stored with the count unknown would be
+        # final for its key.
         logger.warning(
             "Datasets move facts refill of %r: reading the arcs of %d statistical variables failed",
             subject_id,
@@ -1217,6 +1239,27 @@ def _stated_arcs(
             denominator_unresolved=UNRESOLVED_NODE in denominators,
         )
     return stated
+
+
+def _read_recurs(exc: BaseException) -> bool:
+    """Whether a failed graph read fails the same way on every delivery: a response past its
+    byte cap (`GraphCapExceededError`), a 2xx response whose body is no JSON, or a read the
+    graph client marks as one a later read repeats, by a `GraphNotAdvancingError` (a paged read
+    that never advances) or a `GraphOmittedDcidsError` (dcids a scoped re-request still omits)
+    in its cause chain (`dc_graph.errors`). A deadline, a transport error, an HTTP error status
+    and any other exception may clear on a later delivery."""
+    if isinstance(exc, GraphCapExceededError):
+        return True
+    if not isinstance(exc, GraphReadError) or isinstance(exc, GraphDeadlineExceededError):
+        return False
+    if exc.upstream_status is not None and 200 <= exc.upstream_status < 300:
+        return True
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(cause, GraphNotAdvancingError | GraphOmittedDcidsError):
+            return True
+        cause = cause.__cause__
+    return False
 
 
 def _one(values: Sequence[str], held: str | None) -> str | None:

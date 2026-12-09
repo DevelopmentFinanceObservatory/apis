@@ -80,9 +80,10 @@ def unclassified_refs(
     """The refs of `stat_var_refs` (`dcid:` refs) with no code index row whose arcs at hand
     (`stat_var_five_tuples`) leave their own count fact unknown (`measure_is_count`), such as
     a pinned `StatVar` off the index whose trace entry was written before entries stated
-    `measured_property`, in the order given. A graph read of their `measuredProperty`,
-    `statType` and `measurementDenominator` can classify them. A ref with a row is left out:
-    its row's arcs decide it whatever the graph states."""
+    `measured_property`, or one of a new mint whose graph states no single `measuredProperty`
+    or `statType`, in the order given. A graph read of their `measuredProperty`, `statType`
+    and `measurementDenominator` can classify the first kind; the second stays unknown. A ref
+    with a row is left out: its row's arcs decide it whatever the graph states."""
     refs = [
         ref
         for ref in dict.fromkeys(stat_var_refs)

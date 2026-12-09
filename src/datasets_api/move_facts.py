@@ -25,9 +25,12 @@ enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed re
 priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
 false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`),
 when its deadline passed at one of its checks (`render.move_facts_deadline`), or when a
-`StatVar` the facts read has a count fact only a graph read gives
-(`code_index.additivity.unclassified_refs`), as one of a trace written before entries stated
-`measured_property`, which log `MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing,
+`StatVar` the facts read has no code index row and a trace entry that leaves its count fact
+unknown (`code_index.additivity.unclassified_refs`), as one of a trace written before entries
+stated `measured_property`, or one of a new mint whose graph states no single
+`measuredProperty` or `statType`, which log `MOVE_FACTS_SKIPPED_MARKER`. The refill's row ends
+that last deferral for the link: it is final for its key, the count unknown where the graph
+classifies nothing. An unread file stores nothing,
 and the worker's refill reads its facts from the stored frame and the file with no render
 (`operations.move_facts_refill`). Every other outcome is a read, facts or none, stored under
 its key (`FactsKey`).
@@ -428,11 +431,13 @@ class MoveFactsTap:
     write past it. `None` for both leaves the bound to a caller that checks its deadline
     between row groups. `past_fold_ceiling` says the summed read's fold passed
     `render.check_summed_read`'s row ceiling, which defers the facts too. `defer_unclassified`
-    defers them when a `StatVar` the facts read has a count fact only a graph read gives
-    (`code_index.additivity.unclassified_refs`), as a render's tap does, so the worker's
-    refill, which reads those arcs, stores them. The refill's own tap reads the facts with
-    whatever the graph gave, so a `StatVar` the graph does not classify is stored as unknown
-    once and queues nothing more."""
+    defers them, as a render's tap does, when a `StatVar` the facts read has no code index row
+    and a trace entry that leaves its count fact unknown (`code_index.additivity.unclassified_refs`):
+    one of a trace written before entries stated `measured_property`, and one of a new mint
+    whose graph states no single `measuredProperty` or `statType`, so every render of such a
+    file defers until the worker's refill, which reads those arcs, stores a row. The refill's
+    own tap reads the facts with whatever the graph gave, so a `StatVar` the graph does not
+    classify is stored as unknown once, and that row ends the deferral for the link."""
 
     def __init__(
         self,

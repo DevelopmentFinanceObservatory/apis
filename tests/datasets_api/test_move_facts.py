@@ -38,7 +38,13 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import ArtifactRecord
-from dc_graph import GraphDeadlineExceededError
+from dc_graph import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
 from dc_sdmx import SdmxClient
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
 from dfo_analysis_engine.engine import move_facts as engine
@@ -1153,6 +1159,29 @@ def test_a_summed_file_states_whether_the_stat_vars_its_sum_added_add(
     assert facts is not None
 
     assert facts.additive_across_entities is additive
+
+
+@pytest.mark.parametrize(
+    ("index", "stat_vars", "deferred"),
+    [
+        pytest.param(
+            _index(_A, _PER_HEAD_MALARIA), ("SV_A", "SV_PER_HEAD"), False, id="several_on_the_index"
+        ),
+        # `SV_PER_HEAD` has no code index row and no trace entry, so its count fact is unknown.
+        pytest.param(_index(_A), ("SV_PER_HEAD",), True, id="one_off_the_index"),
+    ],
+)
+def test_a_summed_file_defers_its_facts_only_for_a_stat_var_it_leaves_unclassified(
+    index: CodeIndex, stat_vars: tuple[str, ...], deferred: bool
+) -> None:
+    """A `groupby` sum's render defers the facts as any render does: on a statistical variable
+    with no code index row whose trace leaves its count fact unknown, with no row stored, for
+    the refill's graph read. A sum over several statistical variables refuses one with no row
+    (`RollupNotSummableError`), so every one it adds has a row and its facts never defer."""
+    rendered = _render(index, stat_vars, ("p1",), options=_SUMMED_FRAME_FILE)
+
+    assert (rendered.artifact.move_facts is None) is deferred
+    assert (rendered.artifact.move_facts_stamp is None) is deferred
 
 
 @pytest.mark.parametrize(
@@ -2371,20 +2400,47 @@ def test_a_count_version_its_trace_leaves_unclassified_gains_its_count_fact_off_
     assert len(version.arc_reads) == 1
 
 
-def test_a_failed_arc_read_leaves_the_facts_unread_for_a_later_refill(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A refill whose batched arc read fails stores no row, since a row with the count unknown
-    would be final for its key, so Cloud Tasks' next delivery reads the arcs and stores the
-    facts with the count."""
-    version = _deferred_version(monkeypatch, left_out=_BEFORE_MEASURED_PROPERTY, first=_FRAME)
-    graph = version.graph
-    arcs_many = graph.node_arcs_many
+def _failing_arc_reads(version: _DeferredVersion, error: Callable[[], Exception]) -> Any:
+    """A `node_arcs_many` of `version`'s graph whose read of the `StatVar` arcs raises
+    `error()`, and the graph's own read it replaced."""
+    arcs_many = version.graph.node_arcs_many
 
     def failing(dcids: Any, *, properties: Any, **kwargs: Any) -> Any:
         if "measuredProperty" in properties:
-            raise GraphDeadlineExceededError("graph read past its deadline")
+            raise error()
         return arcs_many(dcids, properties=properties, **kwargs)
+
+    return failing, arcs_many
+
+
+def _read_error_from(cause: Exception) -> GraphReadError:
+    """The read error the graph client raises from `cause`."""
+    try:
+        raise GraphReadError("graph read failed") from cause
+    except GraphReadError as error:
+        return error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            lambda: GraphDeadlineExceededError("graph read past its deadline"), id="deadline"
+        ),
+        pytest.param(lambda: GraphReadError("graph transport error"), id="transport"),
+        pytest.param(lambda: GraphReadError("HTTP 503", upstream_status=503), id="http_5xx"),
+        pytest.param(lambda: GraphReadError("HTTP 403", upstream_status=403), id="http_4xx"),
+    ],
+)
+def test_a_failed_arc_read_leaves_the_facts_unread_for_a_later_refill(
+    monkeypatch: pytest.MonkeyPatch, error: Callable[[], Exception]
+) -> None:
+    """A refill whose batched arc read fails for a reason a later delivery may not meet stores
+    no row, since a row with the count unknown would be final for its key, so Cloud Tasks'
+    next delivery reads the arcs and stores the facts with the count."""
+    version = _deferred_version(monkeypatch, left_out=_BEFORE_MEASURED_PROPERTY, first=_FRAME)
+    graph = version.graph
+    failing, arcs_many = _failing_arc_reads(version, error)
 
     monkeypatch.setattr(graph, "node_arcs_many", failing)
     with pytest.raises(move_facts_refill.FactsNamesUnread):
@@ -2395,3 +2451,44 @@ def test_a_failed_arc_read_leaves_the_facts_unread_for_a_later_refill(
     assert version.refill() is move_facts_refill.RefillOutcome.STORED
     [row] = version.rows()
     assert row["facts"]["measure_is_count"] is True
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            lambda: GraphCapExceededError("past the cap", cap_kind="bytes", cap=10, observed=11),
+            id="byte_cap",
+        ),
+        pytest.param(
+            lambda: GraphReadError("graph returned a non-JSON body", upstream_status=200),
+            id="malformed_reply",
+        ),
+        pytest.param(
+            lambda: _read_error_from(GraphOmittedDcidsError("omitted again", dcids=[_POPULATION])),
+            id="omitted_dcids",
+        ),
+        pytest.param(
+            lambda: _read_error_from(
+                GraphNotAdvancingError("stuck", dcid=_POPULATION, property="measuredProperty")
+            ),
+            id="not_advancing",
+        ),
+    ],
+)
+def test_an_arc_read_that_fails_on_every_delivery_stores_the_facts_with_the_count_unknown(
+    monkeypatch: pytest.MonkeyPatch, error: Callable[[], Exception]
+) -> None:
+    """A refill whose batched arc read fails the same way on every delivery stores the facts
+    with the count unknown, as the render used to, so the file gains its other facts. The row
+    is final for its key: a later refill finds it and reads nothing."""
+    version = _deferred_version(monkeypatch, left_out=_BEFORE_MEASURED_PROPERTY, first=_FRAME)
+    failing, _arcs_many = _failing_arc_reads(version, error)
+    monkeypatch.setattr(version.graph, "node_arcs_many", failing)
+
+    assert version.refill() is move_facts_refill.RefillOutcome.STORED
+    [row] = version.rows()
+    assert row["facts"] is not None
+    assert row["facts"].get("measure_is_count") is None
+    assert row["facts"]["additive_across_entities"] is True
+    assert version.refill() is move_facts_refill.RefillOutcome.NOTHING
