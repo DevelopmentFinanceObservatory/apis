@@ -23,11 +23,14 @@ reads no name (`RootViewUnread`, `render.reads_graph_names`), which logs
 `MOVE_FACTS_SKIPPED_MARKER`. A render leaves the facts unread (`MoveFactsTap.deferred`) when its
 enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed read's fold is not
 priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
-false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
-when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
-`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and the worker's refill reads its
-facts from the stored frame and the file with no render (`operations.move_facts_refill`).
-Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
+false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`),
+when its deadline passed at one of its checks (`render.move_facts_deadline`), or when a
+`StatVar` the facts read has a count fact only a graph read gives
+(`code_index.additivity.unclassified_refs`), as one of a trace written before entries stated
+`measured_property`, which log `MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing,
+and the worker's refill reads its facts from the stored frame and the file with no render
+(`operations.move_facts_refill`). Every other outcome is a read, facts or none, stored under
+its key (`FactsKey`).
 
 A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values
 give, with no check over its rows (`MoveFactsModel.checked` false, `calls.unchecked_move_facts`):
@@ -98,6 +101,7 @@ from code_index.additivity import (
     dimensionless,
     measure_is_count,
     stat_var_five_tuples,
+    unclassified_refs,
 )
 from code_index.query import CodeIndex
 from code_index.types import summable_axes
@@ -423,7 +427,12 @@ class MoveFactsTap:
     its deadline less `render._MOVE_FACTS_MARGIN_S`, so facts no read needs never have the
     write past it. `None` for both leaves the bound to a caller that checks its deadline
     between row groups. `past_fold_ceiling` says the summed read's fold passed
-    `render.check_summed_read`'s row ceiling, which defers the facts too."""
+    `render.check_summed_read`'s row ceiling, which defers the facts too. `defer_unclassified`
+    defers them when a `StatVar` the facts read has a count fact only a graph read gives
+    (`code_index.additivity.unclassified_refs`), as a render's tap does, so the worker's
+    refill, which reads those arcs, stores them. The refill's own tap reads the facts with
+    whatever the graph gave, so a `StatVar` the graph does not classify is stored as unknown
+    once and queues nothing more."""
 
     def __init__(
         self,
@@ -443,8 +452,10 @@ class MoveFactsTap:
         summed_stat_var_refs: Sequence[str] | None = None,
         reading_budget_s: float | None = None,
         reading_deadline: float | None = None,
+        defer_unclassified: bool = False,
     ) -> None:
         self._code_index = code_index
+        self._defer_unclassified = defer_unclassified
         self._identity = identity
         self._stated_five_tuples = stated_five_tuples
         self._resolved_stat_var_refs = resolved_stat_var_refs
@@ -606,8 +617,9 @@ class MoveFactsTap:
         `None` is logged once, with `MOVE_FACTS_SKIPPED_MARKER` or
         `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they were left unread for
         want of a priced summed read (`sum_deferred`), of time, of a fold within the process's ceiling
-        (`past_fold_ceiling`) or of an enrichment read that failed, which the worker's refill
-        may have, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
+        (`past_fold_ceiling`), of an enrichment read that failed or of a graph read of a
+        `StatVar`'s arcs (`defer_unclassified`), which the worker's refill may have, so
+        nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows:
             logger.info(
                 "%s subject_id=%s: the file has no rows",
@@ -638,6 +650,26 @@ class MoveFactsTap:
         if self._settled_none():
             # The facts are none whatever the summed read's fold finds.
             return self._too_distinct()
+        if self._defer_unclassified and (
+            unclassified := unclassified_refs(
+                self._code_index,
+                self._additive_refs(),
+                identity=self._identity,
+                stated=self._stated_five_tuples,
+            )
+        ):
+            # A row stored now would be final with the count unknown, so the refill, which
+            # reads the arcs in one batch off the request, stores the facts.
+            logger.info(
+                "%s subject_id=%s rows=%s: %d statistical variables need a graph read of "
+                "their arcs",
+                MOVE_FACTS_SKIPPED_MARKER,
+                self._subject_id,
+                self._rows,
+                len(unclassified),
+            )
+            self.deferred = True
+            return None
         summed_read = None
         cells: pa.Table | None = None
         rows: int | None = self._rows

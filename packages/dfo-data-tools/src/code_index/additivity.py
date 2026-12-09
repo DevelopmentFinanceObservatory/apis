@@ -29,6 +29,7 @@ __all__ = [
     "dimensionless",
     "measure_is_count",
     "stat_var_five_tuples",
+    "unclassified_refs",
 ]
 
 _STAT_VAR_PREFIX = "dcid:"
@@ -67,6 +68,32 @@ def stat_var_five_tuples(
         row = index.statvar_by_dcid(ref.removeprefix(_STAT_VAR_PREFIX))
         five_tuples.append(row_five_tuple(row) if row is not None else stated.get(ref, described))
     return tuple(five_tuples)
+
+
+def unclassified_refs(
+    index: CodeIndex,
+    stat_var_refs: Iterable[str],
+    *,
+    identity: object,
+    stated: Mapping[str, FiveTuple],
+) -> tuple[str, ...]:
+    """The refs of `stat_var_refs` (`dcid:` refs) with no code index row whose arcs at hand
+    (`stat_var_five_tuples`) leave their own count fact unknown (`measure_is_count`), such as
+    a pinned `StatVar` off the index whose trace entry was written before entries stated
+    `measured_property`, in the order given. A graph read of their `measuredProperty`,
+    `statType` and `measurementDenominator` can classify them. A ref with a row is left out:
+    its row's arcs decide it whatever the graph states."""
+    refs = [
+        ref
+        for ref in dict.fromkeys(stat_var_refs)
+        if index.statvar_by_dcid(ref.removeprefix(_STAT_VAR_PREFIX)) is None
+    ]
+    five_tuples = stat_var_five_tuples(index, refs, identity=identity, stated=stated)
+    return tuple(
+        ref
+        for ref, five_tuple in zip(refs, five_tuples, strict=True)
+        if measure_is_count((five_tuple,)) is None
+    )
 
 
 def _unit_reading(cell: UnitCell) -> _UnitReading:

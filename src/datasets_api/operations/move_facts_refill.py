@@ -51,11 +51,15 @@ one-holder ledger has `DatasetsBuildSettings.single_holder_bytes`, sized to have
 row. The graph is never read under the reservation: a first pass answers no name and ends at
 the first ref the facts ask for, the names are read with nothing, and a second pass under a
 new reservation reads the facts with them (`_ReadNames`). Before either pass, with no
-reservation, one batched graph read gives the `measuredProperty` of each `StatVar` off the code
-index whose trace entry was written before entries stated it (`_stated_arcs`), so a version
-stored then states whether its measure is a count. No render or door reads it. Whether the facts read the graph at
-all comes from the link's rendering (`render.reads_graph_names`), as it does for the render. It
-reads within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier has of
+reservation, one batched graph read gives the `measuredProperty`, `statType` and
+`measurementDenominator` of each `StatVar` off the code index whose count fact the arcs at hand
+leave unknown, as one whose trace entry was written before entries stated `measured_property`
+(`_stated_arcs`), so a version stored then states whether its measure is a count. No render or
+door reads them: a render whose facts need them defers the facts to the refill, which stores
+whatever the graph gives once. A failed read leaves the facts unread, since a row stored with
+the count unknown would be final for its key. Whether the facts read the graph at all comes
+from the link's rendering (`render.reads_graph_names`), as it does for the render. It reads
+within `REFILL_BUDGET_S` of its first reservation: the first stored frame a tier has of
 those that serve the version (`recorded_rendering.serving_frames`), a derived version's and
 then its base version's (`render.linked_stored_frame`), each priced and reserved separately
 before it is read, so a frame it never reads refuses nothing, and the linked file's bytes from
@@ -97,6 +101,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 from artifact_store import Tier
 from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from code_index.additivity import stat_var_five_tuples, unclassified_refs
 from dataset_store.clock import Clock
 from dataset_store.snapshot import ManifestFacts, select_servable_locations
 from datasets_api import pricing
@@ -150,6 +155,7 @@ from datasets_api.render import (
 from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord, VersionLister
 from materialise.formats import FRAME1_MEDIA_TYPE
+from materialise.graph import UNRESOLVED_NODE
 from materialise.trace import stated_five_tuples
 from origin_catalogue import Catalogue, CatalogueNotBound, bound_catalogue, current_catalogue
 from series_coverage.index import Estimate
@@ -1054,9 +1060,15 @@ def refill_move_facts(
         return None
 
     # Read before any reservation, as the names are (`pricing`, rule 3).
-    read_arcs = _stated_arcs(deps, resolved, subject_id=subject_id, deadline=deadline)
+    read_arcs = _stated_arcs(
+        deps,
+        resolved,
+        identity=facts.definition.get("identity"),
+        subject_id=subject_id,
+        deadline=deadline,
+    )
     if read_arcs is None:
-        raise FactsNamesUnread("reading the measured properties the facts ask failed")
+        raise FactsNamesUnread("reading the arcs the facts ask failed")
     stated: Mapping[str, FiveTuple] = read_arcs
     with admitting_as(CallerClass.background):
         # The graph is never read under the reservation (`pricing`, rule 3). A first pass
@@ -1139,6 +1151,8 @@ def _read_names(
 
 
 _MEASURED_PROPERTY = "measuredProperty"
+_STAT_TYPE = "statType"
+_MEASUREMENT_DENOMINATOR = "measurementDenominator"
 _STAT_VAR_PREFIX = "dcid:"
 
 
@@ -1146,48 +1160,68 @@ def _stated_arcs(
     deps: DefinitionDeps,
     resolved: Sequence[Mapping[str, object]],
     *,
+    identity: object,
     subject_id: str,
     deadline: float,
 ) -> dict[str, FiveTuple] | None:
     """The arcs the trace entries `resolved` state (`materialise.trace.stated_five_tuples`),
-    with the `measuredProperty` of each `StatVar` whose entry states a `statType` and no
-    `measured_property`, as every entry of a trace written before entries stated it, and
-    that the code index has no row of, read from the graph in one batch
-    (`GraphReader.node_arcs_many`), so a stored version of `Count_Person` states whether its
-    measure is a count (`code_index.additivity.measure_is_count`). A `StatVar` the graph states
-    no single `measuredProperty` for keeps none. `None` when the read fails, which is logged
-    and leaves the facts unread. Only a refill reads these arcs: a render reads the trace
-    as it stands."""
+    with those of each `StatVar` of the trace's refs that the arcs at hand leave unclassified
+    (`code_index.additivity.unclassified_refs`), as every one off the code index whose entry
+    was written before entries stated `measured_property`, read from the graph in one batch
+    (`GraphReader.node_arcs_many`): its `measuredProperty` and `statType` where the graph
+    states one of each, and its `measurementDenominator` as the graph states it, which
+    replaces the trace's. A denominator the graph cannot resolve sets
+    `denominator_unresolved`, so the measure is no count
+    (`code_index.additivity.measure_is_count`). An arc the graph states no single value of
+    keeps the trace's, and a node the graph lacks keeps its arcs as they were. `None` when the
+    read fails, which is logged and leaves the facts unread. Only a refill reads these arcs:
+    a render whose facts need them defers them to it (`move_facts.MoveFactsTap`)."""
     stated = stated_five_tuples(resolved)
-    missing = sorted(
-        ref
-        for ref, five_tuple in stated.items()
-        if five_tuple.measured_property is None
-        and deps.code_index.statvar_by_dcid(ref.removeprefix(_STAT_VAR_PREFIX)) is None
+    missing = unclassified_refs(
+        deps.code_index,
+        _refs(cast("list[dict[str, object]]", resolved)),
+        identity=identity,
+        stated=stated,
     )
     if not missing:
         return stated
     try:
         arcs = deps.graph.node_arcs_many(
             [ref.removeprefix(_STAT_VAR_PREFIX) for ref in missing],
-            properties=(_MEASURED_PROPERTY,),
+            properties=(_MEASURED_PROPERTY, _STAT_TYPE, _MEASUREMENT_DENOMINATOR),
             deadline=deadline,
         )
     except Exception:
-        # A failed read leaves the facts unread, so Cloud Tasks delivers the refill again.
+        # A failed read leaves the facts unread, so Cloud Tasks delivers the refill again. A
+        # row stored with the count unknown would be final for its key.
         logger.warning(
-            "Datasets move facts refill of %r: reading %d measured properties failed",
+            "Datasets move facts refill of %r: reading the arcs of %d statistical variables failed",
             subject_id,
             len(missing),
             exc_info=True,
         )
         return None
-    for ref in missing:
-        node = arcs.get(ref.removeprefix(_STAT_VAR_PREFIX)) or {}
-        values = node.get(_MEASURED_PROPERTY, ())
-        if len(values) == 1:
-            stated[ref] = dataclasses.replace(stated[ref], measured_property=values[0])
+    held = stat_var_five_tuples(deps.code_index, missing, identity=identity, stated=stated)
+    for ref, five_tuple in zip(missing, held, strict=True):
+        node = arcs.get(ref.removeprefix(_STAT_VAR_PREFIX))
+        if node is None:
+            continue
+        base = five_tuple or FiveTuple()
+        denominators = node.get(_MEASUREMENT_DENOMINATOR, ())
+        resolved_denominators = [value for value in denominators if value != UNRESOLVED_NODE]
+        stated[ref] = dataclasses.replace(
+            base,
+            measured_property=_one(node.get(_MEASURED_PROPERTY, ()), base.measured_property),
+            stat_type=_one(node.get(_STAT_TYPE, ()), base.stat_type),
+            measurement_denominator=resolved_denominators[0] if resolved_denominators else None,
+            denominator_unresolved=UNRESOLVED_NODE in denominators,
+        )
     return stated
+
+
+def _one(values: Sequence[str], held: str | None) -> str | None:
+    """The one value of an arc the graph states, else `held`."""
+    return values[0] if len(values) == 1 and values[0] != UNRESOLVED_NODE else held
 
 
 def _refs(resolved: list[dict[str, object]]) -> tuple[str, ...]:

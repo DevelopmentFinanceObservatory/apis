@@ -45,7 +45,7 @@ from dfo_analysis_engine.engine import move_facts as engine
 from dfo_analysis_engine.refusal import AnalysisRefused
 from materialise import formats, groupby_codes
 from materialise.enrichment import EnrichmentLookup
-from materialise.graph import Facet, GraphReader
+from materialise.graph import UNRESOLVED_NODE, Facet, GraphReader
 from materialise.reshape import RollupNotSummableError
 from materialise.trace import ResolvedStatVar
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -2003,14 +2003,15 @@ _POPULATION = "Count_Person_Fixture"
 
 
 def _off_index_stores(
-    stat_var: str, denominator: str | None, *, measured_property: str = "grossNationalIncome"
+    stat_var: str, denominator: str | None, *, measured_property: str | None = "grossNationalIncome"
 ) -> dict[str, Any]:
     arcs: dict[str, tuple[str, ...]] = {
         "typeOf": ("StatisticalVariable",),
-        "measuredProperty": (measured_property,),
         "populationType": ("EconomicActivity",),
         "statType": ("measuredValue",),
     }
+    if measured_property is not None:
+        arcs["measuredProperty"] = (measured_property,)
     if denominator is not None:
         arcs["measurementDenominator"] = (denominator,)
     graph = FakeMintGraphReader(
@@ -2154,22 +2155,70 @@ def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
     assert served[-1]["move_facts"]["measure_is_count"] is count
 
 
-def test_a_swept_count_version_of_an_old_trace_gains_its_count_fact_off_the_request(
+@dataclasses.dataclass
+class _DeferredVersion:
+    """A pinned off-index version whose render deferred its facts, and the refill of its
+    frame file: `arc_reads` records each graph read of the `StatVar` arcs, with whether the
+    read held a ledger reservation."""
+
+    deps: Any
+    spec_id: str
+    content_version: str
+    link: Any
+    served: list[dict[str, Any]]
+    graph: Any
+    arc_reads: list[tuple[tuple[str, ...], bool]]
+
+    def refill(self) -> move_facts_refill.RefillOutcome:
+        return move_facts_refill.refill_move_facts(
+            subject_id=self.spec_id,
+            content_version=self.content_version,
+            target=move_facts_refill.RefillTarget(
+                rendering_key=self.link.rendering_key,
+                artifact_digest=self.link.artifact_digest,
+                stamp=self.deps.facts_stamp,
+            ),
+            deps=self.deps,
+        )
+
+    def rows(self) -> list[dict[str, Any]]:
+        [linked] = [
+            location
+            for location in self.deps.snapshot_reader.read_artifact_locations(
+                self.spec_id, self.content_version
+            )
+            if location.artifact_digest == self.link.artifact_digest
+        ]
+        return [row for row in linked.move_facts if row["stamp"] == self.deps.facts_stamp]
+
+
+# Trace entries of a mint before entries stated `measured_property`, and of one before they
+# stated `stat_type`, which a dropped unresolved denominator leaves stating none.
+_BEFORE_MEASURED_PROPERTY = ("measured_property", "denominator_unresolved")
+_BEFORE_STAT_TYPE = (*_BEFORE_MEASURED_PROPERTY, "stat_type", "measurement_denominator")
+
+
+def _deferred_version(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A pinned `Count_Person`-like version minted before trace entries stated
-    `measured_property` states no count fact, and no door that serves it reads the arc. Once
-    the facts stamp moves, the refill reads the arc in one batch, holding no reservation, and
-    stores the file's facts with `measure_is_count` true."""
+    *,
+    left_out: Sequence[str],
+    first: dict[str, Any],
+    denominator: str | None = None,
+    measured_property: str | None = "count",
+) -> _DeferredVersion:
+    """Mint a pinned `Count_Person`-like version off the index whose trace entries leave out
+    `left_out`, first as `first` asks and then as its frame file, and return it once the
+    frame file's render has deferred its facts."""
     trace_entry = ResolvedStatVar.as_trace_entry
 
     def old_entry(self: Any) -> dict[str, object]:
         entry = trace_entry(self)
-        entry.pop("measured_property", None)
+        for key in left_out:
+            entry.pop(key, None)
         return entry
 
     monkeypatch.setattr(ResolvedStatVar, "as_trace_entry", old_entry)
-    stores = _off_index_stores(_POPULATION, None, measured_property="count")
+    stores = _off_index_stores(_POPULATION, denominator, measured_property=measured_property)
     graph = cast(Any, stores["graph"])
     arc_reads: list[tuple[tuple[str, ...], bool]] = []
     arcs_many = graph.node_arcs_many
@@ -2185,7 +2234,7 @@ def test_a_swept_count_version_of_an_old_trace_gains_its_count_fact_off_the_requ
         _DATASETS,
         _POPULATION,
         _Dataset(
-            stores=lambda: stores, mint=_off_index_mint(_POPULATION, first=_FRAME, served=served)
+            stores=lambda: stores, mint=_off_index_mint(_POPULATION, first=first, served=served)
         ),
     )
     captured: list[Any] = []
@@ -2197,15 +2246,11 @@ def test_a_swept_count_version_of_an_old_trace_gains_its_count_fact_off_the_requ
 
     monkeypatch.setattr(mint_deps.MintDeps, "to_definition_deps", capture)
     rig = _Rig("fetched", monkeypatch, dataset=_POPULATION)
-    # The mint renders the file; the second request serves the stored version and its link.
+    # The frame file renders at the mint, or later from the stored version of a CSV-first
+    # mint; the last request serves the stored version and its link.
     _DATASETS[_POPULATION].mint(rig.client, _FRAME)
     _DATASETS[_POPULATION].mint(rig.client, _FRAME)
-    [resolved] = served[-1]["trace"]["resolved_stat_vars"]
-    assert "measured_property" not in resolved
-    assert "measure_is_count" not in served[-1]["move_facts"]
-
-    # The next stamp's sweep: no row of the file is stored under it.
-    deps = dataclasses.replace(captured[-1], facts_coverage="next-coverage", deadline=None)
+    deps = dataclasses.replace(captured[-1], deadline=None)
     spec_id = served[-1]["definition"]["spec_id"]
     content_version = served[-1]["content_version"]
     [link] = [
@@ -2213,25 +2258,99 @@ def test_a_swept_count_version_of_an_old_trace_gains_its_count_fact_off_the_requ
         for location in deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
         if location.rendering.get("layout") == "frame"
     ]
-    assert arc_reads == []
-
-    outcome = move_facts_refill.refill_move_facts(
-        subject_id=spec_id,
-        content_version=content_version,
-        target=move_facts_refill.RefillTarget(
-            rendering_key=link.rendering_key,
-            artifact_digest=link.artifact_digest,
-            stamp=deps.facts_stamp,
-        ),
+    return _DeferredVersion(
         deps=deps,
+        spec_id=spec_id,
+        content_version=content_version,
+        link=link,
+        served=served,
+        graph=graph,
+        arc_reads=arc_reads,
     )
 
-    assert outcome is move_facts_refill.RefillOutcome.STORED
-    assert arc_reads == [((_POPULATION,), False)]
-    [refilled] = [
-        location
-        for location in deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
-        if location.artifact_digest == link.artifact_digest
-    ]
-    [row] = [row for row in refilled.move_facts if row["stamp"] == deps.facts_stamp]
+
+@pytest.mark.parametrize(
+    ("left_out", "first", "denominator", "measured_property", "count"),
+    [
+        pytest.param(_BEFORE_MEASURED_PROPERTY, _FRAME, None, "count", True, id="no_property"),
+        pytest.param(_BEFORE_STAT_TYPE, _FRAME, None, "count", True, id="no_stat_type"),
+        pytest.param(
+            _BEFORE_MEASURED_PROPERTY,
+            test_exports._BARE_FILE,
+            None,
+            "count",
+            True,
+            id="csv_first",
+        ),
+        pytest.param(
+            _BEFORE_MEASURED_PROPERTY,
+            _FRAME,
+            UNRESOLVED_NODE,
+            "count",
+            False,
+            id="unresolved_denominator",
+        ),
+        # The graph states no `measuredProperty`, so no read classifies it.
+        pytest.param((), _FRAME, None, None, None, id="unclassified"),
+    ],
+)
+def test_a_count_version_its_trace_leaves_unclassified_gains_its_count_fact_off_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+    left_out: Sequence[str],
+    first: dict[str, Any],
+    denominator: str | None,
+    measured_property: str | None,
+    count: bool | None,
+) -> None:
+    """A pinned `Count_Person`-like version off the index whose trace leaves its count fact
+    unknown, as one minted before entries stated `measured_property` or `stat_type`, defers
+    the facts of its frame file's render, at the mint or at a later render of a CSV-first
+    version, and stores no row, so the refill is due under the serving stamp. The refill reads
+    the arcs in one batch, holding no reservation, and stores the facts once, with the graph's
+    denominator, unresolved included, and with the count unknown where the graph states no
+    `measuredProperty`."""
+    version = _deferred_version(
+        monkeypatch,
+        left_out=left_out,
+        first=first,
+        denominator=denominator,
+        measured_property=measured_property,
+    )
+
+    assert "move_facts" not in version.served[-1]
+    assert version.rows() == []
+    assert version.arc_reads == []
+
+    assert version.refill() is move_facts_refill.RefillOutcome.STORED
+    assert version.arc_reads == [((_POPULATION,), False)]
+    [row] = version.rows()
+    assert row["facts"].get("measure_is_count") is count
+    # The row is final for its key: no later refill reads the graph again.
+    assert version.refill() is move_facts_refill.RefillOutcome.NOTHING
+    assert len(version.arc_reads) == 1
+
+
+def test_a_failed_arc_read_leaves_the_facts_unread_for_a_later_refill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A refill whose batched arc read fails stores no row, since a row with the count unknown
+    would be final for its key, so Cloud Tasks' next delivery reads the arcs and stores the
+    facts with the count."""
+    version = _deferred_version(monkeypatch, left_out=_BEFORE_MEASURED_PROPERTY, first=_FRAME)
+    graph = version.graph
+    arcs_many = graph.node_arcs_many
+
+    def failing(dcids: Any, *, properties: Any, **kwargs: Any) -> Any:
+        if "measuredProperty" in properties:
+            raise GraphDeadlineExceededError("graph read past its deadline")
+        return arcs_many(dcids, properties=properties, **kwargs)
+
+    monkeypatch.setattr(graph, "node_arcs_many", failing)
+    with pytest.raises(move_facts_refill.FactsNamesUnread):
+        version.refill()
+    assert version.rows() == []
+
+    monkeypatch.setattr(graph, "node_arcs_many", arcs_many)
+    assert version.refill() is move_facts_refill.RefillOutcome.STORED
+    [row] = version.rows()
     assert row["facts"]["measure_is_count"] is True
