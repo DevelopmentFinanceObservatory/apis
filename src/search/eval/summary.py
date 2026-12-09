@@ -107,6 +107,11 @@ def paired_markdown(report: Report) -> str:
         "New known failures",
         [f"`{c}`: {', '.join(checks)}" for c, checks in changes["newly_known_failure"].items()],
     )
+    lines += _section(
+        "Moved out of the core tier",
+        [f"`{c}`" for c in changes.get("left_core", [])],
+        note="PRs run these cases only when they change them; the nightly runs them every night.",
+    )
     lines += _section("Fixed known failures", [f"`{c}` {n}" for c, n, e in checks if e["fixed"]])
     lines += _section(
         "Unstable checks",
@@ -188,6 +193,29 @@ def single_markdown(report: Report) -> str:
 
 def _shard_suffix(report: Report) -> str:
     return f" (shard {report['shard']})" if report["shard"] else ""
+
+
+def _tier_note(report: Report) -> list[str]:
+    """The comment's line naming the case set when the run kept to one tier."""
+    if report.get("tier") != "core":
+        return []
+    # A report from before cases carried their tier counts none as changed.
+    changed = sum(
+        1
+        for case in report["cases"].values()
+        if (case.get("new_case") or case.get("dropped_known_failure"))
+        and case.get("tier", "core") != "core"
+    )
+    extra = (
+        f", plus {_count(changed, 'case')} outside it that this PR adds or changes"
+        if changed
+        else ""
+    )
+    return [
+        f"This run covers the core cases{extra}; the nightly runs every case. "
+        "Add the `run-eval-full` label to run every case on this PR.",
+        "",
+    ]
 
 
 def _no_cases(cases: Mapping[str, Any]) -> list[str]:
@@ -408,11 +436,13 @@ def merge_reports(reports: Sequence[Report]) -> dict[str, Any]:
     deleted: set[str] = set()
     ineligible: dict[str, Any] = {}
     known: dict[str, Any] = {}
+    left_core: set[str] = set()
     for report in reports:
         changes = report["case_set"]
         deleted.update(changes["deleted"])
         ineligible.update(changes["newly_ineligible"])
         known.update(changes["newly_known_failure"])
+        left_core.update(changes.get("left_core", []))
 
     corpora = [r["base_corpus"] for r in reports]
     return {
@@ -429,6 +459,7 @@ def merge_reports(reports: Sequence[Report]) -> dict[str, Any]:
             "deleted": sorted(deleted),
             "newly_ineligible": ineligible,
             "newly_known_failure": known,
+            "left_core": sorted(left_core),
         },
         "cases": cases,
     }
@@ -569,6 +600,7 @@ def _render(view: _View, *, fold: bool) -> str:
         f"Commit {head_label} vs {base_label} · {_count(delta.n, 'comparable case')} · "
         f"[workflow run]({view.run_url})",
         "",
+        *_tier_note(report),
         # A rate that is not judged does not get any table. The sentence below says why.
         *(() if view.rate_problem else _rate_table(delta, base=base_label, head=head_label)),
         _rate_line(
@@ -665,6 +697,10 @@ def _render(view: _View, *, fold: bool) -> str:
         + [
             f"`{c}` no longer eligible: {'; '.join(r)}"
             for c, r in changes["newly_ineligible"].items()
+        ]
+        + [
+            f"`{c}` moved out of the core tier, so PRs run it only when they change it"
+            for c in changes.get("left_core", [])
         ],
         bodies=not fold,
     )

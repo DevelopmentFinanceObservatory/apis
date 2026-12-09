@@ -30,7 +30,7 @@ from graph_release.context import bound_release_or_none
 from graph_release.service import ReleaseService, get_release_service
 from origin_catalogue import current_catalogue
 from search.engine.errors import GraphReadFailure
-from search.eval.cases import Case, asserted_checks, load_cases
+from search.eval.cases import Case, asserted_checks, load_case_files, load_cases
 from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
 from search.eval.runner import Sample, run_cases
@@ -690,6 +690,167 @@ def test_the_case_set_lists_only_the_selected_cases(corpus, tmp_path, selection,
     assert set(report["cases"]) == ran
 
 
+def _tiered(case_id: str, *, tier: str | None, known: bool = False, query: str = STEADY) -> str:
+    tier_line = f"\n  tier: {tier}" if tier else ""
+    known_line = "\n  known_failure: {issue: 1, checks: [entities]}" if known else ""
+    return f"""
+- id: {case_id}
+  query: {query}
+  why: Ethiopia is the recipient.{tier_line}{known_line}
+  expect:
+    definite:
+      entities: [{{dcid: country/ETH, role: destination}}]
+"""
+
+
+def test_tier_core_runs_the_core_cases_and_diffs_them_against_base_by_id(tmp_path):
+    """A case promoted to core keeps its old known failure unreported; a deleted case is
+    listed whatever its tier."""
+    base = (
+        _tiered("promoted", tier=None, known=True)
+        + _tiered("stays-full", tier="full")
+        + _tiered("dropped-core", tier="core")
+        + _tiered("dropped-full", tier="full")
+    )
+    head = _tiered("promoted", tier="core", known=True) + _tiered("stays-full", tier="full")
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert set(report["cases"]) == {"promoted"}
+    assert report["tier"] == "core"
+    assert report["case_set"] == {
+        "deleted": ["dropped-core", "dropped-full"],
+        "newly_ineligible": {},
+        "newly_known_failure": {},
+        "left_core": [],
+    }
+
+
+def test_tier_core_lists_full_case_edits_and_runs_the_cases_the_change_adds_or_changes(
+    tmp_path,
+):
+    """A full case gaining a known failure and a core case moved to full are listed; a
+    changed or added full case runs beside the core ones, an unchanged one does not."""
+    base = (
+        _tiered("core", tier="core")
+        + _tiered("gains-known", tier="full")
+        + _tiered("demoted", tier="core")
+        + _tiered("changed", tier="full")
+        + _tiered("same", tier="full")
+    )
+    head = (
+        _tiered("core", tier="core")
+        + _tiered("gains-known", tier="full", known=True)
+        + _tiered("demoted", tier="full")
+        + _tiered("changed", tier="full", query=f"{STEADY} in 2020")
+        + _tiered("same", tier="full")
+        + _tiered("added", tier="full")
+    )
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert list(report["cases"]) == ["core", "changed", "added"]
+    assert report["cases"]["added"]["new_case"] is True
+    assert report["case_set"] == {
+        "deleted": [],
+        "newly_ineligible": {},
+        "newly_known_failure": {"gains-known": ["entities"]},
+        "left_core": ["demoted"],
+    }
+
+
+def test_tier_core_runs_a_full_case_whose_known_failure_the_change_drops(tmp_path):
+    """Dropping a check from a full case's known failure leaves its hash alone but claims
+    the check passes, so the case runs and a failure on the dropped check reads as new; a
+    full case keeping its known failure does not run."""
+    base = (
+        _tiered("core", tier="core")
+        + _tiered("fixed", tier="full", known=True, query=REGRESSING)
+        + _tiered("still-known", tier="full", known=True)
+    )
+    head = (
+        _tiered("core", tier="core")
+        + _tiered("fixed", tier="full", query=REGRESSING)
+        + _tiered("still-known", tier="full", known=True)
+    )
+    corpus = make_corpus(tmp_path, base=base, head=head)
+
+    code, _, _ = run_driver([*paired_args(corpus, tmp_path), "--tier=core"])
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert list(report["cases"]) == ["core", "fixed"]
+    assert report["cases"]["fixed"]["new_case"] is False
+    assert report["cases"]["fixed"]["dropped_known_failure"] == ["entities"]
+    assert _verdicts(tmp_path, "fixed")["entities"] == "new_case_failure"
+    assert code == 1
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "dropped"),
+    [
+        (None, ["entities"], None),
+        (["entities"], ["entities", "measure"], None),
+        (["entities", "measure"], ["entities"], ["measure"]),
+        (["entities"], ["measure"], ["entities"]),
+        (["entities"], None, ["entities"]),
+    ],
+    ids=["added", "widened", "narrowed", "swapped", "removed"],
+)
+def test_a_case_changes_when_its_known_failure_drops_a_check(tmp_path, before, after, dropped):
+    """Only a dropped check marks the case changed, and only that check is judged as new."""
+
+    def corpus(name: str, checks: list[str] | None) -> dict[str, list[Case]]:
+        marker = f"\n  known_failure: {{issue: 1, checks: [{', '.join(checks)}]}}" if checks else ""
+        path = tmp_path / name
+        path.mkdir()
+        (path / "main.yaml").write_text(
+            f"- id: x\n  query: {STEADY}\n  why: w.{marker}\n"
+            "  expect:\n    definite:\n"
+            "      entities: [{dcid: country/ETH, role: destination}]\n"
+            "      measure: {shape: {measured_property: amount}}\n"
+        )
+        return load_case_files(path)
+
+    base, head = corpus("base", before), corpus("head", after)
+
+    assert m._dropped_known(head, base).get("x") == (frozenset(dropped) if dropped else None)
+    assert m._changed_ids(head, base) == ({"x"} if dropped else set())
+
+
+def test_tier_core_keeps_to_core_cases_when_the_base_corpus_does_not_load(tmp_path):
+    head = _tiered("core", tier="core") + _tiered("full", tier="full")
+    corpus = make_corpus(tmp_path, base="- not: a case\n", head=head)
+
+    run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["base_corpus"]["loaded"] is False
+    assert set(report["cases"]) == {"core"}
+
+
+def test_without_a_tier_no_case_is_listed_as_leaving_core(tmp_path):
+    corpus = make_corpus(
+        tmp_path, base=_tiered("demoted", tier="core"), head=_tiered("demoted", tier="full")
+    )
+
+    run_driver(paired_args(corpus, tmp_path), head=steady)
+
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["case_set"]["left_core"] == []
+
+
+def test_a_case_tier_defaults_to_full_and_rejects_other_values(tmp_path):
+    corpus = make_corpus(tmp_path, base=_tiered("x", tier=None), head=_tiered("x", tier="nightly"))
+
+    with pytest.raises(m.SetupError, match="does not load"):
+        run_driver([*paired_args(corpus, tmp_path), "--tier=core"], head=steady)
+    assert m.load_base_corpus("HEAD", corpus)[0]["main"][0].tier == "full"
+
+
 def test_shards_partition_the_cases_by_a_stable_hash_of_the_id():
     ids = [f"case-{n}" for n in range(200)]
     shards = [m.Shard(k, 4) for k in range(1, 5)]
@@ -1167,6 +1328,22 @@ def _state(*, new_case: bool = False, **outcomes: Outcome | Judgement) -> m.Case
     for check, outcome in outcomes.items():
         state.judgements[check] = outcome if isinstance(outcome, Judgement) else Judgement(outcome)
     return state
+
+
+def test_a_dropped_known_failure_check_reads_new_while_the_others_stay_paired():
+    """A check dropped from the known failure that still fails reads as new; another
+    check failing at head and base alike stays pre-existing."""
+    case = next(c for c in load_cases() if c.id == "dq-crs-015")
+    state = m.CaseState(
+        case=case, file="crs", new_case=False, dropped_known=frozenset({"entities"})
+    )
+    state.rounds["head"] = [_score(entities=Verdict.FAIL, measure=Verdict.FAIL)] * 3
+    state.rounds["base"] = [_score(entities=Verdict.FAIL, measure=Verdict.FAIL)] * 3
+
+    state.judge()
+
+    assert state.judgements["entities"].outcome == Outcome.NEW_CASE_FAILURE
+    assert state.judgements["measure"].outcome == Outcome.PRE_EXISTING
 
 
 @pytest.mark.parametrize(

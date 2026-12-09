@@ -201,6 +201,7 @@
       time_text: 2010 to 2024
       provenance: provenance/OECDCreditorReportingSystem
   why: '"and" joins two sectors, so the answer is their union: education 110 and the declared health grouping, CRS 120 and 130.'
+  tier: core
   tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: casual, probe: [sector_binding]}
   expect:
     definite:

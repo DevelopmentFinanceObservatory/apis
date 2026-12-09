@@ -622,6 +622,13 @@ class Case(_CaseModel):
     activation: Annotated[str, StringConstraints(pattern=r"^(live|pending_data:[a-z0-9_]+)$")] = (
         "live"
     )
+    tier: Literal["core", "full"] = Field(
+        default="full",
+        description=(
+            "core cases run on every pull request's eval gate; every eligible case, core "
+            "or full, runs in the nightly"
+        ),
+    )
     why: Annotated[str, StringConstraints(min_length=1, max_length=200)]
     reuse: _NonEmpty | None = Field(default=None, description="a sentence-panel id")
     tags: dict[_NonEmpty, _NonEmpty | list[_NonEmpty]] = Field(default_factory=dict)
@@ -789,8 +796,8 @@ def expectation_hash(case: Case) -> str:
     """sha256 over the normalised expectation (families expanded), query, door, payload and
     ``repeat``.
 
-    Editing ``why``, ``tags``, ``slice``, ``activation``, ``reuse`` or ``known_failure``
-    leaves it unchanged. Editing a family changes it for every case citing the family.
+    Editing ``why``, ``tags``, ``slice``, ``activation``, ``tier``, ``reuse`` or
+    ``known_failure`` leaves it unchanged. Editing a family changes it for every case citing the family.
     """
     canonical = json.dumps(
         _normalised(case), sort_keys=True, separators=(",", ":"), ensure_ascii=False

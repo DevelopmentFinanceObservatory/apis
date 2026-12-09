@@ -130,14 +130,14 @@ def test_the_merge_check_refuses_a_merge_ref_that_does_not_merge_the_head(tmp_pa
     assert "::error::refs/pull/7/merge merges" in stale.stdout
 
 
-def test_eval_request_dispatches_only_for_run_eval_on_an_open_same_repo_pr():
+def test_eval_request_dispatches_only_for_its_labels_on_an_open_same_repo_pr():
     triggers = _REQUEST[True]
     jobs = _REQUEST["jobs"]
     (job,) = jobs.values()
 
     assert triggers["pull_request"]["types"] == ["labeled"]
     assert _clauses(job["if"]) == {
-        "github.event.label.name == 'run-eval'",
+        "(github.event.label.name == 'run-eval' || github.event.label.name == 'run-eval-full')",
         "github.event.pull_request.state == 'open'",
         "github.event.pull_request.head.repo.full_name == github.repository",
     }
@@ -146,11 +146,60 @@ def test_eval_request_dispatches_only_for_run_eval_on_an_open_same_repo_pr():
     (step,) = job["steps"]
     assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
     assert step["env"]["HEAD_REF"] == "${{ github.event.pull_request.head.ref }}"
-    assert (
-        'gh workflow run eval-gate.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD_REF" -f "pr=$PR_NUMBER"'
-        in step["run"]
+    assert step["env"]["LABEL"] == "${{ github.event.label.name }}"
+
+
+def _run_request_step(tmp_path, label: str, *, gh_exit: int = 0) -> subprocess.CompletedProcess:
+    """Run the dispatch step under bash with `gh` stubbed to log its arguments."""
+    (step,) = next(iter(_REQUEST["jobs"].values()))["steps"]
+    calls = tmp_path / "calls"
+    stub = tmp_path / "bin" / "gh"
+    stub.parent.mkdir()
+    stub.write_text(f'#!/usr/bin/env bash\necho "$*" >> {calls}\nexit {gh_exit}\n')
+    stub.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{stub.parent}:{os.environ['PATH']}",
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        "PR_NUMBER": "7",
+        "HEAD_REF": "feat/x",
+        "LABEL": label,
+    }
+    return subprocess.run(["bash", "-c", step["run"]], env=env, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize(
+    ("label", "inputs"), [("run-eval", "-f pr=7"), ("run-eval-full", "-f pr=7 -f scope=full")]
+)
+def test_eval_request_dispatches_the_label_s_scope_then_removes_the_label(tmp_path, label, inputs):
+    """A core run sends no scope, so a head branch whose gate lacks the input still runs."""
+    assert _run_request_step(tmp_path, label).returncode == 0
+
+    dispatch, delete = (tmp_path / "calls").read_text().splitlines()
+    assert dispatch == f"workflow run eval-gate.yml --repo owner/repo --ref feat/x {inputs}"
+    assert delete == f"api --method DELETE repos/owner/repo/issues/7/labels/{label}"
+
+
+def test_a_refused_full_dispatch_keeps_the_label_and_says_to_merge_dev(tmp_path):
+    result = _run_request_step(tmp_path, "run-eval-full", gh_exit=1)
+
+    assert result.returncode == 1
+    assert "merge dev into it, then remove and re-add run-eval-full." in result.stdout
+    assert len((tmp_path / "calls").read_text().splitlines()) == 1
+
+
+def test_the_gate_runs_the_core_tier_unless_a_dispatch_asks_for_every_case():
+    scope = _TRIGGERS["workflow_dispatch"]["inputs"]["scope"]
+    assert scope["type"] == "choice" and scope["options"] == ["core", "full"]
+    assert scope["default"] == "core"
+    assert _WORKFLOW["env"]["EVAL_SCOPE"] == "${{ inputs.scope || 'core' }}"
+    run = next(
+        step["run"] for step in _WORKFLOW["jobs"]["run"]["steps"] if step.get("id") == "eval"
     )
-    assert '"repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/labels/run-eval"' in step["run"]
+    assert "core) tier_args=(--tier core) ;;" in run
+    assert "full) tier_args=() ;;" in run
+    assert '"${tier_args[@]}"' in run[run.index("scripts/eval_paired.py") :]
 
 
 def test_a_head_app_that_died_during_the_run_fails_the_run_job():

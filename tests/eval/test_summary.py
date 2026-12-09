@@ -169,13 +169,23 @@ def test_merge_takes_the_worst_exit_code_and_unions_cases_and_case_set():
         {"c-1": _case("unchanged")},
         exit_code=3,
         timeouts=2,
-        case_set={"deleted": ["x"], "newly_ineligible": {"i-1": ["r"]}, "newly_known_failure": {}},
+        case_set={
+            "deleted": ["x"],
+            "newly_ineligible": {"i-1": ["r"]},
+            "newly_known_failure": {},
+            "left_core": ["m-2"],
+        },
     )
     two = _report(
         {"c-2": _case("regressed")},
         exit_code=1,
         timeouts=1,
-        case_set={"deleted": ["a"], "newly_ineligible": {}, "newly_known_failure": {"k": ["m"]}},
+        case_set={
+            "deleted": ["a"],
+            "newly_ineligible": {},
+            "newly_known_failure": {"k": ["m"]},
+            "left_core": ["m-1"],
+        },
     )
     three = _report({"c-3": _case("unchanged")}, exit_code=0)
 
@@ -190,6 +200,7 @@ def test_merge_takes_the_worst_exit_code_and_unions_cases_and_case_set():
         "deleted": ["a", "x"],
         "newly_ineligible": {"i-1": ["r"]},
         "newly_known_failure": {"k": ["m"]},
+        "left_core": ["m-1", "m-2"],
     }
 
 
@@ -265,6 +276,31 @@ def test_improved_only_comment():
     assert "### Regressions" not in text
 
 
+@pytest.mark.parametrize(("tier", "noted"), [("core", True), (None, False)])
+def test_a_core_run_says_the_nightly_covers_the_rest(tier, noted):
+    text = _comment(_report({"dq-2": _improved()}, tier=tier))
+
+    assert ("This run covers the core cases;" in text) is noted
+    assert ("`run-eval-full`" in text) is noted
+
+
+def test_a_core_run_counts_the_cases_it_ran_because_the_pr_changed_them():
+    cases = {
+        "core-new": {**_case("new"), "tier": "core"},
+        "full-new": {**_case("new"), "tier": "full"},
+        "full-new-2": {**_case("new"), "tier": "full"},
+        "full-old": {**_case("unchanged"), "tier": "full"},
+        "full-dropped": {
+            **_case("unchanged"),
+            "tier": "full",
+            "dropped_known_failure": ["entities"],
+        },
+    }
+    text = _comment(_report(cases, tier="core"))
+
+    assert "covers the core cases, plus 3 cases outside it that this PR adds or changes;" in text
+
+
 def test_no_change_comment_says_so_and_reports_the_interval():
     cases = {f"p{i}": _case("unchanged", rate_pair=(True, True)) for i in range(10)}
     cases["u"] = _case(
@@ -333,6 +369,26 @@ def test_new_known_failures_name_their_issue_and_not_judged_counts_timeouts():
     assert "- `k-1` measure (#1201): the eval stops scoring these" in text
     assert "<summary>Not judged (1), 2 timeouts in the run</summary>" in text
     assert "- `gone` deleted" in text
+
+
+def test_cases_moved_out_of_core_are_listed_in_the_comment_and_the_shard_summary():
+    report = _report(
+        {"held": _case("unchanged", rate_pair=(True, True))},
+        case_set={
+            "deleted": [],
+            "newly_ineligible": {},
+            "newly_known_failure": {},
+            "left_core": ["demoted"],
+        },
+    )
+
+    assert (
+        "- `demoted` moved out of the core tier, so PRs run it only when they change it"
+        in _comment(report)
+    )
+    shard = paired_markdown(report)
+    assert "### Moved out of the core tier (1)" in shard
+    assert "- `demoted`" in shard
 
 
 def test_an_oversized_comment_folds_then_truncates_under_the_cap():

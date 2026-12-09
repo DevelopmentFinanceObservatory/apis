@@ -39,6 +39,7 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
 | `include_observations` | Asks for the observation preview on the request.                                                                                 |
 | `slice`                | `main` (default) or `holdout`. Holdout cases never gate.                                                                         |
 | `activation`           | `live` (default) or `pending_data:<dataset>` for data not yet imported.                                                          |
+| `tier`                 | `full` (default) or `core`. Core cases run on every pull request's eval gate; every eligible case runs in the nightly.           |
 | `why`                  | Required. One line of at most 200 characters stating, in the present tense, why the expected answer is right.                    |
 | `reuse`                | Optional sentence-panel id.                                                                                                      |
 | `tags`                 | A mapping of tag name to a value or list of values.                                                                              |
@@ -96,8 +97,16 @@ A family fixes what every query of one kind resolves to: the Data Commons `origi
 
 ## Eligibility
 
-A case gates when it sits in the `main` slice, its activation is `live`, it holds no `gl` value (its families included), and every check its `expect` asserts has an evaluator. `scripts/eval_corpus.py check` prints the reasons for every other case.
+A case gates when it sits in the `main` slice, its activation is `live`, it holds no `gl` value (its families included), and every check its `expect` asserts has an evaluator. `scripts/eval_corpus.py check` prints the reasons for every other case, and fails on a `core` case that cannot gate.
+
+## Tiers
+
+The nightly runs every eligible case. The eval gate on a pull request runs the `core` cases, about a quarter of the eligible ones, plus every case the pull request adds or changes, including a case whose `known_failure` it drops a check from. For a pull request that changes few cases, that cuts its model calls by about three quarters. The `run-eval-full` label runs every eligible case on a pull request.
+
+The core set began as a random draw of six cases from each capability and domain pair (all of them where a pair had fewer), and is now kept by hand. Three kinds of case were added after the draw: five cases of each expected answer kind (answer, candidates, the no-data reasons, decline, catalogue), three expert and three novice phrasings in each of aid, debt and macro, and at least one sentinel case for each issue a `known_failure` cites, so the gate shows when a pull request fixes it. `tests/eval/test_corpus_tiers.py` fails when an eligible case cites an issue no eligible core case cites, so a new known failure comes with a core case for its issue. Cost played no part in the draw, because the cheapest cases are the short, easy ones that rarely fail. To change core, set `tier: core` on a case or take it off. Only the sentinel rule is checked, so keep the spread across themes and answer kinds by eye.
+
+A pull request that breaks a full case it does not change passes the gate and shows in the next nightly. Editing a family changes every case that cites it, so those cases run on the pull request without a base comparison, and a failure they already had shows as a new case failing. When the corpus gains a new kind of question, add core cases for it.
 
 ## Expectation hash
 
-`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new.
+`search.eval.cases.expectation_hash` is the sha256 of the case's query, door, door payload, `include_observations`, `repeat` where set, and `expect` as authored, with families expanded. Editing `why`, `tags`, `slice`, `activation`, `tier`, `reuse` or `known_failure` leaves it unchanged. Editing a family changes it for every case that names the family. The paired gate treats a case whose hash differs from the base corpus as new. A case that drops a check from its `known_failure` also runs on a pull request: the gate judges the dropped checks as new and compares its other checks with base.

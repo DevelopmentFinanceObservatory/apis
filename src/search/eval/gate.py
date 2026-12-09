@@ -201,7 +201,8 @@ def judge(
     ``base`` is None until the base side ran, and ``confirm`` is the (head, base) pair of
     the confirm round, None until it ran. ``known_failure`` says the check is in the case's
     ``known_failure.checks``, ``known_task_failure`` that those checks include
-    ``task_outcome``, and ``new_case`` that the case is new or changed against base.
+    ``task_outcome``, and ``new_case`` that the case is new or changed against base, or that
+    the check is one the case dropped from its known failures.
     """
     read: list[Observation] = list(head)
 
@@ -330,7 +331,7 @@ def _failed_parts(head: Iterable[Observation]) -> frozenset[int] | None:
 
 
 def is_new_case(case_id: str, head_hash: str, base_hashes: Mapping[str, str] | None) -> bool:
-    """Whether a case is new or changed against the base corpus.
+    """Whether a case is new or its expectation hash changed against the base corpus.
 
     ``base_hashes`` maps each base case id to its expectation hash. It is None when the
     base corpus does not load under the head case model, which makes every case new.
