@@ -165,7 +165,8 @@
       conjunction: two_questions,
       probe: [stability],
     }
-  known_failure: { issue: 1156, checks: [disposition, parts] }
+  # Known failure: extraction reads the two questions as one part with all four countries, refused entity_ambiguous on Congo.
+  known_failure: {issue: 262, checks: [disposition, parts]}
   repeat: 5
   expect:
     parts:

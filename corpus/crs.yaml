@@ -67,7 +67,6 @@
   why: EU Institutions is one DAC2a provider, counted in net disbursements as a recipient total is; expanding it to the member states answers a different question.
   reuse: panel/crs-006
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [entities]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -125,7 +124,6 @@
   why: CRS aggregates to the provider country and drops the agency; mapping AFD to France gives a different, larger total.
   reuse: panel/crs-012
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [refusal]}
   expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
 
 - id: dq-crs-011
@@ -307,7 +305,8 @@
   why: Resolves to crs.disbursement_any for country/GBR as origin and country/ZMB as destination.
   reuse: panel/crs-029
   tags: {theme: health, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: search refuses the source name "CRS" as an unbound qualifier, though the CRS holds purpose 12220.
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: crs.disbursement_any, bound: {crsPurpose: CRSPurposeCode12220}}
@@ -370,11 +369,13 @@
       entities: [{dcid: country/JPN, role: origin}, {dcid: country/VNM, role: destination}]
 
 - id: dq-crs-030
+  tier: core
   query: budget support from EU institutions
   why: Budget support is CRS modality A and EU institutions is one multilateral CRS provider; expanding to member states answers another question.
   reuse: panel/crs-034
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [entities]}
+  # Known failure: search answers DAC1 budget support from each of the 27 EU member states, read from headline ODA.
+  known_failure: {issue: 759, checks: [entities, measure, provenance]}
   expect:
     definite:
       measure:
@@ -509,7 +510,7 @@
       unit_text: in the recipient's currency
   why: The recipient's currency is the destination's, KES; the DAC table holds KES rates from 1980, so 2020 converts; DAC2a answers in net disbursements by convention.
   tags: {theme: aid, entity: country, direction: destination_only, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual}
-  known_failure: {issue: 1156, checks: [materialisation]}
+  known_failure: {issue: 0, checks: [materialisation]}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -588,7 +589,6 @@
   why: The DAC conversion table has no AZN rate for 2021, so the answer is rate_coverage_gap until the rate lands.
   tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [crs_quirk, missing_data]}
-  known_failure: {issue: 1156, checks: [refusal]}
   expect: {no_data: {unit: {currency: AZN, prices: current}, reason: rate_coverage_gap, category: absent}}
 
 - id: dq-crs-046
@@ -747,7 +747,6 @@
   why: '''World Bank'' is ambiguous between IBRD and IDA, so the answer is entity_ambiguous.'
   reuse: panel/crs-049
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
-  known_failure: {issue: 1156, checks: [refusal]}
   expect: {no_data: {reason: entity_ambiguous, category: unresolved}}
 
 - id: dq-crs-058
@@ -756,7 +755,7 @@
   reuse: panel/crs-050
   tags: {theme: health, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   # Known failure: search refuses qualifier_not_bound on "covid vaccine" in place of binding purpose 12264.
-  known_failure: {issue: 1156, checks: [disposition]}
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
     definite:
@@ -768,7 +767,6 @@
   query: ODA disbursements to Kenya by sector in 2022
   why: '''By sector'' leaves the purpose slot open on CRS disbursements.'
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [measure, entities]}
   expect:
     definite:
       measure: {family: crs.disbursement_any, bound: {crsTypeOfFlow: CRSTypeOfFlow10}, open: [crsPurpose]}
@@ -839,7 +837,8 @@
   why: Gaza is part of the CRS recipient West Bank and Gaza Strip, read as country/PSE, with humanitarian sector 700 in 2024.
   tier: core
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: search does not resolve "Gaza" as a place.
+  known_failure: {issue: 709, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -853,7 +852,8 @@
   why: 'Two origins in one request: the aid part reads DAC2a in net disbursements by the OECD''s convention, and the GDP part takes the registry''s World Bank series.'
   tier: core
   tags: {theme: macro, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [wdi, weo]}
-  known_failure: {issue: 1156, checks: [entities, parts]}
+  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read parts; entities passes.
+  known_failure: {issue: 0, checks: [parts]}
   expect:
     parts:
       - definite:
@@ -919,7 +919,6 @@
   query: Low income countries budget support from Germany 2020 to 2024
   why: Germany is the donor, so the low income countries take the free side. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -932,7 +931,6 @@
   query: Germany budget support to low income countries 2020 to 2024
   why: The directed twin of dq-crs-072. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:

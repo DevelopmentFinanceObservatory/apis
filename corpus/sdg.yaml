@@ -122,8 +122,8 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Also known failure under #1298 (disposition): WHO and SDG series are both offered as candidates instead of one definite SDG answer.
-  known_failure: {issue: 1156, checks: [measure, disposition]}
+  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; disposition passes.
+  known_failure: {issue: 0, checks: [measure]}
   expect:
     definite:
       measure:
@@ -162,7 +162,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -183,7 +182,8 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search serves base annual CO2 emissions with the source unbound and no note.
+  known_failure: {issue: 757, checks: [measure]}
   expect:
     definite:
       measure:
@@ -203,7 +203,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -275,7 +274,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -369,7 +367,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -391,7 +388,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -468,7 +464,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -667,7 +662,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:

@@ -59,7 +59,6 @@
   why: "'DAC donors' names the DAC as the donor, and DAC2a publishes the DAC countries' total on its imputed multilateral line; the question names no sector, so that line answers."
   reuse: panel/mls-009
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition, entities]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
@@ -70,7 +69,6 @@
   why: EU members are 27 countries and EU Institutions is a different provider; the two must not merge.
   reuse: panel/mls-010
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}
@@ -182,8 +180,8 @@
   why: The UN is a channel and no dataset keeps the channel; returning Norway's total aid is wrong.
   reuse: panel/mls-026
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [mls_channel]}
-  # Known failure: search reads "the UN" as its 193 member states and serves Norway's net ODA to each.
-  known_failure: {issue: 709, checks: [disposition]}
+  # Known failure: search reads "the UN" as its member states and serves Norway's net ODA to each.
+  known_failure: {issue: 759, checks: [disposition]}
   expect:
     no_data: {reason: [entity_role_not_admitted, qualifier_not_bound, entity_not_resolved, entity_ambiguous]}
 
@@ -220,9 +218,8 @@
   why: A donor's multilateral ODA reaching a recipient is what the imputed table measures, so bind elects its measure.
   reuse: panel/mls-032
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [crs]}
-  # "multilateral" without "imputed" refuses qualifier_not_bound on the CRS answer instead of
-  # answering from the imputed table; issue 1164 tracks the measure and provenance checks.
-  known_failure: {issue: 1156, checks: [disposition, measure, provenance]}
+  # Known failure: search refuses "Multilateral ODA" as a category it cannot apply, though DAC2a line 106 holds it.
+  known_failure: {issue: 707, checks: [disposition]}
   expect:
     definite:
       measure: {family: mls.imputed}
@@ -245,7 +242,8 @@
   why: '"Inputed" is a misspelling of "imputed", and the question names no sector, so DAC2a''s imputed multilateral line answers it.'
   reuse: panel/mls-035
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt}
-  known_failure: {issue: 1156, checks: [disposition, measure, provenance]}
+  # Known failure: search refuses "multilateral ODA" as a category it cannot apply, though DAC2a line 106 holds it.
+  known_failure: {issue: 707, checks: [disposition]}
   expect:
     definite:
       measure: {family: dac2a.imputed_multilateral}

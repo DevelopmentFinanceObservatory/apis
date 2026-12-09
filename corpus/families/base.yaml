@@ -211,3 +211,13 @@ base.oecd_ghg_emissions:
     measurement_qualifier: Annual
     measurement_denominator: null
   fixed: {emittedThing: GreenhouseGas}
+base.overweight_u5:
+  origin: base
+  dataset: dc/base/WorldDevelopmentIndicators
+  shape:
+    population_type: Person
+    measured_property: count
+    stat_type: measuredValue
+    measurement_denominator: Count_Person_Upto4Years
+  fixed: {age: YearsUpto4, healthBehavior: Overweight}
+  stat_vars: [Count_Person_Upto4Years_Overweight_AsFractionOf_Count_Person_Upto4Years]

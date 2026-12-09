@@ -26,7 +26,8 @@
   why: A creditor with an open debtor axis is a complete question, and 'owe' reads as the debt stock.
   reuse: panel/ids-003
   tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure, entities]}
+  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; entities passes.
+  known_failure: {issue: 0, checks: [measure]}
   expect:
     entities: [{dcid: country/CHN, role: origin}]
     definite:
@@ -48,7 +49,8 @@
   why: Same reading as the ids-debt-to-china-kenya golden, from casual phrasing.
   reuse: panel/ids-005
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure, entities, provenance]}
+  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; entities passes.
+  known_failure: {issue: 0, checks: [measure, provenance]}
   expect:
     definite:
       measure:
@@ -61,7 +63,6 @@
   why: A bare 'by creditor' opens the creditor axis, so the answer is the ByCreditor twin.
   reuse: panel/ids-006
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -193,7 +194,8 @@
   why: The ByCreditor twin carries the Estimated facet for China to Ghana through 2032, so the projection answers.
   reuse: panel/ids-024
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
-  known_failure: {issue: 1156, checks: [measure, entities, provenance]}
+  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; entities passes.
+  known_failure: {issue: 0, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_ByCreditor_Nominal]}
@@ -229,7 +231,6 @@
   tier: core
   reuse: panel/ids-025
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_ByCreditor_Nominal]}
@@ -327,7 +328,6 @@
   tier: core
   reuse: panel/ids-034
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect: {definite: {measure: {family: ids.principal}, entities: [{dcid: country/KEN, role: destination}]}}
 
 - id: dq-ids-030
@@ -335,7 +335,8 @@
   why: Resolves to ids.net_flows for country/GHA as destination.
   reuse: panel/ids-035
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search refuses "net financial flows on external debt" as variable_not_resolved.
+  known_failure: {issue: 741, checks: [disposition]}
   expect: {definite: {measure: {family: ids.net_flows}, entities: [{dcid: country/GHA, role: destination}]}}
 
 - id: dq-ids-031
@@ -343,7 +344,8 @@
   why: '''Disbursements'' also names a CRS measure; bilateral creditors place the question in IDS.'
   reuse: panel/ids-036
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: extraction reads "bilateral creditors" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.disbursement, bound: {idsCreditorType: IDSCreditorTypeBLAT}}
@@ -365,7 +367,8 @@
   tier: core
   reuse: panel/ids-038
   tags: {theme: debt, entity: two_countries, direction: destination_only, unit: default, time: none, operation: compare, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [disposition, measure, entities, provenance, parts]}
+  # Known failure: search refuses both parts role_not_resolved, though Zambia and Ghana are both debtors.
+  known_failure: {issue: 758, checks: [disposition, parts]}
   expect:
     parts:
       - definite:
@@ -484,7 +487,8 @@
   query: average maturity of new loans to Ethiopia from official creditors
   why: Resolves to the IDS average maturity on new commitments from official creditors for country/ETH as destination.
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: extraction reads "official creditors" as a place and refuses entity_not_resolved.
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.average_maturity, bound: {idsCreditorType: IDSCreditorTypeOFFT}}
@@ -551,7 +555,6 @@
   why: Resolves to ids.debt_service for country/ZMB as destination from 2015 to 2030.
   tier: core
   tags: {theme: debt, entity: country, direction: destination_only, unit: base_year, time: range, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [ids_projection]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure: {family: ids.debt_service}
@@ -584,11 +587,17 @@
       entities: [{dcid: country/CHN, role: origin}, {dcid: country/KEN, role: destination}]
 
 - id: dq-ids-053
+  tier: core
   query: debt service of the African Development Bank
   why: The African Development Bank is an IDS creditor with no debtor series; reading it as a creditor with an open debtor axis also fits.
-  tags: {theme: debt, entity: organisation, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [refusal]}
-  expect: {no_data: {reason: entity_role_not_admitted, category: unresolved}}
+  tags: {theme: debt, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
+  # Known failure: search refuses no_observations in place of entity_role_not_admitted.
+  known_failure: {issue: 761, checks: [refusal]}
+  expect:
+    definite:
+      measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_ByCreditor_Nominal]}
+      entities: [{dcid: AfricanDevelopmentBank, role: origin}]
+    no_data: {reason: entity_role_not_admitted, category: unresolved}
 
 - id: dq-ids-054
   query: Is Zambia's debt sustainable?
@@ -730,8 +739,6 @@
   query: World Bank debt service from Kenya to the IMF
   why: No words state the World Bank's role, so it is the source; IDS lists the IMF as a creditor, so the IMF reads as a party beside Kenya as debtor.
   tags: {theme: debt, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Known failure: the binder labels ServicingPayment a sole option, the family walk refutes it because the by-creditor family also holds interest, and measure election binds no value the noun "external debt service" pins.
-  known_failure: {issue: 1156, checks: [measure]}
   expect:
     definite:
       measure: {family: ids.debt_service}
