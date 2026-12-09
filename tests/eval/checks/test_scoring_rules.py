@@ -1,6 +1,6 @@
 """The scoring rules beside the per-check tables: a definite answer drawn from the candidate
 set (``cases._StatusKeyed.definite_from_candidates``), departure codes present and absent,
-and warning codes that must be absent."""
+warning codes that must be absent, and a definite answer that must be one total."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from pydantic import ValidationError
 
 from search.eval.assertable_warnings import warning_violations
 from search.eval.cases import asserted_checks
-from search.eval.checks import CHECKS, ScoreContext, Verdict
-from tests.eval.checks.conftest import make_case, panel, panel_members
+from search.eval.checks import CHECKS, ScoreContext, Verdict, WireSchema
+from tests.eval.checks.conftest import make_case, panel, panel_members, response_schema
 
 PASS, FAIL, NA = Verdict.PASS, Verdict.FAIL, Verdict.NA
 
@@ -244,3 +244,83 @@ def test_an_absent_warning_follows_the_assertable_warnings_allowlist(door: str, 
 
     assert len(found) == violations
     assert all("warnings_absent names 'role_scope_defaulted'" in v for v in found)
+
+
+TOTAL = {"definite": {"total": True}}
+
+
+def with_stat_vars(row_id: str, **stat_vars: Any) -> dict[str, Any]:
+    """A recorded definite response with ``resolved.stat_vars`` fields replaced; a None
+    value drops the field, as the wire omits it."""
+    response = panel(row_id)
+    resolved = response["parts"][0]["spec"]["resolved"]["stat_vars"]
+    for key, value in stat_vars.items():
+        if value is None:
+            resolved.pop(key, None)
+        else:
+            resolved[key] = value
+    return response
+
+
+@pytest.mark.parametrize(
+    ("response", "verdict"),
+    [
+        # weo-033 serves one StatVar; crs-032's definition serves 1268.
+        (panel("weo-033"), PASS),
+        (panel("crs-032"), FAIL),
+        # A declared composite sums or splices its components into one total.
+        (with_stat_vars("crs-032", sums_components=True), PASS),
+        (with_stat_vars("crs-032", splices_components=True), PASS),
+        (with_warning("weo-033", "family_total_absent"), FAIL),
+        # A null count reads the members door: one StatVar for weo-033, 14 for crs-032.
+        (with_stat_vars("weo-033", served_count=None), PASS),
+        (with_stat_vars("crs-032", served_count=None), FAIL),
+    ],
+)
+def test_a_total_question_is_answered_by_one_total(
+    response: dict, verdict: Verdict, ctx: ScoreContext
+):
+    assert CHECKS["total"](make_case(TOTAL), response, ctx).verdict == verdict
+
+
+def test_a_null_count_with_no_members_door_is_unverifiable():
+    ctx = ScoreContext(schema=WireSchema.from_document({"response": response_schema()}))
+    response = with_stat_vars("weo-033", served_count=None)
+
+    assert CHECKS["total"](make_case(TOTAL), response, ctx).verdict == Verdict.UNVERIFIABLE
+
+
+def test_a_total_failure_names_the_count(ctx: ScoreContext):
+    detail = CHECKS["total"](make_case(TOTAL), panel("crs-032"), ctx).detail
+
+    assert detail == "parts[0]: total: the answer serves 1268 StatVars, expected one total"
+
+
+NO_DATA = {
+    "kind": "resolution",
+    "status": "no_data",
+    "parts": [{"status": "no_data", "no_data": {}}],
+    "diagnostics": {},
+}
+
+
+@pytest.mark.parametrize(
+    ("expect", "response"),
+    [
+        ({"definite": {}}, panel("crs-032")),
+        ({"definite": {"total": True}, "no_data": {}}, NO_DATA),
+    ],
+    ids=["unasserted", "another_status"],
+)
+def test_total_is_na_unless_asserted_on_a_definite_part(
+    expect: dict, response: dict, ctx: ScoreContext
+):
+    assert CHECKS["total"](make_case(expect), response, ctx).verdict == NA
+
+
+def test_total_is_a_definite_field_that_only_asserts_true():
+    with pytest.raises(ValidationError):
+        make_case({"definite": {"total": False}})
+    with pytest.raises(ValidationError):
+        make_case({"candidates": {"total": True}})
+    assert "total" in asserted_checks(make_case(TOTAL))

@@ -77,6 +77,7 @@ CheckName = Literal[
     "candidates",
     "parts",
     "skills",
+    "total",
     "entry_path",
     "structural",
     "groundedness",
@@ -471,6 +472,13 @@ SHARED_FIELDS: tuple[str, ...] = tuple(_Assertions.model_fields)
 
 class DefiniteExpect(_Assertions):
     skills: Skills | None = None
+    total: Literal[True] | None = Field(
+        default=None,
+        description=(
+            "the question asks for one total: the answer serves one StatVar, or a declared "
+            "composite summed or spliced into one, and carries no family_total_absent warning"
+        ),
+    )
 
 
 class CandidatesExpect(_Assertions):
@@ -939,6 +947,8 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("materialisation")
     if isinstance(block, DefiniteExpect) and "skills" in fields:
         checks.add("skills")
+    if isinstance(block, DefiniteExpect) and "total" in fields:
+        checks.add("total")
     if isinstance(block, CandidatesExpect) and "include_families" in fields:
         checks.add("candidates")
     if isinstance(block, NoDataExpect) and fields & {"reason", "category", "gate"}:

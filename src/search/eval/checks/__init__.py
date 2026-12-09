@@ -26,6 +26,7 @@ from search.eval.checks import (
     skills,
     structural,
     task_outcome,
+    total,
     warnings,
 )
 from search.eval.checks.base import (
@@ -93,5 +94,6 @@ __all__ = [
     "skills",
     "structural",
     "task_outcome",
+    "total",
     "warnings",
 ]
