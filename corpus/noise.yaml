@@ -8,7 +8,7 @@
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
   # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -23,7 +23,7 @@
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
   # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -38,7 +38,7 @@
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
   # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -53,7 +53,7 @@
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: misspelt, probe: noise}
   # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -68,7 +68,7 @@
   intent: ghana-debt-service-commercial-banks
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual, probe: noise}
   # Known failure: search reads "commercial banks" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 262, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -279,7 +279,7 @@
   intent: grant-equivalent-aid-kenya
   tags: {conjunction: none, probe: noise, phrasing: misspelt}
   # Known failure: search drops the misspelt "grant equivalent" (query_qualifier_dropped) and serves gross CRS disbursements.
-  known_failure: {issue: 0, checks: [measure]}
+  known_failure: {issue: 777, checks: [measure]}
   expect:
     definite:
       measure:

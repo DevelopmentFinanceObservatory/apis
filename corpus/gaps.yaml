@@ -41,7 +41,7 @@
   intent: dpf-health-spend
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
   # Known failure: search refuses qualifier_not_bound, reading "domestic general government" as a qualifier on WDI health spending per capita.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: [un.who_ghed_government_per_capita, base.who_ghed_government_per_capita]}
@@ -53,7 +53,7 @@
   intent: dpf-health-spend
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
   # Known failure: search refuses qualifier_not_bound, reading "government" as a qualifier on WDI health spending per capita.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: [un.who_ghed_government_per_capita, base.who_ghed_government_per_capita]}
@@ -65,7 +65,7 @@
   intent: dpf-health-spend
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   # Known failure: search refuses qualifier_not_bound, reading "government" as a qualifier on WDI health spending per capita.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: [un.who_ghed_government_per_capita, base.who_ghed_government_per_capita]}
@@ -142,7 +142,7 @@
   intent_delta: Lending may mean the flow as well as the stock, so IDS disbursements answer too.
   tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   # Known failure: search reads CRS gross ODA from China for debt action and refuses no_observations.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 782, checks: [disposition]}
   expect:
     definite:
       measure: {family: [ids.debt_stock, ids.disbursement]}
@@ -162,7 +162,7 @@
   intent: cat-climate
   tags: {theme: climate, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: [informed, novice]}
   # Known failure: search resolves ONE Data's climate finance gross disbursements instead of a catalogue.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 744, checks: [disposition]}
   expect: {kind: catalogue, scope_place: null}
 
 # cat-debt: which datasets hold external debt.
@@ -179,7 +179,7 @@
   intent: cat-debt
   tags: {theme: debt, entity: none, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: [informed, novice]}
   # Known failure: search resolves IDS external debt stocks for every debtor instead of a catalogue.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 744, checks: [disposition]}
   expect: {kind: catalogue, scope_place: null}
 
 # ge-ldc: grant-equivalent ODA to the least developed countries.
@@ -190,7 +190,7 @@
   intent_delta: The expert names DAC members as providers; the informed wording leaves the provider open.
   tags: {theme: aid, entity: [region_group, two_roles], direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: terse, profile: expert, overlap: crs}
   # Known failure: search serves DAC2a net disbursements and drops grant equivalent without a note.
-  known_failure: {issue: 0, checks: [measure, provenance]}
+  known_failure: {issue: 778, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: crs.grant_equivalent}
@@ -215,7 +215,7 @@
   intent_delta: The novice names no measure basis or year, so net aid answers as well as grant equivalents. Origin is left unasserted because "rich countries" maps to several donor groups.
   tags: {theme: aid, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   # Known failure: search reads "rich countries" and "poorest countries" as places and refuses entity_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 779, checks: [disposition]}
   expect:
     definite:
       measure: {family: [dac2a.oda_net_received, crs.grant_equivalent]}
@@ -228,7 +228,7 @@
   intent: basic-health-uganda
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical, dataset: named, profile: expert, probe: sector_binding}
   # Known failure: search binds purpose 12220, then refuses "purpose code" as an unbound qualifier (qualifier_not_bound).
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
@@ -250,7 +250,7 @@
   intent: basic-health-uganda
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, profile: novice, probe: sector_binding}
   # Known failure: search finds no vocabulary for "clinics" and refuses qualifier_not_bound.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: crs.disbursement_gross, bound: {crsPurpose: CRSPurposeCode12220}}
@@ -315,7 +315,7 @@
   intent: ida-ethiopia
   tags: {theme: aid, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [crs, dac2a]}
   # Known failure: search reads "IDA" as DAC1's contributions-to-IDA aid type and refuses qualifier_not_bound.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 359, checks: [disposition]}
   expect:
     definite:
       measure: {family: [crs.disbursement_gross, dac2a.oda_gross_received]}
@@ -361,7 +361,7 @@
   intent_delta: The novice asks for a judgement and leaves the window open, so a requires_analysis decline also answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: growth, breakdown: age, door: raw_text, phrasing: casual, profile: novice, overlap: [wdi, sdg_un]}
   # Known failure: search offers candidates (a Nigeria Statistics mortality ratio and WDI under-five mortality) instead of one answer.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 784, checks: [disposition]}
   expect:
     kind: [declined, resolution]
     definite:
@@ -424,7 +424,7 @@
   intent_delta: The expert names PPG debt and a fixed window; the others leave both open.
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: terse, dataset: named, profile: expert, probe: ids_projection}
   # Known failure: search reads "projections" as a forecast operation and serves 1970 to 2025 without the projected years.
-  known_failure: {issue: 0, checks: [request, operations]}
+  known_failure: {issue: 739, checks: [request, operations]}
   expect:
     definite:
       measure: {family: ids.debt_service, bound: {guaranteeStatus: PublicOrPubliclyGuaranteed}}
@@ -449,7 +449,7 @@
   intent: debt-projections
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, probe: ids_projection}
   # Known failure: search reads "in coming years" as a forecast it cannot compute and serves 1970 to 2025.
-  known_failure: {issue: 0, checks: [operations]}
+  known_failure: {issue: 739, checks: [operations]}
   expect:
     definite:
       measure: {family: ids.debt_service}
@@ -463,7 +463,7 @@
   intent: debt-sustainable
   tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
   # Known failure: search reads "risk of debt distress" as a measure and refuses variable_not_resolved.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 783, checks: [disposition]}
   expect:
     kind: declined
     declined: {reason: requires_analysis}
@@ -496,7 +496,7 @@
   intent: debt-exports-ratio
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert, probe: source_code, overlap: wb_datasets}
   # Known failure: search reads only WEO and IDS series codes and refuses source_code_not_held.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 780, checks: [disposition]}
   expect:
     definite:
       measure: {family: base.wb_debt_service_exports}
@@ -508,7 +508,7 @@
   intent: debt-exports-ratio
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: wb_datasets}
   # Known failure: search builds the ratio from IDS, finds no exports denominator and refuses denominator_not_available, missing WDI's ready-made ratio.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 781, checks: [disposition]}
   expect:
     definite:
       measure: {family: base.wb_debt_service_exports}
@@ -520,7 +520,7 @@
   intent: debt-exports-ratio
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: wb_datasets}
   # Known failure: search builds the ratio from IDS, finds no exports denominator and refuses denominator_not_available, missing WDI's ready-made ratio.
-  known_failure: {issue: 0, checks: [disposition]}
+  known_failure: {issue: 781, checks: [disposition]}
   expect:
     definite:
       measure: {family: base.wb_debt_service_exports}
