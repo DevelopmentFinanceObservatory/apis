@@ -141,6 +141,7 @@ from search.eval.run_record import (
     EVAL_COMMIT_KEY,
     GRAPH_RELEASE_KEY,
     SKIP_CACHE_KEY,
+    UNKNOWN_REVISION,
     eval_commit,
     parse_run_id,
     record_manifest,
@@ -176,7 +177,6 @@ _SCHEMA_TIMEOUT_S = 30.0
 _TRIAL: Final = 1
 # The pointer of the app's refusal of response_options.skip_cache.
 _SKIP_CACHE_POINTER: Final = "/response_options/skip_cache"
-_UNKNOWN_REVISION: Final = "unknown"
 # Langfuse reads a comma in an experiment name as a list of names, so the sink refuses a
 # revision containing one.
 _REVISION_SEPARATOR: Final = ","
@@ -762,7 +762,7 @@ def _schema(url: str) -> tuple[Any, str]:
         raise _InfraError(f"{type(exc).__name__}: {exc}") from exc
     revision = response.headers.get(COMMIT_HEADER, "").strip()
     if not revision or _REVISION_SEPARATOR in revision:
-        revision = _UNKNOWN_REVISION
+        revision = UNKNOWN_REVISION
     return response.json(), revision
 
 

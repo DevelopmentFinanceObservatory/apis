@@ -63,7 +63,7 @@ uv run python scripts/eval_compare_runs.py gs://<bucket>/apis-search/<run a>/ gs
 uv run python scripts/eval_compare_runs.py runs/apis-search/a runs/apis-search/b --allow-revision-change
 ```
 
-Exits 2 when the records are not nightly records, or their graph releases differ, or their revisions differ or are unknown (unless `--allow-revision-change`), or their eval commits differ, are unknown or are `+dirty` (unless `--allow-eval-change`), or their dataset digests differ (unless `--allow-corpus-change`). A `gs://` path needs Google credentials that can read the eval runs bucket.
+Exits 2 when the records are not nightly records, or their graph releases differ, or their revisions differ or are unknown (unless `--allow-revision-change`), or their eval commits differ, are unknown or are `+dirty` (unless `--allow-eval-change`), or their dataset digests differ (unless `--allow-corpus-change`). A `gs://` path needs Google credentials with read access to the eval runs bucket, and a `NotFound` or `Forbidden` error from the bucket ends the script with a traceback.
 
 Run by hand.
 

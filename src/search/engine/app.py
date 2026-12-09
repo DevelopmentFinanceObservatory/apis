@@ -56,7 +56,12 @@ from dfo_platform import Envelope, HealthResponse, ProblemSpec, health_response,
 from dfo_platform.app import Surface
 from dfo_platform.app import create_app as platform_create_app
 from dfo_platform.build import build_commit
-from dfo_platform.caller import USER_KEY_PREFIX, current_delivery_identity
+from dfo_platform.caller import (
+    AUTHORIZATION_HEADER,
+    SERVERLESS_AUTHORIZATION_HEADER,
+    USER_KEY_PREFIX,
+    current_delivery_identity,
+)
 from dfo_platform.cloud_logging import log_event, suppress_replay_logs
 from dfo_platform.config import parse_cors_origins
 from dfo_platform.doors import path_registry_endpoints
@@ -231,10 +236,25 @@ def _accepts_sse(request: Request) -> bool:
     return False
 
 
-def _skip_cache_caller() -> bool:
-    """Whether the request in flight may set `response_options.skip_cache`: one made with an
-    API key, that is by a vouched `user:` caller, or one whose ID token names a service
-    account in `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS`.
+def _single_token_header(request: Request) -> bool:
+    """Whether the header the identity's token was read from appears exactly once.
+
+    `caller_identity_from_headers` reads `X-Serverless-Authorization` when it has a value,
+    else `Authorization`. A repeated header leaves open which copy Cloud Run checked and
+    which the claim was read from.
+    """
+    source = (
+        SERVERLESS_AUTHORIZATION_HEADER
+        if request.headers.get(SERVERLESS_AUTHORIZATION_HEADER, "").strip()
+        else AUTHORIZATION_HEADER
+    )
+    return len(request.headers.getlist(source)) == 1
+
+
+def _skip_cache_caller(request: Request) -> bool:
+    """Whether `request` may set `response_options.skip_cache`: one made with an API key,
+    that is by a vouched `user:` caller, or one whose ID token, sent in a single token
+    header, names a service account in `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS`.
 
     The website names the account key only after it has checked the key
     (`dfo_platform.caller`). The token's `email` claim reaches the container unsigned, so it
@@ -249,7 +269,11 @@ def _skip_cache_caller() -> bool:
     ):
         return True
     allowed = settings().skip_cache_service_accounts
-    return identity.upstream is not None and identity.upstream.casefold() in allowed
+    return (
+        identity.upstream is not None
+        and identity.upstream.casefold() in allowed
+        and _single_token_header(request)
+    )
 
 
 def classify_search_exception(exc: BaseException) -> ProblemSpec | None:
@@ -525,7 +549,7 @@ async def resolve(
             )
 
     skip_cache = body.response_options is not None and body.response_options.skip_cache
-    if skip_cache and not _skip_cache_caller():
+    if skip_cache and not _skip_cache_caller(request):
         raise EngineInputError(
             "response_options.skip_cache is open only to requests made with an API key "
             "and to the service accounts this deployment lists.",

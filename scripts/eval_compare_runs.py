@@ -57,11 +57,11 @@ from search.eval.run_record import (
     GRAPH_RELEASE_KEY,
     SKIP_CACHE_KEY,
     UNKNOWN_COMMIT,
+    UNKNOWN_REVISION,
 )
 from search.eval.sampling import NIGHTLY_SAMPLING, SAMPLING_KEY, STABILITY_CHECK
 
 _GS_PREFIX: Final = "gs://"
-_UNKNOWN_REVISION: Final = "unknown"
 _FIRST_TRIAL: Final = 1
 _EXIT_REFUSED: Final = 2
 _PASSING: Final = frozenset({Verdict.PASS, Verdict.NOT_APPLICABLE})
@@ -173,7 +173,7 @@ def check_comparable(
         )
     revisions = (a.manifest.revision, b.manifest.revision)
     if not allow_revision_change and (
-        _UNKNOWN_REVISION in revisions or revisions[0] != revisions[1]
+        UNKNOWN_REVISION in revisions or revisions[0] != revisions[1]
     ):
         raise RefusedError(
             f"the revisions differ or are unknown (A {revisions[0]!r}, B {revisions[1]!r}); "

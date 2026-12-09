@@ -1397,9 +1397,10 @@ class ResolveOptions(StrictModel):
             "answer caches: the response cache, its dataset_resubmit part memo, the LLM "
             "memo and the extraction store, so it extracts, recalls and binds as a "
             "first-time query does. The graph, SDMX, rate-table and options client caches "
-            "and the Studio router's verdict memo still serve it. Any vouched user: "
-            "caller (an API-key request to POST /api/search/resolve) may set it; "
-            "any other caller is refused request_invalid (400) with pointer "
+            "and the Studio router's verdict memo still serve it. Vouched user: callers "
+            "(API-key requests to POST /api/search/resolve) and the service accounts the "
+            "deployment lists in SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS may set it; any other "
+            "caller is refused request_invalid (400) with pointer "
             "/response_options/skip_cache."
         ),
     )

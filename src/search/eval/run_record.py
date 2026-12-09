@@ -49,6 +49,8 @@ EVAL_COMMIT_KEY: Final = "eval_commit"
 changes, so this is what tells two runs scored by different rules apart."""
 
 UNKNOWN_COMMIT: Final = "unknown"
+UNKNOWN_REVISION: Final = "unknown"
+"""The revision a run records when the app names none it can use."""
 DIRTY_SUFFIX: Final = "+dirty"
 """Appended to ``eval_commit`` when tracked files differ from that commit, so no run reads as
 scored by a commit whose code it did not run."""

@@ -1242,7 +1242,12 @@ def _cached_client(monkeypatch) -> tuple[TestClient, _CountingLLM]:
     return TestClient(app, raise_server_exceptions=True), llm
 
 
-def _post(client: TestClient, *, headers: dict[str, str], skip_cache: bool | None = None):
+def _post(
+    client: TestClient,
+    *,
+    headers: dict[str, str] | list[tuple[str, str]],
+    skip_cache: bool | None = None,
+):
     body: dict = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
     if skip_cache is not None:
         body["response_options"] = {"skip_cache": skip_cache}
@@ -1420,6 +1425,59 @@ def test_skip_cache_refuses_a_service_account_the_deployment_does_not_list(
     body = _assert_error(resp, status=400, code="request_invalid")
     assert body["pointer"] == "/response_options/skip_cache"
     assert llm.calls == 0
+
+
+def _token_value(email: str) -> str:
+    return _id_token(email)["Authorization"]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param(
+            [
+                ("X-Serverless-Authorization", _token_value(_EVAL_READER)),
+                ("X-Serverless-Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="repeated-serverless-authorization",
+        ),
+        pytest.param(
+            [
+                ("Authorization", _token_value(_EVAL_READER)),
+                ("Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="repeated-authorization",
+        ),
+    ],
+)
+def test_skip_cache_refuses_a_listed_service_account_whose_token_header_repeats(
+    monkeypatch, headers
+):
+    """The claim names a listed account, but the header it was read from appears twice, so
+    which copy Cloud Run checked is open."""
+    client, llm = _cached_client(monkeypatch)
+    _allow_skip_cache(monkeypatch, _EVAL_READER)
+
+    resp = _post(client, headers=headers, skip_cache=True)
+
+    body = _assert_error(resp, status=400, code="request_invalid")
+    assert body["pointer"] == "/response_options/skip_cache"
+    assert llm.calls == 0
+
+
+def test_skip_cache_runs_a_listed_service_account_in_one_serverless_authorization_header(
+    monkeypatch,
+):
+    client, _ = _cached_client(monkeypatch)
+    _allow_skip_cache(monkeypatch, _EVAL_READER)
+
+    resp = _post(
+        client,
+        headers={"X-Serverless-Authorization": _token_value(_EVAL_READER)},
+        skip_cache=True,
+    )
+
+    assert resp.status_code == 200
 
 
 # ---------------------------------------------------------------------------
