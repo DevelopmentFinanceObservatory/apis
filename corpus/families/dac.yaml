@@ -198,3 +198,23 @@ dac2b.oda_commitment_received:
   dataset: {gl: DAC2b provenance}
   shape: {population_type: FinancialObligation, measurement_qualifier: Nominal}
   fixed: {gl: DAC2b ODA commitments aid type}
+dac1.budget_support:
+  origin: dfo
+  dataset: provenance/OECDDAC1
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {financialFlowType: Disbursement, dac1AidType: DAC1AidType1100}
+dac1.headline_budget_support:
+  origin: dfo
+  dataset: provenance/ONEOECDHeadlineODA
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {financialFlowType: Disbursement, dac1AidType: DAC1AidType1100}

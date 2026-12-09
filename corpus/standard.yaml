@@ -182,23 +182,16 @@
         role: observationAbout
 - id: cand-r2
   query: income in California
-  why: Income in California binds the state as subject; the median income of persons or of households answers, offered together as candidates or one alone.
-  tier: core
+  why: DFO serves no income series for US states, so income in California ends in no data once California resolves to the state.
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search refuses "California" as matching several entities, all named California.
-  known_failure: {issue: 709, checks: [disposition]}
+  # Known failure: search refuses entity_ambiguous, as "California" matches five nodes.
+  known_failure: {issue: 709, checks: [refusal]}
   expect:
-    entities:
-    - dcid: geoId/06
-      role: observationAbout
-    definite:
-      measure:
-        shape: {measured_property: income, stat_type: medianValue}
-    candidates:
-      measure:
-        stat_vars: [Median_Income_Person, Median_Income_Household]
+    no_data:
+      reason: [no_observations, variable_not_resolved]
+      entities: [{dcid: geoId/06, role: observationAbout}]
 - id: spec-std-01
   query: 'dataset_resubmit: nominal GDP India (standard promote)'
   door: dataset_resubmit
@@ -345,8 +338,8 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: The UNICEF family offers several age bands, so the model leaves age open and the part serves three bands (75 rows) instead of under five.
-  known_failure: {issue: 1298, checks: [measure, materialisation]}
+  # Known failure: search leaves age open and serves all 14 UNICEF CME_MR age bands, three with Ethiopia data, as the closest match, where the question wants under five.
+  known_failure: {issue: 762, checks: [measure, materialisation]}
   expect:
     definite:
       measure:
@@ -472,25 +465,15 @@
       entities: []
 - id: children-out-of-school
   query: children out of school
-  why: Children out of school names no place and resolves to Count_Person_NotEnrolledInSchool, whose age constraint slot is bound.
+  why: Children out of school names no place; UIS's count or share of primary-age children out of school, in the World Bank's data, answers it.
   tags:
     directional_flow: na
     conjunction: none
-  # Also known failure under #1298 (disposition): UNICEF and UNFPA series are both offered as candidates instead of one definite answer.
-  known_failure: {issue: 1156, checks: [measure, disposition]}
+  # Known failure: search answers UNICEF's out-of-school rate split by disability status and school level, as the closest match, with no total.
+  known_failure: {issue: 762, checks: [measure, provenance]}
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        bound:
-          age: Years3Onwards
-          schoolEnrollment: NotEnrolledInSchool
-        stat_vars: [Count_Person_NotEnrolledInSchool]
+      measure: {family: [base.wb_out_of_school_primary, base.wb_out_of_school_primary_rate]}
       entities: []
 - id: digital-access-latest
   query: most recent data on internet access
@@ -873,9 +856,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1288
-    checks: [disposition]
   expect:
     definite:
       measure:
@@ -966,26 +946,17 @@
       measure: {family: [base.infant_mortality, un.sdg_infant_mortality, un.who_infant_mortality]}
       entities: []
 - id: internet-users-ethiopia
+  tier: core
   query: internet users in Ethiopia
-  why: Internet users in Ethiopia resolves to Count_Person_IsInternetUser_PerCapita, whose PerCapita denominator is unresolved on this graph.
+  why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [disposition]
+  # Known failure: search answers the ITU household-survey series HHU4212 as the closest match, with sex and urbanisation unbound.
+  known_failure: {issue: 762, checks: [measure, provenance]}
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: PerCapita
-        bound:
-          isInternetUser: 'True'
-        stat_vars: [Count_Person_IsInternetUser_PerCapita]
+      measure: {family: [base.internet_users, un.sdg_internet_use]}
       entities:
       - dcid: country/ETH
         role: observationAbout
@@ -1158,27 +1129,13 @@
         - undata/unaids/AIDS_MORT
 - id: overweight-children-ethiopia
   query: overweight prevalence in children under 5 in Ethiopia
-  why: Overweight prevalence in children under 5 in Ethiopia resolves to the standard-taxonomy fraction StatVar, the one with observations at Ethiopia.
+  why: Overweight prevalence in children under 5 in Ethiopia answers from the joint malnutrition estimates, in WDI or the UN SDG copy, both with observations at Ethiopia.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [disposition]
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: Count_Person_Upto4Years
-        bound:
-          age: YearsUpto4
-          healthBehavior: Overweight
-        stat_vars:
-        - Count_Person_Upto4Years_Overweight_AsFractionOf_Count_Person_Upto4Years
+      measure: {family: [base.overweight_u5, un.sdg_overweight_u5]}
       entities:
       - dcid: country/ETH
         role: observationAbout
@@ -1451,29 +1408,17 @@
         role: observationAbout
 - id: under5-mortality-ethiopia-2015-2020
   query: under-5 mortality rate in Ethiopia from 2015 to 2020
-  why: Under-5 mortality rate in Ethiopia from 2015 to 2020 resolves to MortalityRate_Person_Upto4Years; the year range is a date window.
+  why: Under-5 mortality rate in Ethiopia from 2015 to 2020 answers from the WDI, UN SDG or UNICEF under-five series for 2015 to 2020.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [measure]
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: mortalityRate
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: Count_BirthEvent_LiveBirth
-        bound:
-          age: YearsUpto4
-        stat_vars:
-        - MortalityRate_Person_Upto4Years_AsFractionOf_Count_BirthEvent_LiveBirth
+      measure: {family: [base.u5mr, un.sdg_u5mr, un.unicef_child_mortality]}
       entities:
       - dcid: country/ETH
         role: observationAbout
+    window: {kind: range, start: 2015, end: 2020}
 - id: under5-mortality-rate
   query: under 5 mortality rate
   why: Under 5 mortality rate with no place resolves to the SDG under-five rate; its WDI twin is a registered equivalent of the same reading.
@@ -1519,7 +1464,6 @@
   query: urban population
   why: Urban population with no place resolves to Count_Person_Urban.
   tier: core
-  known_failure: {issue: 1242, checks: [disposition]}
   tags:
     directional_flow: na
     conjunction: none
@@ -2100,9 +2044,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [disposition]
   expect:
     definite:
       measure:
@@ -2334,9 +2275,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [operations]
   expect:
     definite:
       measure:
@@ -2362,9 +2300,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [operations]
   expect:
     definite:
       measure:
@@ -3594,7 +3529,7 @@
     conjunction: none
     topic: currency
   known_failure:
-    issue: 1156
+    issue: 0
     checks: [disposition]
   expect:
     definite:

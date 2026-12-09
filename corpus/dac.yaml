@@ -2,8 +2,6 @@
   query: total ODA from France in 2022
   why: DAC1 is the official headline (grant equivalent, all channels); CRS is bilateral only, so it understates the total.
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [crs], probe: [source_election]}
-  # Known failure: "total ODA" reads DAC1's ODA amount, not its grant equivalent.
-  known_failure: {issue: 1186, checks: [measure]}
   expect:
     definite:
       measure: {family: dac1.oda_grant_equivalent}
@@ -225,8 +223,6 @@
   why: The DAC conversion recipe is declared for DAC1 StatVars; DAC1 is also the source of the DAC deflators.
   tier: core
   tags: {theme: aid, entity: country, direction: origin_only, unit: currency, time: year, operation: none, breakdown: none, door: parsed, phrasing: casual}
-  # Known failure: "ODA" reads DAC1's ODA amount, not its grant equivalent.
-  known_failure: {issue: 1186, checks: [measure]}
   expect:
     definite:
       measure: {family: dac1.oda_grant_equivalent}
