@@ -274,6 +274,7 @@
       - {dcid: country/KEN, role: destination}
 
 - id: noise-crs-grant-equivalent-kenya-typo
+  tier: core
   query: "grant equivelant aid to Kenya"
   why: "A misspelt measure word is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
   intent: grant-equivalent-aid-kenya
