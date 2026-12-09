@@ -182,23 +182,16 @@
         role: observationAbout
 - id: cand-r2
   query: income in California
-  why: Income in California binds the state as subject; the median income of persons or of households answers, offered together as candidates or one alone.
-  tier: core
+  why: DFO serves no income series for US states, so income in California ends in no data once California resolves to the state.
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search refuses "California" as matching several entities, all named California.
-  known_failure: {issue: 709, checks: [disposition]}
+  # Known failure: search refuses entity_ambiguous, as "California" matches five nodes.
+  known_failure: {issue: 709, checks: [refusal]}
   expect:
-    entities:
-    - dcid: geoId/06
-      role: observationAbout
-    definite:
-      measure:
-        shape: {measured_property: income, stat_type: medianValue}
-    candidates:
-      measure:
-        stat_vars: [Median_Income_Person, Median_Income_Household]
+    no_data:
+      reason: [no_observations, variable_not_resolved]
+      entities: [{dcid: geoId/06, role: observationAbout}]
 - id: spec-std-01
   query: 'dataset_resubmit: nominal GDP India (standard promote)'
   door: dataset_resubmit
@@ -345,8 +338,8 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: The UNICEF family offers several age bands, so the model leaves age open and the part serves three bands (75 rows) instead of under five.
-  known_failure: {issue: 0, checks: [measure, materialisation]}
+  # Known failure: search leaves age open and serves all 14 UNICEF CME_MR age bands, three with Ethiopia data, as the closest match, where the question wants under five.
+  known_failure: {issue: 762, checks: [measure, materialisation]}
   expect:
     definite:
       measure:
@@ -472,25 +465,15 @@
       entities: []
 - id: children-out-of-school
   query: children out of school
-  why: Children out of school names no place and resolves to Count_Person_NotEnrolledInSchool, whose age constraint slot is bound.
+  why: Children out of school names no place; UIS's count or share of primary-age children out of school, in the World Bank's data, answers it.
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: search answers UNICEF's share of school-age children not enrolled, with a closest_match note, in place of the count of people not enrolled.
-  known_failure: {issue: 0, checks: [measure]}
+  # Known failure: search answers UNICEF's out-of-school rate split by disability status and school level, as the closest match, with no total.
+  known_failure: {issue: 762, checks: [measure, provenance]}
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        bound:
-          age: Years3Onwards
-          schoolEnrollment: NotEnrolledInSchool
-        stat_vars: [Count_Person_NotEnrolledInSchool]
+      measure: {family: [base.wb_out_of_school_primary, base.wb_out_of_school_primary_rate]}
       entities: []
 - id: digital-access-latest
   query: most recent data on internet access

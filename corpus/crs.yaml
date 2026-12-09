@@ -850,8 +850,6 @@
   why: 'Two origins in one request: the aid part reads DAC2a in net disbursements by the OECD''s convention, and the GDP part takes the registry''s World Bank series.'
   tier: core
   tags: {theme: macro, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [wdi, weo]}
-  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read parts; entities passes.
-  known_failure: {issue: 0, checks: [parts]}
   expect:
     parts:
       - definite:

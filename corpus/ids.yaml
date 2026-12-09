@@ -26,8 +26,6 @@
   why: A creditor with an open debtor axis is a complete question, and 'owe' reads as the debt stock.
   reuse: panel/ids-003
   tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; entities passes.
-  known_failure: {issue: 0, checks: [measure]}
   expect:
     entities: [{dcid: country/CHN, role: origin}]
     definite:
@@ -49,8 +47,6 @@
   why: Same reading as the ids-debt-to-china-kenya golden, from casual phrasing.
   reuse: panel/ids-005
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; entities passes.
-  known_failure: {issue: 0, checks: [measure, provenance]}
   expect:
     definite:
       measure:
@@ -194,8 +190,6 @@
   why: The ByCreditor twin carries the Estimated facet for China to Ghana through 2032, so the projection answers.
   reuse: panel/ids-024
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
-  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; entities passes.
-  known_failure: {issue: 0, checks: [measure, provenance]}
   expect:
     definite:
       measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_ByCreditor_Nominal]}

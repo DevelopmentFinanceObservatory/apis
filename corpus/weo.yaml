@@ -157,8 +157,6 @@
   why: The currency adjective may or may not bind Kenya as the place; the Kenyan shilling request reaches the unit binder on the WEO series.
   tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [weo]}
-  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; request passes.
-  known_failure: {issue: 0, checks: [measure, provenance]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     definite: {measure: {family: weo.gdp}, unit: {currency: KES, prices: current}}

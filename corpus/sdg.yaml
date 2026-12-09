@@ -122,8 +122,6 @@
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: unconfirmed on 8 Dec prod, where offline scoring cannot read the measure pin; disposition passes.
-  known_failure: {issue: 0, checks: [measure]}
   expect:
     definite:
       measure:
