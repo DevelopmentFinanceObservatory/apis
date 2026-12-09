@@ -26,11 +26,13 @@ name: Eval gate
 # its exit code as the `eval-gate-<K>` artifact, and writes its Markdown
 # summary to its own job summary. Nothing here writes to Langfuse.
 #
-# Every case calls Gemini, so the eval runs when a non-draft PR is opened or
-# reopened and when a draft is marked ready for review. A push runs nothing.
+# Every case calls Gemini, so the eval runs by itself only on a PR into main:
+# when a non-draft PR is opened or reopened and when a draft is marked ready
+# for review. A push runs nothing, and a PR into dev runs nothing until asked.
 # Every job requires a non-draft PR, so a draft's opened or reopened run skips
 # them all; a draft cannot merge, and marking it ready runs the eval on its
-# head. Adding the `run-eval` label asks for another run, draft or not:
+# head. Adding the `run-eval` label asks for a run on a PR into dev or main,
+# draft or not:
 # eval-request.yml removes the label and dispatches this workflow on the PR's
 # head branch with the PR number as the `pr` input. A dispatched run reports
 # its checks on that branch's latest commit, the PR head, and checks out
@@ -63,7 +65,9 @@ name: Eval gate
 
 on:
   pull_request:
-    branches: [dev, main]
+    # A PR into dev runs the eval only through the `run-eval` label
+    # (eval-request.yml), which still covers dev and main.
+    branches: [main]
     # `synchronize` is omitted so a push spends no Gemini calls. `edited` is
     # omitted because a skipped check on a commit would replace the failed one
     # (see the hazard recorded in ci.yml), and `labeled` for the same reason:
