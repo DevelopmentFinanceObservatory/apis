@@ -2159,7 +2159,8 @@ def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
 class _DeferredVersion:
     """A pinned off-index version whose render deferred its facts, and the refill of its
     frame file: `arc_reads` records each graph read of the `StatVar` arcs, with whether the
-    read held a ledger reservation."""
+    read held a ledger reservation, `renders` each render's graph reads by method, and
+    `request` serves the frame file again."""
 
     deps: Any
     spec_id: str
@@ -2168,6 +2169,8 @@ class _DeferredVersion:
     served: list[dict[str, Any]]
     graph: Any
     arc_reads: list[tuple[tuple[str, ...], bool]]
+    renders: list[list[str]]
+    request: Callable[[], Any]
 
     def refill(self) -> move_facts_refill.RefillOutcome:
         return move_facts_refill.refill_move_facts(
@@ -2223,12 +2226,36 @@ def _deferred_version(
     arc_reads: list[tuple[tuple[str, ...], bool]] = []
     arcs_many = graph.node_arcs_many
 
+    renders: list[list[str]] = []
+    rendering: list[bool] = [False]
+
     def watched(dcids: Any, *, properties: Any, **kwargs: Any) -> Any:
+        if rendering[0]:
+            renders[-1].append("node_arcs_many")
         if "measuredProperty" in properties:
             arc_reads.append((tuple(dcids), ledger.holding()))
         return arcs_many(dcids, properties=properties, **kwargs)
 
+    arc_values = graph.node_arc_values
+
+    def watched_values(dcid: Any, **kwargs: Any) -> Any:
+        if rendering[0]:
+            renders[-1].append("node_arc_values")
+        return arc_values(dcid, **kwargs)
+
+    render_and_store = current.render_and_store
+
+    def render(*args: Any, **kwargs: Any) -> Any:
+        renders.append([])
+        rendering[0] = True
+        try:
+            return render_and_store(*args, **kwargs)
+        finally:
+            rendering[0] = False
+
     monkeypatch.setattr(graph, "node_arcs_many", watched)
+    monkeypatch.setattr(graph, "node_arc_values", watched_values)
+    monkeypatch.setattr(current, "render_and_store", render)
     served: list[dict[str, Any]] = []
     monkeypatch.setitem(
         _DATASETS,
@@ -2266,6 +2293,8 @@ def _deferred_version(
         served=served,
         graph=graph,
         arc_reads=arc_reads,
+        renders=renders,
+        request=lambda: _DATASETS[_POPULATION].mint(rig.client, _FRAME),
     )
 
 
@@ -2320,13 +2349,25 @@ def test_a_count_version_its_trace_leaves_unclassified_gains_its_count_fact_off_
     assert "move_facts" not in version.served[-1]
     assert version.rows() == []
     assert version.arc_reads == []
+    # The render that deferred read no graph: whether to defer reads the trace and the index.
+    assert version.renders[-1] == []
 
     assert version.refill() is move_facts_refill.RefillOutcome.STORED
     assert version.arc_reads == [((_POPULATION,), False)]
     [row] = version.rows()
     assert row["facts"].get("measure_is_count") is count
-    # The row is final for its key: no later refill reads the graph again.
+    # The row is final for its key: no later refill reads the graph again, and a later
+    # request serves the link with its row, rendering nothing and queueing nothing.
     assert version.refill() is move_facts_refill.RefillOutcome.NOTHING
+    renders = len(version.renders)
+    version.request()
+    assert len(version.renders) == renders
+    [frame_file] = [
+        artifact
+        for artifact in version.served[-1]["artifacts"]
+        if artifact["artifact_digest"] == version.link.artifact_digest
+    ]
+    assert not move_facts_refill.refill_due(manifest_models.ArtifactEntryModel(**frame_file))
     assert len(version.arc_reads) == 1
 
 
