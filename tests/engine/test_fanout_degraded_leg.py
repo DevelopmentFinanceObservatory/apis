@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 
+from code_index.shared import get_index
 from entity_resolution import Admission
 from materialise.place_scope import DefaultPlaceScope, DefaultPresence
 from search.engine.binders import GeminiBinder
@@ -392,10 +393,12 @@ def test_a_leg_cut_at_the_deadline_hands_on_the_events_it_held():
 
     async def _scenario() -> _FanOutResult:
         out = _FanOutResult()
-        # A leg's first run loads the code index before it reaches `resolve_variable`, which
-        # can take longer than the 0.05 s the other deadline tests allow, so the leg gets a
-        # second to send what it holds.
-        kwargs = _fanout_kwargs(deadline=time.monotonic() + 1.0)
+        # The clock starts once the fakes are built and the code index a leg reads before
+        # `resolve_variable` is loaded. Both can take over a second on a loaded runner, and a
+        # deadline already past when the fan-out starts cancels every leg before it runs.
+        kwargs = _fanout_kwargs()
+        get_index()
+        kwargs["deadline"] = time.monotonic() + 1.0
         with patch("search.engine.fanout.resolve_variable", new=_stub_resolve_variable):
             await _drain(
                 _run_variables_streaming(
