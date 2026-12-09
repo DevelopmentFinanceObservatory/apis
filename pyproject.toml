@@ -147,7 +147,7 @@ lint = [
     "pre-commit>=4.7.0",
 ]
 typecheck = [
-    "ty>=0.0.112",
+    "ty>=1.0.0",
     # ty resolves pyarrow.compute results against these stubs; without them
     # a compute call's return type is Unknown.
     "pyarrow-stubs>=20",
