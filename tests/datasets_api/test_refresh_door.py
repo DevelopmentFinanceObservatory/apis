@@ -2728,19 +2728,21 @@ _SHORT_WAIT_SECONDS = 0.1
 @dataclass
 class _HeldRebuild:
     """Four callers at one stale head: three refreshes and a definition read. The first call
-    into materialisation is held until `release` is set, and `entries` counts every call."""
+    into materialisation is held until `release` is set, `entries` counts every call, and
+    `waits` every wait on a running rebuild (`RebuildFlights.turn`)."""
 
     plain: _PlainRig
     entered: threading.Event
     release: threading.Event
     entries: list[int]
+    waits: list[int]
     responses: list[httpx.Response]
-    head_reads: int
 
     def run(self, *, hold_seconds: float = 0.0) -> None:
-        """Start the callers, hold the first rebuild until all four have read the stale head,
-        then `hold_seconds` longer. The rebuilding caller took its turn without waiting, so it
-        rebuilds from the head it read."""
+        """Start the callers, hold the first rebuild until the other three wait on it, then
+        `hold_seconds` longer. The rebuilding caller took its turn without waiting, so it
+        rebuilds from the head it read. A caller that read the stale head but reached its turn
+        only after the rebuild ended would rebuild too, so each is held at its turn."""
         rig, plain = self.plain.rig, self.plain
 
         def refresh() -> None:
@@ -2761,11 +2763,9 @@ class _HeldRebuild:
             caller.start()
         assert self.entered.wait(timeout=5.0), "no caller reached materialisation"
         waited_until = time.monotonic() + 5.0
-        while (
-            rig.head_store.read_head_calls < self.head_reads + 4 and time.monotonic() < waited_until
-        ):
+        while len(self.waits) < 3 and time.monotonic() < waited_until:
             time.sleep(0.01)
-        assert rig.head_store.read_head_calls == self.head_reads + 4
+        assert len(self.waits) == 3
         time.sleep(hold_seconds)
         self.release.set()
         for caller in callers:
@@ -2792,9 +2792,16 @@ def _held_rebuild(
         entered=threading.Event(),
         release=threading.Event(),
         entries=[],
+        waits=[],
         responses=[],
-        head_reads=plain.rig.head_store.read_head_calls,
     )
+    real_wait = admission_module._sliced_wait
+
+    def counted_wait(*args, **kwargs):
+        held.waits.append(1)
+        return real_wait(*args, **kwargs)
+
+    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
     real_materialise_group = serve_module.materialise_group
 
     def counting_materialise_group(*args, **kwargs):
