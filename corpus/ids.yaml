@@ -153,6 +153,7 @@
 - id: dq-ids-015
   query: Ghana debt service to commercial banks
   why: Commercial banks are an IDS creditor class (DT.TDS.PCBK.CD) with values for Ghana, so the answer binds that class.
+  intent: ghana-debt-service-commercial-banks
   reuse: panel/ids-017
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
   expect:
