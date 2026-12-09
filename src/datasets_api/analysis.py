@@ -4296,11 +4296,15 @@ def compute_analysis(
 # answers that state them, which a build older than it would serve on a rollback. Format 16
 # states a growth's `measure_is_count`, read again from the roots on every stored answer
 # (`_with_input_count`), and states each step's whole `calls.CarryRule` in its facts basis
-# (`CarryRule.count`), which no answer of format 15 states. The format is a member of every
-# request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
-# of every verb, misses once and is computed again, and every derived frame's move facts record
-# is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/16"
+# (`CarryRule.count`), which no answer of format 15 states. Format 17 states in its facts
+# basis the `stat_var` cells of each step and the inputs each was read from
+# (`dfo_analysis_engine.evaluate.Evaluation.carry`), and reads a step's facts cell by cell, so
+# a step that narrows a join to one variable states that variable's facts
+# (`dfo_analysis_engine.calls.carry_cells`), which no answer of format 16 states. The format is
+# a member of every request key and of the derived facts stamp (`derived_facts_stamp`), so
+# every stored answer, of every verb, misses once and is computed again, and every derived
+# frame's move facts record is written again under the new stamp.
+ANSWER_FORMAT = "analysis_answer/17"
 
 
 def _keyed_tree(node: object) -> object:

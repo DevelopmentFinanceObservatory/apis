@@ -7290,6 +7290,193 @@
       ]
     ]
   },
+  "growth": {
+    "body": {
+      "derived_roots": [],
+      "exclusions": [],
+      "execution_identity": {
+        "engine_version": "0.9.2",
+        "frame_grammar_version": "1.3.0",
+        "reduction_policy_version": "0.3.0"
+      },
+      "frame_content_version": "cv_92308d88d72580f71627479de99569b3",
+      "output_digest": "out_bf3e4b920f6d4e23a74dd800a368945e",
+      "ref": {
+        "format_version": 2,
+        "members": [
+          {
+            "artifact": {
+              "digest": "sha256:200c3bc00c28ae15b0581817e4b90d0bd9692f28e32ba9b8e04b0195aeb23e84",
+              "rendering": {
+                "bundle": false,
+                "format": "parquet",
+                "layout": "frame"
+              }
+            },
+            "content_version": "ocv_95ef10f077bee79707ae5c27094ea309",
+            "execution_identity": "0.9.2|1.3.0|0.3.0",
+            "output_digest": "out_bf3e4b920f6d4e23a74dd800a368945e",
+            "parts": [],
+            "resolved_periods": [],
+            "roots": [
+              {
+                "content_version": "cv_4ee2a354c3103087be990aa67142f0c1",
+                "rendering": {
+                  "bundle": false,
+                  "format": "parquet",
+                  "layout": "frame"
+                },
+                "spec_id": "spec_cdc23f05a2a8cb519cc8cf206fe9eef4"
+              }
+            ],
+            "sentence": "Computed by DFO: filter, then growth.",
+            "spec": {
+              "recipe": {
+                "normal_form_hash": "rnf_a53dad7e8fe62b74acefb1b58c855e52",
+                "replay_key": "rpk_d16900edb045e5617b60cfaffeaef037"
+              },
+              "spec_id": "ops_39564e300ad63e915ed6489f208b8bae"
+            }
+          }
+        ]
+      },
+      "resolved_periods": [],
+      "role_keys": [
+        "recipient"
+      ],
+      "rows": 1,
+      "stat_var_count": 1,
+      "stat_vars_summed": [],
+      "status": "ready",
+      "summary": {
+        "bounded": {
+          "change": "relative",
+          "entities_left_out": {},
+          "entity_growth_count": 1,
+          "entity_growths": [
+            {
+              "entity_key": [
+                [
+                  "recipient",
+                  "country/KEN"
+                ]
+              ],
+              "growth_rate": 0.1,
+              "realised_coverage_fraction": 1.0,
+              "value_end": 1100.0,
+              "value_start": 1000.0
+            }
+          ],
+          "facet_selections": [
+            {
+              "axis": "measurementMethod",
+              "ref": "GrantEquivalent"
+            },
+            {
+              "axis": "provenance",
+              "ref": "OECD_DAC2A"
+            }
+          ],
+          "facet_selections_count": 2,
+          "measure_is_count": null,
+          "observed_periods": [
+            "2020",
+            "2021"
+          ],
+          "observed_periods_count": 2,
+          "resolved_unit": "USD",
+          "warnings": [],
+          "window_end": "2021",
+          "window_start": "2020"
+        },
+        "content_version": "ocv_95ef10f077bee79707ae5c27094ea309",
+        "derived": {
+          "dimensionless": true,
+          "inherited_stat_var": true
+        },
+        "dropped_key_count": 0,
+        "exclusions": [],
+        "execution_identity": {
+          "engine_version": "0.9.2",
+          "frame_grammar_version": "1.3.0",
+          "reduction_policy_version": "0.3.0"
+        },
+        "frame_content_version": "cv_92308d88d72580f71627479de99569b3",
+        "list_cap": 20,
+        "move_facts": {
+          "additive_across_entities": false,
+          "calls": [],
+          "composed_unit": false,
+          "dimensionless": true,
+          "facets_uniform": true,
+          "ordinal": false,
+          "periods": {
+            "complete_through": null,
+            "count": 1,
+            "first": "2020/2021",
+            "last": "2020/2021"
+          },
+          "roles": [
+            {
+              "column": "recipient",
+              "count": 1,
+              "sum_over": null
+            }
+          ],
+          "rows": 1,
+          "stat_vars": 1,
+          "sum_all": null,
+          "summed_read": null,
+          "units": 1,
+          "version": 2
+        },
+        "named_cap": 5,
+        "parameters": {
+          "change": "relative",
+          "entity_by": [
+            "recipient"
+          ],
+          "unit": null,
+          "window_end": "2021",
+          "window_start": "2020"
+        },
+        "period_cap": 100,
+        "ranked_before_limit": null,
+        "right_dropped_key_count": 0,
+        "role_keys": [
+          "recipient"
+        ],
+        "rows": 1,
+        "spec_id": "ops_39564e300ad63e915ed6489f208b8bae",
+        "stat_var_count": 1,
+        "time": {
+          "absent": [],
+          "absent_count": 0,
+          "contiguous": true,
+          "end": "2021",
+          "kind": "interval",
+          "start": "2020"
+        },
+        "verb": "growth"
+      },
+      "time": {
+        "absent": [],
+        "absent_count": 0,
+        "contiguous": true,
+        "end": "2021",
+        "kind": "interval",
+        "start": "2020"
+      },
+      "warnings": []
+    },
+    "code": null,
+    "fetched": [
+      "sha256:146ab94ac9c00657ed16745a3d0e07cec60e65af21124876bca6ca89acbdc40e"
+    ],
+    "refill_offers": 0,
+    "status": 200,
+    "writes": []
+  },
   "implied-sum-old-trace-pinned": {
     "body": {
       "derived_roots": [

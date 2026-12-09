@@ -7,6 +7,7 @@ import copy
 import dataclasses
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Any, Literal
 
 from dfo_frame_grammar import Frame
@@ -236,10 +237,11 @@ class FakeRootSource:
 
 class CarryingRootSource(FakeRootSource):
     """`FakeRootSource` whose roots carry `carried`, the facts their renderings' links state
-    (`ResolvedRoot.carried`), as after a refill stored them. `None`, the default, states
-    none."""
+    (`ResolvedRoot.carried`), as after a refill stored them, or the facts `carried_by_spec`
+    gives their dataset. `None`, the default, states none."""
 
     carried: CarriedFacts | None = None
+    carried_by_spec: Mapping[str, CarriedFacts] = MappingProxyType({})
 
     def resolve(
         self,
@@ -250,7 +252,9 @@ class CarryingRootSource(FakeRootSource):
         path_words: frozenset[str] | None = None,
     ) -> ResolvedRoot:
         resolved = super().resolve(root, latest=latest, trace_id=trace_id, path_words=path_words)
-        return dataclasses.replace(resolved, carried=self.carried)
+        return dataclasses.replace(
+            resolved, carried=self.carried_by_spec.get(root.spec_id, self.carried)
+        )
 
 
 class Stores:

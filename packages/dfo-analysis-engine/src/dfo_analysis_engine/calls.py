@@ -53,7 +53,9 @@ next call reads it (`move_facts`), so each aggregate refusal code is the one
 `checked_call` gives that call, and each stated rank and growth call's code the one
 `call_verb` gives it. `ordinal` is the result's derived marker, and
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
-`periods.complete_through` are copied from the roots (`CarriedFacts`). A result's facts state no
+`periods.complete_through` are copied from the roots (`CarriedFacts`), cell by cell of the
+frame's `stat_var` column (`carry_cells`), so a step that narrows a frame to some of its
+variables states theirs alone. A result's facts state no
 `measure_is_count`: a next call reads it from `VerbCall.carried`, and a growth states its
 input's in its result (`engine.growth.GrowthResult.measure_is_count`).
 A result of more than `RESULT_FACTS_MAX_CELLS` rows, or whose checks pass
@@ -220,7 +222,9 @@ __all__ = [
     "canonical_columns",
     "canonical_predicates",
     "carry",
+    "carry_cells",
     "carry_rule",
+    "cell_sources",
     "checked_call",
     "derive_frame_content_version",
     "facts_stand",
@@ -326,8 +330,9 @@ class Input:
     `content_version` is the frame-grammar `cv_` the reading verb's `ocv_` is
     minted over. `span` is the one span its periods include, `None` for points.
     `time` is its time kind, `marker` its derived marker, `components` the
-    composite components of the root it descends from, and `carried` the facts
-    its roots state. A derived input's `frame` has its reporter cells in the
+    composite components of the root it descends from, `cells` the facts its roots state
+    for each of its `stat_var` cells (`carry_cells`), and `carried` those facts over the
+    whole frame. A derived input's `frame` has its reporter cells in the
     `reporting_organisation` column (`VerbCall.as_input`), each naming the overlapping
     reporters the row's value reads beside the member it shows
     (`engine.columnar.READ_SEPARATOR`). A root's cells name its rows' one reporter each."""
@@ -339,6 +344,7 @@ class Input:
     marker: DerivedMarker | None = None
     components: tuple[CompositeComponent, ...] = ()
     carried: CarriedFacts = _UNKNOWN
+    cells: Mapping[str, CarriedFacts] = field(default_factory=dict)
 
 
 logger = logging.getLogger(__name__)
@@ -355,11 +361,14 @@ def admit(
     marker: DerivedMarker | None = None,
     components: Sequence[CompositeComponent] = (),
     carried: CarriedFacts = _UNKNOWN,
+    cells: Mapping[str, CarriedFacts] | None = None,
 ) -> Input:
     """`frame` as an input, or the `mixed_time_grain` refusal unless its periods
     are points at one grain or one span alone. `time` defaults to the time kind
     its cells state: an `Interval` of unknown contiguity for one span, since
     nothing says which periods a source collapsed into it, else an `Observation`.
+    `cells` defaults to `carried` for each of the frame's `stat_var` cells, as a root's are:
+    a root states its facts for the whole frame.
 
     Raises:
         AnalysisRefused: `mixed_time_grain`.
@@ -381,6 +390,9 @@ def admit(
         marker=marker,
         components=tuple(components),
         carried=carried,
+        cells=dict.fromkeys(distinct(frame.table, STAT_VAR_COLUMN), carried)
+        if cells is None
+        else cells,
     )
 
 
@@ -880,9 +892,11 @@ class VerbCall:
     `ref` is the result's `{ops_, ocv_}` pair, `frame_content_version` its
     frame's `cv_`, and `canonical_op_spec` the parsed RFC 8785 op-spec its id is
     minted over. `time`, `marker`, `components` and `carried` are what a next
-    call reads beside the rows (`as_input`), and `carry_rule` how `carried` was read from the
-    call's inputs' (`carry`). `shape` and `sides` are described in the module docstring,
-    and `result` is the engine's result, which `summary` bounds by `partition_by`, a
+    call reads beside the rows (`as_input`), with `cells`, the facts of each `stat_var` cell
+    of `frame`, which `carried` folds. `carry_rule` is how they were read from the call's
+    inputs' (`carry_cells`), and `cell_sources` the positions, in `call_verb`'s order, of the
+    inputs each cell was read from, none for a cell the call minted. `shape` and `sides` are
+    described in the module docstring, and `result` is the engine's result, which `summary` bounds by `partition_by`, a
     rank's. `dropped` is every observation group the call dropped for a data gap, record by record, and
     `step` the call's step record (`call_steps.call_step`), `None` when it could not be
     built.
@@ -913,6 +927,8 @@ class VerbCall:
     marker: DerivedMarker | None
     components: tuple[CompositeComponent, ...]
     carried: CarriedFacts
+    cells: Mapping[str, CarriedFacts]
+    cell_sources: Mapping[str, tuple[int, ...]]
     carry_rule: CarryRule
     shape: VerbResult = field(repr=False)
     sides: Mapping[str, str] | None = None
@@ -953,6 +969,7 @@ class VerbCall:
             marker=self.marker,
             components=self.components,
             carried=self.carried,
+            cells=self.cells,
         )
 
 
@@ -1100,7 +1117,13 @@ def _finished(
     time = _merged_time(outcome.own_interval, inputs)
     role_keys, stat_var_count = observed_shape(frame)
     rule = carry_rule(op_spec, marker=outcome.marker)
-    carried = carry(rule, [frame.carried for frame in inputs])
+    sources = cell_sources(distinct(frame.table, STAT_VAR_COLUMN), [each.cells for each in inputs])
+    cells, carried = carry_cells(
+        rule,
+        sources,
+        [each.cells for each in inputs],
+        [each.carried for each in inputs],
+    )
     canonical_text = canonicalize_op_spec(op_spec)
     canonical = json.loads(canonical_text)
     shape = VerbResult(
@@ -1140,6 +1163,8 @@ def _finished(
         marker=outcome.marker,
         components=components,
         carried=carried,
+        cells=cells,
+        cell_sources=sources,
         carry_rule=rule,
         shape=shape,
         sides=outcome.sides,
@@ -1290,6 +1315,54 @@ def carry(rule: CarryRule, carried: Sequence[CarriedFacts]) -> CarriedFacts:
         dimensionless=dimensionless,
         measure_is_count=measure_is_count,
         complete_through=complete_through,
+    )
+
+
+def cell_sources(
+    cells: Iterable[str], inputs: Sequence[Mapping[str, CarriedFacts]]
+) -> dict[str, tuple[int, ...]]:
+    """For each of a result's `stat_var` `cells`, the positions among `inputs`, each input's
+    facts by cell (`Input.cells`), of the inputs that hold it: none for a cell the call
+    minted, as a `compare`, `sum_of`, `share_of` or `quotient_of` does."""
+    return {
+        cell: tuple(index for index, held in enumerate(inputs) if cell in held) for cell in cells
+    }
+
+
+def carry_cells(
+    rule: CarryRule,
+    sources: Mapping[str, Sequence[int]],
+    inputs: Sequence[Mapping[str, CarriedFacts]],
+    folded: Sequence[CarriedFacts],
+) -> tuple[dict[str, CarriedFacts], CarriedFacts]:
+    """The facts of each `stat_var` cell of a result of `rule`, and those facts folded over
+    the result's frame (`_fold_cells`). `sources` gives each cell the positions of the inputs
+    holding it (`cell_sources`), `inputs` each input's facts by cell, and `folded` each
+    input's facts over its frame. A cell an input holds includes those inputs' facts for it
+    (`carry`), so a step that keeps some of its inputs' variables keeps their facts alone. A
+    cell the call minted includes every input's folded facts. A result with no cells includes
+    the inputs' folded facts."""
+    cells = {
+        cell: carry(rule, [inputs[index][cell] for index in held] if held else folded)
+        for cell, held in sources.items()
+    }
+    return cells, _fold_cells(cells.values()) if cells else carry(rule, folded)
+
+
+def _fold_cells(cells: Collection[CarriedFacts]) -> CarriedFacts:
+    """The facts over a frame whose `stat_var` cells state `cells`: additive and a count where
+    every cell is (`_agreed`), dimensionless or not where every cell agrees and else unknown,
+    as `code_index.additivity.dimensionless` reads a mix of units, and complete through the
+    earliest cell's bound, none where a cell states none."""
+    dimensionless = {facts.dimensionless for facts in cells}
+    bounds = [facts.complete_through for facts in cells]
+    return CarriedFacts(
+        additive_across_entities=_agreed([facts.additive_across_entities for facts in cells]),
+        dimensionless=next(iter(dimensionless)) if len(dimensionless) == 1 else None,
+        measure_is_count=_agreed([facts.measure_is_count for facts in cells]),
+        complete_through=None
+        if not bounds or None in bounds
+        else min(cast("list[str]", bounds), key=_period_end_key),
     )
 
 

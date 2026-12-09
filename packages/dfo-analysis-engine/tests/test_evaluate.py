@@ -1564,6 +1564,78 @@ def test_a_growth_states_whether_its_input_is_a_count(fact: bool | None) -> None
     assert "measure_is_count" not in evaluation.summary["move_facts"]
 
 
+# A count of people (`measure_is_count`), a USD flow (additive, with a unit) and a rate
+# (dimensionless and no count), as their roots state them.
+_POPULATION_FACTS = calls.CarriedFacts(
+    additive_across_entities=True, dimensionless=None, measure_is_count=True
+)
+_FLOW_FACTS = calls.CarriedFacts(
+    additive_across_entities=True, dimensionless=False, measure_is_count=False
+)
+_RATE_FACTS = calls.CarriedFacts(
+    additive_across_entities=False, dimensionless=True, measure_is_count=False
+)
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "kept"),
+    [
+        (_POPULATION_FACTS, _RATE_FACTS, "dcid:Left"),
+        (_FLOW_FACTS, _RATE_FACTS, "dcid:Left"),
+        (_FLOW_FACTS, _RATE_FACTS, "dcid:Right"),
+    ],
+    ids=["count-beside-rate", "flow-beside-rate", "rate-beside-flow"],
+)
+def test_a_filter_to_one_variable_of_a_join_states_that_variable_s_facts(
+    left: calls.CarriedFacts, right: calls.CarriedFacts, kept: str
+) -> None:
+    """A join of two variables, filtered to one of them, states the facts of the root that
+    variable came from, as a read of that root alone does: the other side's facts leave with
+    its rows. A growth over it states whether the kept variable is a count, and
+    `carried_through` over the stored steps reads the same facts as the run."""
+    left_frame = _reporter_years(
+        [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Left"
+    )
+    right_frame = _reporter_years(
+        [(r, y, 5.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Right"
+    )
+    narrowed = _node(
+        "filter",
+        {
+            "frame_ref": _node(
+                "join",
+                {"frame_ref": _root(0), "right_frame_ref": _root(1)},
+                join_keys=["reporter"],
+            )
+        },
+        predicates=[{"kind": "category_match", "column": "stat_var", "values": [kept]}],
+    )
+    growth = _node(
+        "growth",
+        {"frame_ref": narrowed},
+        window_start="2019",
+        window_end="2022",
+        entity_by=["reporter"],
+        change="absolute",
+    )
+    roots = {
+        0: RootFrame(ref=_ROOT, frame=left_frame, carried=left),
+        1: RootFrame(ref=_OTHER_ROOT, frame=right_frame, carried=right),
+    }
+    expected = left if kept == "dcid:Left" else right
+
+    filtered = evaluate(narrowed, roots)
+    grown = evaluate(growth, roots)
+
+    facts = filtered.summary["move_facts"]
+    assert facts["additive_across_entities"] is expected.additive_across_entities
+    assert facts["dimensionless"] is expected.dimensionless
+    assert carried_through(filtered.carry, {0: left, 1: right}) == expected
+    assert grown.summary["bounded"]["measure_is_count"] is expected.measure_is_count
+    growth_input = grown.carry["inputs"][0]
+    assert carried_through(growth_input, {0: left, 1: right}) == expected
+
+
 _ODA_GROWTH = _node(
     "growth",
     {"frame_ref": _root(0)},
