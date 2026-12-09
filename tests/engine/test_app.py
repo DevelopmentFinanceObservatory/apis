@@ -1448,13 +1448,31 @@ def _token_value(email: str) -> str:
             ],
             id="repeated-authorization",
         ),
+        pytest.param(
+            [
+                ("X-Serverless-Authorization", ""),
+                (
+                    "X-Serverless-Authorization",
+                    _token_value("other@proj-123.iam.gserviceaccount.com"),
+                ),
+                ("Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="blank-then-other-serverless-authorization",
+        ),
+        pytest.param(
+            [
+                ("X-Serverless-Authorization", "  "),
+                ("Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="blank-serverless-authorization",
+        ),
     ],
 )
-def test_skip_cache_refuses_a_listed_service_account_whose_token_header_repeats(
+def test_skip_cache_refuses_a_listed_service_account_whose_token_header_is_blank_or_repeats(
     monkeypatch, headers
 ):
-    """The claim names a listed account, but the header it was read from appears twice, so
-    which copy Cloud Run checked is open."""
+    """The claim names a listed account, but a token header is blank or repeats, so which
+    copy Cloud Run checked is open."""
     client, llm = _cached_client(monkeypatch)
     _allow_skip_cache(monkeypatch, _EVAL_READER)
 

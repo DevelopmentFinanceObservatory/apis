@@ -237,18 +237,16 @@ def _accepts_sse(request: Request) -> bool:
 
 
 def _single_token_header(request: Request) -> bool:
-    """Whether the header the identity's token was read from appears exactly once.
+    """Whether the request carries exactly one token header Cloud Run could have checked.
 
-    `caller_identity_from_headers` reads `X-Serverless-Authorization` when it has a value,
-    else `Authorization`. A repeated header leaves open which copy Cloud Run checked and
-    which the claim was read from.
+    `X-Serverless-Authorization`, if present at all, must be one non-blank copy; without it,
+    `Authorization` must appear once. A repeated or blank header leaves open which copy
+    Cloud Run checked and which the claim was read from.
     """
-    source = (
-        SERVERLESS_AUTHORIZATION_HEADER
-        if request.headers.get(SERVERLESS_AUTHORIZATION_HEADER, "").strip()
-        else AUTHORIZATION_HEADER
-    )
-    return len(request.headers.getlist(source)) == 1
+    serverless = request.headers.getlist(SERVERLESS_AUTHORIZATION_HEADER)
+    if serverless:
+        return len(serverless) == 1 and bool(serverless[0].strip())
+    return len(request.headers.getlist(AUTHORIZATION_HEADER)) == 1
 
 
 def _skip_cache_caller(request: Request) -> bool:
