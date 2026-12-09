@@ -61,6 +61,11 @@ base.who_immunisation:
   dataset: dc/base/UN_WHO
   shape: {population_type: WHO_WHS4_100, measured_property: value, stat_type: measuredValue}
   stat_vars: [who/WHS4_100]
+base.who_ghed_government_per_capita:
+  origin: base
+  dataset: dc/base/UN_WHO
+  shape: {stat_type: measuredValue}
+  stat_vars: [who/GHED_GGHE-D_pc_US_SHA2011]
 base.who_dtp3_survey:
   origin: base
   dataset: dc/base/UN_WHO

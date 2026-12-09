@@ -37,38 +37,38 @@
 # dpf-health-spend: government health spending per person.
 - id: gap-dpf-health-spend-expert
   query: Nigeria domestic general government health expenditure per capita
-  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO's own GHED import, when it lands, may add a form.
+  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO serves it through both the UN WHO and the Data Commons WHO imports.
   intent: dpf-health-spend
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
   # Known failure: search refuses qualifier_not_bound, reading "domestic general government" as a qualifier on WDI health spending per capita.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
-      measure: {family: un.who_ghed_government_per_capita}
+      measure: {family: [un.who_ghed_government_per_capita, base.who_ghed_government_per_capita]}
       entities: [{dcid: country/NGA, role: observationAbout}]
 
 - id: gap-dpf-health-spend-informed
   query: government health spending per person in Nigeria
-  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO's own GHED import, when it lands, may add a form.
+  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO serves it through both the UN WHO and the Data Commons WHO imports.
   intent: dpf-health-spend
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
   # Known failure: search refuses qualifier_not_bound, reading "government" as a qualifier on WDI health spending per capita.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
-      measure: {family: un.who_ghed_government_per_capita}
+      measure: {family: [un.who_ghed_government_per_capita, base.who_ghed_government_per_capita]}
       entities: [{dcid: country/NGA, role: observationAbout}]
 
 - id: gap-dpf-health-spend-novice
   query: how much does Nigeria's government spend on health per person
-  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO's own GHED import, when it lands, may add a form.
+  why: WHO's GHO publishes GHED's domestic general government health spending per capita; DFO serves it through both the UN WHO and the Data Commons WHO imports.
   intent: dpf-health-spend
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   # Known failure: search refuses qualifier_not_bound, reading "government" as a qualifier on WDI health spending per capita.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
-      measure: {family: un.who_ghed_government_per_capita}
+      measure: {family: [un.who_ghed_government_per_capita, base.who_ghed_government_per_capita]}
       entities: [{dcid: country/NGA, role: observationAbout}]
 
 # pf-fdi: foreign direct investment inflows.
@@ -116,7 +116,7 @@
       entities: [{dcid: country/CHN, role: origin}, {dcid: SubSaharanAfrica, role: destination, expands: true}]
 
 - id: gap-debt-china-africa-informed
-  query: external debt African governments owe to China
+  query: bilateral external debt African countries owe to China
   why: IDS publishes external debt stocks by creditor for each African debtor, so China as creditor and Africa's members answer.
   intent: debt-china-africa
   tags: {theme: debt, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
@@ -212,13 +212,14 @@
   query: how much aid do rich countries give the poorest countries
   why: Rich and poorest countries read as donors and the LDCs; with no measure basis named, DAC2a net or CRS grant-equivalent aid answers.
   intent: ge-ldc
-  intent_delta: The novice names no measure basis or year, so net aid answers as well as grant equivalents.
+  intent_delta: The novice names no measure basis or year, so net aid answers as well as grant equivalents. Origin is left unasserted because "rich countries" maps to several donor groups.
   tags: {theme: aid, entity: [region_group, two_roles], direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   # Known failure: search reads "rich countries" and "poorest countries" as places and refuses entity_not_resolved.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
       measure: {family: [dac2a.oda_net_received, crs.grant_equivalent]}
+      entities: [{label: Least Developed Countries, role: destination, expands: true}]
 
 # basic-health-uganda: basic health care aid to Uganda.
 - id: gap-basic-health-uganda-expert
@@ -433,7 +434,7 @@
 
 - id: gap-debt-projections-informed
   query: Zambia's debt service due over the next five years
-  why: IDS holds projected debt service as data, so the coming years serve with no forecast operation.
+  why: IDS holds projected debt service as data, so the coming years serve with no forecast operation. The window cannot yet assert that projected years are included.
   intent: debt-projections
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, probe: ids_projection}
   expect:
@@ -444,7 +445,7 @@
 
 - id: gap-debt-projections-novice
   query: how much will Zambia have to pay on its debts in coming years
-  why: IDS holds projected debt service as data, so the coming years serve with no forecast operation.
+  why: IDS holds projected debt service as data, so the coming years serve with no forecast operation. The window cannot yet assert that projected years are included.
   intent: debt-projections
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, probe: ids_projection}
   # Known failure: search reads "in coming years" as a forecast it cannot compute and serves 1970 to 2025.
@@ -491,39 +492,39 @@
 # debt-exports-ratio: debt service as a share of exports.
 - id: gap-debt-exports-ratio-expert
   query: DT.TDS.DECT.EX.ZS Zambia
-  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), and IDS's ratio form answers too.
+  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert, probe: source_code, overlap: [wb_datasets, ids]}
+  tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert, probe: source_code, overlap: wb_datasets}
   # Known failure: search reads only WEO and IDS series codes and refuses source_code_not_held.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
-      measure: {family: [base.wb_debt_service_exports, ids.debt_service_ratio]}
-      entities: [{dcid: country/ZMB, role: destination}]
+      measure: {family: base.wb_debt_service_exports}
+      entities: [{dcid: country/ZMB, role: observationAbout}]
 
 - id: gap-debt-exports-ratio-informed
   query: Zambia debt service as a share of exports
-  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), and IDS's ratio form answers too.
+  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [wb_datasets, ids]}
-  # Known failure: search finds no IDS debt service over exports and refuses denominator_not_available.
+  tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: wb_datasets}
+  # Known failure: search builds the ratio from IDS, finds no exports denominator and refuses denominator_not_available, missing WDI's ready-made ratio.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
-      measure: {family: [base.wb_debt_service_exports, ids.debt_service_ratio]}
-      entities: [{dcid: country/ZMB, role: destination}]
+      measure: {family: base.wb_debt_service_exports}
+      entities: [{dcid: country/ZMB, role: observationAbout}]
 
 - id: gap-debt-exports-ratio-novice
   query: how much of Zambia's export earnings go on debt payments
-  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), and IDS's ratio form answers too.
+  why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: [wb_datasets, ids]}
-  # Known failure: search finds no IDS debt service over exports and refuses denominator_not_available.
+  tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice, overlap: wb_datasets}
+  # Known failure: search builds the ratio from IDS, finds no exports denominator and refuses denominator_not_available, missing WDI's ready-made ratio.
   known_failure: {issue: 0, checks: [disposition]}
   expect:
     definite:
-      measure: {family: [base.wb_debt_service_exports, ids.debt_service_ratio]}
-      entities: [{dcid: country/ZMB, role: destination}]
+      measure: {family: base.wb_debt_service_exports}
+      entities: [{dcid: country/ZMB, role: observationAbout}]
 
 # climate-nodata: climate finance from a provider that reports none.
 - id: gap-climate-nodata-informed
