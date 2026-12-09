@@ -1008,6 +1008,11 @@ def _variant(case_id: str, query: str, expect: dict, **fields) -> dict:
     return _minimal(id=case_id, query=query, intent="population-kenya", expect=expect) | fields
 
 
+def _filed(cases: list[Case]) -> list[tuple[str, Case]]:
+    """Each case paired with its own file name: a.yaml, b.yaml, ..."""
+    return [(f"{chr(ord('a') + index)}.yaml", case) for index, case in enumerate(cases)]
+
+
 _COUNT_PERSON = {"definite": {"measure": {"stat_vars": ["Count_Person"]}}}
 _NO_DATA = {"no_data": {"reason": "entity_ambiguous"}}
 
@@ -1020,7 +1025,7 @@ def test_variants_of_an_intent_share_their_expect(families):
             families=families,
         ),
     ]
-    assert check_intents(cases) == []
+    assert check_intents(_filed(cases)) == []
 
 
 def test_variants_of_an_intent_that_expect_different_answers_are_an_error(families):
@@ -1028,9 +1033,9 @@ def test_variants_of_an_intent_that_expect_different_answers_are_an_error(famili
         validate_case(_variant("expert", "population of Kenya", _COUNT_PERSON), families=families),
         validate_case(_variant("novice", "how many in kenya", _NO_DATA), families=families),
     ]
-    assert check_intents(cases) == [
-        "intent population-kenya: cases expert, novice expect different answers; make them "
-        "equal or set intent_delta on the variant that differs"
+    assert check_intents(_filed(cases)) == [
+        "intent population-kenya: cases a.yaml: expert, b.yaml: novice expect different "
+        "answers; make them equal or set intent_delta on the variant that differs"
     ]
 
 
@@ -1042,7 +1047,7 @@ def test_a_variant_with_an_intent_delta_may_expect_another_answer(families):
             families=families,
         ),
     ]
-    assert check_intents(cases) == []
+    assert check_intents(_filed(cases)) == []
 
 
 def test_intents_compare_the_expect_with_families_expanded(families):
@@ -1052,7 +1057,7 @@ def test_intents_compare_the_expect_with_families_expanded(families):
         validate_case(_variant("a", "q", one), families=families),
         validate_case(_variant("b", "r", listed), families=families),
     ]
-    assert check_intents(cases) == []
+    assert check_intents(_filed(cases)) == []
 
 
 def test_loading_checks_intents_across_files(tmp_path: Path):
@@ -1068,7 +1073,8 @@ def test_loading_checks_intents_across_files(tmp_path: Path):
     with pytest.raises(CorpusError) as info:
         load_cases(root)
     assert info.value.errors == [
-        "intent pop: cases one, two expect different answers; make them equal or set "
+        "intent pop: cases one.yaml: one, two.yaml: two expect different answers; make them "
+        "equal or set "
         "intent_delta on the variant that differs"
     ]
 

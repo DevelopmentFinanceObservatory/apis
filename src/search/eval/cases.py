@@ -877,6 +877,7 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
     families, errors = _load_families(corpus_dir / "families")
     by_file: dict[str, list[Case]] = {}
     seen: dict[str, str] = {}
+    named: list[tuple[str, Case]] = []
     for path in sorted(corpus_dir.glob("*.yaml")):
         raw = _read_yaml(path, errors) or []
         if not isinstance(raw, list):
@@ -891,38 +892,43 @@ def load_case_files(corpus_dir: Path = DEFAULT_CORPUS_DIR) -> dict[str, list[Cas
                     errors.append(f"{prefix}: duplicate id, first in {seen[case_id]}")
                 seen.setdefault(case_id, path.name)
             try:
-                cases.append(validate_case(item, families=families))
+                case = validate_case(item, families=families)
             except ValidationError as exc:
                 errors.extend(_validation_errors(prefix, exc))
-    errors.extend(check_intents([case for cases in by_file.values() for case in cases]))
+            else:
+                cases.append(case)
+                named.append((path.name, case))
+    errors.extend(check_intents(named))
     if errors:
         raise CorpusError(errors)
     return by_file
 
 
-def _expanded_expect(case: Case) -> str:
-    return json.dumps(
-        case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True}),
-        sort_keys=True,
-    )
+def _expanded_expect(case: Case) -> dict[str, Any]:
+    """The expectation as authored with every family expanded: what the hash and the
+    intent rule both read, so they cannot drift."""
+    return case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True})
 
 
-def check_intents(cases: Iterable[Case]) -> list[str]:
+def check_intents(cases: Iterable[tuple[str, Case]]) -> list[str]:
     """Every intent whose cases without ``intent_delta`` expect different answers.
+
+    ``cases`` pairs each case with the name of its file, which the error cites as
+    ``file: id``.
 
     Variants of one intent ask the same question in other words, so they share the
     expanded ``expect``; the request (query, door, payload) may differ. A variant whose
     answer legitimately differs sets ``intent_delta`` and is left out of the comparison.
     """
-    by_intent: dict[str, list[Case]] = {}
-    for case in cases:
+    by_intent: dict[str, list[tuple[str, Case]]] = {}
+    for file_name, case in cases:
         if case.intent is not None and case.intent_delta is None:
-            by_intent.setdefault(case.intent, []).append(case)
+            by_intent.setdefault(case.intent, []).append((file_name, case))
     errors = []
     for intent, variants in by_intent.items():
-        expects = {_expanded_expect(case) for case in variants}
+        expects = {json.dumps(_expanded_expect(case), sort_keys=True) for _, case in variants}
         if len(expects) > 1:
-            ids = ", ".join(case.id for case in variants)
+            ids = ", ".join(f"{file_name}: {case.id}" for file_name, case in variants)
             errors.append(
                 f"intent {intent}: cases {ids} expect different answers; make them equal or "
                 "set intent_delta on the variant that differs"
@@ -946,7 +952,7 @@ def _normalised(case: Case) -> dict[str, Any]:
         if case.resubmit
         else None,
         "include_observations": case.include_observations,
-        "expect": case.expect.model_dump(mode="json", exclude_unset=True, context={"expand": True}),
+        "expect": _expanded_expect(case),
     }
     if case.repeat is not None:
         normalised["repeat"] = case.repeat

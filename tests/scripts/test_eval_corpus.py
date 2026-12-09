@@ -121,8 +121,8 @@ def test_check_fails_on_an_intent_whose_variants_differ(tmp_path: Path, all_chec
     assert m.main(["check", "--corpus-dir", str(tmp_path)]) == 1
     assert capsys.readouterr().out.splitlines() == [
         "CORPUS CHECK FAILED (1 error(s)):",
-        "  - intent population-kenya: cases expert, novice expect different answers; make "
-        "them equal or set intent_delta on the variant that differs",
+        "  - intent population-kenya: cases standard.yaml: expert, standard.yaml: novice expect "
+        "different answers; make them equal or set intent_delta on the variant that differs",
     ]
 
 
