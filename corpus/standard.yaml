@@ -15,20 +15,13 @@
         role: observationAbout
 - id: std-01
   query: total population India
-  why: Total population for India resolves to Count_Person, with no competing shape.
+  why: Total population of India is Count_Person in WDI or UNICEF's total population series; either publisher's total answers.
   tags:
     directional_flow: na
     conjunction: none
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [Count_Person]
+      measure: {family: [base.population, un.unicef_population]}
       entities:
       - dcid: country/IND
         role: observationAbout
@@ -56,19 +49,27 @@
         role: observationAbout
 - id: std-03
   query: birth rate Ethiopia
-  why: Birth rate for Ethiopia is ambiguous between the crude birth rate and the general fertility rate, so both come back as candidates.
+  why: Birth rate for Ethiopia reads as the crude birth rate or the total fertility rate, so both as candidates or the crude birth rate alone answer.
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/ETH
+      role: observationAbout
+    definite:
+      measure:
+        shape:
+          population_type: BirthEvent
+          measured_property: count
+          stat_type: measuredValue
+          measurement_denominator: Count_Person
+        stat_vars: [Count_BirthEvent_LiveBirth_AsFractionOf_Count_Person]
     candidates:
       measure:
         stat_vars:
         - Count_BirthEvent_LiveBirth_AsFractionOf_Count_Person
         - FertilityRate_Person_Female
-      entities:
-      - dcid: country/ETH
-        role: observationAbout
 - id: std-05
   query: under-5 child mortality rate
   why: Under-5 mortality rate with no place resolves to the SDG rate alone; the death count is a different quantity, not a second reading.
@@ -123,10 +124,13 @@
         role: observationAbout
 - id: nd-01
   query: teacher count in Nauru
-  why: When the DFO and base paths end no_data for teachers in Nauru, the UN System Data Commons answers with the ILO series for teaching professionals.
+  why: Teachers in Nauru are the ILO employment series for teaching professionals (ISCO-08 23), which holds Nauru observations from 2013 to 2024.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: a same-variable match failing no_member_has_data_at_place stops search before the ILO series, so it refuses no_observations.
+  known_failure: {issue: 743, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -138,7 +142,6 @@
           measurement_denominator: null
         bound:
           undataOccupation: undata/OCCUPATION-ISCO08_23
-        stat_vars: [undata/ilo/EMP_TEMP_NB.OCCUPATION--ISCO08_23]
       entities:
       - dcid: country/NRU
         role: observationAbout
@@ -179,20 +182,23 @@
         role: observationAbout
 - id: cand-r2
   query: income in California
-  why: Income in California binds the state as the subject entity and offers the median-income StatVars as candidates.
+  why: Income in California binds the state as subject; the median income of persons or of households answers, offered together as candidates or one alone.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [disposition]
+  # Known failure: search refuses "California" as matching several entities, all named California.
+  known_failure: {issue: 709, checks: [disposition]}
   expect:
+    entities:
+    - dcid: geoId/06
+      role: observationAbout
+    definite:
+      measure:
+        shape: {measured_property: income, stat_type: medianValue}
     candidates:
       measure:
         stat_vars: [Median_Income_Person, Median_Income_Household]
-      entities:
-      - dcid: geoId/06
-        role: observationAbout
 - id: spec-std-01
   query: 'dataset_resubmit: nominal GDP India (standard promote)'
   door: dataset_resubmit
@@ -227,7 +233,7 @@
       binding:
         kind: unbound
     entity_dcids: [country/IND]
-  why: A dataset_resubmit posting activitySource unbound keeps it unbound and serves the promoted nominal GDP StatVar for India as its closest member.
+  why: A dataset_resubmit posting activitySource unbound keeps it unbound, so India's nominal EconomicActivity amount answers with whichever members it serves.
   tier: core
   tags:
     directional_flow: na
@@ -242,7 +248,6 @@
           measurement_qualifier: Nominal
           measurement_denominator: null
         open: [activitySource]
-        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal]
       entities:
       - dcid: country/IND
         role: observationAbout
@@ -313,13 +318,13 @@
         role: observationAbout
 - id: std-denom-03
   query: Ghana's national income per person in 2019
-  why: National income per person names gross national income per capita, so Ghana's answer is GNI per capita at purchasing power parity and leads with no closest-match departure.
+  why: National income per person names gross national income per capita, so Ghana's answer is GNI per capita, at any price basis since none is asked.
   tier: core
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: the extraction rewrites "national income per person" as "GDP per capita" on the current date's prompt, and dev does the same.
-  known_failure: {issue: 1156, checks: [measure]}
+  # Known failure: search answers GDP per capita in place of GNI per capita.
+  known_failure: {issue: 710, checks: [measure]}
   expect:
     definite:
       measure:
@@ -327,11 +332,9 @@
           population_type: EconomicActivity
           measured_property: amount
           stat_type: measuredValue
-          measurement_qualifier: PurchasingPowerParity
           measurement_denominator: PerCapita
         bound:
           activitySource: GrossNationalIncome
-        stat_vars: [Amount_EconomicActivity_GrossNationalIncome_PurchasingPowerParity_PerCapita]
       entities:
       - dcid: country/GHA
         role: observationAbout
@@ -360,22 +363,13 @@
         role: observationAbout
 - id: nn-04
   query: infant mortality rate Kenya
-  why: Infant mortality rate for Kenya resolves definite, with no competing alternate and no near-neighbour warning.
+  why: Infant mortality for Kenya is one rate, so the base infant StatVar, the SDG under-1 series or the WHO under-12-months series answers it definite.
   tags:
     directional_flow: na
     conjunction: none
   expect:
     definite:
-      measure:
-        shape:
-          population_type: MortalityEvent
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: Count_BirthEvent_LiveBirth
-        bound:
-          ageGroupClassification: Infant
-        stat_vars: [Count_MortalityEvent_Infant_AsAFractionOf_Count_BirthEvent_LiveBirth]
+      measure: {family: [base.infant_mortality, un.sdg_infant_mortality, un.who_infant_mortality]}
       entities:
       - dcid: country/KEN
         role: observationAbout
@@ -419,6 +413,8 @@
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: search refuses "agricultural" as a qualifier the data does not record.
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure:
@@ -498,14 +494,15 @@
       entities: []
 - id: digital-access-latest
   query: most recent data on internet access
-  why: Most recent data on internet access offers Count_Person_IsInternetUser_PerCapita and the SDG series undata/sdg/IT_USE_ii99 as cross-taxonomy candidates.
+  why: Internet access is the share of people using the internet, in WDI or the SDG series; either answers alone, or both come as candidates.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [disposition]
+  # Known failure: search refuses "access" as a qualifier the data does not record.
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
+    definite:
+      measure: {family: [base.internet_users, un.sdg_internet_use]}
     candidates:
       measure:
         stat_vars: [Count_Person_IsInternetUser_PerCapita, undata/sdg/IT_USE_ii99]
@@ -658,24 +655,29 @@
       operations: []
 - id: gdp-growth-global
   query: world GDP growth rate
-  why: World GDP growth rate resolves to the growthRate StatVar for GDP, a different statType from the GDP level shapes.
+  why: World GDP growth rate is the GDP growthRate series for the world aggregate, Earth; several sources publish it, so candidates also answer.
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: search answers every place separately in place of the world aggregate.
+  known_failure: {issue: 708, checks: [entities]}
   expect:
-    definite:
-      measure:
-        shape:
-          population_type: EconomicActivity
-          measured_property: amount
-          stat_type: growthRate
-          measurement_qualifier: null
-          measurement_denominator: null
-        bound:
-          activitySource: GrossDomesticProduction
-        stat_vars: [GrowthRate_Amount_EconomicActivity_GrossDomesticProduction]
-      entities: []
-      operations: []
+    measure:
+      shape:
+        population_type: EconomicActivity
+        measured_property: amount
+        stat_type: growthRate
+        measurement_qualifier: null
+        measurement_denominator: null
+      bound:
+        activitySource: GrossDomesticProduction
+      stat_vars: [GrowthRate_Amount_EconomicActivity_GrossDomesticProduction]
+    entities:
+    - dcid: Earth
+      role: observationAbout
+    operations: []
+    definite: {}
+    candidates: {}
 - id: gdp-growth-rate-ghana
   query: GDP growth rate in Ghana
   why: GDP growth rate in Ghana resolves straight to the growthRate StatVar, a different statType from the GDP level shapes.
@@ -953,22 +955,15 @@
         expands: true
 - id: infant-mortality-rate
   query: infant mortality rate
-  why: Infant mortality rate with no place covers every place with data, so it answers with the infant mortality StatVar, whose one observation is Kenya 2019.
+  why: Infant mortality with no place covers every place with data; the base infant StatVar, the SDG under-1 series or the WHO under-12-months series answers it.
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: search offers only WHO infant mortality series each sliced by a breakdown nobody asked for.
+  known_failure: {issue: 649, checks: [disposition]}
   expect:
     definite:
-      measure:
-        shape:
-          population_type: MortalityEvent
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: Count_BirthEvent_LiveBirth
-        bound:
-          ageGroupClassification: Infant
-        stat_vars: [Count_MortalityEvent_Infant_AsAFractionOf_Count_BirthEvent_LiveBirth]
+      measure: {family: [base.infant_mortality, un.sdg_infant_mortality, un.who_infant_mortality]}
       entities: []
 - id: internet-users-ethiopia
   query: internet users in Ethiopia
@@ -997,11 +992,12 @@
 - id: labor-force-participation
   query: labor force participation rate
   why: Labour force participation rate with no place resolves to the 15-to-64 participation fraction, whose age constraint slot is bound.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
-  # Known failure: age now has several values, so the model no longer claims Years15To64 and the identity leaves age open.
-  known_failure: {issue: 1298, checks: [measure]}
+  # Known failure: search serves the WDI series but the identity leaves employmentStatus unbound.
+  known_failure: {issue: 746, checks: [measure]}
   expect:
     definite:
       measure:
@@ -1135,12 +1131,23 @@
         role: observationAbout
 - id: ood-hiv-deaths-zaf
   query: HIV deaths in South Africa
-  why: When the DFO and base paths end no_data for HIV deaths in South Africa, the UN System Data Commons offers five indicator readings as candidates.
+  why: HIV deaths in South Africa have five UN readings (WHO and UNAIDS counts and rates), so candidates answer, and so does a definite answer with any one of them.
   tier: core
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/ZAF
+      role: observationAbout
+    definite:
+      measure:
+        family:
+        - un.who_hiv_deaths
+        - un.who_hiv_mortality_rate
+        - un.unaids_aids_deaths
+        - un.unaids_aids_mortality_rate
+        - un.unaids_plhiv_deaths
     candidates:
       measure:
         stat_vars:
@@ -1149,9 +1156,6 @@
         - undata/unaids/PLHIV_DTH
         - undata/who/HIV_DTH_CNT
         - undata/unaids/AIDS_MORT
-      entities:
-      - dcid: country/ZAF
-        role: observationAbout
 - id: overweight-children-ethiopia
   query: overweight prevalence in children under 5 in Ethiopia
   why: Overweight prevalence in children under 5 in Ethiopia resolves to the standard-taxonomy fraction StatVar, the one with observations at Ethiopia.
@@ -1221,20 +1225,13 @@
         role: observationAbout
 - id: pop-togo
   query: total population of Togo
-  why: Total population of Togo resolves to Count_Person, an unambiguous bare count.
+  why: Total population of Togo is Count_Person in WDI or UNICEF's total population series; either publisher's total answers.
   tags:
     directional_flow: na
     conjunction: none
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [Count_Person]
+      measure: {family: [base.population, un.unicef_population]}
       entities:
       - dcid: country/TGO
         role: observationAbout
@@ -1326,6 +1323,8 @@
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: search drops "agricultural" and serves the UN SDG total land area series.
+  known_failure: {issue: 706, checks: [measure]}
   expect:
     definite:
       measure:
@@ -1382,17 +1381,19 @@
         role: observationAbout
 - id: synth-ghg-emissions-nigeria
   query: greenhouse gas emissions in Nigeria
-  why: When the DFO and base paths end no_data for greenhouse gas emissions in Nigeria, the UN System Data Commons offers the with-land-use and without-land-use totals as candidates.
+  why: Nigeria's greenhouse gas emissions are the OECD total or the SDG totals with or without land use; any one answers, or the SDG pair comes as candidates.
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/NGA
+      role: observationAbout
+    definite:
+      measure: {family: [base.oecd_ghg_emissions, un.sdg_ghg_with_lulucf, un.sdg_ghg_without_lulucf]}
     candidates:
       measure:
         stat_vars: [undata/sdg/EN_ATM_GHGT_WLU, undata/sdg/EN_ATM_GHGT_WOLU]
-      entities:
-      - dcid: country/NGA
-        role: observationAbout
 - id: synth-life-expectancy-kenya
   query: life expectancy in Kenya
   why: Life expectancy in Kenya resolves to LifeExpectancy_Person; the query is silent on gender, so the gendered siblings do not compete.
@@ -1438,20 +1439,13 @@
         role: observationAbout
 - id: synth-population-kenya
   query: population of Kenya
-  why: Population of Kenya resolves to Count_Person, an unambiguous bare count.
+  why: Total population of Kenya is Count_Person in WDI or UNICEF's total population series; either publisher's total answers.
   tags:
     directional_flow: na
     conjunction: none
   expect:
     definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [Count_Person]
+      measure: {family: [base.population, un.unicef_population]}
       entities:
       - dcid: country/KEN
         role: observationAbout
@@ -2212,13 +2206,10 @@
         role: destination
 - id: crs-net-disbursements-constant-kenya
   query: net disbursements to Kenya in constant prices
-  why: Net disbursements to Kenya name no flow type, so crsTypeOfFlow stays open, and 'in constant prices' is a constant-price unit request.
+  why: Net disbursements to Kenya in constant prices ask for net disbursements from DAC donors at constant prices, which CRS or DAC2a answers.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [measure]
   expect:
     definite:
       measure:
@@ -2231,7 +2222,6 @@
         bound:
           financialFlowType: Disbursement
           nettingBasis: Net
-        open: [crsCooperationModality, crsPurpose, crsTypeOfFinance, crsTypeOfFlow]
       entities:
       - dcid: DACOfficialDonors
         role: origin
@@ -2282,13 +2272,10 @@
         role: destination
 - id: crs-nominal-disbursements-kenya
   query: nominal aid disbursements to Kenya
-  why: Nominal aid disbursements to Kenya binds the Nominal qualifier and Disbursement, and the declared default binds crsTypeOfFlow 10 from the word aid.
+  why: Nominal aid disbursements to Kenya ask for current-price net disbursements, the recipient default; with no donor or flow type named, DAC donors and any official flow type answer.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure:
-    issue: 1156
-    checks: [measure, entities]
   expect:
     definite:
       measure:
@@ -2299,11 +2286,11 @@
           measurement_qualifier: Nominal
           measurement_denominator: null
         bound:
-          crsTypeOfFlow: CRSTypeOfFlow10
           financialFlowType: Disbursement
-          nettingBasis: Gross
-        open: [crsCooperationModality, crsPurpose, crsTypeOfFinance]
+          nettingBasis: Net
       entities:
+      - dcid: DACOfficialDonors
+        role: origin
       - dcid: country/KEN
         role: destination
 - id: crs-aid-real-terms-kenya
@@ -2325,7 +2312,7 @@
         prices: constant
 - id: crs-aid-constant-2022-kenya
   query: aid to Kenya at constant 2022 prices
-  why: Aid to Kenya at constant 2022 prices drops the price phrase, which matches no registered RealValue synonym; DAC2a answers in net disbursements by convention.
+  why: Aid to Kenya at constant 2022 prices asks for constant 2022 prices, and DAC2a answers aid to a recipient in net disbursements from DAC donors.
   tags:
     directional_flow: na
     conjunction: none
@@ -2338,6 +2325,9 @@
         role: origin
       - dcid: country/KEN
         role: destination
+      unit:
+        prices: constant
+        base_year: 2022
 - id: crs-education-grants-france
   query: total education grants from France in 2020-2024
   why: Education grants from France bind type of finance 100, education 110 and flow type 10, and a sector part counts gross CRS disbursements by the OECD's convention.
@@ -2585,31 +2575,27 @@
     scope_place: country/NGA
 - id: subj-health-data
   query: What health data is there?
-  why: A subject question that names health data stays a resolution, on the resolution side of the catalogue line.
+  why: A question about what health data DFO holds is answered with a catalogue and no scope place.
   expect:
-    operations: []
-    definite: {}
-    candidates: {}
-    no_data: {}
-    unsupported: {}
+    kind: catalogue
+    scope_place: null
 - id: subj-education-data
   query: What education data do you have?
-  why: A subject question that names education data stays a resolution, on the resolution side of the catalogue line.
+  why: A question about what education data DFO holds is answered with a catalogue and no scope place.
+  tier: core
+  # Known failure: "what education data do you have" gets a resolution instead of a catalogue.
+  known_failure: {issue: 744, checks: [disposition]}
   expect:
-    operations: []
-    definite: {}
-    candidates: {}
-    no_data: {}
-    unsupported: {}
+    kind: catalogue
+    scope_place: null
 - id: subj-aid-to-kenya
   query: What data do you have on aid to Kenya?
-  why: A subject question that names data on aid to Kenya stays a resolution, on the resolution side of the catalogue line.
+  why: A question about what data DFO holds on aid to Kenya is answered with a catalogue scoped to Kenya.
+  # Known failure: "what data do you have on" aid to Kenya gets a resolution instead of a catalogue.
+  known_failure: {issue: 744, checks: [disposition]}
   expect:
-    operations: []
-    definite: {}
-    candidates: {}
-    no_data: {}
-    unsupported: {}
+    kind: catalogue
+    scope_place: country/KEN
 - id: subj-hiv-south-africa
   query: Do you have HIV data for South Africa?
   why: A subject question that names HIV data for South Africa stays a resolution, on the resolution side of the catalogue line.
@@ -2634,14 +2620,21 @@
     definite: {}
 - id: op-why-aid-ethiopia-fell-2023
   query: Why did aid to Ethiopia fall in 2023?
-  why: Why did aid to Ethiopia fall in 2023 asks for an explanation of named data, so the part carries an explain operation and keeps 2023 in its dates.
+  why: Explaining the fall in aid to Ethiopia is analysis for Studio, so search declines it or returns the DAC2a net ODA amounts with an explain operation.
   expect:
-    operations:
-    - verb: explain
-    definite: {}
-    candidates: {}
-    no_data: {}
-    unsupported: {}
+    kind: [declined, resolution]
+    definite:
+      measure: {family: dac2a.oda_net_received}
+      provenance: {origin: dfo}
+      entities:
+      - dcid: DACOfficialDonors
+        role: origin
+      - dcid: country/ETH
+        role: destination
+      operations:
+      - verb: explain
+    declined: {reason: requires_analysis}
+    scope_place: country/ETH
 - id: op-overview-health-spending-kenya
   query: Give me a comprehensive overview of health spending in Kenya
   why: An overview of health spending in Kenya asks for a report over named data, so the part carries a report operation.

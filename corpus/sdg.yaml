@@ -217,34 +217,38 @@
       entities: []
 - id: forest-area-compare
   query: compare forest cover in Kenya and Tanzania
-  why: Comparing forest cover in Kenya and Tanzania offers the forest area share undata/sdg/AG_LND_FRST and the forest area undata/sdg/AG_LND_FRSTN as candidates.
+  why: Forest cover in Kenya and Tanzania is the SDG forest share of land or forest area; either answers alone, or both come as candidates.
   tier: core
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/KEN
+      role: observationAbout
+    - dcid: country/TZA
+      role: observationAbout
+    operations: []
+    definite:
+      measure: {family: [un.sdg_forest_share, un.sdg_forest_area]}
     candidates:
       measure:
         stat_vars: [undata/sdg/AG_LND_FRST, undata/sdg/AG_LND_FRSTN]
-      entities:
-      - dcid: country/KEN
-        role: observationAbout
-      - dcid: country/TZA
-        role: observationAbout
-      operations: []
 - id: forest-area-ethiopia
   query: forest area in Ethiopia
-  why: Forest area in Ethiopia offers the forest area share undata/sdg/AG_LND_FRST and the forest area undata/sdg/AG_LND_FRSTN as candidates.
+  why: Forest area in Ethiopia is the SDG forest area or forest share of land; either answers alone, or both come as candidates.
   tags:
     directional_flow: na
     conjunction: none
   expect:
+    entities:
+    - dcid: country/ETH
+      role: observationAbout
+    definite:
+      measure: {family: [un.sdg_forest_area, un.sdg_forest_share]}
     candidates:
       measure:
         stat_vars: [undata/sdg/AG_LND_FRST, undata/sdg/AG_LND_FRSTN]
-      entities:
-      - dcid: country/ETH
-        role: observationAbout
 - id: kenya-external-debt
   query: external debt of Kenya
   why: External debt of Kenya resolves to Amount_FinancialPosition_AmountOutstanding_Nominal with Kenya as destination; the per-person series is refused as an alternate.
@@ -443,11 +447,16 @@
         role: observationAbout
 - id: pre-primary-enrollment
   query: pre-primary school enrollment rate
-  why: When the DFO and base paths end no_data for pre-primary enrolment, the UN System Data Commons offers two indicators as candidates.
+  why: Pre-primary enrolment is SDG 4.2.2 participation in organised learning or UNICEF pre-primary attendance; either answers alone, or both come as candidates.
+  tier: core
   tags:
     directional_flow: na
     conjunction: none
+  # Known failure: the every-place answer's scope members fail the groundedness check.
+  known_failure: {issue: 578, checks: [groundedness]}
   expect:
+    definite:
+      measure: {family: [un.sdg_preprimary_participation, un.unicef_preprimary_attendance]}
     candidates:
       measure:
         stat_vars:
@@ -545,13 +554,17 @@
         role: observationAbout
 - id: synth-poverty-bangladesh-what
   query: poverty in Bangladesh
-  why: Poverty in Bangladesh names no measure, so it offers the international and national poverty lines as candidates.
+  why: Poverty in Bangladesh names no line, so the SDG international or national line rate answers alone, or both lines come as candidates.
   tier: core
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [measure]}
   expect:
+    definite:
+      measure: {family: [un.sdg_extreme_poverty, un.sdg_national_poverty]}
+      entities:
+      - dcid: country/BGD
+        role: observationAbout
     candidates:
       measure:
         stat_vars: [undata/sdg/SI_POV_DAY1, undata/sdg/SI_POV_NAHC]
@@ -560,21 +573,14 @@
         role: observationAbout
 - id: synth-poverty-rate-bangladesh
   query: poverty headcount ratio in Bangladesh
-  why: Poverty headcount ratio in Bangladesh resolves to undata/sdg/SI_POV_DAY1, the standard name for the international line.
+  why: Poverty headcount ratio in Bangladesh names no line, so the SDG international or national poverty line rate answers.
   tags:
     directional_flow: na
     conjunction: none
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
     definite:
       measure:
-        shape:
-          population_type: undata/sdg/SERIES-SI_POV_DAY1
-          measured_property: value
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [undata/sdg/SI_POV_DAY1]
+        family: [un.sdg_extreme_poverty, un.sdg_national_poverty]
       entities:
       - dcid: country/BGD
         role: observationAbout

@@ -185,3 +185,29 @@ base.wb_control_of_corruption:
   dataset: dc/base/WorldBankDatasets
   shape: {population_type: EconomicActivity, measured_property: worldBank/CC_EST, stat_type: measuredValue}
   stat_vars: [worldBank/CC_EST]
+base.infant_mortality:
+  origin: base
+  dataset: dc/base/Kenya_Census
+  shape:
+    population_type: MortalityEvent
+    measured_property: count
+    stat_type: measuredValue
+    measurement_qualifier: null
+    measurement_denominator: Count_BirthEvent_LiveBirth
+  fixed: {ageGroupClassification: Infant}
+  stat_vars: [Count_MortalityEvent_Infant_AsAFractionOf_Count_BirthEvent_LiveBirth]
+base.internet_users:
+  origin: base
+  dataset: dc/base/WorldDevelopmentIndicators
+  shape: {population_type: Person, measured_property: count}
+  stat_vars: [Count_Person_IsInternetUser_PerCapita]
+base.oecd_ghg_emissions:
+  origin: base
+  dataset: dc/base/OECD_Air_GHG_emissions
+  shape:
+    population_type: Emissions
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Annual
+    measurement_denominator: null
+  fixed: {emittedThing: GreenhouseGas}

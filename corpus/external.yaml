@@ -9,10 +9,12 @@
 
 - id: dq-ext-002
   query: share of pregnant women with at least four antenatal care visits in Nigeria
-  why: WHO base holds ANC4 coverage for Nigeria as a headline series and a survey series; either answers.
+  why: ANC4 coverage for Nigeria is the WHO headline or survey series in base or UNICEF's ANC4 series for women 15 to 49; any of them answers.
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
+  # Known failure: search serves UNICEF ANC4 sliced by age, with family_total_absent, instead of the 15 to 49 series.
+  known_failure: {issue: 649, checks: [measure]}
   expect:
-    definite: {measure: {family: [base.who_anc4, base.who_anc4_survey]}, entities: [{dcid: country/NGA, role: observationAbout}]}
+    definite: {measure: {family: [base.who_anc4, base.who_anc4_survey, un.unicef_anc4]}, entities: [{dcid: country/NGA, role: observationAbout}]}
 
 - id: dq-ext-003
   query: deaths from road injuries in Kenya in 2019
@@ -68,12 +70,14 @@
 
 - id: dq-ext-007
   query: catastrophic out-of-pocket health spending in Kenya
-  why: WHO FINPROTECTION and SDG 3.8.2 hold the 10% and 25% thresholds for Kenya as siblings.
+  why: SDG 3.8.2 on the UN deployment holds Kenya's share of people whose out-of-pocket health spending exceeds 40% of the discretionary budget (2005, 2015).
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  known_failure: {issue: 1156, checks: [disposition]}
+  # Known failure: search refuses variable_not_resolved.
+  known_failure: {issue: 741, checks: [disposition]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
-    measure: {family: [base.who_finprotection_10, base.who_finprotection_25, base.sdg_health_spending_10, base.sdg_health_spending_25]}
+    measure: {shape: {population_type: undata/sdg/SERIES-SH_OOP_XPD_EARNNET40, measured_property: value, stat_type: measuredValue}}
+    provenance: {origin: un_system, dataset: undata/p/SDG}
     definite: {}
     candidates: {}
 
@@ -101,13 +105,13 @@
 
 - id: dq-ext-010
   query: average years of schooling of women over 25 in Pakistan
-  why: Barro-Lee average schooling of women 25 and over holds Pakistan in base, so the UNDP-HDRO copy is not consulted.
+  why: Average schooling of women 25 and over in Pakistan is Barro-Lee in base or UNDP-HDRO mean years of schooling for women; either answers.
   tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
-  # Also known failure under #1298 (materialisation): the model claims age=Years25Onwards on the bachelor's-degree shape and a family_total_absent stand-in answers.
-  known_failure: {issue: 1156, checks: [measure, provenance, materialisation]}
+  # Known failure: search does not resolve "average years of schooling" and refuses variable_not_resolved.
+  known_failure: {issue: 741, checks: [disposition]}
   expect:
     entities: [{dcid: country/PAK, role: observationAbout}]
-    definite: {measure: {family: base.barro_lee_years}}
+    definite: {measure: {family: [base.barro_lee_years, un.undp_mean_years_schooling_female]}}
     candidates: {include_families: [base.barro_lee_years]}
 
 - id: dq-ext-011
@@ -166,9 +170,11 @@
 
 - id: dq-ext-017
   query: coal consumption in South Africa
-  why: Coal consumption in South Africa resolves to the base.energy_coal family, as the definite reading or among candidates.
+  why: UN Energy Statistics in base holds South Africa's fuel consumption by fuel type, coal included, 1990 to 2023.
   tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
+  # Known failure: search refuses "coal" as a qualifier it cannot apply (qualifier_not_bound).
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     entities: [{dcid: country/ZAF, role: observationAbout}]
     definite: {measure: {family: base.energy_coal}}
@@ -208,21 +214,21 @@
   why: Base holds Kenyan age bands only from the census; an open age slot or candidates over the bands fit, and the total alone is wrong.
   tier: core
   tags: {theme: demography, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: age, door: raw_text, phrasing: casual}
+  # Known failure: search serves the WDI national total and says "by age group" was not applied.
+  known_failure: {issue: 649, checks: [provenance]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
-    provenance: {origin: base}
     definite: {measure: {family: base.population_by_age, open: [age]}}
     candidates: {include_families: [base.population_by_age]}
 
 - id: dq-ext-022
   query: homicide rate in Honduras
-  why: WDI and the UN SDG copy hold the homicide rate for Honduras, so either answers before UNODC.
+  why: WDI and the UN SDG copy hold the homicide rate for Honduras, so either answers definitely before UNODC.
   tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [sdg_base, unodc]}
   expect:
     entities: [{dcid: country/HND, role: observationAbout}]
     measure: {family: [base.homicide_rate, un.sdg_homicide]}
     definite: {}
-    candidates: {}
 
 - id: dq-ext-023
   query: share of people who paid a bribe to a public official in Nigeria
@@ -286,13 +292,13 @@
 
 - id: dq-ext-030
   query: Human Development Index of Greece
-  why: The UN front door refuses Greece, Slovenia and Western Sahara, so HDI for Greece has no readable source and the answer is no_data.
+  why: UNDP-HDRO publishes the Human Development Index for Greece on the UN deployment, so the HDI series answers.
   tier: core
   tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [waf_blocked]}
+  # Known failure: the UN data service refuses reads for Greece, warning un_system_unavailable.
+  known_failure: {issue: 747, checks: [disposition]}
   expect:
-    no_data:
-      entities: [{dcid: country/GRC, role: observationAbout}]
-      reason: [variable_not_resolved, no_observations]
+    definite: {measure: {family: un.undp_hdi}, entities: [{dcid: country/GRC, role: observationAbout}]}
 
 - id: dq-ext-031
   query: gender pay gap in Slovenia
@@ -314,7 +320,7 @@
 
 - id: dq-ext-033
   query: under-five mortality in Kenya in 2024
-  why: Base WDI holds Kenya to 2023 and the UN copies to 2024; the base family answers, since a window gap does not trigger the UN pass.
+  why: WDI, SDG 3.2.1 and UNICEF all publish under-five mortality for Kenya; any answers, and a year past the data serves the held years with a note.
   tier: core
   tags:
     theme: health
@@ -330,19 +336,18 @@
     overlap: [wdi, sdg_un]
   expect:
     definite:
-      measure: {family: base.u5mr}
+      measure: {family: [base.u5mr, un.sdg_u5mr, un.unicef_child_mortality]}
       entities: [{dcid: country/KEN, role: observationAbout}]
       window: {kind: range, start: 2024, end: 2024}
 
 - id: dq-ext-034
   query: unemployment rate of persons with disabilities in Kenya
-  why: SDG 8.5.2 holds Kenya's unemployment rate for persons with disability (code PD) for 2019 only; the miss is no_matching_slice.
+  why: SDG 8.5.2 holds Kenya's unemployment rate for persons with disability (code PD) for 2019, so that slice answers.
   tags: {theme: poverty, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: disability, door: raw_text, phrasing: casual, overlap: [sdg_base]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
     definite:
       measure: {family: un.sdg_disability_employment, bound: {undataDisabilityStatus: undata/DISABILITY_STATUS-PD}}
-    no_data: {reason: no_matching_slice, category: absent}
 
 - id: dq-ext-035
   query: stunting among the poorest children in Nigeria
@@ -367,28 +372,31 @@
 
 - id: dq-ext-037
   query: life expectancy in low-income countries
-  why: No dataset publishes a low-income aggregate place; WorldBankLowIncome is an income-group enum, so the group is unresolved.
+  why: WDI life expectancy holds each of the World Bank low-income countries, so the group reads as its members with that note.
   tier: core
   tags: {theme: health, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
-  known_failure: {issue: 1156, checks: [disposition]}
   expect:
-    no_data: {reason: entity_not_resolved, category: unresolved}
+    definite:
+      measure: {shape: {population_type: Person, measured_property: lifeExpectancy, stat_type: measuredValue}}
+      provenance: {origin: base, dataset: dc/base/WorldDevelopmentIndicators}
+      entities: [{label: World Bank Low-Income Countries, role: observationAbout, expands: true}]
 
 - id: dq-ext-038
   query: health aid to Malawi and child mortality there
-  why: Health aid (CRS sector 120) and child mortality are two measures from two origins, so the query splits into one part each.
+  why: Health aid (the health grouping, CRS 120 and 130) and child mortality are two measures from two origins, so the query splits into one part each.
   tier: core
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual, overlap: [wdi, unicef]}
-  known_failure: {issue: 1156, checks: [measure, parts]}
+  # Known failure: search serves child mortality sliced by age and sex, with family_total_absent, instead of the under-five rate.
+  known_failure: {issue: 649, checks: [measure, parts]}
   expect:
     parts:
       - definite:
           measure:
             family: crs.disbursement_gross
-            bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode120}
+            bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]}
           entities: [{dcid: country/MWI, role: destination}]
       - entities: [{dcid: country/MWI, role: observationAbout}]
-        definite: {measure: {family: [base.u5mr, un.unicef_child_mortality]}}
+        definite: {measure: {family: [base.u5mr, un.unicef_child_mortality, un.sdg_u5mr]}}
         candidates: {}
 
 - id: dq-ext-039

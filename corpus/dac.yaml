@@ -53,14 +53,13 @@
 
 - id: dq-dac-006
   query: total ODA from all DAC countries in 2023
-  why: '"All DAC countries" asks for the members, as "G7 countries" does in dq-dac-007; the DAC''s published total answers "the DAC".'
+  why: '"All DAC countries" names the members, as "G7 countries" does in dq-dac-007; "total" may read as a sum over them or not.'
   tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: year, operation: aggregate, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     definite:
       measure: {family: dac1.oda_grant_equivalent}
       entities: [{label: OECD Development Assistance Committee, role: origin, expands: true}]
       window: {kind: range, start: 2023, end: 2023}
-      operations: []
 
 - id: dq-dac-007
   query: ODA from G7 countries
@@ -415,8 +414,11 @@
 
 - id: dq-dac-025
   query: food aid received by Haiti in 1995
-  why: Resolves to dac2a.food_aid for country/HTI as destination in 1995.
+  why: DAC2a holds developmental food aid to Haiti for 1995, so the answer is that series from official donors.
+  tier: core
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual, overlap: [crs]}
+  # Known failure: search binds the CRS general food assistance purpose, which has no 1995 value, and refuses no_observations.
+  known_failure: {issue: 751, checks: [disposition]}
   expect:
     definite:
       measure: {family: dac2a.food_aid}
@@ -537,8 +539,11 @@
 
 - id: dq-dac-041
   query: World Bank GNI of Denmark
-  why: The World Bank named before the indicator is a source mention, so a World Bank series answers or the part refuses naming the World Bank, never DAC1 silently.
+  why: The World Bank is a source mention; DFO serves Denmark's GNI under DAC1, so a World Bank series answers or the part refuses naming the World Bank, never DAC1 silently.
+  tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [dac1], probe: [source_election]}
+  # Known failure: the World Bank mention limits the read and the part refuses no_observations, not a reason that names the source as the limit.
+  known_failure: {issue: 752, checks: [refusal]}
   expect:
     definite:
       measure: {family: base.gni}
@@ -548,13 +553,12 @@
 
 - id: dq-dac-045
   query: Korea's top donors
-  why: A rank over the donors takes the donor side, so Korea, named without a direction, is the recipient and the donors to Korea are ranked.
+  why: A rank over the donors makes Korea the recipient, so DAC2a ODA to Korea answers from OECD's table or ONE's DAC2a-derived copy.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: none, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: the extraction's first sample reads the measure as "donors" with Korea undirected, so recall offers only DAC1 donor totals; dev does the same.
-  known_failure: {issue: 1156, checks: [measure, entities, provenance]}
   expect:
     definite:
       measure: {family: [dac2a.oda_net_received, dac2a.oda_gross_received]}
+      provenance: {origin: dfo}
       entities: [{dcid: country/KOR, role: destination}]
       operations: [{verb: rank, over: origin}]
 

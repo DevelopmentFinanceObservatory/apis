@@ -180,7 +180,8 @@
   tier: core
   reuse: panel/weo-029
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  known_failure: {issue: 1156, checks: [request]}
+  # Known failure: search reads 2029 as a forecast and serves 1980 to 2025.
+  known_failure: {issue: 739, checks: [request, operations]}
   expect:
     entities: [{dcid: country/JPN, role: observationAbout}]
     window: {kind: range, start: 2029, end: 2029}
@@ -243,24 +244,30 @@
 
 - id: dq-weo-024
   query: GGXWDG_NGDP for Zambia
-  why: The code names general government gross debt; IDS external debt is a different measure.
+  why: DFO holds no WEO GGXWDG_NGDP series, so either a refusal or the closest measure, the World Bank central government debt share of GDP for Zambia, is right.
+  tier: core
   reuse: panel/weo-039
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [weo_unpublished]}
-  known_failure: {issue: 1156, checks: [disposition]}
-  expect: {no_data: {reason: variable_not_resolved, category: unresolved}}
+  # Known failure: search reads the code's NGDP tail and serves nominal GDP as the closest measure.
+  known_failure: {issue: 754, checks: [measure, provenance]}
+  expect:
+    no_data: {reason: variable_not_resolved, category: unresolved}
+    definite:
+      measure: {family: base.government_debt}
+      entities: [{dcid: country/ZMB, role: observationAbout}]
 
 - id: dq-weo-025
   query: government debt as a share of GDP in Kenya
-  why: A World Bank Datasets central government debt share answers if it holds Kenya; otherwise the part refuses, and a debt level series elected for the share is refused denominator_not_available.
+  why: The World Bank's central government debt as a share of GDP holds Kenya's values, so that series answers.
   tier: core
   reuse: panel/weo-040
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [weo_unpublished], overlap: [ids]}
-  known_failure: {issue: 422, checks: [refusal]}
+  # Known failure: search matches stock market value to GDP and refuses "debt" and "government" as qualifier_not_bound.
+  known_failure: {issue: 706, checks: [disposition]}
   expect:
     definite:
       measure: {family: base.government_debt}
       entities: [{dcid: country/KEN, role: observationAbout}]
-    no_data: {reason: [denominator_not_available, variable_not_resolved, no_observations]}
 
 - id: dq-weo-026
   query: inflation in Ghana in 2023
