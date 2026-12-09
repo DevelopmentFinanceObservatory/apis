@@ -48,3 +48,13 @@ crs.grant_equivalent:
     measurement_qualifier: Nominal
     measurement_denominator: null
   fixed: {financialFlowType: Disbursement}
+crs.budget_support:
+  origin: dfo
+  dataset: provenance/OECDCreditorReportingSystem
+  shape:
+    population_type: FinancialFlow
+    measured_property: amount
+    stat_type: measuredValue
+    measurement_qualifier: Nominal
+    measurement_denominator: null
+  fixed: {financialFlowType: Disbursement, crsCooperationModality: CRSCooperationModalityA}

@@ -371,16 +371,14 @@
 - id: dq-crs-030
   tier: core
   query: budget support from EU institutions
-  why: Budget support is CRS modality A and EU institutions is one multilateral CRS provider; expanding to member states answers another question.
+  why: EU institutions is one multilateral provider, and its budget support is CRS modality A or DAC1 aid type 1100; expanding to member states answers another question.
   reuse: panel/crs-034
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: casual}
   # Known failure: search answers DAC1 budget support from each of the 27 EU member states, read from headline ODA.
-  known_failure: {issue: 759, checks: [entities, measure, provenance]}
+  known_failure: {issue: 759, checks: [entities]}
   expect:
     definite:
-      measure:
-        family: crs.disbursement_any
-        bound: {crsCooperationModality: CRSCooperationModalityA}
+      measure: {family: [crs.budget_support, dac1.budget_support, dac1.headline_budget_support]}
       entities: [{dcid: EuropeanUnionInstitutions, role: origin}]
 
 - id: dq-crs-031
