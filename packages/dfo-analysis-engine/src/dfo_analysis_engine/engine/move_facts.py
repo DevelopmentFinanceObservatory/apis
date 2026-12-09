@@ -92,11 +92,10 @@ class MoveFacts:
 
     `calls` are the windowed calls checked over the frame, each ending at
     `periods.complete_through`, and none when that is no calendar year: a `rank` per entity
-    role, `rank_by=[R]` and `aggregation="sum"` over that year alone, then at most one
-    `growth` from `periods.first` to it, over every role with more than one value. The
-    growth states the first `change` the verb computes at least one entity for, trying
-    `relative` first only when `dimensionless` is False, or the first tried, with its code,
-    when neither computes.
+    role, `rank_by=[R]` and `aggregation="sum"` over that year alone, then a `growth` from
+    `periods.first` to it per `change`, over every role with more than one value, each with
+    its own code. The preferred change comes first: `relative` when `dimensionless` is False
+    or `measure_is_count` is True, `absolute` otherwise.
 
     `checked` is False when the engine ran no check over the frame's rows, for a frame past
     the facts' cell cap or time budget: `calls` is empty, and `sum_all` and each role's

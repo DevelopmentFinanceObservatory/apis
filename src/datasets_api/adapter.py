@@ -495,6 +495,7 @@ def to_materialisation_request(
         measured_property=shape.measured_property if shape.stat_type is not None else None,
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
+        denominator_unresolved=shape.denominator_unresolved,
         stated_unit=stated_unit_of(shape.stat_type),
     )
 

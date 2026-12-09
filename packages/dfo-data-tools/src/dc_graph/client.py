@@ -1460,18 +1460,19 @@ class GraphClient:
         return known
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
         """Read every requested property in one `/v2/node` call. Return distinct values in
-        first-occurrence order and `()` for an absent arc. Empty `properties` returns `{}`. This
-        caller-specified single-node read is uncached.
+        first-occurrence order and `()` for an absent arc, an unresolvable target marked
+        `UNRESOLVED_NODE` with `mark_unresolved` and left out without it (`parse_arcs`). Empty
+        `properties` returns `{}`. This caller-specified single-node read is uncached.
         """
         if not properties:
             return {}
         body = self.post(NODE_PATH, {"nodes": [dcid], "property": _arc_spec(properties)})
         node_data = body.get("data", {}).get(dcid) or {}
         arcs = node_data.get("arcs", {})
-        return parse_arcs(arcs, properties)
+        return parse_arcs(arcs, properties, mark_unresolved=mark_unresolved)
 
     def node_arcs_many(
         self,

@@ -5936,6 +5936,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -6179,6 +6180,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -6422,6 +6424,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -6646,6 +6649,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -7409,6 +7413,7 @@
           "composed_unit": false,
           "dimensionless": true,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -11783,6 +11788,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -12005,6 +12011,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,
@@ -12502,6 +12509,7 @@
           "composed_unit": false,
           "dimensionless": false,
           "facets_uniform": true,
+          "measure_is_count": false,
           "ordinal": false,
           "periods": {
             "complete_through": null,

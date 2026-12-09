@@ -160,13 +160,14 @@ class GraphReader(Protocol):
         ...
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
         """Returns each requested property in one `/v2/node` call.
 
         Values are distinct and keep first-occurrence order. Missing arcs map
-        to `()`, and empty `properties` returns `{}`. Transport errors raise
-        `GraphReadError`.
+        to `()`, and empty `properties` returns `{}`. A target the graph cannot
+        resolve is left out, or with `mark_unresolved` is `UNRESOLVED_NODE`
+        (`parse_arcs`). Transport errors raise `GraphReadError`.
         """
         ...
 

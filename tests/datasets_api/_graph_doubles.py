@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from graph_generation import FakeGeneration, GenerationStamp
-from materialise.graph import Facet, FacetDefaultPolicy
+from materialise.graph import UNRESOLVED_NODE, Facet, FacetDefaultPolicy
 from statvar_members import CANDIDATE_CAP
 from tests.fixtures.provenance import arc_targets
 from tests.materialise.conftest import as_read
@@ -162,11 +162,18 @@ class FakeMintGraphReader:
         return self._policies.get((stat_var, axis))
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
         self._count("node_arc_values")
         node = self._arcs.get(dcid, {})
-        return {prop: tuple(dict.fromkeys(node.get(prop, ()))) for prop in properties}
+        return {
+            prop: tuple(
+                value
+                for value in dict.fromkeys(node.get(prop, ()))
+                if mark_unresolved or value != UNRESOLVED_NODE
+            )
+            for prop in properties
+        }
 
     def node_subjects(
         self,
@@ -332,11 +339,13 @@ class BlockingFakeMintGraphReader:
         return self._delegate.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
         self.entered.set()
         self.release.wait(timeout=5.0)
-        return self._delegate.node_arc_values(dcid, properties=properties)
+        return self._delegate.node_arc_values(
+            dcid, properties=properties, mark_unresolved=mark_unresolved
+        )
 
     def node_subjects(
         self,

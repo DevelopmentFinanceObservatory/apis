@@ -831,16 +831,19 @@ def _windowed(code: str | None) -> list[dict[str, object]]:
             },
             "code": code,
         },
-        {
-            "verb": "growth",
-            "arguments": {
-                "window_start": "2021",
-                "window_end": "2022",
-                "entity_by": ["recipient"],
-                "change": "relative",
-            },
-            "code": code,
-        },
+        *(
+            {
+                "verb": "growth",
+                "arguments": {
+                    "window_start": "2021",
+                    "window_end": "2022",
+                    "entity_by": ["recipient"],
+                    "change": change,
+                },
+                "code": code,
+            }
+            for change in ("relative", "absolute")
+        ),
     ]
 
 
@@ -1011,20 +1014,21 @@ def _growth_rows(stat_vars: tuple[str, ...], base: float) -> list[tuple[object, 
 
 
 @pytest.mark.parametrize(
-    ("stat_vars", "base", "change"),
+    ("stat_vars", "base", "relative_runs"),
     [
-        pytest.param(("SV_A",), 0.0, "absolute", id="file-from-zero"),
-        pytest.param(("SV_A",), 1.0, "relative", id="file-control"),
-        pytest.param(("SV_A", "SV_B"), 0.0, "absolute", id="summed-from-zero"),
-        pytest.param(("SV_A", "SV_B"), 1.0, "relative", id="summed-control"),
+        pytest.param(("SV_A",), 0.0, False, id="file-from-zero"),
+        pytest.param(("SV_A",), 1.0, True, id="file-control"),
+        pytest.param(("SV_A", "SV_B"), 0.0, False, id="summed-from-zero"),
+        pytest.param(("SV_A", "SV_B"), 1.0, True, id="summed-control"),
     ],
 )
-def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
-    stat_vars: tuple[str, ...], base: float, change: str
+def test_a_file_s_stated_growths_read_the_values_its_root_reads(
+    stat_vars: tuple[str, ...], base: float, relative_runs: bool
 ) -> None:
-    """A series from 0 has no base for a relative change, so the file's facts state the
-    absolute growth, read from the file's own values or from the totals of its summed read,
-    and that call runs over the frame the root reads."""
+    """A money file's facts state the relative growth first and the absolute one second, each
+    with the code it gives over the frame the root reads, from the file's own values or from
+    the totals of its summed read. A series from 0 has no base for a relative change, so only
+    the absolute growth runs over it."""
     index = _index(_A, _B)
     rows = _growth_rows(stat_vars, base)
     store = FakeArtifactStore()
@@ -1039,20 +1043,21 @@ def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
     ).artifact
     assert facts is not None and facts.dimensionless is False
 
-    (growth,) = [call for call in facts.calls if call.verb == "growth"]
-    assert (growth.arguments, growth.code) == (
+    growths = [call for call in facts.calls if call.verb == "growth"]
+    assert [call.arguments for call in growths] == [
         {
             "window_start": "2021",
             "window_end": "2023",
             "entity_by": ["recipient"],
             "change": change,
-        },
-        None,
-    )
+        }
+        for change in ("relative", "absolute")
+    ]
+    assert [call.code is None for call in growths] == [relative_runs, True]
     frame = frame_from_frame_layout(store.fetch(read.url))
-    assert _call_code({"verb": "growth", **growth.arguments}, frame) is None
-    relative = {"verb": "growth", **growth.arguments, "change": "relative"}
-    assert (_call_code(relative, frame) is None) is (change == "relative")
+    assert [_call_code({"verb": "growth", **call.arguments}, frame) for call in growths] == [
+        call.code for call in growths
+    ]
 
 
 def _sparse_rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:

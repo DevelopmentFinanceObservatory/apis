@@ -155,8 +155,8 @@ that record (`manifest_models.derived_frame_facts`): the run's body states the r
 the link has it after its write, and a stored body states it in place of the facts it was
 stored with. A stored body is a hit only while the record is read under the serving stamp and
 stands against the request's roots (`dfo_analysis_engine.calls.facts_stand`): additivity,
-dimensionlessness and the bound its calls end at, read from the roots' facts through the steps
-its basis keeps, each as the record states it. Any other stored body is a miss, and the run
+dimensionlessness, whether the measure is a count and the bound its calls end at, read from the
+roots' facts through the steps its basis keeps, each as the record states it. Any other stored body is a miss, and the run
 computes the answer and rewrites the record. The summary served, fresh or stored, passes
 through `wire_summary` last, after the codes its unmatched values have are named and its move
 facts are set from the record, so the contract's byte ceiling is measured on the JSON served. The body's
@@ -4300,11 +4300,15 @@ def compute_analysis(
 # basis the `stat_var` cells of each step and the inputs each was read from
 # (`dfo_analysis_engine.evaluate.Evaluation.carry`), and reads a step's facts cell by cell, so
 # a step that narrows a join to one variable states that variable's facts
-# (`dfo_analysis_engine.calls.carry_cells`), which no answer of format 16 states. The format is
-# a member of every request key and of the derived facts stamp (`derived_facts_stamp`), so
-# every stored answer, of every verb, misses once and is computed again, and every derived
-# frame's move facts record is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/17"
+# (`dfo_analysis_engine.calls.carry_cells`), which no answer of format 16 states. Format 18
+# states a derived frame's `measure_is_count` in its move facts, which its stored record must
+# state as its roots give it to stand (`dfo_analysis_engine.calls.facts_stand`), and a growth
+# for each change, the preferred first (`dfo_analysis_engine.calls._stated_calls`), which no
+# answer of format 17 states. The format is a member of every request key and of the derived
+# facts stamp (`derived_facts_stamp`), so every stored answer, of every verb, misses once and is
+# computed again, and every derived frame's move facts record is written again under the new
+# stamp.
+ANSWER_FORMAT = "analysis_answer/18"
 
 
 def _keyed_tree(node: object) -> object:

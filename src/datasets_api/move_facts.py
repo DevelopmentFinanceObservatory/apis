@@ -170,7 +170,8 @@ _METHOD_COLUMN = "measurementMethod"
 # only for an additive measure and refuses growth keyed on an untyped ISO group of several
 # places. Format 6 runs the summed read's reporter check against the release's coverage
 # (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`). Format 7
-# states `measure_is_count` (`code_index.additivity.measure_is_count`).
+# states `measure_is_count` (`code_index.additivity.measure_is_count`) and a growth for each
+# change, the preferred first, relative for a count as for a money measure.
 _FACTS_FORMAT = "7"
 
 

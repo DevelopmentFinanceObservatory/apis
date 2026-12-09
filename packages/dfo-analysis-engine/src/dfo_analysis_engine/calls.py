@@ -55,9 +55,10 @@ next call reads it (`move_facts`), so each aggregate refusal code is the one
 `composed_unit` its units. `additive_across_entities`, `dimensionless` and
 `periods.complete_through` are copied from the roots (`CarriedFacts`), cell by cell of the
 frame's `stat_var` column (`carry_cells`), so a step that narrows a frame to some of its
-variables states theirs alone. A result's facts state no
-`measure_is_count`: a next call reads it from `VerbCall.carried`, and a growth states its
-input's in its result (`engine.growth.GrowthResult.measure_is_count`).
+variables states theirs alone. `measure_is_count` is the facts' fold over
+the frame's cells too, so the order of a result's stated growths reads what a next call over it
+reads (`VerbCall.carried`), and a growth states its input's in its result
+(`engine.growth.GrowthResult.measure_is_count`).
 A result of more than `RESULT_FACTS_MAX_CELLS` rows, or whose checks pass
 `RESULT_FACTS_BUDGET_S`, states the facts its columns give with no check
 (`MoveFacts.checked` false). `move_facts` is left out when the facts cannot be read and
@@ -1408,7 +1409,7 @@ A rendered file's facts have a budget of their own, 8 s for the reading of its r
 the checks together (`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it
 before each of its checks, so the checks end within one check of it, or are dropped for the
 facts the result's columns give (`unchecked_move_facts`). The longest check is a growth run,
-86 ms over 100,000 rows, of which the facts make at most two."""
+86 ms over 100,000 rows, of which the facts make two, one per change (`_stated_calls`)."""
 
 
 def _result_facts(
@@ -1445,6 +1446,7 @@ def _result_facts(
                 partial_periods=partial,
                 dimensionless=carried.dimensionless,
                 additive_across_entities=carried.additive_across_entities,
+                measure_is_count=carried.measure_is_count,
                 coverage_floor=coverage_floor,
                 checked=checked,
                 deadline=monotonic() + RESULT_FACTS_BUDGET_S,
@@ -1491,19 +1493,20 @@ def _partial_periods(periods: Sequence[str], bound: str | None) -> list[str] | N
 
 def facts_stand(facts: Mapping[str, Any], *, carried: CarriedFacts, periods: Sequence[str]) -> bool:
     """Whether `facts`, the JSON of a result's move facts (`VerbResult.move_facts`), state the
-    three facts its roots decide as a result with `carried` (`carry`) states them:
-    `additive_across_entities` and `dimensionless` equal, and `periods.complete_through` the
-    bound `carried.complete_through` gives over `periods`, the result's distinct periods, as
+    four facts its roots decide as a result with `carried` (`carry`) states them:
+    `additive_across_entities`, `dimensionless` and `measure_is_count` equal, the last absent
+    where unknown (`MoveFacts`), and `periods.complete_through` the bound
+    `carried.complete_through` gives over `periods`, the result's distinct periods, as
     `_result_facts` reads it. A bound that is no time period reads as none
-    (`_readable_bound`). Every stated call reads these three, so facts that stand are the facts
-    a recompute under `carried` states, and any other facts are not. A result's facts state no
-    `measure_is_count` (`_result_facts`)."""
+    (`_readable_bound`). Every stated call reads these four, so facts that stand are the facts
+    a recompute under `carried` states, and any other facts are not."""
     bound = _readable_bound(carried.complete_through)
     complete_through = period_facts(periods, _partial_periods(periods, bound)).complete_through
     return (
         facts["periods"]["complete_through"] == complete_through
         and facts["additive_across_entities"] == carried.additive_across_entities
         and facts["dimensionless"] == carried.dimensionless
+        and facts.get("measure_is_count") == carried.measure_is_count
     )
 
 
@@ -1532,8 +1535,9 @@ def move_facts(
     (`engine.move_facts.MoveFacts`), read as a call's input reads it: admitted with `time`,
     `marker` and `components` (`admit`), each sum's code the refusal `checked_call` gives it
     under `coverage_floor`, so a code is one `call_verb` gives before it computes a value,
-    and each stated rank's and the growth's the refusal its run gives (`_stated_calls`),
-    a rank summing an entity's rows only when `additive_across_entities` is true. An input `admit` refuses states that refusal
+    and each stated rank's and growth's the refusal its run gives (`_stated_calls`),
+    a rank summing an entity's rows only when `additive_across_entities` is true, and the
+    growths ordered by `dimensionless` and `measure_is_count`. An input `admit` refuses states that refusal
     for every shape. With `checked` False none of these checks runs, and the facts are those
     `frame`'s columns give (`unchecked_move_facts`).
 
@@ -1600,6 +1604,7 @@ def move_facts(
             roles=roles,
             dimensionless=dimensionless,
             additive_across_entities=additive_across_entities,
+            measure_is_count=measure_is_count,
             coverage_floor=coverage_floor,
             in_time=in_time,
         ),
@@ -1702,16 +1707,23 @@ def _stated_calls(
     roles: Sequence[RoleMoveFacts],
     dimensionless: bool | None,
     additive_across_entities: bool | None,
+    measure_is_count: bool | None,
     coverage_floor: float,
     in_time: Callable[[], None],
 ) -> tuple[StatedCall, ...]:
     """The windowed calls `MoveFacts.calls` states over `frame`, each ending at
     `periods.complete_through`, with the code `call_verb` gives each. `in_time` runs before
-    each check. The growth runs last, as the longest check.
+    each check. The growths run last, as the longest checks.
 
     Each rank sums an entity's rows only when `additive_across_entities` is true. Otherwise
     it reduces nothing, so an entity of more than one row in the period refuses
-    (`role_ambiguous`) where a sum would add values that do not add, as two rates."""
+    (`role_ambiguous`) where a sum would add values that do not add, as two rates.
+
+    Both growth changes are stated, each with its own code, so a caller asking for either
+    change finds it stated. The preferred change comes first and runs first, so a deadline
+    that passes between the two drops the other: `relative` where the measure has a unit
+    (`dimensionless` False) or is a count (`measure_is_count` True), as a population with no
+    unit, and `absolute` otherwise, as a percentage."""
     through = periods.complete_through
     if through is None or _CALENDAR_YEAR.fullmatch(through) is None:
         return ()
@@ -1728,24 +1740,19 @@ def _stated_calls(
         stated.append(StatedCall(verb="rank", arguments=arguments, code=code))
     first = periods.first
     if first is not None and _CALENDAR_YEAR.fullmatch(first) is not None and first < through:
-        changes = ("relative", "absolute") if dimensionless is False else ("absolute", "relative")
-        tried: list[dict[str, str | list[str]]] = [
-            {
+        relative_first = dimensionless is False or measure_is_count is True
+        changes = ("relative", "absolute") if relative_first else ("absolute", "relative")
+        for change in changes:
+            arguments = {
                 "window_start": first,
                 "window_end": through,
                 "entity_by": [role.column for role in roles if role.count > 1],
                 "change": change,
             }
-            for change in changes
-        ]
-        codes: list[RefusalCode | None] = []
-        for arguments in tried:
             in_time()
-            codes.append(_growth_code(arguments, frame))
-            if codes[-1] is None:
-                break
-        chosen = len(codes) - 1 if codes[-1] is None else 0
-        stated.append(StatedCall(verb="growth", arguments=tried[chosen], code=codes[chosen]))
+            stated.append(
+                StatedCall(verb="growth", arguments=arguments, code=_growth_code(arguments, frame))
+            )
     return tuple(stated)
 
 

@@ -792,11 +792,11 @@ class MoveFactsModel(BaseModel):
         description="the windowed calls checked over this frame, each ending at "
         "`periods.complete_through`, none when that is null or no calendar year: a `rank` "
         "per role, `rank_by` [role] over that year, with `aggregation` sum only when "
-        "`additive_across_entities` is true, then at most one "
-        "`growth` from `periods.first` to it over every role of more than one value, its "
-        "`change` the first the verb computes (`relative` first only when `dimensionless` is "
-        "false), or the first tried, with its code, when neither computes. A call whose "
-        "`code` is null runs as stated"
+        "`additive_across_entities` is true, then a `growth` "
+        "from `periods.first` to it over every role of more than one value for each "
+        "`change`, the preferred first: `relative` when `dimensionless` is false or "
+        "`measure_is_count` is true, `absolute` otherwise. A call whose `code` is null runs "
+        "as stated"
     )
     checked: bool = Field(
         default=True,

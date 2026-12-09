@@ -27,6 +27,8 @@ class ResolvedStatVar:
     combined row count and cannot show which member contributed zero rows.
     `measured_property`, `stat_type` and `measurement_denominator` are the arcs a graph read
     of the `StatVar` states (`MaterialisationRequest.stat_type`), `None` when none was read.
+    `denominator_unresolved` is whether that read found a `measurementDenominator` the graph
+    cannot resolve, which `measurement_denominator` cannot name.
     """
 
     ref: str
@@ -35,11 +37,13 @@ class ResolvedStatVar:
     measured_property: str | None = None
     stat_type: str | None = None
     measurement_denominator: str | None = None
+    denominator_unresolved: bool = False
 
     def as_trace_entry(self) -> dict[str, object]:
         """Returns a JSON-safe entry with `roles` as a list. It has `stat_type` and
         `measurement_denominator`, the latter null for none, only when `stat_type` is set,
-        and `measured_property` when it is set too."""
+        `measured_property` when it is set too, and `denominator_unresolved` only when it is
+        true."""
         entry: dict[str, object] = {
             "ref": self.ref,
             "roles": list(self.roles),
@@ -50,6 +54,8 @@ class ResolvedStatVar:
             entry["measurement_denominator"] = self.measurement_denominator
             if self.measured_property is not None:
                 entry["measured_property"] = self.measured_property
+        if self.denominator_unresolved:
+            entry["denominator_unresolved"] = True
         return entry
 
 
@@ -58,12 +64,15 @@ def stated_five_tuples(entries: Iterable[Mapping[str, object]]) -> dict[str, Fiv
     `resolved_stat_vars` entry states (`ResolvedStatVar.as_trace_entry`), as a `FiveTuple`
     with those arcs, by `ref`. An entry stating no `stat_type`, as every entry of a trace
     written before entries stated them, is left out, and one stating no `measured_property`,
-    as every entry of a trace written before entries stated it, has none."""
+    as every entry of a trace written before entries stated it, has none. An entry stating
+    `denominator_unresolved` true has a denominator the graph cannot resolve, so its measure
+    is no count (`code_index.additivity.measure_is_count`)."""
     return {
         cast(str, entry["ref"]): FiveTuple(
             measured_property=cast("str | None", entry.get("measured_property")),
             stat_type=cast(str, entry["stat_type"]),
             measurement_denominator=cast("str | None", entry.get("measurement_denominator")),
+            denominator_unresolved=entry.get("denominator_unresolved") is True,
         )
         for entry in entries
         if isinstance(entry.get("stat_type"), str)

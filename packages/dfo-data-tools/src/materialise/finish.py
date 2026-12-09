@@ -243,6 +243,7 @@ def _finish_member(
                 measured_property=request.measured_property,
                 stat_type=request.stat_type,
                 measurement_denominator=request.measurement_denominator,
+                denominator_unresolved=request.denominator_unresolved,
             ).as_trace_entry(),
         ),
         facets=tuple(selection.as_trace_entry() for selection in outcome.selections.values()),
@@ -362,6 +363,7 @@ def _finish_group(
             measured_property=request.measured_property,
             stat_type=request.stat_type,
             measurement_denominator=request.measurement_denominator,
+            denominator_unresolved=request.denominator_unresolved,
         ).as_trace_entry()
         for request in sorted(requests, key=lambda r: r.stat_var)
     )

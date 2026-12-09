@@ -207,7 +207,7 @@ class FakeGraphReader:
         return None
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
         self._count("node_arc_values")
         node = self._arcs.get(dcid, {})

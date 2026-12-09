@@ -341,60 +341,93 @@ def _series(values: dict[str, dict[str, float]]) -> Frame:
     )
 
 
-def _growth(facts: MoveFacts) -> StatedCall:
-    (growth,) = [call for call in facts.calls if call.verb == "growth"]
-    return growth
+def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None]]:
+    return [(call.arguments["change"], call.code) for call in facts.calls if call.verb == "growth"]
 
 
 @pytest.mark.parametrize(
-    ("values", "dimensionless", "change", "value"),
+    ("values", "dimensionless", "measure_is_count", "growths"),
     [
-        # An observation group from 0 has no base for a relative change, so the stated growth is the
-        # absolute one, which computes 8.
-        pytest.param({"dcid:KEN": {"2023": 0.0, "2024": 8.0}}, False, "absolute", 8.0, id="zero"),
+        # A money measure prefers a relative change and states the absolute one too.
         pytest.param(
-            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, False, "relative", 3.0, id="control"
+            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
+            False,
+            None,
+            [("relative", None), ("absolute", None)],
+            id="money",
         ),
-        # A measure not known to have dimension, such as a share, reads an absolute change.
-        pytest.param({"dcid:KEN": {"2023": 2.0, "2024": 8.0}}, None, "absolute", 6.0, id="share"),
+        # A count with no unit, as a population, prefers a relative change.
+        pytest.param(
+            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
+            None,
+            True,
+            [("relative", None), ("absolute", None)],
+            id="count",
+        ),
+        # A measure not known to have dimension, such as a share, prefers an absolute change.
+        pytest.param(
+            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
+            None,
+            None,
+            [("absolute", None), ("relative", None)],
+            id="share",
+        ),
+        pytest.param(
+            {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
+            True,
+            False,
+            [("absolute", None), ("relative", None)],
+            id="percent",
+        ),
+        # An observation group from 0 has no base for a relative change, which refuses.
+        pytest.param(
+            {"dcid:KEN": {"2023": 0.0, "2024": 8.0}},
+            False,
+            True,
+            [("relative", RefusalCode.NON_FINITE_RESULT), ("absolute", None)],
+            id="zero",
+        ),
+        # Kenya has no 2024 row and Ethiopia no 2023 one, so neither change computes.
+        pytest.param(
+            {"dcid:KEN": {"2023": 1.0}, "dcid:ETH": {"2024": 1.0}},
+            False,
+            None,
+            [("relative", RefusalCode.GROWTH_GAP_YEAR), ("absolute", RefusalCode.GROWTH_GAP_YEAR)],
+            id="gap",
+        ),
     ],
 )
-def test_the_stated_growth_is_one_the_verb_computes(
-    values: dict[str, dict[str, float]], dimensionless: bool | None, change: str, value: float
+def test_both_growths_are_stated_preferred_first_with_the_code_each_runs_to(
+    values: dict[str, dict[str, float]],
+    dimensionless: bool | None,
+    measure_is_count: bool | None,
+    growths: list[tuple[str, RefusalCode | None]],
 ) -> None:
     frame = _series(values)
-    facts = move_facts(frame, partial_periods=(), dimensionless=dimensionless)
+    facts = move_facts(
+        frame,
+        partial_periods=(),
+        dimensionless=dimensionless,
+        measure_is_count=measure_is_count,
+    )
     admitted = admit(frame, content_version=_FRAME_REF["content_version"])
 
-    growth = _growth(facts)
-    assert (growth.arguments, growth.code) == (
-        {"window_start": "2023", "window_end": "2024", "entity_by": [], "change": change},
-        None,
-    )
-    pair = {"spec_id": _FRAME_REF["spec_id"], "content_version": admitted.content_version}
-    answered = call_verb(
-        build_op_spec({"verb": "growth", **growth.arguments, "frame_ref": pair}),
-        {"frame_ref": admitted},
-    )
-    assert answered.frame.table.column("value").to_pylist() == [value]
-
-
-def test_a_growth_no_change_computes_states_the_first_tried_with_its_code() -> None:
-    """Kenya has no 2024 row, so no entity has both ends of 2023 to 2024."""
-    frame = _series({"dcid:KEN": {"2023": 1.0}, "dcid:ETH": {"2024": 1.0}})
-    facts = move_facts(frame, partial_periods=(), dimensionless=False)
-
-    growth = _growth(facts)
-    assert growth.arguments["change"] == "relative"
-    assert growth.code == RefusalCode.GROWTH_GAP_YEAR
+    assert _growths(facts) == growths
+    assert [(call, call.code) for call in facts.calls] == _stated_codes(facts, admitted)
 
 
 @pytest.mark.parametrize(
     ("partial", "windows"),
     [
-        pytest.param(set(), [("rank", "2023", "2023"), ("growth", "2021", "2023")], id="none"),
         pytest.param(
-            {"2023"}, [("rank", "2022", "2022"), ("growth", "2021", "2022")], id="last_partial"
+            set(),
+            [("rank", "2023", "2023"), ("growth", "2021", "2023"), ("growth", "2021", "2023")],
+            id="none",
+        ),
+        pytest.param(
+            {"2023"},
+            [("rank", "2022", "2022"), ("growth", "2021", "2022"), ("growth", "2021", "2022")],
+            id="last_partial",
         ),
         # The first complete year is the last one, so no growth window fits.
         pytest.param({"2022", "2023"}, [("rank", "2021", "2021")], id="one_complete"),
@@ -610,7 +643,7 @@ def test_a_result_past_its_cell_cap_or_budget_states_its_unchecked_move_facts(
 
     assert call.frame.num_rows == 6
     assert "checked" not in within
-    assert [entry["verb"] for entry in within["calls"]] == ["rank", "growth"]
+    assert [entry["verb"] for entry in within["calls"]] == ["rank", "growth", "growth"]
     assert call.summary()["move_facts"] == {
         **within,
         "sum_all": None,

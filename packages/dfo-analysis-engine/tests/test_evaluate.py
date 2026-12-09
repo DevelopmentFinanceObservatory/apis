@@ -1315,10 +1315,16 @@ _ROOT_FACTS = {
     "unknown": (calls.CarriedFacts(), calls.CarriedFacts()),
     "stated": (
         calls.CarriedFacts(
-            additive_across_entities=True, dimensionless=False, complete_through="2020"
+            additive_across_entities=True,
+            dimensionless=False,
+            measure_is_count=True,
+            complete_through="2020",
         ),
         calls.CarriedFacts(
-            additive_across_entities=True, dimensionless=False, complete_through="2021"
+            additive_across_entities=True,
+            dimensionless=False,
+            measure_is_count=True,
+            complete_through="2021",
         ),
     ),
     "mixed": (
@@ -1392,12 +1398,15 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
         ("complete_through", "2021", None),
         ("complete_through", "2021", "2020"),
         ("complete_through", None, "not-a-period"),
+        ("measure_is_count", None, True),
+        ("measure_is_count", True, None),
+        ("measure_is_count", True, False),
     ],
 )
 def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     member: str, computed_under: object, read_under: object
 ) -> None:
-    """Each of the three facts a result includes from its roots moving alone, either way,
+    """Each of the four facts a result includes from its roots moving alone, either way,
     leaves the stored facts standing only where the result's fact reads the same: a bound that
     is no time period reads as none, so it stands where the stored result was complete
     through none."""
@@ -1561,7 +1570,7 @@ def test_a_growth_states_whether_its_input_is_a_count(fact: bool | None) -> None
         ).measure_is_count
         is False
     )
-    assert "measure_is_count" not in evaluation.summary["move_facts"]
+    assert evaluation.summary["move_facts"]["measure_is_count"] is False
 
 
 # A count of people (`measure_is_count`), a USD flow (additive, with a unit) and a rate
