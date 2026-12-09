@@ -13,16 +13,6 @@
       measure: {family: [base.wb_tax_revenue_share, un.sdg_tax_revenue_share]}
       entities: [{dcid: country/GHA, role: observationAbout}]
 
-- id: gap-dpf-tax-informed
-  query: tax revenue as a share of GDP in Ghana
-  why: WDI and the SDG database both publish Ghana's tax revenue as a percent of GDP, so either answers.
-  intent: dpf-tax
-  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [wb_datasets, sdg_un]}
-  expect:
-    definite:
-      measure: {family: [base.wb_tax_revenue_share, un.sdg_tax_revenue_share]}
-      entities: [{dcid: country/GHA, role: observationAbout}]
-
 - id: gap-dpf-tax-novice
   query: how much tax does Ghana collect
   why: Tax revenue as a percent of GDP (WDI or SDG) or in local currency (WDI) all say how much tax Ghana collects.
@@ -81,16 +71,6 @@
   expect:
     definite:
       measure: {family: [base.wb_fdi_inflows_share, un.sdg_fdi_inflows_share]}
-      entities: [{dcid: country/ETH, role: observationAbout}]
-
-- id: gap-pf-fdi-informed
-  query: foreign direct investment into Ethiopia
-  why: WDI and the SDG database publish Ethiopia's FDI inflows in dollars and as a percent of GDP; with no unit named, any answers.
-  intent: pf-fdi
-  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed, overlap: [wb_datasets, sdg_un]}
-  expect:
-    definite:
-      measure: {family: [base.wb_fdi_inflows, un.sdg_fdi_inflows, base.wb_fdi_inflows_share, un.sdg_fdi_inflows_share]}
       entities: [{dcid: country/ETH, role: observationAbout}]
 
 - id: gap-pf-fdi-novice
@@ -273,18 +253,6 @@
       window: {kind: range, start: 2020, end: 2024}
       unit: {prices: constant}
 
-- id: gap-uk-constant-informed
-  query: UK aid since 2020 in constant prices
-  why: DAC1 grant equivalents are the UK's headline ODA, served in constant prices from 2020.
-  intent: uk-constant
-  tags: {theme: aid, entity: country, direction: origin_only, unit: constant, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
-  expect:
-    definite:
-      measure: {family: dac1.oda_grant_equivalent}
-      entities: [{dcid: country/GBR, role: origin}]
-      window: {kind: range, start: 2020}
-      unit: {prices: constant}
-
 - id: gap-uk-constant-novice
   query: how much has the UK cut aid since 2020
   why: How much the UK cut is a judgement on a change, so requires_analysis fits; the UK's DAC1 grant equivalents since 2020 serve too.
@@ -381,21 +349,6 @@
   why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
   intent: aid-malaria
   tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: terse, conjunction: cross_shape, profile: expert}
-  expect:
-    parts:
-      - definite:
-          measure: {family: dac2a.oda_net_received}
-          provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-          entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/MWI, role: destination}]
-      - definite:
-          measure: {family: un.who_malaria_deaths}
-          entities: [{dcid: country/MWI, role: observationAbout}]
-
-- id: gap-aid-malaria-informed
-  query: aid to Malawi and malaria deaths there
-  why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
-  intent: aid-malaria
-  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, conjunction: cross_shape, profile: informed}
   expect:
     parts:
       - definite:

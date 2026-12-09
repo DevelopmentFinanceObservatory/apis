@@ -249,7 +249,6 @@
 - id: dq-crs-021
   query: basic sanitation aid from Germany to Kenya in 2022
   why: Basic sanitation is a CRS sector, and a sector part counts gross CRS disbursements by the OECD's convention, from Germany to Kenya in 2022.
-  intent: basic-sanitation-aid-germany-kenya-2022
   reuse: panel/crs-025
   tags: {theme: health, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   expect:

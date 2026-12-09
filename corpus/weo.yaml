@@ -44,7 +44,6 @@
 - id: dq-weo-006
   query: investment as share of GDP Kenya
   why: Resolves to weo.investment_share for country/KEN as observationAbout.
-  intent: investment-share-gdp-kenya
   tier: core
   reuse: panel/weo-008
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}

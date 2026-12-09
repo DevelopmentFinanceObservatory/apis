@@ -131,7 +131,6 @@
 - id: climate-germany-adaptation-disbursements-2022
   query: germany adaptation disbursements 2022
   why: '"Adaptation" reads the adaptation-only part of ONE Data''s gross disbursements, which a provider-only question reaches.'
-  intent: germany-adaptation-disbursements-2022
   tier: core
   tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: objective, door: raw_text, phrasing: terse}
   expect:

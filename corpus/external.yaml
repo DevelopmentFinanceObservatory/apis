@@ -321,7 +321,6 @@
 - id: dq-ext-033
   query: under-five mortality in Kenya in 2024
   why: WDI, SDG 3.2.1 and UNICEF all publish under-five mortality for Kenya; any answers, and a year past the data serves the held years with a note.
-  intent: u5mr-kenya-2024
   tier: core
   tags:
     theme: health

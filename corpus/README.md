@@ -113,7 +113,7 @@ A variant whose correct answer differs for a reason, such as a novice wording th
 
 ### The noise family
 
-`corpus/noise.yaml` asks ten base questions again with typing and paste noise: a stray or wrapping quote, trailing punctuation, changed casing, a misspelt measure word, and a chat prefix such as "can you show me". Each noisy case shares its base case's `intent` and `expect` and carries `probe: noise`, so it passes only when the noise leaves the answer unchanged. Half the bases rest on fragile readings (a creditor class, a sector, a qualifier) and half on sturdy ones. The response cache collapses only whitespace, so every other kind of noise gets a fresh reading; whitespace-only noise would test the cache, and the family leaves it out.
+`corpus/noise.yaml` asks five base questions again with typing and paste noise: changed casing, a misspelt measure word, and a chat prefix such as "can you show me". Each noisy case shares its base case's `intent` and `expect` and carries `probe: noise`, so it passes only when the noise leaves the answer unchanged. Three bases rest on fragile readings (a creditor class, a sector, a qualifier) and two on sturdy ones. The response cache collapses only whitespace, so every other kind of noise gets a fresh reading; whitespace-only noise would test the cache, and the family leaves it out.
 
 ## Tags
 

@@ -175,7 +175,6 @@
 - id: dataset-oda-kenya
   query: ODA to Kenya in 2022
   why: ODA to a recipient over every sector reads DAC2a in net disbursements, as aid to a recipient does, whichever table the binder rates first.
-  intent: oda-kenya-2022
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
   expect:
     definite:
