@@ -288,11 +288,17 @@ def _expanding(info: SerializationInfo) -> bool:
 class ExpectedEntity(_CaseModel):
     """One entity the answer binds, on one role. ``expands`` marks a group read as members.
 
-    A group the graph holds no node for (G20, the African Union) is named by ``label``
-    instead of ``dcid``, matching the label the answer's ``entity_groups`` records.
+    A group the graph holds no node for (G20, the African Union) is named by its membership
+    registry id, ``group_id``, matching the ``group_id`` the answer's ``entity_groups``
+    records, or by ``label``, matching the label recorded there. The id does not depend on
+    wording, so prefer it.
     """
 
     dcid: Pending | None = None
+    group_id: Annotated[str, StringConstraints(pattern=r"^groups/\S+$")] | None = Field(
+        default=None,
+        description="an expanding group's membership registry id, for a group with no graph node",
+    )
     label: _NonEmpty | None = Field(
         default=None, description="an expanding group's name, for a group with no graph node"
     )
@@ -301,12 +307,26 @@ class ExpectedEntity(_CaseModel):
 
     @model_validator(mode="after")
     def _names_the_entity_once(self) -> Self:
+        names = [name for name in (self.dcid, self.group_id, self.label) if name is not None]
         if self.expands:
-            if (self.dcid is None) == (self.label is None):
-                raise ValueError("an expanding entity needs exactly one of dcid and label")
-        elif self.dcid is None or self.label is not None:
-            raise ValueError("an entity that does not expand needs dcid and takes no label")
+            if len(names) != 1:
+                raise ValueError(
+                    "an expanding entity needs exactly one of dcid, group_id and label"
+                )
+        elif self.dcid is None or len(names) != 1:
+            raise ValueError(
+                "an entity that does not expand needs dcid and takes no group_id or label"
+            )
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # An unasserted group_id stays out of the dump, so a case without one keeps the
+        # expectation hash it has without the field.
+        dumped = handler(self)
+        if self.group_id is None:
+            dumped.pop("group_id", None)
+        return dumped
 
 
 class Window(_CaseModel):
@@ -448,9 +468,11 @@ class _Assertions(_CaseModel):
     def _entities_are_a_set(
         cls, entities: list[ExpectedEntity] | None
     ) -> list[ExpectedEntity] | None:
-        keys = [e.model_dump_json(include={"dcid", "label", "role"}) for e in entities or []]
+        keys = [
+            e.model_dump_json(include={"dcid", "group_id", "label", "role"}) for e in entities or []
+        ]
         if len(set(keys)) != len(keys):
-            raise ValueError("entities repeat a (dcid or label, role) pair")
+            raise ValueError("entities repeat a (dcid, group_id or label, role) pair")
         return entities
 
     @model_validator(mode="after")

@@ -55,7 +55,7 @@ The status keys `definite`, `candidates`, `no_data`, `unsupported` and `mixed` a
 | Field                        | Where            | Meaning                                                                                                                             |
 | ---------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `measure`                    | shared or status | `family` (one id or a list, any matching) or an inline `shape`; plus `bound`, `open` and `stat_vars`.                               |
-| `entities`                   | shared or status | The exact set of `{dcid, role}`, role `origin`, `destination` or `observationAbout`; `expands: true` marks a group read as members. |
+| `entities`                   | shared or status | The exact set of `{dcid, role}`, role `origin`, `destination` or `observationAbout`; `expands: true` marks a group read as members, named by `dcid`, `group_id` or `label`. |
 | `provenance`                 | shared or status | `{origin, dataset, bound}`: the Data Commons and provenance dcid, replacing the family's, and whether the identity binds it.        |
 | `window`                     | shared or status | `{kind: all}`, `{kind: latest}`, or `{kind: range, start, end}` with either end open.                                               |
 | `unit`                       | shared or status | `{currency, prices, base_year}` as the identity's unit request, or `none`.                                                          |
@@ -75,6 +75,8 @@ The status keys `definite`, `candidates`, `no_data`, `unsupported` and `mixed` a
 A measure's `shape` keys are `population_type`, `measured_property`, `stat_type`, `measurement_qualifier` and `measurement_denominator`. An omitted key is not asserted and `null` asserts absence. `bound` maps a slot to a value, or to a list for a set binding. `open` lists slots that must stay unbound. `stat_vars` pins exact StatVars only where the StatVar is the answer.
 
 A `provenance` names the Data Commons (`dfo`, `base`, `un_system`) and the provenance dcid the answer's facets carry; naming either replaces the family's pair. `bound: true` asserts that `definition.identity.facets.provenance` is a value binding, which an answer carries when the part names or excludes a source, since the identity binds the provenance that served, or when bind elects a shape only an opt-in dataset publishes, which names that table, and `bound: false` asserts that it is not. Written alone, `bound` keeps the family's pair.
+
+An expanding group is named by exactly one of `dcid` (the group's graph node, matched against `resolved.entity_groups[role].ref`), `group_id` (the membership registry id of a group with no node, such as `groups/WB.IncomeGroup.Low`, matched exactly against `entity_groups[role].group_id`) or `label` (the group's name, matched against `entity_groups[role].label` ignoring case and surrounding space, for a group with no node and no registry id). Prefer `dcid`, then `group_id`: both survive a change of wording.
 
 A code under `warnings` or `warnings_absent` must be allowed for the case's door in `search.eval.assertable_warnings.ASSERTABLE_WARNINGS`: whether a warning fires can depend on model output, and that makes its absence as unstable as its presence. Departure codes come from the closed `DepartureCode` vocabulary and need no allowlist.
 

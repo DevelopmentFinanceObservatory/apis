@@ -528,6 +528,43 @@ ROWS = [
         panel("weo-036"),
         FAIL,
     ),
+    # weo-036 records G20's membership registry id: a group_id names it exactly.
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {"group_id": "groups/G20", "role": "observationAbout", "expands": True}
+                ]
+            }
+        },
+        panel("weo-036"),
+        PASS,
+    ),
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [{"group_id": "groups/G7", "role": "observationAbout", "expands": True}]
+            }
+        },
+        panel("weo-036"),
+        FAIL,
+    ),
+    # crs-006 records the EU's graph node and no registry id.
+    (
+        "entities",
+        {
+            "definite": {
+                "entities": [
+                    {"group_id": "groups/EU", "role": "origin", "expands": True},
+                    {"dcid": "country/ETH", "role": "destination"},
+                ]
+            }
+        },
+        panel("crs-006"),
+        FAIL,
+    ),
     # A label never matches a group the graph holds a node for.
     (
         "entities",

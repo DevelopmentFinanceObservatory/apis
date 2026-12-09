@@ -761,6 +761,9 @@ def test_an_expanding_group_without_a_node_is_named_by_label(families):
         {"role": "destination", "expands": True},
         {"label": "Kenya", "role": "destination"},
         {"dcid": "country/KEN", "label": "Kenya", "role": "destination"},
+        {"group_id": "groups/G20", "label": "G20", "role": "origin", "expands": True},
+        {"dcid": "G20", "group_id": "groups/G20", "role": "origin", "expands": True},
+        {"dcid": "country/KEN", "group_id": "groups/G20", "role": "destination"},
     ],
 )
 def test_an_entity_names_itself_once(families, entity):
@@ -776,6 +779,29 @@ def test_a_label_differs_from_another_label_on_one_role(families):
     validate_case(_minimal(expect={"definite": {"entities": groups}}), families=families)
     twice = {"definite": {"entities": [groups[0], groups[0]]}}
     assert ("expect.definite.entities", "value_error") in _errors(_minimal(expect=twice), families)
+
+
+def test_an_expanding_group_may_be_named_by_its_registry_id(families):
+    group = {"group_id": "groups/WB.IncomeGroup.Low", "role": "destination", "expands": True}
+    case = validate_case(_minimal(expect={"definite": {"entities": [group]}}), families=families)
+    assert case.expect.definite.entities[0].group_id == "groups/WB.IncomeGroup.Low"
+    bad = {"group_id": "WB.IncomeGroup.Low", "role": "destination", "expands": True}
+    raw = _minimal(expect={"definite": {"entities": [bad]}})
+    assert ("expect.definite.entities.0.group_id", "string_pattern_mismatch") in _errors(
+        raw, families
+    )
+
+
+def test_the_hash_covers_a_group_id_and_leaves_it_out_when_unset(families):
+    def hashed(entity: dict) -> str:
+        raw = _minimal(expect={"definite": {"entities": [entity]}})
+        return expectation_hash(validate_case(raw, families=families))
+
+    by_label = {"label": "G20", "role": "observationAbout", "expands": True}
+    by_id = {"group_id": "groups/G20", "role": "observationAbout", "expands": True}
+    assert hashed(by_id) != hashed(by_id | {"group_id": "groups/G7"})
+    assert hashed(by_id) != hashed(by_label)
+    assert hashed(by_label) == hashed(by_label | {"group_id": None})
 
 
 def test_the_hash_covers_a_group_label(families):
