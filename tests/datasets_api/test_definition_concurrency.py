@@ -177,8 +177,8 @@ class _SlowAfterBlockGraphReader(BlockingFakeMintGraphReader):
 
     read_seconds = 0.0
 
-    def node_arc_values(self, dcid, *, properties):
-        arcs = super().node_arc_values(dcid, properties=properties)
+    def node_arc_values(self, dcid, *, properties, mark_unresolved=False):
+        arcs = super().node_arc_values(dcid, properties=properties, mark_unresolved=mark_unresolved)
         time.sleep(self.read_seconds)
         return arcs
 

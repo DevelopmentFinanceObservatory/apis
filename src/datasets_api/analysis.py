@@ -155,8 +155,8 @@ that record (`manifest_models.derived_frame_facts`): the run's body states the r
 the link has it after its write, and a stored body states it in place of the facts it was
 stored with. A stored body is a hit only while the record is read under the serving stamp and
 stands against the request's roots (`dfo_analysis_engine.calls.facts_stand`): additivity,
-dimensionlessness and the bound its calls end at, read from the roots' facts through the steps
-its basis keeps, each as the record states it. Any other stored body is a miss, and the run
+dimensionlessness, whether the measure is a count and the bound its calls end at, read from the
+roots' facts through the steps its basis keeps, each as the record states it. Any other stored body is a miss, and the run
 computes the answer and rewrites the record. The summary served, fresh or stored, passes
 through `wire_summary` last, after the codes its unmatched values have are named and its move
 facts are set from the record, so the contract's byte ceiling is measured on the JSON served. The body's
@@ -193,6 +193,7 @@ import pyarrow as pa
 import rfc8785
 from dfo_client_contract.analysis_summary import (
     BOUNDED_MEMBER,
+    MEASURE_IS_COUNT_MEMBER,
     envelope_kind,
     exclusion_counts,
     fit_summary,
@@ -4116,6 +4117,33 @@ def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[
     return {**summary, "move_facts": dict(record.facts)}
 
 
+def _with_input_count(
+    summary: Mapping[str, Any], basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
+) -> Mapping[str, Any]:
+    """`summary` with a growth's `measure_is_count` read again from `resolved`, the request's
+    roots, through the steps below the growth that `basis` keeps (`_carried_result`). The
+    fact describes the growth's input, which the record of the growth's facts does not
+    state, so a stored growth states what its roots' facts give now. Any other summary, a
+    bounded envelope stating no fact, and one whose basis cannot place its roots are returned
+    as they are."""
+    bounded = summary.get(BOUNDED_MEMBER)
+    if (
+        summary.get("verb") != "growth"
+        or basis is None
+        or not isinstance(bounded, Mapping)
+        or MEASURE_IS_COUNT_MEMBER not in bounded
+    ):
+        return summary
+    carried = _carried_result({**basis, "carry": basis["carry"]["inputs"][0]}, resolved)
+    if carried is None:
+        return summary
+    # In place, so the members keep their order.
+    return {
+        **summary,
+        BOUNDED_MEMBER: {**bounded, MEASURE_IS_COUNT_MEMBER: carried.measure_is_count},
+    }
+
+
 SUMMED_READ: Mapping[str, Any] = {"by": ["time_period"], "op": "sum"}
 """The root rendering groupby that sums a reading's StatVars when it is read, keeping its roles
 and periods. A summable axis named in `by` beside `time_period` stays apart as
@@ -4265,12 +4293,20 @@ def compute_analysis(
 # engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
 # of format 13 states. Format 15 states `series_points` beside a per-period list's cut
 # (`dfo_client_contract.analysis_summary`). On dev, the build at 64c4ca3 also stored format 14
-# answers that state them, which a build older than it would serve on a rollback. The format is
-# a member of every
-# request key and of the derived facts stamp (`derived_facts_stamp`), so every stored answer,
-# of every verb, misses once and is computed again, and every derived frame's move facts record
-# is written again under the new stamp.
-ANSWER_FORMAT = "analysis_answer/15"
+# answers that state them, which a build older than it would serve on a rollback. Format 18
+# states a growth's `measure_is_count`, read again from the roots on every stored answer
+# (`_with_input_count`), and a derived frame's `measure_is_count` in its move facts, which its
+# stored record must state as its roots give it to stand
+# (`dfo_analysis_engine.calls.facts_stand`). It states a growth for each change, the preferred
+# first (`dfo_analysis_engine.calls._stated_calls`). Its facts basis states each step's whole
+# `calls.CarryRule` and the `stat_var` cells of each step that narrows or mints them, with the
+# inputs each was read from (`dfo_analysis_engine.evaluate.Evaluation.carry`), so a step that
+# narrows a join to one variable states that variable's facts
+# (`dfo_analysis_engine.calls.carry_cells`). No answer of format 15 states any of these. The
+# format is a member of every request key and of the derived facts stamp
+# (`derived_facts_stamp`), so every stored answer, of every verb, misses once and is computed
+# again, and every derived frame's move facts record is written again under the new stamp.
+ANSWER_FORMAT = "analysis_answer/18"
 
 
 def _keyed_tree(node: object) -> object:
@@ -4465,7 +4501,10 @@ def stored_answered(
             )
             return None
         if "summary" in body:
-            body["summary"] = wire_summary(_with_record(body["summary"], record))
+            summary_read = _with_input_count(
+                _with_record(body["summary"], record), stored.facts_basis, prepared.resolved
+            )
+            body["summary"] = wire_summary(summary_read)
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)

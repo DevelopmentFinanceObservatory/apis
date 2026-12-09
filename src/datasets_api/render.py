@@ -3197,7 +3197,8 @@ it again once the fold ends and before each of the engine's checks (`move_facts.
 `calls.move_facts`). A check that finds it passed skips the facts. A step that starts before it
 can end past it, so the facts end at most one step late: a stage of the fold, the longest
 0.73 s at 2,000,000 CRS rows of 40 StatVars (its slices take 17 to 77 ms at most), or one of
-the engine's checks over at most 100,000 cells, the longest a growth run of 86 ms.
+the engine's checks over at most 100,000 cells, the longest the one read of the rows that
+gives both growths' codes, about 40 ms (`calls._growth_codes`).
 
 8 s keeps the facts of a 2,000,000-row CRS-like frame in place: reading plus facts took 2.7 to
 7.4 s over three runs at that size (median 4.3 s), the slowest 7.4 s leaving an 8% margin. A
@@ -3883,6 +3884,7 @@ def render_and_store(
                 member_coverage=member_coverage,
                 applied_window=applied_window,
                 reading_budget_s=_MOVE_FACTS_BUDGET_S,
+                defer_unclassified=True,
                 reading_deadline=(
                     deadline - _MOVE_FACTS_MARGIN_S if deadline is not None else None
                 ),
@@ -4111,6 +4113,7 @@ def move_facts_tap(
     sum_priced: bool = False,
     member_coverage: MemberCoverage | None = None,
     applied_window: Mapping[str, object] | None = None,
+    defer_unclassified: bool = False,
 ) -> MoveFactsTap:
     """The tap that reads the move facts of a frame-layout file of `options` rendered from the
     frame `frame_chunks` passes over (`render_and_store`, `file_move_facts`), with its
@@ -4121,7 +4124,9 @@ def move_facts_tap(
     `sum_priced` says the caller's reservation priced its fold. Otherwise a file of two or more
     statistical variables defers its facts to the worker's refill (`MoveFactsTap.deferred`). A file of a
     `groupby` sum reads the arcs of the statistical variables its sum adds
-    (`groupby.selected_contributors`). `member_coverage` reaches the summed read."""
+    (`groupby.selected_contributors`). `member_coverage` reaches the summed read.
+    `defer_unclassified` defers the facts of a file whose statistical variables need a graph
+    read of their arcs (`MoveFactsTap`), as a render's do."""
     roles = version_roles if version_roles is not None else entity_columns
 
     def summed_read(facts_deadline: float, stat_vars: int) -> CodesCollapse | None:
@@ -4173,6 +4178,7 @@ def move_facts_tap(
         sum_deferred=not sum_priced,
         reading_budget_s=reading_budget_s,
         reading_deadline=reading_deadline,
+        defer_unclassified=defer_unclassified,
         summed_stat_var_refs=(
             selected_contributors(
                 resolved_stat_var_refs,

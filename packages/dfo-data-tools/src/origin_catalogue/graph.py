@@ -743,19 +743,21 @@ class OriginGraphClient:
         return (found_ours or set()) | (found_un or set()) | mirrored
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
         def tables(catalogue: Catalogue, dcid: str) -> dict[str, tuple[str, ...]] | _Unmirrored:
             arcs = _table_arcs(catalogue, dcid)
             if isinstance(arcs, _Unmirrored):
                 return arcs
-            return parse_arcs(arcs or {}, properties)
+            return parse_arcs(arcs or {}, properties, mark_unresolved=mark_unresolved)
 
         found = self._route_one(
             current_catalogue(),
             dcid,
             tables,
-            lambda backend: backend.node_arc_values(dcid, properties=properties),
+            lambda backend: backend.node_arc_values(
+                dcid, properties=properties, mark_unresolved=mark_unresolved
+            ),
         )
         return dict.fromkeys(properties, ()) if found is None else found
 

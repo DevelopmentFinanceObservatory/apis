@@ -132,12 +132,16 @@ class MaterialisationRequest:
     # requests of one component materialise together, and a composite's components compose
     # into one frame (`materialise.composite.compose_components`).
     component: ComponentRole | None = None
-    # The `StatVar`'s `statType` and `measurementDenominator` as the graph read of a pinned
-    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), passed into the trace's
-    # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
-    # definition's identity states.
+    # The `StatVar`'s `measuredProperty`, `statType` and `measurementDenominator` as the graph
+    # read of a pinned `dcid:` shape states them (`datasets_api.shape.resolve_shape`), passed
+    # into the trace's `resolved_stat_vars` entry. None on a request whose arcs the code index
+    # or the definition's identity states. `denominator_unresolved` is whether that read found a
+    # `measurementDenominator` the graph cannot resolve, which `measurement_denominator` cannot
+    # name.
+    measured_property: str | None = None
     stat_type: str | None = None
     measurement_denominator: str | None = None
+    denominator_unresolved: bool = False
     # The unit the mint writes into a row whose facet states none, read from the `StatVar`'s
     # `statType` (`materialise.stated_unit`). None when the `statType` is unknown or fixes no
     # unit.

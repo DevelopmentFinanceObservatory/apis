@@ -148,6 +148,7 @@ class _Rig:
                     "typeOf": ("StatisticalVariable",),
                     "observationProperties": (_PROVIDER, _RECIPIENT),
                     "measuredProperty": ("amount",),
+                    "statType": ("measuredValue",),
                 }
                 for stat_var in indexed
             }

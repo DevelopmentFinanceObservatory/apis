@@ -120,8 +120,10 @@ class _DeadlineExceededGraphReader:
     def default_facet_policy(self, *, stat_var: str, axis: str):
         return self._delegate.default_facet_policy(stat_var=stat_var, axis=axis)
 
-    def node_arc_values(self, dcid: str, *, properties):
-        return self._delegate.node_arc_values(dcid, properties=properties)
+    def node_arc_values(self, dcid: str, *, properties, mark_unresolved=False):
+        return self._delegate.node_arc_values(
+            dcid, properties=properties, mark_unresolved=mark_unresolved
+        )
 
     def node_subjects(self, dcid: str, *, property, filters=None, max_results: int):
         return self._delegate.node_subjects(

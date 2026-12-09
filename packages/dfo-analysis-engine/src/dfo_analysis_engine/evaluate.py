@@ -37,8 +37,8 @@ Every refusal is raised as `refusal.AnalysisRefused`.
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import pyarrow as pa
@@ -59,7 +59,8 @@ from dfo_analysis_engine.calls import (
     build_op_spec,
     build_op_spec_request,
     call_verb,
-    carry,
+    carry_cells,
+    cell_sources,
     refused_parameter,
 )
 from dfo_analysis_engine.engine.columnar import no_sets
@@ -180,8 +181,13 @@ class Evaluation:
     `steps` has every derived node's call, in `recipe.derived_nodes` order,
     so a reader sees what each step of the tree dropped, not the top's alone. `carry` is how
     the top's facts were read from the roots' (`carried_through`): each derived node as
-    `{"rule", "inputs"}`, its `calls.CarryRule` and its inputs' nodes in `calls.call_verb`'s
-    order, `frame_ref` first, and each root node as `{"root": i}`."""
+    `{"rule", "inputs", "cells"}`, its `calls.CarryRule`, its inputs' nodes in
+    `calls.call_verb`'s order, `frame_ref` first, and each `stat_var` cell of its frame with
+    the positions of the inputs it was read from (`calls.VerbCall.cell_sources`), and each
+    root node as `{"root": i}`. A derived node whose cells are every cell of its inputs,
+    each read from the inputs holding it, leaves `cells` out, and each root among its inputs
+    lists its cells as `{"root": i, "cells": [...]}`, so the basis grows with a root's width
+    once, where the steps over it narrow or mint its cells."""
 
     ref: FrameRef
     frame: Frame
@@ -234,14 +240,43 @@ def evaluate(
 
 def carried_through(tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]) -> CarriedFacts:
     """The facts the top result of a tree includes when its roots include `roots`, each root
-    index's facts, read under `tree`, the tree's `Evaluation.carry`, node by node as `evaluate`
-    reads them (`calls.carry`). A tree's rows decide no part of them, so a result computed
-    under other root facts includes these once its roots state them."""
+    index's facts, read under `tree`, the tree's `Evaluation.carry`, node by node and cell by
+    cell as `evaluate` reads them (`calls.carry_cells`). A tree's rows decide no part of them,
+    so a result computed under other root facts includes these once its roots state them."""
+    return _carried_cells(tree, roots)[1]
+
+
+def _carried_cells(
+    tree: Mapping[str, Any], roots: Mapping[int, CarriedFacts]
+) -> tuple[Mapping[str, CarriedFacts], CarriedFacts]:
+    """The facts of each `stat_var` cell of a node of `tree`, and its facts folded over its
+    frame (`calls.carry_cells`). A root states its facts for every cell of its frame
+    (`calls.admit`): a root node lists its cells where its parent keeps every cell of its
+    inputs, and its cells are otherwise those its parent reads from it. A derived node
+    without `cells` keeps every cell of its inputs, each from the inputs holding it."""
     if "root" in tree:
-        return roots[tree["root"]]
-    return carry(
-        CarryRule(**tree["rule"]), [carried_through(node, roots) for node in tree["inputs"]]
-    )
+        facts = roots[tree["root"]]
+        return dict.fromkeys(tree.get("cells", ()), facts), facts
+    cells: list[Mapping[str, CarriedFacts]] = []
+    folded: list[CarriedFacts] = []
+    for node in tree["inputs"]:
+        held, facts = _carried_cells(node, roots)
+        cells.append(held)
+        folded.append(facts)
+    sources: Mapping[str, Sequence[int]]
+    if "cells" in tree:
+        sources = tree["cells"]
+        cells = [
+            {cell: facts for cell, read in sources.items() if position in read}
+            if "root" in node
+            else held
+            for position, (node, held, facts) in enumerate(
+                zip(tree["inputs"], cells, folded, strict=True)
+            )
+        ]
+    else:
+        sources = cell_sources(dict.fromkeys(cell for held in cells for cell in held), cells)
+    return carry_cells(CarryRule(**tree["rule"]), sources, cells, folded)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -602,10 +637,18 @@ class _Walk:
                 framed_reporters=call.framed_reporters,
             )
         )
-        rule = call.carry_rule
-        carried = {
-            "rule": {"additive": rule.additive, "dimensionless": rule.dimensionless},
-            # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
-            "inputs": [carries.pop("frame_ref"), *carries.values()],
+        # `call_verb`'s order: `frame_ref` first, then the other slots as the tree lists them.
+        slots = ["frame_ref", *(slot for slot in carries if slot != "frame_ref")]
+        carried: dict[str, Any] = {
+            "rule": asdict(call.carry_rule),
+            "inputs": [carries[slot] for slot in slots],
         }
+        if call.cell_sources.keys() == set().union(*(inputs[slot].cells for slot in slots)):
+            # Every cell of the inputs, each from the inputs holding it: replay reads the union,
+            # and a root input lists its cells for it.
+            for slot in slots:
+                if "root" in carries[slot]:
+                    carries[slot]["cells"] = sorted(inputs[slot].cells)
+        else:
+            carried["cells"] = {cell: list(held) for cell, held in call.cell_sources.items()}
         return call, tree, carried

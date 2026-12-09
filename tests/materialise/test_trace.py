@@ -18,10 +18,11 @@ from materialise.trace import (
     family_fields,
     parse_recorded_family,
     recorded_family_json,
+    stated_five_tuples,
     trace_family,
     with_family,
 )
-from statvar_members import MemberFamily
+from statvar_members import FiveTuple, MemberFamily
 
 # `conversion` appears only when a recipe runs; the dedicated test covers that field set.
 _CONTRACT_TRACE_FIELDS = frozenset(
@@ -170,6 +171,31 @@ def test_resolved_stat_var_as_trace_entry():
         "roles": ["provider", "recipient"],
         "observation_count": 7,
     }
+
+
+@pytest.mark.parametrize(
+    ("measured_property", "stat_type", "stated"),
+    [
+        ("count", "measuredValue", FiveTuple(measured_property="count", stat_type="measuredValue")),
+        (None, "measuredValue", FiveTuple(stat_type="measuredValue")),
+        # An entry states no arc without a `statType`.
+        ("count", None, None),
+    ],
+)
+def test_a_trace_entry_states_the_arcs_its_graph_read_gave(
+    measured_property: str | None, stat_type: str | None, stated: FiveTuple | None
+):
+    """The arcs a pinned `StatVar`'s graph read gives reach the move facts through its trace
+    entry (`stated_five_tuples`), `measuredProperty` beside `statType`."""
+    entry = ResolvedStatVar(
+        ref="dcid:Count_Person",
+        roles=("place",),
+        observation_count=7,
+        measured_property=measured_property,
+        stat_type=stat_type,
+    ).as_trace_entry()
+
+    assert stated_five_tuples([entry]).get("dcid:Count_Person") == stated
 
 
 def test_to_dict_carries_the_origin_catalogue_build_only_when_set():

@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from assembler.ports import FrameRef
@@ -36,6 +37,7 @@ from datasets_api.doors.analysis import RunningAnalyses
 from datasets_api.version_store import LiveVersionLister
 from presentation_api.newest_frames import DatasetsNewestFrames
 
+from . import test_analysis_root_pins as root_pins
 from . import test_definition_door as definition_tests
 from .test_analysis_root_pins import (
     _COLUMNS,
@@ -60,6 +62,7 @@ from .test_analysis_summed_roots import (
 from .test_analysis_summed_roots import _old_trace as old_traces
 from .test_analysis_summed_roots import _rig as summed_rig
 from .test_definition_door_groupby_collapse import _RenderableArtifactStore
+from .test_serve_groupby_collapse import _CSV_BODY
 
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 _RECORD = os.environ.get("ROOT_PLAN_GOLDEN") == "write"
@@ -428,6 +431,56 @@ def _cut_refusal_held(*, sum_file_aged: bool = False, pinned: bool = True) -> _C
     return case
 
 
+# `_CSV_BODY`'s two StatVars observed again in 2021, so a growth has a window to run over.
+_TWO_YEAR_CSV_BODY = _CSV_BODY + _CSV_BODY.replace(",2020,1000,", ",2021,1100,").replace(
+    ",2020,500,", ",2021,600,"
+)
+
+
+def _growth() -> _Case:
+    """A growth over one of the version's two StatVars, observed in 2020 and 2021, filtered to
+    it from the version's root, so the golden holds a growth's answer body."""
+
+    def case(monkeypatch: pytest.MonkeyPatch) -> _Request:
+        monkeypatch.setattr(
+            root_pins,
+            "_sdmx_transport",
+            lambda: httpx.MockTransport(
+                lambda request: httpx.Response(
+                    200,
+                    text=_TWO_YEAR_CSV_BODY,
+                    headers={"content-type": "application/vnd.sdmx.data+csv;version=2.0.0"},
+                )
+            ),
+        )
+        rig = _Rig()
+        narrowed = {
+            "verb": "filter",
+            "arguments": {
+                "predicates": [
+                    {
+                        "kind": "category_match",
+                        "column": "stat_var",
+                        "values": ["dcid:FamilyMemberA"],
+                    }
+                ]
+            },
+            "inputs": {"data": _root(rig, _PLAIN, None)},
+        }
+        tree = {
+            "verb": "growth",
+            "arguments": {
+                "window_start": "2020",
+                "window_end": "2021",
+                "entity_by": ["recipient"],
+            },
+            "inputs": {"data": narrowed},
+        }
+        return lambda: rig.client.post("/api/datasets/analysis", json={"tree": tree})
+
+    return case
+
+
 _CASES: dict[str, _Case] = {}
 
 
@@ -495,6 +548,7 @@ _add(
 )
 _add("newest-head-settled-again", _head_settled_again())
 _add("sum-refused-recorded", _sum_refused(again=True))
+_add("growth", _growth())
 
 
 def _key(value: object) -> object:

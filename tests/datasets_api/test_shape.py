@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import pytest
 
+from code_index.additivity import measure_is_count
 from datasets_api.codes_materialise import MemberNotResolvable
 from datasets_api.shape import resolve_shape
+from dc_graph import GraphClient
+from materialise.trace import ResolvedStatVar, stated_five_tuples
 
 from ._graph_doubles import FakeMintGraphReader
 
@@ -163,3 +166,57 @@ def test_observation_about_declared_alongside_nothing_else_still_refuses():
     with pytest.raises(MemberNotResolvable) as excinfo:
         resolve_shape("dcid:Degenerate", graph=graph)
     assert excinfo.value.members == ("dcid:Degenerate",)
+
+
+def _count_person_post(denominator: list[dict[str, str]] | None):
+    """A `/v2/node` answer for `Count_Person` as the graph serves it, with `denominator` as its
+    `measurementDenominator` entries: `{}` is a target the graph cannot resolve, as
+    `tests/materialise/test_parse_arcs.py` reads one."""
+
+    def post(self, path, payload, *, deadline=None):
+        arcs = {
+            "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
+            "measuredProperty": {"nodes": [{"dcid": "count"}]},
+            "populationType": {"nodes": [{"dcid": "Person"}]},
+            "statType": {"nodes": [{"dcid": "measuredValue"}]},
+        }
+        if denominator is not None:
+            arcs["measurementDenominator"] = {"nodes": denominator}
+        return {"data": {"Count_Person": {"arcs": arcs}}}
+
+    return post
+
+
+@pytest.mark.parametrize(
+    ("denominator", "named", "unresolved", "count"),
+    [
+        pytest.param(None, None, False, True, id="none"),
+        pytest.param([{}], None, True, False, id="unresolved"),
+        pytest.param([{"dcid": "Count_Household"}], "Count_Household", False, False, id="named"),
+    ],
+)
+def test_a_denominator_the_graph_cannot_resolve_reads_as_a_denominator_through_the_trace(
+    monkeypatch: pytest.MonkeyPatch,
+    denominator: list[dict[str, str]] | None,
+    named: str | None,
+    unresolved: bool,
+    count: bool,
+) -> None:
+    """A `measurementDenominator` whose target the graph cannot resolve leaves the shape's
+    `measurement_denominator` unnamed and states the denominator present, which the trace
+    entry carries to the move facts, so the measure reads as no count."""
+    monkeypatch.setattr(GraphClient, "post", _count_person_post(denominator))
+
+    shape = resolve_shape("dcid:Count_Person", graph=GraphClient(base_url="http://fake/core/api"))
+    entry = ResolvedStatVar(
+        ref=shape.stat_var,
+        roles=shape.declared_roles,
+        observation_count=1,
+        measured_property=shape.measured_property,
+        stat_type=shape.stat_type,
+        measurement_denominator=shape.measurement_denominator,
+        denominator_unresolved=shape.denominator_unresolved,
+    ).as_trace_entry()
+
+    assert (shape.measurement_denominator, shape.denominator_unresolved) == (named, unresolved)
+    assert measure_is_count(list(stated_five_tuples([entry]).values())) is count

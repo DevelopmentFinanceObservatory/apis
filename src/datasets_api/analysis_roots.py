@@ -875,6 +875,7 @@ def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
     return CarriedFacts(
         additive_across_entities=facts.additive_across_entities,
         dimensionless=facts.dimensionless,
+        measure_is_count=facts.measure_is_count,
         complete_through=facts.periods.complete_through,
     )
 

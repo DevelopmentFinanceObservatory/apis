@@ -21,23 +21,39 @@ from pydantic import BaseModel
 
 from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
 from code_index.types import StatVarRow
-from datasets_api import current, manifest_models, move_facts, render, version_store
+from datasets_api import (
+    current,
+    ledger,
+    manifest_models,
+    mint_deps,
+    move_facts,
+    render,
+    version_store,
+)
 from datasets_api.frame_layout import frame_from_frame_layout
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
+from datasets_api.operations import move_facts_refill
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import ArtifactRecord
-from dc_graph import GraphDeadlineExceededError
+from dc_graph import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
+)
 from dc_sdmx import SdmxClient
 from dfo_analysis_engine.calls import admit, build_op_spec, call_verb
 from dfo_analysis_engine.engine import move_facts as engine
 from dfo_analysis_engine.refusal import AnalysisRefused
 from materialise import formats, groupby_codes
 from materialise.enrichment import EnrichmentLookup
-from materialise.graph import Facet, GraphReader
+from materialise.graph import UNRESOLVED_NODE, Facet, GraphReader
 from materialise.reshape import RollupNotSummableError
+from materialise.trace import ResolvedStatVar
 from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
@@ -821,16 +837,19 @@ def _windowed(code: str | None) -> list[dict[str, object]]:
             },
             "code": code,
         },
-        {
-            "verb": "growth",
-            "arguments": {
-                "window_start": "2021",
-                "window_end": "2022",
-                "entity_by": ["recipient"],
-                "change": "relative",
-            },
-            "code": code,
-        },
+        *(
+            {
+                "verb": "growth",
+                "arguments": {
+                    "window_start": "2021",
+                    "window_end": "2022",
+                    "entity_by": ["recipient"],
+                    "change": change,
+                },
+                "code": code,
+            }
+            for change in ("relative", "absolute")
+        ),
     ]
 
 
@@ -891,6 +910,8 @@ def test_a_manifest_states_the_move_facts_of_the_frame_file_it_lists(
         "units": 1,
         "facets_uniform": True,
         "additive_across_entities": True,
+        # The index's StatVars are amounts, no counts.
+        "measure_is_count": False,
         "dimensionless": False,
         "ordinal": False,
         "composed_unit": False,
@@ -999,20 +1020,21 @@ def _growth_rows(stat_vars: tuple[str, ...], base: float) -> list[tuple[object, 
 
 
 @pytest.mark.parametrize(
-    ("stat_vars", "base", "change"),
+    ("stat_vars", "base", "relative_runs"),
     [
-        pytest.param(("SV_A",), 0.0, "absolute", id="file-from-zero"),
-        pytest.param(("SV_A",), 1.0, "relative", id="file-control"),
-        pytest.param(("SV_A", "SV_B"), 0.0, "absolute", id="summed-from-zero"),
-        pytest.param(("SV_A", "SV_B"), 1.0, "relative", id="summed-control"),
+        pytest.param(("SV_A",), 0.0, False, id="file-from-zero"),
+        pytest.param(("SV_A",), 1.0, True, id="file-control"),
+        pytest.param(("SV_A", "SV_B"), 0.0, False, id="summed-from-zero"),
+        pytest.param(("SV_A", "SV_B"), 1.0, True, id="summed-control"),
     ],
 )
-def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
-    stat_vars: tuple[str, ...], base: float, change: str
+def test_a_file_s_stated_growths_read_the_values_its_root_reads(
+    stat_vars: tuple[str, ...], base: float, relative_runs: bool
 ) -> None:
-    """A series from 0 has no base for a relative change, so the file's facts state the
-    absolute growth, read from the file's own values or from the totals of its summed read,
-    and that call runs over the frame the root reads."""
+    """A money file's facts state the relative growth first and the absolute one second, each
+    with the code it gives over the frame the root reads, from the file's own values or from
+    the totals of its summed read. A series from 0 has no base for a relative change, so only
+    the absolute growth runs over it."""
     index = _index(_A, _B)
     rows = _growth_rows(stat_vars, base)
     store = FakeArtifactStore()
@@ -1027,20 +1049,21 @@ def test_a_file_s_stated_growth_reads_the_values_its_root_reads(
     ).artifact
     assert facts is not None and facts.dimensionless is False
 
-    (growth,) = [call for call in facts.calls if call.verb == "growth"]
-    assert (growth.arguments, growth.code) == (
+    growths = [call for call in facts.calls if call.verb == "growth"]
+    assert [call.arguments for call in growths] == [
         {
             "window_start": "2021",
             "window_end": "2023",
             "entity_by": ["recipient"],
             "change": change,
-        },
-        None,
-    )
+        }
+        for change in ("relative", "absolute")
+    ]
+    assert [call.code is None for call in growths] == [relative_runs, True]
     frame = frame_from_frame_layout(store.fetch(read.url))
-    assert _call_code({"verb": "growth", **growth.arguments}, frame) is None
-    relative = {"verb": "growth", **growth.arguments, "change": "relative"}
-    assert (_call_code(relative, frame) is None) is (change == "relative")
+    assert [_call_code({"verb": "growth", **call.arguments}, frame) for call in growths] == [
+        call.code for call in growths
+    ]
 
 
 def _sparse_rows(stat_vars: tuple[str, ...]) -> list[tuple[object, ...]]:
@@ -1136,6 +1159,29 @@ def test_a_summed_file_states_whether_the_stat_vars_its_sum_added_add(
     assert facts is not None
 
     assert facts.additive_across_entities is additive
+
+
+@pytest.mark.parametrize(
+    ("index", "stat_vars", "deferred"),
+    [
+        pytest.param(
+            _index(_A, _PER_HEAD_MALARIA), ("SV_A", "SV_PER_HEAD"), False, id="several_on_the_index"
+        ),
+        # `SV_PER_HEAD` has no code index row and no trace entry, so its count fact is unknown.
+        pytest.param(_index(_A), ("SV_PER_HEAD",), True, id="one_off_the_index"),
+    ],
+)
+def test_a_summed_file_defers_its_facts_only_for_a_stat_var_it_leaves_unclassified(
+    index: CodeIndex, stat_vars: tuple[str, ...], deferred: bool
+) -> None:
+    """A `groupby` sum's render defers the facts as any render does: on a statistical variable
+    with no code index row whose trace leaves its count fact unknown, with no row stored, for
+    the refill's graph read. A sum over several statistical variables refuses one with no row
+    (`RollupNotSummableError`), so every one it adds has a row and its facts never defer."""
+    rendered = _render(index, stat_vars, ("p1",), options=_SUMMED_FRAME_FILE)
+
+    assert (rendered.artifact.move_facts is None) is deferred
+    assert (rendered.artifact.move_facts_stamp is None) is deferred
 
 
 @pytest.mark.parametrize(
@@ -1982,15 +2028,19 @@ def test_a_file_naming_columns_outside_the_default_enrichment_states_no_move_fac
 _KENYA = "country/KEN"
 _GNI = "GrossNationalIncome_Nominal_Fixture"
 _GNI_PER_HEAD = "GrossNationalIncome_Nominal_PerCapita_Fixture"
+_POPULATION = "Count_Person_Fixture"
 
 
-def _off_index_stores(stat_var: str, denominator: str | None) -> dict[str, Any]:
+def _off_index_stores(
+    stat_var: str, denominator: str | None, *, measured_property: str | None = "grossNationalIncome"
+) -> dict[str, Any]:
     arcs: dict[str, tuple[str, ...]] = {
         "typeOf": ("StatisticalVariable",),
-        "measuredProperty": ("grossNationalIncome",),
         "populationType": ("EconomicActivity",),
         "statType": ("measuredValue",),
     }
+    if measured_property is not None:
+        arcs["measuredProperty"] = (measured_property,)
     if denominator is not None:
         arcs["measurementDenominator"] = (denominator,)
     graph = FakeMintGraphReader(
@@ -2076,10 +2126,13 @@ def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.mark.parametrize(
-    ("stat_var", "denominator", "additive"),
+    ("stat_var", "measured_property", "denominator", "additive", "count"),
     [
-        pytest.param(_GNI, None, True, id="amount"),
-        pytest.param(_GNI_PER_HEAD, "Count_Person", False, id="per_head"),
+        pytest.param(_GNI, "grossNationalIncome", None, True, False, id="amount"),
+        pytest.param(
+            _GNI_PER_HEAD, "grossNationalIncome", "Count_Person", False, False, id="per_head"
+        ),
+        pytest.param(_POPULATION, "count", None, True, True, id="count"),
     ],
 )
 @pytest.mark.parametrize(
@@ -2094,19 +2147,24 @@ def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
     monkeypatch: pytest.MonkeyPatch,
     stat_var: str,
+    measured_property: str,
     denominator: str | None,
     additive: bool,
+    count: bool,
     first: dict[str, Any],
     renderer: str,
 ) -> None:
     """The graph read of the pinned shape states its arcs in the trace, so a render at the
-    mint and one from the stored version both read them."""
+    mint and one from the stored version both read them: whether its values add and whether
+    they are counts."""
     served: list[dict[str, Any]] = []
     monkeypatch.setitem(
         _DATASETS,
         stat_var,
         _Dataset(
-            stores=lambda: _off_index_stores(stat_var, denominator),
+            stores=lambda: _off_index_stores(
+                stat_var, denominator, measured_property=measured_property
+            ),
             mint=_off_index_mint(stat_var, first=first, served=served),
         ),
     )
@@ -2117,8 +2175,320 @@ def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(
     [resolved] = served[-1]["trace"]["resolved_stat_vars"]
 
     assert rendered_by[-1] == renderer
-    assert (resolved["stat_type"], resolved["measurement_denominator"]) == (
-        "measuredValue",
-        denominator,
-    )
+    assert (
+        resolved["measured_property"],
+        resolved["stat_type"],
+        resolved["measurement_denominator"],
+    ) == (measured_property, "measuredValue", denominator)
     assert served[-1]["move_facts"]["additive_across_entities"] is additive
+    assert served[-1]["move_facts"]["measure_is_count"] is count
+
+
+@dataclasses.dataclass
+class _DeferredVersion:
+    """A pinned off-index version whose render deferred its facts, and the refill of its
+    frame file: `arc_reads` records each graph read of the `StatVar` arcs, with whether the
+    read held a ledger reservation, `renders` each render's graph reads by method, and
+    `request` serves the frame file again."""
+
+    deps: Any
+    spec_id: str
+    content_version: str
+    link: Any
+    served: list[dict[str, Any]]
+    graph: Any
+    arc_reads: list[tuple[tuple[str, ...], bool]]
+    renders: list[list[str]]
+    request: Callable[[], Any]
+
+    def refill(self) -> move_facts_refill.RefillOutcome:
+        return move_facts_refill.refill_move_facts(
+            subject_id=self.spec_id,
+            content_version=self.content_version,
+            target=move_facts_refill.RefillTarget(
+                rendering_key=self.link.rendering_key,
+                artifact_digest=self.link.artifact_digest,
+                stamp=self.deps.facts_stamp,
+            ),
+            deps=self.deps,
+        )
+
+    def rows(self) -> list[dict[str, Any]]:
+        [linked] = [
+            location
+            for location in self.deps.snapshot_reader.read_artifact_locations(
+                self.spec_id, self.content_version
+            )
+            if location.artifact_digest == self.link.artifact_digest
+        ]
+        return [row for row in linked.move_facts if row["stamp"] == self.deps.facts_stamp]
+
+
+# Trace entries of a mint before entries stated `measured_property`, and of one before they
+# stated `stat_type`, which a dropped unresolved denominator leaves stating none.
+_BEFORE_MEASURED_PROPERTY = ("measured_property", "denominator_unresolved")
+_BEFORE_STAT_TYPE = (*_BEFORE_MEASURED_PROPERTY, "stat_type", "measurement_denominator")
+
+
+def _deferred_version(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    left_out: Sequence[str],
+    first: dict[str, Any],
+    denominator: str | None = None,
+    measured_property: str | None = "count",
+) -> _DeferredVersion:
+    """Mint a pinned `Count_Person`-like version off the index whose trace entries leave out
+    `left_out`, first as `first` asks and then as its frame file, and return it once the
+    frame file's render has deferred its facts."""
+    trace_entry = ResolvedStatVar.as_trace_entry
+
+    def old_entry(self: Any) -> dict[str, object]:
+        entry = trace_entry(self)
+        for key in left_out:
+            entry.pop(key, None)
+        return entry
+
+    monkeypatch.setattr(ResolvedStatVar, "as_trace_entry", old_entry)
+    stores = _off_index_stores(_POPULATION, denominator, measured_property=measured_property)
+    graph = cast(Any, stores["graph"])
+    arc_reads: list[tuple[tuple[str, ...], bool]] = []
+    arcs_many = graph.node_arcs_many
+
+    renders: list[list[str]] = []
+    rendering: list[bool] = [False]
+
+    def watched(dcids: Any, *, properties: Any, **kwargs: Any) -> Any:
+        if rendering[0]:
+            renders[-1].append("node_arcs_many")
+        if "measuredProperty" in properties:
+            arc_reads.append((tuple(dcids), ledger.holding()))
+        return arcs_many(dcids, properties=properties, **kwargs)
+
+    arc_values = graph.node_arc_values
+
+    def watched_values(dcid: Any, **kwargs: Any) -> Any:
+        if rendering[0]:
+            renders[-1].append("node_arc_values")
+        return arc_values(dcid, **kwargs)
+
+    render_and_store = current.render_and_store
+
+    def render(*args: Any, **kwargs: Any) -> Any:
+        renders.append([])
+        rendering[0] = True
+        try:
+            return render_and_store(*args, **kwargs)
+        finally:
+            rendering[0] = False
+
+    monkeypatch.setattr(graph, "node_arcs_many", watched)
+    monkeypatch.setattr(graph, "node_arc_values", watched_values)
+    monkeypatch.setattr(current, "render_and_store", render)
+    served: list[dict[str, Any]] = []
+    monkeypatch.setitem(
+        _DATASETS,
+        _POPULATION,
+        _Dataset(
+            stores=lambda: stores, mint=_off_index_mint(_POPULATION, first=first, served=served)
+        ),
+    )
+    captured: list[Any] = []
+    to_definition_deps = mint_deps.MintDeps.to_definition_deps
+
+    def capture(self: Any) -> Any:
+        captured.append(to_definition_deps(self))
+        return captured[-1]
+
+    monkeypatch.setattr(mint_deps.MintDeps, "to_definition_deps", capture)
+    rig = _Rig("fetched", monkeypatch, dataset=_POPULATION)
+    # The frame file renders at the mint, or later from the stored version of a CSV-first
+    # mint; the last request serves the stored version and its link.
+    _DATASETS[_POPULATION].mint(rig.client, _FRAME)
+    _DATASETS[_POPULATION].mint(rig.client, _FRAME)
+    deps = dataclasses.replace(captured[-1], deadline=None)
+    spec_id = served[-1]["definition"]["spec_id"]
+    content_version = served[-1]["content_version"]
+    [link] = [
+        location
+        for location in deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
+        if location.rendering.get("layout") == "frame"
+    ]
+    return _DeferredVersion(
+        deps=deps,
+        spec_id=spec_id,
+        content_version=content_version,
+        link=link,
+        served=served,
+        graph=graph,
+        arc_reads=arc_reads,
+        renders=renders,
+        request=lambda: _DATASETS[_POPULATION].mint(rig.client, _FRAME),
+    )
+
+
+@pytest.mark.parametrize(
+    ("left_out", "first", "denominator", "measured_property", "count"),
+    [
+        pytest.param(_BEFORE_MEASURED_PROPERTY, _FRAME, None, "count", True, id="no_property"),
+        pytest.param(_BEFORE_STAT_TYPE, _FRAME, None, "count", True, id="no_stat_type"),
+        pytest.param(
+            _BEFORE_MEASURED_PROPERTY,
+            test_exports._BARE_FILE,
+            None,
+            "count",
+            True,
+            id="csv_first",
+        ),
+        pytest.param(
+            _BEFORE_MEASURED_PROPERTY,
+            _FRAME,
+            UNRESOLVED_NODE,
+            "count",
+            False,
+            id="unresolved_denominator",
+        ),
+        # The graph states no `measuredProperty`, so no read classifies it.
+        pytest.param((), _FRAME, None, None, None, id="unclassified"),
+    ],
+)
+def test_a_count_version_its_trace_leaves_unclassified_gains_its_count_fact_off_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+    left_out: Sequence[str],
+    first: dict[str, Any],
+    denominator: str | None,
+    measured_property: str | None,
+    count: bool | None,
+) -> None:
+    """A pinned `Count_Person`-like version off the index whose trace leaves its count fact
+    unknown, as one minted before entries stated `measured_property` or `stat_type`, defers
+    the facts of its frame file's render, at the mint or at a later render of a CSV-first
+    version, and stores no row, so the refill is due under the serving stamp. The refill reads
+    the arcs in one batch, holding no reservation, and stores the facts once, with the graph's
+    denominator, unresolved included, and with the count unknown where the graph states no
+    `measuredProperty`."""
+    version = _deferred_version(
+        monkeypatch,
+        left_out=left_out,
+        first=first,
+        denominator=denominator,
+        measured_property=measured_property,
+    )
+
+    assert "move_facts" not in version.served[-1]
+    assert version.rows() == []
+    assert version.arc_reads == []
+    # The render that deferred read no graph: whether to defer reads the trace and the index.
+    assert version.renders[-1] == []
+
+    assert version.refill() is move_facts_refill.RefillOutcome.STORED
+    assert version.arc_reads == [((_POPULATION,), False)]
+    [row] = version.rows()
+    assert row["facts"].get("measure_is_count") is count
+    # The row is final for its key: no later refill reads the graph again, and a later
+    # request serves the link with its row, rendering nothing and queueing nothing.
+    assert version.refill() is move_facts_refill.RefillOutcome.NOTHING
+    renders = len(version.renders)
+    version.request()
+    assert len(version.renders) == renders
+    [frame_file] = [
+        artifact
+        for artifact in version.served[-1]["artifacts"]
+        if artifact["artifact_digest"] == version.link.artifact_digest
+    ]
+    assert not move_facts_refill.refill_due(manifest_models.ArtifactEntryModel(**frame_file))
+    assert len(version.arc_reads) == 1
+
+
+def _failing_arc_reads(version: _DeferredVersion, error: Callable[[], Exception]) -> Any:
+    """A `node_arcs_many` of `version`'s graph whose read of the `StatVar` arcs raises
+    `error()`, and the graph's own read it replaced."""
+    arcs_many = version.graph.node_arcs_many
+
+    def failing(dcids: Any, *, properties: Any, **kwargs: Any) -> Any:
+        if "measuredProperty" in properties:
+            raise error()
+        return arcs_many(dcids, properties=properties, **kwargs)
+
+    return failing, arcs_many
+
+
+def _read_error_from(cause: Exception) -> GraphReadError:
+    """The read error the graph client raises from `cause`."""
+    try:
+        raise GraphReadError("graph read failed") from cause
+    except GraphReadError as error:
+        return error
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            lambda: GraphDeadlineExceededError("graph read past its deadline"), id="deadline"
+        ),
+        pytest.param(lambda: GraphReadError("graph transport error"), id="transport"),
+        pytest.param(lambda: GraphReadError("HTTP 503", upstream_status=503), id="http_5xx"),
+        pytest.param(lambda: GraphReadError("HTTP 403", upstream_status=403), id="http_4xx"),
+    ],
+)
+def test_a_failed_arc_read_leaves_the_facts_unread_for_a_later_refill(
+    monkeypatch: pytest.MonkeyPatch, error: Callable[[], Exception]
+) -> None:
+    """A refill whose batched arc read fails for a reason a later delivery may not meet stores
+    no row, since a row with the count unknown would be final for its key, so Cloud Tasks'
+    next delivery reads the arcs and stores the facts with the count."""
+    version = _deferred_version(monkeypatch, left_out=_BEFORE_MEASURED_PROPERTY, first=_FRAME)
+    graph = version.graph
+    failing, arcs_many = _failing_arc_reads(version, error)
+
+    monkeypatch.setattr(graph, "node_arcs_many", failing)
+    with pytest.raises(move_facts_refill.FactsNamesUnread):
+        version.refill()
+    assert version.rows() == []
+
+    monkeypatch.setattr(graph, "node_arcs_many", arcs_many)
+    assert version.refill() is move_facts_refill.RefillOutcome.STORED
+    [row] = version.rows()
+    assert row["facts"]["measure_is_count"] is True
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(
+            lambda: GraphCapExceededError("past the cap", cap_kind="bytes", cap=10, observed=11),
+            id="byte_cap",
+        ),
+        pytest.param(
+            lambda: GraphReadError("graph returned a non-JSON body", upstream_status=200),
+            id="malformed_reply",
+        ),
+        pytest.param(
+            lambda: _read_error_from(GraphOmittedDcidsError("omitted again", dcids=[_POPULATION])),
+            id="omitted_dcids",
+        ),
+        pytest.param(
+            lambda: _read_error_from(
+                GraphNotAdvancingError("stuck", dcid=_POPULATION, property="measuredProperty")
+            ),
+            id="not_advancing",
+        ),
+    ],
+)
+def test_an_arc_read_that_fails_on_every_delivery_stores_the_facts_with_the_count_unknown(
+    monkeypatch: pytest.MonkeyPatch, error: Callable[[], Exception]
+) -> None:
+    """A refill whose batched arc read fails the same way on every delivery stores the facts
+    with the count unknown, as the render used to, so the file gains its other facts. The row
+    is final for its key: a later refill finds it and reads nothing."""
+    version = _deferred_version(monkeypatch, left_out=_BEFORE_MEASURED_PROPERTY, first=_FRAME)
+    failing, _arcs_many = _failing_arc_reads(version, error)
+    monkeypatch.setattr(version.graph, "node_arcs_many", failing)
+
+    assert version.refill() is move_facts_refill.RefillOutcome.STORED
+    [row] = version.rows()
+    assert row["facts"] is not None
+    assert row["facts"].get("measure_is_count") is None
+    assert row["facts"]["additive_across_entities"] is True
+    assert version.refill() is move_facts_refill.RefillOutcome.NOTHING

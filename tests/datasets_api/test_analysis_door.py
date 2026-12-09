@@ -72,6 +72,7 @@ from ._analysis_doubles import (
     Stores,
     aid_frame,
     dataset,
+    population_frame,
     ref_of,
     source,
     step,
@@ -2032,6 +2033,115 @@ def test_a_root_gaining_facts_recomputes_and_the_response_states_one_set(
     assert derived.json()["move_facts"] == facts
     if "summary" in include:
         assert response.json()["summary"]["move_facts"] == facts
+
+
+# Population growth over its two years: its input is a count exactly where its root says so.
+_POPULATION_GROWTH = step(
+    "growth",
+    dataset(POPULATION, POPULATION_V1),
+    window_start="2021",
+    window_end="2022",
+    entity_by=["observationAbout"],
+)
+
+
+@pytest.mark.parametrize(
+    ("computed_under", "read_under"), [(None, True), (True, False), (False, None)]
+)
+def test_a_stored_growth_states_whether_its_roots_count_now(
+    monkeypatch: pytest.MonkeyPatch, computed_under: bool | None, read_under: bool | None
+) -> None:
+    """A growth's result is no count whatever its root, so its stored record stands when the
+    root's `measure_is_count` moves and a repeat reads no root; the stored summary states the
+    fact the root states now, as a recompute would."""
+    stores = Stores()
+    roots = _carrying(stores)
+    roots.carried = CarriedFacts(measure_is_count=computed_under)
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json={"tree": _POPULATION_GROWTH, "include": ["summary"]})
+        reads = roots.reads
+        roots.carried = CarriedFacts(measure_is_count=read_under)
+        again = client.post(_PATH, json={"tree": _POPULATION_GROWTH, "include": ["summary"]})
+
+    assert first.status_code == again.status_code == 200, again.text
+    assert first.json()["summary"]["bounded"]["measure_is_count"] is computed_under
+    assert roots.reads == reads
+    assert again.json()["summary"]["bounded"]["measure_is_count"] is read_under
+
+
+# An unemployment rate of the places `population_frame` counts, in its years.
+_RATE = "spec_" + "c" * 32
+_RATE_V1 = "cv_" + "4" * 32
+_RATE_FRAME = build_frame(
+    role_keys=["observationAbout"],
+    rows=[
+        {
+            "stat_var": "dcid:UnemploymentRate_Person",
+            "observationAbout": place,
+            "time_period": year,
+            "value": value,
+            "unit": "Percent",
+        }
+        for place, year, value in (
+            ("country/KEN", "2021", 5.0),
+            ("country/KEN", "2022", 6.0),
+            ("country/NGA", "2021", 7.0),
+            ("country/NGA", "2022", 8.0),
+        )
+    ],
+)
+
+# Population joined with the rate and filtered back to population, then grown over its two
+# years: its input is the population alone.
+_NARROWED_POPULATION_GROWTH = step(
+    "growth",
+    step(
+        "filter",
+        step("join", dataset(POPULATION, POPULATION_V1), dataset(_RATE, _RATE_V1)),
+        predicates=[
+            {"kind": "category_match", "column": "stat_var", "values": ["dcid:Count_Person"]}
+        ],
+    ),
+    window_start="2021",
+    window_end="2022",
+    entity_by=["observationAbout"],
+)
+
+
+@pytest.mark.parametrize(("computed_under", "read_under"), [(None, True), (True, None)])
+def test_a_stored_growth_of_population_narrowed_from_a_join_states_whether_population_counts(
+    monkeypatch: pytest.MonkeyPatch, computed_under: bool | None, read_under: bool | None
+) -> None:
+    """A growth over population joined with a rate, no count, and filtered back to population
+    states whether population counts, as a growth over population alone does: the rate's fact
+    leaves with its rows. A repeat after population's fact moves reads no root and states the
+    fact population states now, as a recompute would."""
+    stores = Stores()
+    held = source(
+        stores,
+        frames={(POPULATION, POPULATION_V1): population_frame(), (_RATE, _RATE_V1): _RATE_FRAME},
+        newest={POPULATION: POPULATION_V1, _RATE: _RATE_V1},
+    )
+    roots = CarryingRootSource(frames=held.frames, newest=held.newest, recipes=held.recipes)
+
+    def facts(population: bool | None) -> dict[str, CarriedFacts]:
+        return {
+            POPULATION: CarriedFacts(measure_is_count=population),
+            _RATE: CarriedFacts(measure_is_count=False),
+        }
+
+    roots.carried_by_spec = facts(computed_under)
+    request = {"tree": _NARROWED_POPULATION_GROWTH, "include": ["summary"]}
+    with _client(stores, roots, monkeypatch) as client:
+        first = client.post(_PATH, json=request)
+        reads = roots.reads
+        roots.carried_by_spec = facts(read_under)
+        again = client.post(_PATH, json=request)
+
+    assert first.status_code == again.status_code == 200, again.text
+    assert first.json()["summary"]["bounded"]["measure_is_count"] is computed_under
+    assert roots.reads == reads
+    assert again.json()["summary"]["bounded"]["measure_is_count"] is read_under
 
 
 @pytest.mark.parametrize("include", [[], ["summary"]], ids=["empty", "summary"])

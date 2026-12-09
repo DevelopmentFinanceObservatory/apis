@@ -490,8 +490,12 @@ def to_materialisation_request(
         stub_candidates=shape.stub_candidates,
         multi_valued_candidates=shape.multi_valued_candidates,
         component=component.role if component is not None else None,
+        # The arcs a graph read of a pinned shape gives, which state its `statType`; a shape
+        # member resolution builds states none, its arcs being the index's or the identity's.
+        measured_property=shape.measured_property if shape.stat_type is not None else None,
         stat_type=shape.stat_type,
         measurement_denominator=shape.measurement_denominator,
+        denominator_unresolved=shape.denominator_unresolved,
         stated_unit=stated_unit_of(shape.stat_type),
     )
 

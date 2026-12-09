@@ -226,9 +226,11 @@ class MemoGraphReader:
         return self._reader.default_facet_policy(stat_var=stat_var, axis=axis)
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
-        return self._reader.node_arc_values(dcid, properties=properties)
+        return self._reader.node_arc_values(
+            dcid, properties=properties, mark_unresolved=mark_unresolved
+        )
 
     def node_names_many(
         self, dcids: Sequence[str], *, deadline: float | None = None

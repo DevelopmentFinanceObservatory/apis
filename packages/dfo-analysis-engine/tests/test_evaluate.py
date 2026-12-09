@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from typing import Any
@@ -1315,10 +1316,16 @@ _ROOT_FACTS = {
     "unknown": (calls.CarriedFacts(), calls.CarriedFacts()),
     "stated": (
         calls.CarriedFacts(
-            additive_across_entities=True, dimensionless=False, complete_through="2020"
+            additive_across_entities=True,
+            dimensionless=False,
+            measure_is_count=True,
+            complete_through="2020",
         ),
         calls.CarriedFacts(
-            additive_across_entities=True, dimensionless=False, complete_through="2021"
+            additive_across_entities=True,
+            dimensionless=False,
+            measure_is_count=True,
+            complete_through="2021",
         ),
     ),
     "mixed": (
@@ -1392,12 +1399,15 @@ def test_a_results_facts_stand_under_new_root_facts_exactly_when_a_recompute_sta
         ("complete_through", "2021", None),
         ("complete_through", "2021", "2020"),
         ("complete_through", None, "not-a-period"),
+        ("measure_is_count", None, True),
+        ("measure_is_count", True, None),
+        ("measure_is_count", True, False),
     ],
 )
 def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     member: str, computed_under: object, read_under: object
 ) -> None:
-    """Each of the three facts a result includes from its roots moving alone, either way,
+    """Each of the four facts a result includes from its roots moving alone, either way,
     leaves the stored facts standing only where the result's fact reads the same: a bound that
     is no time period reads as none, so it stands where the stored result was complete
     through none."""
@@ -1424,6 +1434,239 @@ def test_facts_stand_only_while_each_root_fact_reads_as_computed(
     )
 
     assert stands is (read_under == "not-a-period" and computed_under is None)
+
+
+def _count_trees() -> dict[str, tuple[dict[str, Any], bool]]:
+    """Trees over two roots whose values are counts, each with whether its top result's values
+    are counts (`calls.carry_rule`'s `count`)."""
+    keyed = {"numerator_by": ["reporter"], "denominator_by": {"reporter": "reporter"}}
+    growth = {"window_start": "2019", "window_end": "2022", "entity_by": ["reporter"]}
+    by_reporter = {"group_by": ["reporter", "time_period"]}
+    two = {"frame_ref": _root(0), "right_frame_ref": _root(1)}
+    sides = {"left_entity": {"reporter": "dcid:USA"}, "right_entity": {"reporter": "dcid:USA"}}
+    return {
+        "aggregate_sum": (
+            _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", **by_reporter),
+            True,
+        ),
+        "aggregate_max": (
+            _node("aggregate", {"frame_ref": _root(0)}, aggregation="max", **by_reporter),
+            True,
+        ),
+        "aggregate_mean": (
+            _node("aggregate", {"frame_ref": _root(0)}, aggregation="mean", **by_reporter),
+            False,
+        ),
+        "rank_sum": (
+            _node("rank", {"frame_ref": _root(0)}, rank_by=["reporter"], aggregation="sum"),
+            True,
+        ),
+        "rank_positions": (
+            _node("rank", {"frame_ref": _root(0)}, rank_by=["reporter"], per_period=True),
+            False,
+        ),
+        "filter": (
+            _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}
+                ],
+            ),
+            True,
+        ),
+        "join": (_node("join", two, join_keys=["reporter"]), True),
+        "sum_of": (_node("sum_of", two, **sides), True),
+        "compare": (_node("compare", two, **sides), False),
+        "relative_growth": (
+            _node("growth", {"frame_ref": _root(0)}, change="relative", **growth),
+            False,
+        ),
+        "absolute_growth": (
+            _node("growth", {"frame_ref": _root(0)}, change="absolute", **growth),
+            False,
+        ),
+        "share_of": (
+            _node("share_of", {"frame_ref": _root(0), "denominator_frame_ref": _root(1)}, **keyed),
+            False,
+        ),
+        "quotient_of": (
+            _node(
+                "quotient_of", {"frame_ref": _root(0), "denominator_frame_ref": _root(1)}, **keyed
+            ),
+            False,
+        ),
+    }
+
+
+@pytest.mark.parametrize("tree", list(_count_trees()))
+@pytest.mark.parametrize(
+    ("roots", "inputs_fact"),
+    [((True, True), True), ((True, None), None), ((True, False), False)],
+)
+def test_a_result_is_a_count_where_its_verb_keeps_its_inputs_counts(
+    tree: str, roots: tuple[bool | None, bool | None], inputs_fact: bool | None
+) -> None:
+    """A sum, maximum or minimum of counts, a rank's values, a filter, a join and a `sum_of`
+    are counts where every input is, unknown where one is unknown; a mean, rank positions, a
+    `compare`, a growth, a share and a quotient are no count whatever their inputs.
+    `carried_through` over the evaluation's stored rules reads the same fact as the call."""
+    node, keeps = _count_trees()[tree]
+    population = _reporter_years(
+        [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Count_Person"
+    )
+    other = _reporter_years(
+        [(r, y, 10.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Count_Death"
+    )
+    facts = {index: calls.CarriedFacts(measure_is_count=fact) for index, fact in enumerate(roots)}
+    roots_read = {
+        0: RootFrame(ref=_ROOT, frame=population, carried=facts[0]),
+        1: RootFrame(ref=_OTHER_ROOT, frame=other, carried=facts[1]),
+    }
+    # A one-input tree reads root 0 alone, so its fact is root 0's.
+    used = {0, 1} if tree in {"join", "sum_of", "compare", "share_of", "quotient_of"} else {0}
+    expected = (inputs_fact if len(used) == 2 else roots[0]) if keeps else False
+
+    evaluation = evaluate(node, {index: roots_read[index] for index in used})
+
+    assert carried_through(evaluation.carry, facts).measure_is_count is expected
+
+
+@pytest.mark.parametrize("fact", [True, False, None])
+def test_a_growth_states_whether_its_input_is_a_count(fact: bool | None) -> None:
+    """A growth's summary states its input's `measure_is_count` beside its unit, read through
+    the steps below it, while the growth's result, a rate, is no count."""
+    population = _reporter_years(
+        [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Count_Person"
+    )
+    growth = _node(
+        "growth",
+        {
+            "frame_ref": _node(
+                "filter",
+                {"frame_ref": _root(0)},
+                predicates=[
+                    {"kind": "category_match", "column": "reporter", "values": ["dcid:USA"]}
+                ],
+            )
+        },
+        window_start="2019",
+        window_end="2022",
+        entity_by=["reporter"],
+    )
+
+    evaluation = evaluate(
+        growth,
+        {
+            0: RootFrame(
+                ref=_ROOT, frame=population, carried=calls.CarriedFacts(measure_is_count=fact)
+            )
+        },
+    )
+
+    assert evaluation.summary["bounded"]["measure_is_count"] is fact
+    assert (
+        carried_through(
+            evaluation.carry, {0: calls.CarriedFacts(measure_is_count=fact)}
+        ).measure_is_count
+        is False
+    )
+    assert evaluation.summary["move_facts"]["measure_is_count"] is False
+
+
+# A count of people (`measure_is_count`), a USD flow (additive, with a unit) and a rate
+# (dimensionless and no count), as their roots state them.
+_POPULATION_FACTS = calls.CarriedFacts(
+    additive_across_entities=True, dimensionless=None, measure_is_count=True
+)
+_FLOW_FACTS = calls.CarriedFacts(
+    additive_across_entities=True, dimensionless=False, measure_is_count=False
+)
+_RATE_FACTS = calls.CarriedFacts(
+    additive_across_entities=False, dimensionless=True, measure_is_count=False
+)
+
+
+@pytest.mark.parametrize(
+    ("left", "right", "kept"),
+    [
+        (_POPULATION_FACTS, _RATE_FACTS, "dcid:Left"),
+        (_FLOW_FACTS, _RATE_FACTS, "dcid:Left"),
+        (_FLOW_FACTS, _RATE_FACTS, "dcid:Right"),
+    ],
+    ids=["count-beside-rate", "flow-beside-rate", "rate-beside-flow"],
+)
+def test_a_filter_to_one_variable_of_a_join_states_that_variable_s_facts(
+    left: calls.CarriedFacts, right: calls.CarriedFacts, kept: str
+) -> None:
+    """A join of two variables, filtered to one of them, states the additive, dimensionless
+    and count facts of the root that variable came from, as a read of that root alone does:
+    the other side's leave with its rows. Its bound stays the join's, the earlier of the two
+    roots' (2020), since the kept variable's rows exist only where the other side has rows.
+    A growth over it states whether the kept variable is a count, and `carried_through` over
+    the stored steps reads the same facts as the run, with no cells stored for the steps that
+    keep every cell of their inputs."""
+    left_frame = _reporter_years(
+        [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Left"
+    )
+    right_frame = _reporter_years(
+        [(r, y, 5.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Right"
+    )
+    # The join and the filter to every reporter keep every cell of their inputs.
+    joined = _node(
+        "filter",
+        {
+            "frame_ref": _node(
+                "join",
+                {"frame_ref": _root(0), "right_frame_ref": _root(1)},
+                join_keys=["reporter"],
+            )
+        },
+        predicates=[{"kind": "category_match", "column": "reporter", "values": list(_REPORTERS)}],
+    )
+    narrowed = _node(
+        "filter",
+        {"frame_ref": joined},
+        predicates=[{"kind": "category_match", "column": "stat_var", "values": [kept]}],
+    )
+    growth = _node(
+        "growth",
+        {"frame_ref": narrowed},
+        window_start="2019",
+        window_end="2022",
+        entity_by=["reporter"],
+        change="absolute",
+    )
+    left = dataclasses.replace(left, complete_through="2021")
+    right = dataclasses.replace(right, complete_through="2020")
+    roots = {
+        0: RootFrame(ref=_ROOT, frame=left_frame, carried=left),
+        1: RootFrame(ref=_OTHER_ROOT, frame=right_frame, carried=right),
+    }
+    expected = dataclasses.replace(left if kept == "dcid:Left" else right, complete_through="2020")
+
+    filtered = evaluate(narrowed, roots)
+    grown = evaluate(growth, roots)
+
+    facts = filtered.summary["move_facts"]
+    assert facts["additive_across_entities"] is expected.additive_across_entities
+    assert facts["dimensionless"] is expected.dimensionless
+    assert facts["periods"]["complete_through"] == "2020"
+    assert carried_through(filtered.carry, {0: left, 1: right}) == expected
+    assert grown.summary["bounded"]["measure_is_count"] is expected.measure_is_count
+    growth_input = grown.carry["inputs"][0]
+    assert carried_through(growth_input, {0: left, 1: right}) == expected
+    # The basis states the cells of the step that narrows alone, and the roots under the steps
+    # that keep every cell list theirs.
+    kept_all = filtered.carry["inputs"][0]
+    join = kept_all["inputs"][0]
+    assert filtered.carry["cells"] == {kept: [0]}
+    assert "cells" not in kept_all
+    assert "cells" not in join
+    assert join["inputs"] == [
+        {"root": 0, "cells": ["dcid:Left"]},
+        {"root": 1, "cells": ["dcid:Right"]},
+    ]
 
 
 _ODA_GROWTH = _node(

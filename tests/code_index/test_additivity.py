@@ -6,7 +6,12 @@ from __future__ import annotations
 import pytest
 
 from code_index import CodeIndex
-from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
+from code_index.additivity import (
+    additive_across_entities,
+    dimensionless,
+    measure_is_count,
+    stat_var_five_tuples,
+)
 from statvar_members import FiveTuple
 from tests.code_index.support import INDEX_FIXTURE, load_index
 
@@ -138,3 +143,78 @@ def test_a_trace_s_arcs_state_a_stat_var_off_the_index(recorded: CodeIndex) -> N
         ("measuredValue", "Count_Person"),
         ("measuredValue", None),
     ]
+
+
+# The arcs Data Commons states for each, as a pinned mint's trace states them.
+_COUNT = FiveTuple(population_type="Person", measured_property="count", stat_type="measuredValue")
+_RATE = FiveTuple(
+    population_type="Person", measured_property="unemploymentRate", stat_type="measuredValue"
+)
+_COUNT_PER_AREA = FiveTuple(
+    population_type="Person",
+    measured_property="count",
+    stat_type="measuredValue",
+    measurement_denominator="Area",
+)
+_UNEMPLOYMENT_RATE = "dcid:UnemploymentRate_Person"
+_PER_AREA = "dcid:Count_Person_PerArea"
+
+
+@pytest.mark.parametrize(
+    ("refs", "identity", "stated", "count"),
+    [
+        pytest.param((_OFF_INDEX,), _pinned(_OFF_INDEX), {_OFF_INDEX: _COUNT}, True, id="count"),
+        pytest.param(
+            (_UNEMPLOYMENT_RATE,),
+            _pinned(_UNEMPLOYMENT_RATE),
+            {_UNEMPLOYMENT_RATE: _RATE},
+            False,
+            id="rate",
+        ),
+        pytest.param(
+            (_PER_AREA,), _pinned(_PER_AREA), {_PER_AREA: _COUNT_PER_AREA}, False, id="denominator"
+        ),
+        # An index row: ODA is an amount, no count.
+        pytest.param((_CRS_ODA,), _pinned(_CRS_ODA), {}, False, id="amount"),
+        pytest.param((_MEAN_GRACE_PERIOD,), {}, {}, False, id="mean"),
+        # A pinned StatVar off the index whose trace states no arcs.
+        pytest.param((_OFF_INDEX,), _pinned(_OFF_INDEX), {}, None, id="unknown"),
+        # A trace written before entries stated `measured_property`.
+        pytest.param(
+            (_OFF_INDEX,),
+            _pinned(_OFF_INDEX),
+            {_OFF_INDEX: FiveTuple(stat_type="measuredValue")},
+            None,
+            id="no_measured_property",
+        ),
+        pytest.param(
+            (_OFF_INDEX,),
+            _described(stat_type="measuredValue"),
+            {},
+            True,
+            id="described_count",
+        ),
+        # A known non-count member outranks an unknown one, and an unknown one a count.
+        pytest.param(
+            (_OFF_INDEX, _UNEMPLOYMENT_RATE, _PER_AREA),
+            {},
+            {_UNEMPLOYMENT_RATE: _RATE},
+            False,
+            id="rate_beside_unknown",
+        ),
+        pytest.param(
+            (_OFF_INDEX, _PER_AREA), {}, {_OFF_INDEX: _COUNT}, None, id="count_beside_unknown"
+        ),
+        pytest.param((), {}, {}, None, id="no_stat_var"),
+    ],
+)
+def test_a_measure_is_a_count_when_every_stat_var_counts_with_no_denominator(
+    recorded: CodeIndex,
+    refs: tuple[str, ...],
+    identity: dict[str, object],
+    stated: dict[str, FiveTuple],
+    count: bool | None,
+) -> None:
+    five_tuples = stat_var_five_tuples(recorded, refs, identity=identity, stated=stated)
+
+    assert measure_is_count(five_tuples) is count

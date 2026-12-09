@@ -239,12 +239,12 @@ def test_a_stored_request_shares_the_pinned_cut_requests_key_and_answer(
 # answers are filed under these keys, so a change to one recomputes every such answer once. A
 # Spec root's is the pinned cut request's key; `latest: true` is a member of its own key.
 _NEWEST_CUT_KEYS = {
-    ("summed", "spec_root"): "7ea7b4ff7b35fdfda4d27989395e69f5419cc8a4e8fe18da8de18dd124f27f02",
-    ("summed", "latest"): "3d2d04805007090dce416251bd9a8a8cb94c72ef57e15653564ba102aa28cb32",
+    ("summed", "spec_root"): "2b38e434b39aa7f81e5775f286c32b50ec009b31676938d2d76b3d72e0fb2455",
+    ("summed", "latest"): "5dffcd47a9d1ffd0dbaec82b7189b0e49b4d24d817b7d990e5868edf01317664",
     ("unsummed-cut", "spec_root"): (
-        "c196cd30e8bf1b7d0eead6cf5990ab86fe8c90e046dc0b9ce0d3b1a346fedab6"
+        "3d9a948c9e4ed6521ca21e5ef4a6b44d4993d8394cc0e5127dcf3c04b85c95d3"
     ),
-    ("unsummed-cut", "latest"): "2c76751a8ba880060505fe80c42cf9ec8f96e35390a9fe362366d642a6c4bf2b",
+    ("unsummed-cut", "latest"): "48833f6fb787bbb87ea6504c9f55a5e4d6adf5adfb1c33ed986d8ecf32de3ef0",
 }
 
 

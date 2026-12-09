@@ -14,6 +14,10 @@ wrongly typed node or a constraint with multiple values, and refuses a declared
 optional because `node_arcs` cannot distinguish an absent node from an
 absent arc.
 
+The read marks a target the graph cannot resolve (`UNRESOLVED_NODE`), so a
+`measurementDenominator` whose node the graph does not hold still reads as a denominator
+(`StatVarShape.denominator_unresolved`). Every other arc leaves such a target out.
+
 Materialisation and role validation use the returned shape. Minted identities include the
 caller's dcid, and those operations re-read the graph when they run.
 """
@@ -25,7 +29,7 @@ from dataclasses import dataclass, field
 from code_index.composites import ComponentIdentity
 from datasets_api.codes_materialise import MemberNotResolvable
 from materialise.facets import ElectedDataset
-from materialise.graph import GraphReader
+from materialise.graph import UNRESOLVED_NODE, GraphReader
 from materialise.roles import DegenerateObservationProperties
 from materialise.roles import declared_roles as derive_declared_roles
 from statvar_members import MemberFamily
@@ -60,6 +64,8 @@ class StatVarShape:
     `stat_type` and `measurement_denominator` are the `StatVar`'s arcs as `resolve_shape` reads
     them, which the trace states for the move facts (`code_index.additivity`); `None` on a
     shape member resolution builds, whose arcs the identity or the code index states.
+    `denominator_unresolved` is whether the `StatVar` has a `measurementDenominator` the
+    graph cannot resolve, which `measurement_denominator` cannot name.
     """
 
     stat_var: str
@@ -74,6 +80,7 @@ class StatVarShape:
     component: ComponentIdentity | None = field(default=None, compare=False)
     stat_type: str | None = None
     measurement_denominator: str | None = None
+    denominator_unresolved: bool = False
 
 
 def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
@@ -84,7 +91,7 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
     )
     dcid = stat_var[len(_STAT_VAR_PREFIX) :]
 
-    arcs = graph.node_arc_values(
+    marked = graph.node_arc_values(
         dcid,
         properties=(
             _TYPE_OF,
@@ -95,7 +102,12 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
             _STAT_TYPE,
             _MEASUREMENT_DENOMINATOR,
         ),
+        mark_unresolved=True,
     )
+    arcs = {
+        prop: tuple(value for value in values if value != UNRESOLVED_NODE)
+        for prop, values in marked.items()
+    }
     if _STATISTICAL_VARIABLE not in arcs.get(_TYPE_OF, ()):
         raise MemberNotResolvable(members=(stat_var,))
 
@@ -137,4 +149,6 @@ def resolve_shape(stat_var: str, *, graph: GraphReader) -> StatVarShape:
         population_type=population_type,
         stat_type=stat_types[0] if stat_types else None,
         measurement_denominator=denominators[0] if denominators else None,
+        denominator_unresolved=not denominators
+        and UNRESOLVED_NODE in marked.get(_MEASUREMENT_DENOMINATOR, ()),
     )

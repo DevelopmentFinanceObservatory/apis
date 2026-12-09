@@ -414,9 +414,11 @@ class LiveGraphClient:
         return self._client.default_facet_policies(stat_vars, deadline=deadline)
 
     def node_arc_values(
-        self, dcid: str, *, properties: Sequence[str]
+        self, dcid: str, *, properties: Sequence[str], mark_unresolved: bool = False
     ) -> dict[str, tuple[str, ...]]:
-        return self._client.node_arc_values(dcid, properties=properties)
+        return self._client.node_arc_values(
+            dcid, properties=properties, mark_unresolved=mark_unresolved
+        )
 
     def node_subjects(
         self,

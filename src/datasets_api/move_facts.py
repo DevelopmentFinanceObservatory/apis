@@ -23,11 +23,17 @@ reads no name (`RootViewUnread`, `render.reads_graph_names`), which logs
 `MOVE_FACTS_SKIPPED_MARKER`. A render leaves the facts unread (`MoveFactsTap.deferred`) when its
 enrichment read fails, which logs `MOVE_FACTS_FAILED_MARKER`, when its summed read's fold is not
 priced into the render's reservation (`pricing.render_with_facts`, `RenderAsk.sums_facts`
-false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`), or
-when its deadline passed at one of its checks (`render.move_facts_deadline`), which log
-`MOVE_FACTS_SKIPPED_MARKER`. An unread file stores nothing, and the worker's refill reads its
-facts from the stored frame and the file with no render (`operations.move_facts_refill`).
-Every other outcome is a read, facts or none, stored under its key (`FactsKey`).
+false), when the fold passes the process's fold ceiling (`MoveFactsTap.past_fold_ceiling`),
+when its deadline passed at one of its checks (`render.move_facts_deadline`), or when a
+`StatVar` the facts read has no code index row and a trace entry that leaves its count fact
+unknown (`code_index.additivity.unclassified_refs`), as one of a trace written before entries
+stated `measured_property`, or one of a new mint whose graph states no single
+`measuredProperty` or `statType`, which log `MOVE_FACTS_SKIPPED_MARKER`. The refill's row ends
+that last deferral for the link: it is final for its key, the count unknown where the graph
+classifies nothing. An unread file stores nothing,
+and the worker's refill reads its facts from the stored frame and the file with no render
+(`operations.move_facts_refill`). Every other outcome is a read, facts or none, stored under
+its key (`FactsKey`).
 
 A read of more than `MOVE_FACTS_MAX_CELLS` cells states the facts each column's distinct values
 give, with no check over its rows (`MoveFactsModel.checked` false, `calls.unchecked_move_facts`):
@@ -57,8 +63,9 @@ collapses, the method and `value`, the group cells, and gives each the method an
 group (`CodesCollapse.cells`).
 `summed_read` states the refusal and how many statistical variables the read sums.
 
-`additive_across_entities` and `dimensionless` read the frame's units and the `statType` and
-`measurementDenominator` of every `StatVar` the file's cells have, the members a summed read adds
+`additive_across_entities`, `dimensionless` and `measure_is_count` read the frame's units and
+the `measuredProperty`, `statType` and `measurementDenominator` of every `StatVar` the file's
+cells have, the members a summed read adds
 (`code_index.additivity`), from the code index, the arcs the mint's trace states
 (`stated_five_tuples`) and the definition's identity. A file of a `groupby` sum has the
 definition's ref, so its statistical variables are those the definition resolved. `periods.complete_through` stops before
@@ -92,7 +99,13 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from code_index.additivity import additive_across_entities, dimensionless, stat_var_five_tuples
+from code_index.additivity import (
+    additive_across_entities,
+    dimensionless,
+    measure_is_count,
+    stat_var_five_tuples,
+    unclassified_refs,
+)
 from code_index.query import CodeIndex
 from code_index.types import summable_axes
 from dataset_store.snapshot import ManifestFacts, StoredVersion
@@ -163,8 +176,10 @@ _METHOD_COLUMN = "measurementMethod"
 # Format 5 counts a file's statistical variables against `MOVE_FACTS_MAX_DISTINCT`, states a summing rank
 # only for an additive measure and refuses growth keyed on an untyped ISO group of several
 # places. Format 6 runs the summed read's reporter check against the release's coverage
-# (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`).
-_FACTS_FORMAT = "6"
+# (`groupby.ReporterCheck`) and keys the facts by that coverage (`coverage_key`). Format 7
+# states `measure_is_count` (`code_index.additivity.measure_is_count`) and a growth for each
+# change, the preferred first, relative for a count as for a money measure.
+_FACTS_FORMAT = "7"
 
 
 def coverage_key(release: Release) -> str:
@@ -415,7 +430,14 @@ class MoveFactsTap:
     its deadline less `render._MOVE_FACTS_MARGIN_S`, so facts no read needs never have the
     write past it. `None` for both leaves the bound to a caller that checks its deadline
     between row groups. `past_fold_ceiling` says the summed read's fold passed
-    `render.check_summed_read`'s row ceiling, which defers the facts too."""
+    `render.check_summed_read`'s row ceiling, which defers the facts too. `defer_unclassified`
+    defers them, as a render's tap does, when a `StatVar` the facts read has no code index row
+    and a trace entry that leaves its count fact unknown (`code_index.additivity.unclassified_refs`):
+    one of a trace written before entries stated `measured_property`, and one of a new mint
+    whose graph states no single `measuredProperty` or `statType`, so every render of such a
+    file defers until the worker's refill, which reads those arcs, stores a row. The refill's
+    own tap reads the facts with whatever the graph gave, so a `StatVar` the graph does not
+    classify is stored as unknown once, and that row ends the deferral for the link."""
 
     def __init__(
         self,
@@ -435,8 +457,10 @@ class MoveFactsTap:
         summed_stat_var_refs: Sequence[str] | None = None,
         reading_budget_s: float | None = None,
         reading_deadline: float | None = None,
+        defer_unclassified: bool = False,
     ) -> None:
         self._code_index = code_index
+        self._defer_unclassified = defer_unclassified
         self._identity = identity
         self._stated_five_tuples = stated_five_tuples
         self._resolved_stat_var_refs = resolved_stat_var_refs
@@ -598,8 +622,9 @@ class MoveFactsTap:
         `None` is logged once, with `MOVE_FACTS_SKIPPED_MARKER` or
         `MOVE_FACTS_FAILED_MARKER`. `deferred` is then set when they were left unread for
         want of a priced summed read (`sum_deferred`), of time, of a fold within the process's ceiling
-        (`past_fold_ceiling`) or of an enrichment read that failed, which the worker's refill
-        may have, so nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
+        (`past_fold_ceiling`), of an enrichment read that failed or of a graph read of a
+        `StatVar`'s arcs (`defer_unclassified`), which the worker's refill may have, so
+        nothing is stored for them (`ArtifactEntryModel.stored_move_facts`)."""
         if not self._rows:
             logger.info(
                 "%s subject_id=%s: the file has no rows",
@@ -630,6 +655,26 @@ class MoveFactsTap:
         if self._settled_none():
             # The facts are none whatever the summed read's fold finds.
             return self._too_distinct()
+        if self._defer_unclassified and (
+            unclassified := unclassified_refs(
+                self._code_index,
+                self._additive_refs(),
+                identity=self._identity,
+                stated=self._stated_five_tuples,
+            )
+        ):
+            # A row stored now would be final with the count unknown, so the refill, which
+            # reads the arcs in one batch off the request, stores the facts.
+            logger.info(
+                "%s subject_id=%s rows=%s: %d statistical variables need a graph read of "
+                "their arcs",
+                MOVE_FACTS_SKIPPED_MARKER,
+                self._subject_id,
+                self._rows,
+                len(unclassified),
+            )
+            self.deferred = True
+            return None
         summed_read = None
         cells: pa.Table | None = None
         rows: int | None = self._rows
@@ -688,6 +733,7 @@ class MoveFactsTap:
                 partial_periods=self._partial_periods(distinct(frame.table, TIME_PERIOD_COLUMN)),
                 dimensionless=dimensionless(units),
                 additive_across_entities=self._additive(units),
+                measure_is_count=measure_is_count(self._five_tuples()),
                 summed_read=summed_read,
                 deadline=deadline,
                 clock=self._clock,
@@ -771,6 +817,7 @@ class MoveFactsTap:
             ),
             dimensionless=dimensionless(units),
             additive_across_entities=self._additive(units),
+            measure_is_count=measure_is_count(self._five_tuples()),
             summed_read=summed_read,
         )
         return _model(facts)
@@ -801,18 +848,20 @@ class MoveFactsTap:
         return frame_from_frame_layout_table(enriched)
 
     def _additive(self, units: Collection[UnitCell]) -> bool | None:
-        return additive_across_entities(
-            stat_var_five_tuples(
-                self._code_index,
-                self._additive_refs(),
-                identity=self._identity,
-                stated=self._stated_five_tuples,
-            ),
-            units=units,
+        return additive_across_entities(self._five_tuples(), units=units)
+
+    def _five_tuples(self) -> tuple[FiveTuple | None, ...]:
+        """The arcs of each `StatVar` of `_additive_refs`, `None` where they are unknown."""
+        return stat_var_five_tuples(
+            self._code_index,
+            self._additive_refs(),
+            identity=self._identity,
+            stated=self._stated_five_tuples,
         )
 
     def _additive_refs(self) -> list[str]:
-        """The statistical variables whose arcs decide `additive_across_entities`: those the file's cells
+        """The statistical variables whose arcs decide `additive_across_entities` and
+        `measure_is_count`: those the file's cells
         contain, so a resolved `StatVar` without rows determines nothing. A file of a `groupby` sum
         has the definition's ref alone (`dcid:<subject_id>`), so its arcs are those of
         the statistical variables the sum added, `summed_stat_var_refs` (`groupby.selected_contributors`),
