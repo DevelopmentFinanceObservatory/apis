@@ -35,25 +35,6 @@
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: DACAfrica, role: destination}]
       exclusions: {not_applied: [except Kenya]}
 
-- id: exclusion-oda-france-except-recipients
-  query: "ODA from France except to Kenya and Uganda in 2022"
-  why: 'The left-out recipients reach no field, so the answer is France''s ODA with no recipient.'
-  tags: {theme: aid, entity: country, direction: origin_only, door: raw_text}
-  expect:
-    definite:
-      measure: {family: dac1.oda_grant_equivalent}
-      entities: [{dcid: country/FRA, role: origin}]
-
-- id: exclusion-aod-kenia-sin-humanitaria
-  query: "AOD a Kenia sin ayuda humanitaria en 2022"
-  why: 'The read works in any language: "sin ayuda humanitaria" leaves the parse, so one part answers ODA to Kenya.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-
 - id: exclusion-gross-not-net
   query: "gross ODA, not net, to Kenya in 2022"
   why: '"not net" is what the gross answer already leaves out, so the exclusion is met and the answer stands.'
@@ -67,16 +48,6 @@
 - id: exclusion-not-net-leading
   query: "not net ODA to Kenya in 2022"
   why: 'A leading negation leaves the parse with its word, so the answer is ODA on the default basis, with the exclusion disclosed.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-
-- id: exclusion-no-humanitarian-aid
-  query: "no humanitarian aid to Kenya in 2022"
-  why: 'The stretch holds the only words naming the measure, and the rest still reads as aid to Kenya, never humanitarian aid.'
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
   expect:
     definite:

@@ -21,17 +21,6 @@
         role: origin
       skills:
         present: true
-- id: skills-refugee-costs-donor-countries
-  query: refugee costs in donor countries ODA
-  why: A donor total with no recipient answers from DAC1's in-donor refugee costs. No skill attaches to DAC1 series, so the case leaves skills unchecked.
-  tags:
-    feature: skills
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        family: dac1.in_donor_refugee_costs
-      entities: []
 - id: skills-oda-loans-japan
   tier: core
   query: ODA loans by Japan

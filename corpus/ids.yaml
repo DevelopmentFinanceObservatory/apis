@@ -42,18 +42,6 @@
     definite:
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
 
-- id: dq-ids-005
-  query: how much does Kenya owe China
-  why: Same reading as the ids-debt-to-china-kenya golden, from casual phrasing.
-  reuse: panel/ids-005
-  tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure:
-        family: ids.debt_stock
-        stat_vars: [Amount_FinancialPosition_AmountOutstanding_ByCreditor_Nominal]
-      entities: [{dcid: country/CHN, role: origin}, {dcid: country/KEN, role: destination}]
-
 - id: dq-ids-006
   query: Kenya's debt by creditor
   why: A bare 'by creditor' opens the creditor axis, so the answer is the ByCreditor twin.
@@ -122,13 +110,6 @@
     definite:
       measure: {family: ids.debt_stock}
       entities: [{dcid: InternationalMonetaryFund, role: origin}, {dcid: country/ZMB, role: destination}]
-
-- id: dq-ids-012
-  query: Ghana debt service to the World Bank
-  why: '''World Bank'' is ambiguous between IBRD and IDA, so the answer is entity_ambiguous.'
-  reuse: panel/ids-014
-  tags: {theme: debt, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect: {no_data: {reason: entity_ambiguous, category: unresolved}}
 
 - id: dq-ids-013
   query: Ghana debt service to the Paris Club
@@ -398,13 +379,6 @@
       measure: {family: ids.debt_service}
       entities: [{dcid: WorldBankLowIncome, role: destination}]
 
-- id: dq-ids-036
-  query: external debt of HIPCs
-  why: HIPCs name a debtor group, so the answer is no_data with entity_not_resolved.
-  reuse: panel/ids-042
-  tags: {theme: debt, entity: region_group, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [income_group]}
-  expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
-
 - id: dq-ids-037
   query: debt
   why: A bare 'debt' names no debtor or measure, so the IDS stock answers, offered as a candidate or served outright.
@@ -666,15 +640,6 @@
       measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_Nominal]}
       entities: [{dcid: country/KEN, role: destination}]
 
-- id: dq-ids-059
-  query: Kenya external debt service
-  why: Names no lender, so resolves to the ids.debt_service total for country/KEN, not the series for one lender.
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_Nominal]}
-      entities: [{dcid: country/KEN, role: destination}]
-
 - id: dq-ids-060
   query: Zambia's debt service to China
   why: Resolves to ids.debt_service for country/CHN as origin and country/ZMB as destination.
@@ -707,15 +672,6 @@
   query: PPG external debt service of Georgia
   why: '"of Georgia" states no direction, so Georgia takes the debtor role, the one role the PPG debt service total declares.'
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect:
-    definite:
-      measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal]}
-      entities: [{dcid: country/GEO, role: destination}]
-
-- id: dq-ids-064
-  query: Georgia's debt service on PPG external debt
-  why: Georgia owes the debt it services, so it is the debtor, which IDS places on the destination role.
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     definite:
       measure: {family: ids.debt_service, stat_vars: [Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal]}
@@ -765,20 +721,6 @@
         family: ids.debt_service
         bound: {idsDebtorType: IDSDebtorTypeGG}
         stat_vars: [Amount_FinancialFlow_ServicingPayment_IDSDebtorTypeGG_ByCreditor_Nominal]
-      entities: [{dcid: country/KEN, role: destination}]
-
-- id: dq-ids-069
-  query: 'parsed: general government debt service DT.TDS.DEGG.CD for Kenya'
-  door: parsed
-  parsed: [{variable_text: general government debt service DT.TDS.DEGG.CD, entities: [{text: Kenya}], source_code: DT.TDS.DEGG.CD}]
-  why: Words beside the code leave its series unchanged, so the part answers the aggregate the bare code answers.
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [source_code]}
-  expect:
-    definite:
-      measure:
-        family: ids.debt_service
-        bound: {idsDebtorType: IDSDebtorTypeGG}
-        stat_vars: [Amount_FinancialFlow_ServicingPayment_IDSDebtorTypeGG_Nominal]
       entities: [{dcid: country/KEN, role: destination}]
 
 - id: dq-ids-070

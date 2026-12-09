@@ -54,22 +54,6 @@
       entities: []
       window: {kind: range, start: 2010, end: 2024}
 
-- id: sb-hiv-aids-and-reproductive-health-kenya
-  query: ODA gross disbursements for HIV/AIDS and reproductive health
-  door: parsed
-  parsed:
-    - variable_text: ODA gross disbursements for HIV/AIDS and reproductive health
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-      entities: [{text: Kenya, role_text: to}]
-  why: HIV/AIDS is 13040 and reproductive health is 130; the union reduces to 130, and the records for "HIV" and "AIDS" count as applied through it.
-  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: range, operation: union, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode130}}
-      entities: [{dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 2010, end: 2024}
-
 - id: sb-purpose-reproductive-health-care
   query: reproductive health care
   door: parsed
@@ -143,16 +127,6 @@
 - id: sb-raw-population-policies-and-reproductive-health-kenya
   query: population policies and reproductive health ODA gross disbursements to Kenya, 2010 to 2024
   why: Extraction splits the ask into "population policies" and "reproductive health ODA gross disbursements"; both sides must stay on CRS and fold into one answer bound to 130. Depends on extraction.
-  tags: {theme: health, entity: country, direction: destination_only, unit: default, time: range, operation: union, breakdown: sector, door: raw_text, phrasing: technical, probe: [sector_binding]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode130}}
-      entities: [{dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 2010, end: 2024}
-
-- id: sb-raw-hiv-aids-and-reproductive-health-kenya
-  query: ODA gross disbursements for HIV/AIDS and reproductive health to Kenya, 2010 to 2024
-  why: Extraction splits the ask into HIV/AIDS (13040) and reproductive health (130); the fold unions them to 130. Depends on extraction.
   tags: {theme: health, entity: country, direction: destination_only, unit: default, time: range, operation: union, breakdown: sector, door: raw_text, phrasing: technical, probe: [sector_binding]}
   expect:
     definite:

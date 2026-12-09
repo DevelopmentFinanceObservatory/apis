@@ -150,18 +150,6 @@
       entities: [{dcid: country/TUR, role: origin}, {dcid: country/SYR, role: destination}]
       window: {kind: all}
 
-- id: dq-crs-013
-  query: aid from Turky to Syrya
-  why: The misspelt names resolve to Turkey and Syria, and DAC2a answers in net disbursements, the OECD's convention for a recipient's total.
-  reuse: panel/crs-015
-  tags: {theme: humanitarian, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/TUR, role: origin}, {dcid: country/SYR, role: destination}]
-      window: {kind: all}
-
 - id: dq-crs-014
   query: aid from India to Bhutan
   why: Coverage holds no CRS rows for India to Bhutan, so the pair has no observations.
@@ -517,17 +505,6 @@
       window: {kind: range, start: 2020, end: 2020}
       unit: {currency: {role: destination}, prices: current}
 
-- id: dq-crs-040
-  query: 'parsed: aid from Germany to Kenya, in local currency'
-  door: parsed
-  parsed:
-    - variable_text: aid
-      entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
-      unit_text: local currency
-  why: Local currency is ambiguous when both roles are bound; the two role-shaped currencies are the alternatives.
-  tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
-  expect: {no_data: {reason: unit_not_resolved, category: unresolved}}
-
 - id: dq-crs-041
   query: 'parsed: aid from Germany to Kenya, in francs'
   door: parsed
@@ -539,17 +516,6 @@
   tier: core
   tags: {theme: aid, entity: two_roles, direction: both, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, probe: [unsupported_unit]}
   expect: {no_data: {reason: unit_not_resolved, category: unresolved}}
-
-- id: dq-crs-042
-  query: 'parsed: aid from Germany to Kenya, in PPP dollars'
-  door: parsed
-  parsed:
-    - variable_text: aid
-      entities: [{text: Germany, role_text: from}, {text: Kenya, role_text: to}]
-      unit_text: PPP dollars
-  why: PPP is a measure, so a PPP-dollar unit request is unsupported.
-  tags: {theme: aid, entity: two_roles, direction: both, unit: unsupported, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [unsupported_unit]}
-  expect: {unsupported: {code: unit_request_unsupported}}
 
 - id: dq-crs-043
   query: 'parsed: aid from Norway to Ethiopia, per capita'

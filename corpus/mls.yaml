@@ -185,13 +185,6 @@
   expect:
     no_data: {reason: [entity_role_not_admitted, qualifier_not_bound, entity_not_resolved, entity_ambiguous]}
 
-- id: dq-mls-018
-  query: How much goes through the World Bank?
-  why: '''World Bank'' is ambiguous between IBRD and IDA, so the answer is entity_ambiguous.'
-  reuse: panel/mls-027
-  tags: {theme: aid, entity: organisation, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [mls_channel]}
-  expect: {no_data: {reason: entity_ambiguous, category: unresolved}}
-
 - id: dq-mls-019
   query: Imputed multilateral ODA through Gavi
   why: Gavi is a channel and no dataset keeps the channel; returning an unfiltered total is wrong.

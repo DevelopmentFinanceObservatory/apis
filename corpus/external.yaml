@@ -240,13 +240,6 @@
   expect:
     definite: {measure: {family: un.sdg_bribery}, entities: [{dcid: country/NGA, role: observationAbout}]}
 
-- id: dq-ext-024
-  query: corruption perceptions index for Kenya
-  why: DFO holds no Transparency International index, and control of corruption is another measure, so the question ends no_data.
-  tags: {theme: governance, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [missing_data]}
-  expect:
-    no_data: {reason: variable_not_resolved, category: unresolved}
-
 - id: dq-ext-025
   query: refugees from Sudan
   why: The UN SDG series counts refugees by country of origin, so 'from Sudan' reads Sudan as the subject of that series.

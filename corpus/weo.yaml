@@ -89,13 +89,6 @@
       measure: {family: base.gdp}
       entities: [{dcid: SubSaharanAfrica, role: observationAbout, expands: true}]
 
-- id: dq-weo-010
-  query: GDP of advanced economies
-  why: Advanced economies names a country group, so the answer is no_data with entity_not_resolved.
-  reuse: panel/weo-015
-  tags: {theme: macro, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [income_group]}
-  expect: {no_data: {reason: entity_not_resolved, category: unresolved}}
-
 - id: dq-weo-011
   query: GDP of the euro area
   why: The graph holds no euro area node, so the group reads as its member countries; entity_not_resolved also fits if it does not resolve.

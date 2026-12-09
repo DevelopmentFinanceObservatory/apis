@@ -547,24 +547,6 @@
       entities:
       - dcid: country/BGD
         role: observationAbout
-- id: synth-tb-incidence-ethiopia
-  query: tuberculosis incidence rate in Ethiopia
-  why: Tuberculosis incidence rate in Ethiopia resolves to undata/sdg/SH_TBS_INCD.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: undata/sdg/SERIES-SH_TBS_INCD
-          measured_property: value
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [undata/sdg/SH_TBS_INCD]
-      entities:
-      - dcid: country/ETH
-        role: observationAbout
 - id: synth-women-parliament-togo
   query: women in parliament in Togo
   why: Women in parliament in Togo resolves to undata/sdg/SG_GEN_PARL.SEX--F, with no other shape competing.

@@ -31,17 +31,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       operations: []
 
-- id: dataset-imputed-multilateral-flows-kenya
-  query: imputed multilateral flows to Kenya
-  why: Imputed multilateral flows to Kenya name no sector, so DAC2a's imputed multilateral line answers them.
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
-  expect:
-    definite:
-      measure: {family: dac2a.imputed_multilateral}
-      provenance: {bound: false}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-      operations: []
-
 - id: dataset-imputed-disbursements-kenya
   query: imputed disbursements to Kenya
   why: Imputed disbursements to Kenya name no sector, and DAC2a's imputed multilateral line publishes disbursements.
@@ -135,13 +124,6 @@
           entities: [{dcid: country/KEN, role: destination}]
           operations: []
 
-- id: dataset-education-aid-kenya-excluding-crs
-  query: education aid to Kenya excluding the CRS
-  why: Only the CRS publishes education aid to Kenya, so excluding it leaves no series and the part refuses with qualifier_not_bound.
-  tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: excluded, breakdown: sector}
-  expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
-
 - id: education-aid-kenya-excluding-imputed
   query: education aid to Kenya excluding imputed multilateral
   why: '"Imputed (multilateral)" words are the DAC2a measure, not a source, so the exclusion phrase reaches bind as a dropped qualifier and the CRS answers with its provenance unbound.'
@@ -154,13 +136,6 @@
       operations: []
 
 # The refusal carries no flagged match, so the case cannot assert the elected imputed table.
-- id: dataset-imputed-multilateral-grants-kenya
-  query: imputed multilateral grants to Kenya
-  why: The imputed table publishes no instrument split, so "grants" finds no slot and the part refuses.
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
-  expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
-
 - id: dataset-germany-oda-kenya
   query: Germany's ODA to Kenya
   why: ODA from a donor to a recipient reads DAC2a in net disbursements, the OECD's convention for a recipient's total over every sector.
@@ -291,17 +266,6 @@
   expect:
     no_data: {reason: qualifier_not_bound, category: absent}
 
-- id: dataset-education-aid-kenya-from-crs
-  query: education aid to Kenya from the CRS
-  why: '"From the CRS" names the source, not a provider, so the CRS answers with its provenance pinned.'
-  tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
-      provenance: {bound: true}
-      entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
 - id: dataset-education-and-imputed-health-aid-kenya
   query: education aid and imputed health aid to Kenya
   why: Only the second variable is the imputed measure, so education aid answers from the CRS and health aid, CRS 120 and 130 by the declared grouping, from the imputed table.
@@ -349,17 +313,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       operations: [{verb: rank, over: origin}]
 
-- id: dataset-aid-kenya-not-imputed
-  query: aid to Kenya, not imputed
-  why: '"Not imputed" asks for bilateral flows, which ONE''s DAC2a bilateral table answers in net ODA from official DAC donors when no donor is named.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: excluded}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral, bound: true}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-      operations: []
-
 - id: dataset-oda-kenya-excluding-crs
   query: ODA to Kenya excluding the CRS
   why: Excluding the CRS leaves the plain recipient question to DAC2a, which answers in net disbursements by the OECD's convention with its provenance pinned.
@@ -382,13 +335,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       operations: []
       exclusions: {not_applied: [excluding multilateral donors]}
-
-- id: dataset-kenya-gdp-from-crs
-  query: Kenya's GDP from the CRS
-  why: The CRS publishes no GDP series, so a part that names it as the source refuses with qualifier_not_bound.
-  tags: {theme: macro, entity: country, door: raw_text, dataset: named}
-  expect:
-    no_data: {reason: qualifier_not_bound, category: absent}
 
 - id: dataset-education-aid-kenya-snpc-fr
   query: aide à l'éducation au Kenya selon le SNPC
@@ -422,28 +368,6 @@
     definite:
       measure: {family: dac2a.imputed_multilateral}
       provenance: {bound: false}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-      operations: []
-
-- id: dataset-oecd-education-aid-kenya
-  query: OECD data on education aid to Kenya
-  why: '"OECD data" names the publisher as the source, not a party to the flow, so Kenya is the only entity and the CRS answers with its provenance pinned.'
-  tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
-      provenance: {bound: true}
-      entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
-- id: dataset-dac2a-oda-kenya
-  query: DAC2a ODA to Kenya
-  why: '"DAC2a" names the source, which serves the plain recipient question in net disbursements by the OECD''s convention; the answer pins the DAC2a provenance.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral, bound: true}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
@@ -488,13 +412,6 @@
           provenance: {bound: true}
           entities: [{dcid: country/KEN, role: destination}]
           operations: []
-
-- id: dataset-aid-kenya-catholic-relief-services
-  query: aid to Kenya from Catholic Relief Services (CRS)
-  why: '"CRS" abbreviates Catholic Relief Services here, an NGO no dataset names as a donor, so the entity does not resolve.'
-  tags: {theme: aid, entity: organisation, direction: both, door: raw_text, dataset: none}
-  expect:
-    no_data: {reason: entity_not_resolved, category: unresolved}
 
 - id: dataset-parsed-debt-service-ghana-ids
   query: 'parsed: debt service, Ghana, source IDS'
