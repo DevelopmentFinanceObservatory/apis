@@ -3,7 +3,6 @@
   why: Grant equivalent ODA from France is a donor total, which DAC1 answers with total ODA, and it matches skills through the measuredProperty shape anchor.
   tags:
     feature: skills
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -27,7 +26,6 @@
   why: A donor total with no recipient answers from DAC1's in-donor refugee costs. No skill attaches to DAC1 series, so the case leaves skills unchecked.
   tags:
     feature: skills
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -40,7 +38,6 @@
   why: ODA loans by Japan are DAC1 ODA non-grant disbursements or DAC2a net ODA loans and other long-term capital; either answers, and skills are left unchecked.
   tags:
     feature: skills
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -54,7 +51,6 @@
   tier: core
   tags:
     feature: skills
-    directional_flow: na
     conjunction: none
   # Known failure: search binds CRS humanitarian purpose codes 720-740, not DAC2a line 216.
   known_failure: {issue: 650, checks: [measure, provenance]}
@@ -69,7 +65,6 @@
   why: Life expectancy in Brazil carries no skill attachment, so resolved.skills is empty.
   tags:
     feature: skills
-    directional_flow: na
     conjunction: none
   expect:
     definite:

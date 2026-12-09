@@ -2,7 +2,6 @@
   query: government education spending Kenya
   why: Government education spending in Kenya offers the two denominator variants, share of government expenditure and share of GDP, as candidates.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     candidates:
@@ -17,7 +16,6 @@
   query: total population India
   why: Total population of India is Count_Person in WDI or UNICEF's total population series; either publisher's total answers.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -30,7 +28,6 @@
   query: GDP India
   why: A bare GDP phrase for India resolves to the nominal aggregate; the per-capita sibling stays out because the phrase names no per-capita framing.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -51,7 +48,6 @@
   query: birth rate Ethiopia
   why: Birth rate for Ethiopia reads as the crude birth rate or the total fertility rate, so both as candidates or the crude birth rate alone answer.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     entities:
@@ -74,7 +70,6 @@
   query: under-5 child mortality rate
   why: Under-5 mortality rate with no place resolves to the SDG rate alone; the death count is a different quantity, not a second reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -86,7 +81,6 @@
   query: number of births in Ethiopia
   why: When the DFO and base paths end no_data for births in Ethiopia, the UN System Data Commons answers with undata/unicef/DM_BRTS.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -105,7 +99,6 @@
   query: fertility rate in Kenya
   why: Fertility rate in Kenya resolves to FertilityRate_Person_Female, the one fertility StatVar with Kenya observations.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -127,7 +120,6 @@
   why: Teachers in Nauru are the ILO employment series for teaching professionals (ISCO-08 23), which holds Nauru observations from 2013 to 2024.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: a same-variable match failing no_member_has_data_at_place stops search before the ILO series, so it refuses no_observations.
   known_failure: {issue: 743, checks: [disposition]}
@@ -149,7 +141,6 @@
   query: left-handedness rate in France
   why: Left-handedness rate in France has no StatVar above the relevance threshold, so it ends no_data with variable_not_resolved.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -163,7 +154,6 @@
   query: GDP of Brazil
   why: A bare GDP phrase for Brazil resolves to the nominal aggregate; the per-capita sibling stays out.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -184,7 +174,6 @@
   query: income in California
   why: DFO serves no income series for US states, so income in California ends in no data once California resolves to the state.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search refuses entity_ambiguous, as "California" matches five nodes.
   known_failure: {issue: 709, checks: [refusal]}
@@ -229,7 +218,6 @@
   why: A dataset_resubmit posting activitySource unbound keeps it unbound, so India's nominal EconomicActivity amount answers with whichever members it serves.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -249,7 +237,6 @@
   why: A bare GDP phrase for Ethiopia resolves to the nominal aggregate; the per-capita sibling stays out.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -271,7 +258,6 @@
   why: GDP per capita for India selects the per-capita variant of nominal GDP as the one definite reading.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -292,7 +278,6 @@
   query: GDP per capita Brazil
   why: GDP per capita for Brazil selects the per-capita variant of nominal GDP as the one definite reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -314,7 +299,6 @@
   why: National income per person names gross national income per capita, so Ghana's answer is GNI per capita, at any price basis since none is asked.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search answers GDP per capita in place of GNI per capita.
   known_failure: {issue: 710, checks: [measure]}
@@ -336,7 +320,6 @@
   why: Child mortality rate in Ethiopia answers from the UN System with CME_MR.AGE--Y0T4; every CME_MR member declares an age, so the slot stays open and the under-5 member answers.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search leaves age open and serves all 14 UNICEF CME_MR age bands, three with Ethiopia data, as the closest match, where the question wants under five.
   known_failure: {issue: 762, checks: [measure, materialisation]}
@@ -358,7 +341,6 @@
   query: infant mortality rate Kenya
   why: Infant mortality for Kenya is one rate, so the base infant StatVar, the SDG under-1 series or the WHO under-12-months series answers it definite.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -370,7 +352,6 @@
   query: measles incidence rate Kenya
   why: No source publishes a measles incidence rate for Kenya, so the question ends no_data with variable_not_resolved.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -383,7 +364,6 @@
   query: fertility rate Pakistan
   why: Fertility rate for Pakistan resolves to the general fertility rate alone, with no also-plausible alternate.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -404,7 +384,6 @@
   query: agricultural land area in Kenya
   why: Agricultural land area in Kenya resolves to worldBank/AG_LND_AGRI_K2, the one agricultural area series with Kenya observations.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search refuses "agricultural" as a qualifier the data does not record.
   known_failure: {issue: 706, checks: [disposition]}
@@ -425,7 +404,6 @@
   query: alcohol consumption per capita in Kenya
   why: Alcohol consumption per capita in Kenya resolves to one StatVar whose consumerAge constraint slot is bound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -448,7 +426,6 @@
   query: carbon emissions per capita
   why: Carbon emissions per capita names no place and resolves to Amount_Emissions_CarbonDioxide_PerCapita, whose PerCapita denominator is unresolved on this graph.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -467,7 +444,6 @@
   query: children out of school
   why: Children out of school names no place; UIS's count or share of primary-age children out of school, in the World Bank's data, answers it.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search answers UNICEF's out-of-school rate split by disability status and school level, as the closest match, with no total.
   known_failure: {issue: 762, checks: [measure, provenance]}
@@ -479,7 +455,6 @@
   query: most recent data on internet access
   why: Internet access is the share of people using the internet, in WDI or the SDG series; either answers alone, or both come as candidates.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search refuses "access" as a qualifier the data does not record.
   known_failure: {issue: 706, checks: [disposition]}
@@ -494,7 +469,6 @@
   why: Electricity access in Rwanda and Ghana resolves to worldBank/EG_ELC_ACCS_ZS with both places bound as one set.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -515,7 +489,6 @@
   query: access to electricity in Rwanda
   why: Access to electricity in Rwanda resolves to worldBank/EG_ELC_ACCS_ZS; the rural and urban variants are narrower populations that stay out.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -534,7 +507,6 @@
   query: female labor force participation rate in Bangladesh
   why: Female labour force participation in Bangladesh resolves to one StatVar whose age constraint slot is bound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -558,7 +530,6 @@
   query: female life expectancy
   why: Female life expectancy with no place resolves to LifeExpectancy_Person_Female; the all-gender series is a broader shape that stays out.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -577,7 +548,6 @@
   query: female life expectancy in Nigeria and India
   why: Female life expectancy in Nigeria and India resolves to LifeExpectancy_Person_Female with both places bound as one set.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -600,7 +570,6 @@
   query: female literacy rate in Bangladesh
   why: With no total, the UN System answers female literacy in Bangladesh with every PCT_LITERATE age band holding data, and a family_total_absent warning.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -618,7 +587,6 @@
   query: total fertility rate in Bangladesh
   why: Total fertility rate in Bangladesh resolves to FertilityRate_Person_Female, with no also-plausible alternate.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -640,7 +608,6 @@
   query: world GDP growth rate
   why: World GDP growth rate is the GDP growthRate series for the world aggregate, Earth; several sources publish it, so candidates also answer.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search answers every place separately in place of the world aggregate.
   known_failure: {issue: 708, checks: [entities]}
@@ -665,7 +632,6 @@
   query: GDP growth rate in Ghana
   why: GDP growth rate in Ghana resolves straight to the growthRate StatVar, a different statType from the GDP level shapes.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -687,7 +653,6 @@
   query: GDP of Kenya in 2020
   why: GDP of Kenya in 2020 resolves to the nominal aggregate; the named year is a date window and leaves the elected StatVar unchanged.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -708,7 +673,6 @@
   query: Is South Africa's GDP larger than Nigeria?
   why: Comparing the GDP of South Africa and Nigeria resolves to the nominal aggregate with both countries bound as one set.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -732,7 +696,6 @@
   why: GDP per capita of Vietnam in 2023 resolves to the per-capita variant of nominal GDP, whose PerCapita denominator is unresolved on this graph.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -753,7 +716,6 @@
   query: GDP per capita
   why: GDP per capita with no place resolves to the per-capita variant of nominal GDP, whose PerCapita denominator is unresolved on this graph.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -772,7 +734,6 @@
   query: greenhouse gas emissions in Bangladesh
   why: Greenhouse gas emissions in Bangladesh resolves to Annual_Emissions_GreenhouseGas; the CO2-only SDG series is narrower and does not compete.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -794,7 +755,6 @@
   why: Income inequality Gini index with no place resolves to GiniIndex_EconomicActivity, a pure index with no shape-level competitor.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -811,7 +771,6 @@
   query: Gini coefficient in Kenya
   why: Gini coefficient in Kenya resolves to GiniIndex_EconomicActivity, the one Gini shape on the graph.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -831,7 +790,6 @@
   why: GNI per capita PPP in Ethiopia fixes quantity, method and denominator and resolves to one StatVar with an unresolved PerCapita denominator.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -854,7 +812,6 @@
   why: The query names total government spending as the base, so the share of GDP is refused and the share of government expenditure answers.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -871,7 +828,6 @@
   query: people living with HIV
   why: When the DFO and base paths end no_data for people living with HIV, the UN System Data Commons answers with undata/unaids/PLWH.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -888,7 +844,6 @@
   query: HIV prevalence in Nigeria
   why: With no total, the UN System answers HIV prevalence in Nigeria with every HIV_PREV age band holding data, and a family_total_absent warning.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -913,7 +868,6 @@
   why: Africa holds no HIV_PREV observation, so it reads as its countries; the series has no total, so every age band holding data in 2010 to 2020 answers with a family_total_absent warning.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -937,7 +891,6 @@
   query: infant mortality rate
   why: Infant mortality with no place covers every place with data; the base infant StatVar, the SDG under-1 series or the WHO under-12-months series answers it.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search offers only WHO infant mortality series each sliced by a breakdown nobody asked for.
   known_failure: {issue: 649, checks: [disposition]}
@@ -950,7 +903,6 @@
   query: internet users in Ethiopia
   why: Internet users in Ethiopia answers from the ITU share of individuals using the Internet, in WDI or its UN SDG copy.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search answers the ITU household-survey series HHU4212 as the closest match, with sex and urbanisation unbound.
   known_failure: {issue: 762, checks: [measure, provenance]}
@@ -965,7 +917,6 @@
   why: Labour force participation rate with no place resolves to the 15-to-64 participation fraction, whose age constraint slot is bound.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search serves the WDI series but the identity leaves employmentStatus unbound.
   known_failure: {issue: 746, checks: [measure]}
@@ -988,7 +939,6 @@
   query: life expectancy at birth
   why: Life expectancy at birth with no place resolves to LifeExpectancy_Person, the unconstrained aggregate.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1005,7 +955,6 @@
   query: life expectancy in Kenya in 2015
   why: Life expectancy in Kenya in 2015 resolves to LifeExpectancy_Person; the named year is a date window, and the gendered siblings are narrower.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1024,7 +973,6 @@
   query: latest life expectancy data
   why: Latest life expectancy data with no place resolves to LifeExpectancy_Person; the query names no gender.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1041,7 +989,6 @@
   query: literacy rate
   why: With no total, the UN System answers literacy rate with every PCT_LITERATE age band holding data, and a family_total_absent warning.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1064,7 +1011,6 @@
   why: When the DFO and base paths end no_data for median age in Togo, the UN System Data Commons answers with undata/unfpa/AGE_MEDIAN.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1083,7 +1029,6 @@
   query: mobile phone subscriptions per 100 people in Ghana
   why: Mobile phone subscriptions per 100 people in Ghana resolves to the mobile cellular subscription fraction of population.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1105,7 +1050,6 @@
   why: HIV deaths in South Africa have five UN readings (WHO and UNAIDS counts and rates), so candidates answer, and so does a definite answer with any one of them.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     entities:
@@ -1131,7 +1075,6 @@
   query: overweight prevalence in children under 5 in Ethiopia
   why: Overweight prevalence in children under 5 in Ethiopia answers from the joint malnutrition estimates, in WDI or the UN SDG copy, both with observations at Ethiopia.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1143,7 +1086,6 @@
   query: female population of Togo
   why: When the DFO and base paths end no_data for the female population of Togo, the UN System Data Commons answers with undata/unicef/DM_POP.SEX--F.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1165,7 +1107,6 @@
   why: Population growth rate in Kenya resolves to GrowthRate_Count_Person; the growthRate statType separates it from the plain count.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1184,7 +1125,6 @@
   query: total population of Togo
   why: Total population of Togo is Count_Person in WDI or UNICEF's total population series; either publisher's total answers.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1197,7 +1137,6 @@
   why: Global population growth rate resolves to GrowthRate_Count_Person; the growthRate statType separates it from the plain count.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1214,7 +1153,6 @@
   query: inward remittances to Kenya
   why: Inward remittances to Kenya resolves to the absolute amount; the percent-of-GDP variant is refused because the query names no share or rate.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1235,7 +1173,6 @@
   query: remittances as percentage of GDP in Nigeria
   why: Remittances as percentage of GDP in Nigeria resolves to the percent-of-GDP variant, with transferType InwardRemittance bound as the only value the shape realises.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1257,7 +1194,6 @@
   query: rural population of Ethiopia
   why: Rural population of Ethiopia resolves to Count_Person_Rural; the query's wording rules out the urban and total shapes.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1278,7 +1214,6 @@
   query: agricultural land area in Ethiopia
   why: Agricultural land area in Ethiopia resolves to worldBank/AG_LND_AGRI_K2, the one agricultural area series with Ethiopian observations.
   tags:
-    directional_flow: na
     conjunction: none
   # Known failure: search drops "agricultural" and serves the UN SDG total land area series.
   known_failure: {issue: 706, checks: [measure]}
@@ -1299,7 +1234,6 @@
   query: electricity access in Nigeria
   why: Electricity access in Nigeria resolves to worldBank/EG_ELC_ACCS_ZS, with the SDG series carried as an equivalent reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1319,7 +1253,6 @@
   why: A bare GDP phrase for Nigeria resolves to the nominal aggregate; the per-capita sibling and a name-matched health-expenditure ratio stay out.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1340,7 +1273,6 @@
   query: greenhouse gas emissions in Nigeria
   why: Nigeria's greenhouse gas emissions are the OECD total or the SDG totals with or without land use; any one answers, or the SDG pair comes as candidates.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     entities:
@@ -1355,7 +1287,6 @@
   query: life expectancy in Kenya
   why: Life expectancy in Kenya resolves to LifeExpectancy_Person; the query is silent on gender, so the gendered siblings do not compete.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1374,7 +1305,6 @@
   query: literacy in Bangladesh
   why: With no total, the UN System answers literacy in Bangladesh with every PCT_LITERATE age band holding data, and a family_total_absent warning.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1398,7 +1328,6 @@
   query: population of Kenya
   why: Total population of Kenya is Count_Person in WDI or UNICEF's total population series; either publisher's total answers.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1410,7 +1339,6 @@
   query: under-5 mortality rate in Ethiopia from 2015 to 2020
   why: Under-5 mortality rate in Ethiopia from 2015 to 2020 answers from the WDI, UN SDG or UNICEF under-five series for 2015 to 2020.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1423,7 +1351,6 @@
   query: under 5 mortality rate
   why: Under 5 mortality rate with no place resolves to the SDG under-five rate; its WDI twin is a registered equivalent of the same reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1433,7 +1360,6 @@
   query: unemployment rate
   why: Unemployment rate with no place resolves to UnemploymentRate_Person as the sole definite reading.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1451,7 +1377,6 @@
   why: Female unemployment in Nigeria answers from the UN System with candidates that include the ILO female unemployment rate, undata/ilo/UNE_DEAP_RT.SEX--F.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     candidates:
@@ -1465,7 +1390,6 @@
   why: Urban population with no place resolves to Count_Person_Urban.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1485,7 +1409,6 @@
   why: When the DFO and base paths end no_data for youth literacy, the UN System Data Commons offers three literacy indicators for ages 15 to 24 as candidates.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     candidates:
@@ -1499,7 +1422,6 @@
   slice: holdout
   why: Infant mortality rate for Ethiopia resolves definite to the all-sex rate, since no co-confirming count reading has Ethiopian data.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1522,7 +1444,6 @@
   slice: holdout
   why: Population and GDP in Brazil split into two definite parts in query order, Count_Person then nominal GDP.
   tags:
-    directional_flow: na
     conjunction: cross_shape
   expect:
     parts:
@@ -1557,7 +1478,6 @@
   slice: holdout
   why: Population and fertility rate in Brazil split into two definite parts in query order.
   tags:
-    directional_flow: na
     conjunction: cross_shape
   expect:
     parts:
@@ -1592,7 +1512,6 @@
   slice: holdout
   why: Population and Gini coefficient in Kenya split into two definite parts in query order.
   tags:
-    directional_flow: na
     conjunction: cross_shape
   expect:
     parts:
@@ -1625,7 +1544,6 @@
   slice: holdout
   why: Fertility rate and government education spending in Kenya split into a definite part and a candidates part.
   tags:
-    directional_flow: na
     conjunction: cross_shape
   expect:
     parts:
@@ -1656,7 +1574,6 @@
   slice: holdout
   why: Population and total population in Kenya name one measure, so both parts fold onto one spec_id.
   tags:
-    directional_flow: na
     conjunction: same_shape
   expect:
     parts:
@@ -1689,7 +1606,6 @@
   why: Female urban literacy rate ends no_data, because no literacy series combines a sex and a residence breakdown.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -1699,7 +1615,6 @@
   query: teacher count per capita in Kenya
   why: Teacher count per capita in Kenya ends no_data with denominator_not_available, because Count_Teacher has no measurement denominator.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -1804,7 +1719,6 @@
           literal: null
   why: Promoting a place-less CRS gross-disbursement identity that leaves crsCooperationModality out serves the one member asserting no other slot, as a mint of it does, and warns role_scope_defaulted.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1923,7 +1837,6 @@
     origin_dcids: [country/FRA]
   why: The CRS gross-disbursement identity with crsCooperationModality unbound and provider France serves the sixteen members its mint serves and warns role_scope_defaulted.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -1966,7 +1879,6 @@
   slice: holdout
   why: ODA commitments from the Asian Development Bank to Kenya bind both entities on their roles; the pair has no observations, so the refusal is data absence.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -1984,7 +1896,6 @@
   slice: holdout
   why: Aid to Africa, regional fails extraction on raw text, so the question ends no_data before entity binding.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -1995,7 +1906,6 @@
   slice: holdout
   why: A population query against an organisation entity ends no_data and names the role and population-type mismatch.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -2032,7 +1942,6 @@
   slice: holdout
   why: ODA from the World Bank matches two organisations, so the refusal names both candidates and binds neither.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -2042,7 +1951,6 @@
   query: commitments to Kenya
   why: Commitments to Kenya reads as financialObligationType Commitment and resolves to the FinancialObligation family with Kenya as destination.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2063,7 +1971,6 @@
   query: net ODA to Kenya
   why: Net ODA to Kenya binds nettingBasis Net and resolves to the DAC2a net received family.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2078,7 +1985,6 @@
   query: gross disbursements to Kenya
   why: Gross disbursements to a recipient over every sector read DAC2a's gross ODA received, the house table for a recipient total, from the DAC official donors.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2102,7 +2008,6 @@
   query: Gross disbursements type of finance 110 type of flow 10 to Kenya
   why: Gross disbursements with type of finance 110 and type of flow 10 binds both codes from the query text and resolves to the nominal FinancialFlow family.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2127,7 +2032,6 @@
   why: Grant equivalent aid to Kenya fixes measuredProperty grantEquivalent and Disbursement, leaves nettingBasis unbound, and counts CRS flows 10 and 60 as the OECD's headline does.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2149,7 +2053,6 @@
   query: net disbursements to Kenya in constant prices
   why: Net disbursements to Kenya in constant prices ask for net disbursements from DAC donors at constant prices, which CRS or DAC2a answers.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2174,7 +2077,6 @@
   query: ODA commitments to health in Kenya
   why: ODA commitments to health in Kenya bind crsTypeOfFlow 10, Commitment and the health grouping, CRS 120 and 130, and resolve to the FinancialObligation family.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2197,7 +2099,6 @@
   query: concessional loans to Sri Lanka
   why: Concessional loans to Sri Lanka read as CRS ODA loans or as IDS concessional (IDA) debt flows; both are nominal financial flows to Sri Lanka as destination.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2215,7 +2116,6 @@
   query: nominal aid disbursements to Kenya
   why: Nominal aid disbursements to Kenya ask for current-price net disbursements, the recipient default; with no donor or flow type named, DAC donors and any official flow type answer.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2238,7 +2138,6 @@
   query: aid to Kenya in real terms
   why: Aid to Kenya in real terms is DAC2a's net disbursements, the OECD's convention for a recipient total, with a constant-price unit request.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2255,7 +2154,6 @@
   query: aid to Kenya at constant 2022 prices
   why: Aid to Kenya at constant 2022 prices asks for constant 2022 prices, and DAC2a answers aid to a recipient in net disbursements from DAC donors.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2273,7 +2171,6 @@
   query: total education grants from France in 2020-2024
   why: Education grants from France bind type of finance 100, education 110 and flow type 10, and a sector part counts gross CRS disbursements by the OECD's convention.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2298,7 +2195,6 @@
   query: total education grants from France across all flows in 2020-2024
   why: Education grants from France across all flows leave crsTypeOfFlow unbound, because 'across all flows' reads as a request for every flow type.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2321,7 +2217,6 @@
   query: France's education loans in 2022
   why: France's education loans in 2022 bind type of finance 420, which sits outside the declared crsTypeOfFlow default, so the flow type stays unbound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2343,7 +2238,6 @@
   query: non-concessional loans from France to India
   why: Non-concessional loans from France to India end no_data with qualifier_not_bound; the term binds no flow type, so crsTypeOfFlow stays open on the flagged debt-instrument match.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     no_data:
@@ -2761,7 +2655,6 @@
   query: Kenya public and publicly guaranteed external debt service
   why: Kenya public and publicly guaranteed external debt service resolves to Amount_FinancialFlow_ServicingPayment_PublicOrPubliclyGuaranteed_Nominal.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2784,7 +2677,6 @@
   query: Kenya's latest public and publicly guaranteed debt service
   why: Kenya's latest public and publicly guaranteed debt service resolves to the same service-payment StatVar as the all-years phrasing.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2807,7 +2699,6 @@
   query: Kenya public and publicly guaranteed external debt stocks
   why: Kenya public and publicly guaranteed external debt stocks resolves to Amount_FinancialPosition_AmountOutstanding_PublicOrPubliclyGuaranteed_Nominal.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2830,7 +2721,6 @@
   query: Kenya's debt to China
   why: Kenya's debt to China binds Kenya as debtor and China as creditor and resolves to the by-creditor outstanding-debt StatVar.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2851,7 +2741,6 @@
   query: Kenya interest payments on external debt
   why: Kenya interest payments on external debt resolves to Amount_FinancialFlow_InterestPayment_Nominal, with guaranteeStatus left unbound.
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -2980,9 +2869,8 @@
           base_year: null
   why: A dataset_resubmit for French ODA with a euro, current-prices unit request returns a definite answer.
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   expect:
     definite:
       measure:
@@ -3116,9 +3004,8 @@
           base_year: 2024
   why: A dataset_resubmit for French ODA with a US dollar, constant 2024 prices unit request returns a definite answer.
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   expect:
     definite:
       measure:
@@ -3252,9 +3139,8 @@
           base_year: 2024
   why: A dataset_resubmit for French ODA with a euro, constant 2024 prices unit request returns a definite answer.
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   expect:
     definite:
       measure:
@@ -3388,9 +3274,8 @@
           base_year: null
   why: A dataset_resubmit for French ODA with a Kenyan shilling, current-prices unit request returns a definite answer.
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   expect:
     definite:
       measure:
@@ -3525,9 +3410,8 @@
           base_year: null
   why: A dataset_resubmit for French ODA in each recipient's currency expects a definite answer; the engine refuses because 10 of 91 recipients have no single national currency.
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   known_failure:
     issue: 0
     checks: [disposition]
@@ -3665,9 +3549,8 @@
   why: A dataset_resubmit for French ODA in special drawing rights is refused with facet_binding_unsupported, because XDR is outside the registered ISO 4217 codes.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   expect:
     kind: problem
     problem:
@@ -3740,9 +3623,8 @@
   why: IMF debt disbursements to Tanzania for 2015 to 2024 in constant 2024 dollars resolve definite with a deflator_projected warning.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
-    topic: currency
+    unit: currency
   expect:
     definite:
       measure:
@@ -3767,7 +3649,6 @@
   why: '"African countries" asks for Africa''s members, so the role binds the member countries and records Africa as its group, though the africa node holds a figure.'
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:
@@ -3780,7 +3661,6 @@
   why: Africa named bare does not ask for its members, but the africa node holds no observation of WDI health expenditure per capita, so the role binds the member countries and records Africa as its group.
   tier: core
   tags:
-    directional_flow: na
     conjunction: none
   expect:
     definite:

@@ -2,7 +2,7 @@
 
 A run evaluates the corpus dataset (``search.eval.corpus_dataset``) with a task that returns
 each case's modal sample as a ``ScoredAnswer``. Its record has one trial per case, tagged
-with the case file, scored by the ``answer`` check, and including the trace id the sample's
+with the case file and its case tags (``case_tags``), scored by the ``answer`` check, and including the trace id the sample's
 response contains. A sample that failed on infrastructure, or whose ``answer`` is not a definite
 failure and lost a read of the graph or coverage (``evaluator.answer_is_infra``), records an
 infra fault, which the results page leaves out of its scores.
@@ -19,6 +19,7 @@ from dfo_evals.report import AnyReportCase, AnyReportCaseFailure, run_from_repor
 from pydantic import TypeAdapter, ValidationError
 from pydantic_evals.reporting import EvaluationReport
 
+from search.eval.cases import Case, ExpectedKind, StatusKey
 from search.eval.checks import ANSWER
 from search.eval.corpus_dataset import SUITE, CorpusCase
 from search.eval.evaluator import ScoredAnswer
@@ -85,17 +86,58 @@ def run_record(
     return run_from_report(
         report=report,
         manifest=manifest,
-        tags_of=_case_file_tag,
+        tags_of=_case_tags,
         fault_of=_infra_fault,
         trace_of=_trace_id,
     )
 
 
-def _case_file_tag(case: AnyReportCase | AnyReportCaseFailure) -> tuple[str, ...]:
-    """Tag a case with its case file, such as ``corpus/dac.yaml``."""
+# What an accepted answer kind or status says about whether the question has an answer.
+_ANSWERABILITY: dict[ExpectedKind | StatusKey, str] = {
+    "catalogue": "answer",
+    "definite": "answer",
+    "mixed": "answer",
+    "candidates": "candidates",
+    "no_data": "no_data",
+    "unsupported": "decline",
+    "declined": "decline",
+    "problem": "decline",
+}
+
+
+def answerability(case: Case) -> tuple[str, ...]:
+    """The answerability kinds a case accepts, in ``answer``, ``candidates``, ``no_data``,
+    ``decline`` order: each accepted status of the case or its parts, and each accepted
+    kind other than ``resolution`` (which the statuses speak for)."""
+    expect = case.expect
+    accepted: set[ExpectedKind | StatusKey] = set(expect.kinds - {"resolution"})
+    for keyed in [expect, *(expect.parts or [])]:
+        accepted.update(keyed.accepted_statuses)
+    kinds = {_ANSWERABILITY[key] for key in accepted}
+    return tuple(k for k in ("answer", "candidates", "no_data", "decline") if k in kinds)
+
+
+def case_tags(corpus_case: CorpusCase) -> tuple[str, ...]:
+    """A case's run record tags: its case file, then ``axis:value`` for each of its tags,
+    its ``intent`` and the ``answerability`` its accepted answers imply.
+
+    The case file (``corpus/dac.yaml``) stays the first tag, as earlier records carry it.
+    """
+    case = corpus_case.case
+    tags = [corpus_case.source]
+    for axis, value in case.tags.items():
+        values = value if isinstance(value, list) else [value]
+        tags.extend(f"{axis}:{v}" for v in values)
+    if case.intent is not None:
+        tags.append(f"intent:{case.intent}")
+    tags.extend(f"answerability:{kind}" for kind in answerability(case))
+    return tuple(dict.fromkeys(tags))
+
+
+def _case_tags(case: AnyReportCase | AnyReportCaseFailure) -> tuple[str, ...]:
     if not isinstance(case.metadata, CorpusCase):
         raise TypeError(f"case {case.name!r} has no corpus metadata")
-    return (case.metadata.source,)
+    return case_tags(case.metadata)
 
 
 def _infra_fault(case: AnyReportCase | AnyReportCaseFailure) -> FaultClass | None:
