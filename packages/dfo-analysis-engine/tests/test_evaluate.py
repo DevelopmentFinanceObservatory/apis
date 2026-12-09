@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from typing import Any
@@ -1598,17 +1599,21 @@ _RATE_FACTS = calls.CarriedFacts(
 def test_a_filter_to_one_variable_of_a_join_states_that_variable_s_facts(
     left: calls.CarriedFacts, right: calls.CarriedFacts, kept: str
 ) -> None:
-    """A join of two variables, filtered to one of them, states the facts of the root that
-    variable came from, as a read of that root alone does: the other side's facts leave with
-    its rows. A growth over it states whether the kept variable is a count, and
-    `carried_through` over the stored steps reads the same facts as the run."""
+    """A join of two variables, filtered to one of them, states the additive, dimensionless
+    and count facts of the root that variable came from, as a read of that root alone does:
+    the other side's leave with its rows. Its bound stays the join's, the earlier of the two
+    roots' (2020), since the kept variable's rows exist only where the other side has rows.
+    A growth over it states whether the kept variable is a count, and `carried_through` over
+    the stored steps reads the same facts as the run, with no cells stored for the steps that
+    keep every cell of their inputs."""
     left_frame = _reporter_years(
         [(r, y, 100.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Left"
     )
     right_frame = _reporter_years(
         [(r, y, 5.0 + float(y)) for r in _REPORTERS for y in _YEARS], stat_var="dcid:Right"
     )
-    narrowed = _node(
+    # The join and the filter to every reporter keep every cell of their inputs.
+    joined = _node(
         "filter",
         {
             "frame_ref": _node(
@@ -1617,6 +1622,11 @@ def test_a_filter_to_one_variable_of_a_join_states_that_variable_s_facts(
                 join_keys=["reporter"],
             )
         },
+        predicates=[{"kind": "category_match", "column": "reporter", "values": list(_REPORTERS)}],
+    )
+    narrowed = _node(
+        "filter",
+        {"frame_ref": joined},
         predicates=[{"kind": "category_match", "column": "stat_var", "values": [kept]}],
     )
     growth = _node(
@@ -1627,11 +1637,13 @@ def test_a_filter_to_one_variable_of_a_join_states_that_variable_s_facts(
         entity_by=["reporter"],
         change="absolute",
     )
+    left = dataclasses.replace(left, complete_through="2021")
+    right = dataclasses.replace(right, complete_through="2020")
     roots = {
         0: RootFrame(ref=_ROOT, frame=left_frame, carried=left),
         1: RootFrame(ref=_OTHER_ROOT, frame=right_frame, carried=right),
     }
-    expected = left if kept == "dcid:Left" else right
+    expected = dataclasses.replace(left if kept == "dcid:Left" else right, complete_through="2020")
 
     filtered = evaluate(narrowed, roots)
     grown = evaluate(growth, roots)
@@ -1639,10 +1651,22 @@ def test_a_filter_to_one_variable_of_a_join_states_that_variable_s_facts(
     facts = filtered.summary["move_facts"]
     assert facts["additive_across_entities"] is expected.additive_across_entities
     assert facts["dimensionless"] is expected.dimensionless
+    assert facts["periods"]["complete_through"] == "2020"
     assert carried_through(filtered.carry, {0: left, 1: right}) == expected
     assert grown.summary["bounded"]["measure_is_count"] is expected.measure_is_count
     growth_input = grown.carry["inputs"][0]
     assert carried_through(growth_input, {0: left, 1: right}) == expected
+    # The basis states the cells of the step that narrows alone, and the roots under the steps
+    # that keep every cell list theirs.
+    kept_all = filtered.carry["inputs"][0]
+    join = kept_all["inputs"][0]
+    assert filtered.carry["cells"] == {kept: [0]}
+    assert "cells" not in kept_all
+    assert "cells" not in join
+    assert join["inputs"] == [
+        {"root": 0, "cells": ["dcid:Left"]},
+        {"root": 1, "cells": ["dcid:Right"]},
+    ]
 
 
 _ODA_GROWTH = _node(

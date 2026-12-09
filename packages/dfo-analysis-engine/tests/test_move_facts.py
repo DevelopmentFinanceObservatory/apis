@@ -341,8 +341,25 @@ def _series(values: dict[str, dict[str, float]]) -> Frame:
     )
 
 
-def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None]]:
-    return [(call.arguments["change"], call.code) for call in facts.calls if call.verb == "growth"]
+def _growths(
+    facts: MoveFacts, frame: Input
+) -> list[tuple[str | list[str], RefusalCode | None, float | None]]:
+    """Each stated growth's change and code, with the one value the growth computes over
+    `frame` when it runs (`call_verb`), None when it refuses."""
+    stated = []
+    for call in facts.calls:
+        if call.verb != "growth":
+            continue
+        value = None
+        if call.code is None:
+            pair = {"spec_id": _FRAME_REF["spec_id"], "content_version": frame.content_version}
+            answered = call_verb(
+                build_op_spec({"verb": "growth", **call.arguments, "frame_ref": pair}),
+                {"frame_ref": frame},
+            )
+            (value,) = answered.frame.table.column("value").to_pylist()
+        stated.append((call.arguments["change"], call.code, value))
+    return stated
 
 
 @pytest.mark.parametrize(
@@ -353,7 +370,7 @@ def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None
             {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
             False,
             None,
-            [("relative", None), ("absolute", None)],
+            [("relative", None, 3.0), ("absolute", None, 6.0)],
             id="money",
         ),
         # A count with no unit, as a population, prefers a relative change.
@@ -361,7 +378,7 @@ def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None
             {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
             None,
             True,
-            [("relative", None), ("absolute", None)],
+            [("relative", None, 3.0), ("absolute", None, 6.0)],
             id="count",
         ),
         # A measure not known to have dimension, such as a share, prefers an absolute change.
@@ -369,14 +386,14 @@ def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None
             {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
             None,
             None,
-            [("absolute", None), ("relative", None)],
+            [("absolute", None, 6.0), ("relative", None, 3.0)],
             id="share",
         ),
         pytest.param(
             {"dcid:KEN": {"2023": 2.0, "2024": 8.0}},
             True,
             False,
-            [("absolute", None), ("relative", None)],
+            [("absolute", None, 6.0), ("relative", None, 3.0)],
             id="percent",
         ),
         # An observation group from 0 has no base for a relative change, which refuses.
@@ -384,7 +401,7 @@ def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None
             {"dcid:KEN": {"2023": 0.0, "2024": 8.0}},
             False,
             True,
-            [("relative", RefusalCode.NON_FINITE_RESULT), ("absolute", None)],
+            [("relative", RefusalCode.NON_FINITE_RESULT, None), ("absolute", None, 8.0)],
             id="zero",
         ),
         # Kenya has no 2024 row and Ethiopia no 2023 one, so neither change computes.
@@ -392,7 +409,10 @@ def _growths(facts: MoveFacts) -> list[tuple[str | list[str], RefusalCode | None
             {"dcid:KEN": {"2023": 1.0}, "dcid:ETH": {"2024": 1.0}},
             False,
             None,
-            [("relative", RefusalCode.GROWTH_GAP_YEAR), ("absolute", RefusalCode.GROWTH_GAP_YEAR)],
+            [
+                ("relative", RefusalCode.GROWTH_GAP_YEAR, None),
+                ("absolute", RefusalCode.GROWTH_GAP_YEAR, None),
+            ],
             id="gap",
         ),
     ],
@@ -401,7 +421,7 @@ def test_both_growths_are_stated_preferred_first_with_the_code_each_runs_to(
     values: dict[str, dict[str, float]],
     dimensionless: bool | None,
     measure_is_count: bool | None,
-    growths: list[tuple[str, RefusalCode | None]],
+    growths: list[tuple[str, RefusalCode | None, float | None]],
 ) -> None:
     frame = _series(values)
     facts = move_facts(
@@ -412,8 +432,52 @@ def test_both_growths_are_stated_preferred_first_with_the_code_each_runs_to(
     )
     admitted = admit(frame, content_version=_FRAME_REF["content_version"])
 
-    assert _growths(facts) == growths
+    assert _growths(facts, admitted) == growths
     assert [(call, call.code) for call in facts.calls] == _stated_codes(facts, admitted)
+
+
+@pytest.mark.parametrize("passed_after", ["rank", "growth"])
+def test_a_deadline_before_the_second_growth_drops_that_growth_alone(
+    monkeypatch: pytest.MonkeyPatch, passed_after: str
+) -> None:
+    """A clock that passes the deadline once the first growth has run leaves the second
+    growth out and keeps the rank and the first growth stated. One that passes it once the
+    rank has run, before any growth, ends the checks."""
+    frame = _series({"dcid:KEN": {"2023": 2.0, "2024": 8.0}})
+    ran: list[str] = []
+    run_rank, run_growth = calls._rank, calls._growth
+
+    def ranked(*args: Any, **kwargs: Any) -> Any:
+        ran.append("rank")
+        return run_rank(*args, **kwargs)
+
+    def grown(*args: Any, **kwargs: Any) -> Any:
+        ran.append("growth")
+        return run_growth(*args, **kwargs)
+
+    monkeypatch.setattr(calls, "_rank", ranked)
+    monkeypatch.setattr(calls, "_growth", grown)
+
+    def facts() -> MoveFacts:
+        return move_facts(
+            frame,
+            partial_periods=(),
+            dimensionless=False,
+            deadline=1.0,
+            clock=lambda: 2.0 if passed_after in ran else 0.0,
+        )
+
+    if passed_after == "rank":
+        with pytest.raises(TimeoutError):
+            facts()
+        assert ran == ["rank"]
+        return
+    stated = facts()
+    assert [(call.verb, call.arguments.get("change")) for call in stated.calls] == [
+        ("rank", None),
+        ("growth", "relative"),
+    ]
+    assert ran == ["rank", "growth"]
 
 
 @pytest.mark.parametrize(

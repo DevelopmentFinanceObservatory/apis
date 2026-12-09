@@ -4293,21 +4293,19 @@ def compute_analysis(
 # engine states `entities_summable` (`dfo_client_contract.analysis_summary`), which no answer
 # of format 13 states. Format 15 states `series_points` beside a per-period list's cut
 # (`dfo_client_contract.analysis_summary`). On dev, the build at 64c4ca3 also stored format 14
-# answers that state them, which a build older than it would serve on a rollback. Format 16
+# answers that state them, which a build older than it would serve on a rollback. Format 18
 # states a growth's `measure_is_count`, read again from the roots on every stored answer
-# (`_with_input_count`), and states each step's whole `calls.CarryRule` in its facts basis
-# (`CarryRule.count`), which no answer of format 15 states. Format 17 states in its facts
-# basis the `stat_var` cells of each step and the inputs each was read from
-# (`dfo_analysis_engine.evaluate.Evaluation.carry`), and reads a step's facts cell by cell, so
-# a step that narrows a join to one variable states that variable's facts
-# (`dfo_analysis_engine.calls.carry_cells`), which no answer of format 16 states. Format 18
-# states a derived frame's `measure_is_count` in its move facts, which its stored record must
-# state as its roots give it to stand (`dfo_analysis_engine.calls.facts_stand`), and a growth
-# for each change, the preferred first (`dfo_analysis_engine.calls._stated_calls`), which no
-# answer of format 17 states. The format is a member of every request key and of the derived
-# facts stamp (`derived_facts_stamp`), so every stored answer, of every verb, misses once and is
-# computed again, and every derived frame's move facts record is written again under the new
-# stamp.
+# (`_with_input_count`), and a derived frame's `measure_is_count` in its move facts, which its
+# stored record must state as its roots give it to stand
+# (`dfo_analysis_engine.calls.facts_stand`). It states a growth for each change, the preferred
+# first (`dfo_analysis_engine.calls._stated_calls`). Its facts basis states each step's whole
+# `calls.CarryRule` and the `stat_var` cells of each step that narrows or mints them, with the
+# inputs each was read from (`dfo_analysis_engine.evaluate.Evaluation.carry`), so a step that
+# narrows a join to one variable states that variable's facts
+# (`dfo_analysis_engine.calls.carry_cells`). No answer of format 15 states any of these. The
+# format is a member of every request key and of the derived facts stamp
+# (`derived_facts_stamp`), so every stored answer, of every verb, misses once and is computed
+# again, and every derived frame's move facts record is written again under the new stamp.
 ANSWER_FORMAT = "analysis_answer/18"
 
 

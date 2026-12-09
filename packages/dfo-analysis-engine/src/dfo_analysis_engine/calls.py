@@ -52,10 +52,11 @@ The shape's `move_facts` are the facts over the result frame, read as the
 next call reads it (`move_facts`), so each aggregate refusal code is the one
 `checked_call` gives that call, and each stated rank and growth call's code the one
 `call_verb` gives it. `ordinal` is the result's derived marker, and
-`composed_unit` its units. `additive_across_entities`, `dimensionless` and
-`periods.complete_through` are copied from the roots (`CarriedFacts`), cell by cell of the
-frame's `stat_var` column (`carry_cells`), so a step that narrows a frame to some of its
-variables states theirs alone. `measure_is_count` is the facts' fold over
+`composed_unit` its units. `additive_across_entities` and `dimensionless`
+are copied from the roots (`CarriedFacts`), cell by cell of the frame's `stat_var` column
+(`carry_cells`), so a step that narrows a frame to some of its variables states theirs alone.
+`periods.complete_through` is the frame's: the earliest bound of every root under it, which no
+narrowing widens. `measure_is_count` is the facts' fold over
 the frame's cells too, so the order of a result's stated growths reads what a next call over it
 reads (`VerbCall.carried`), and a growth states its input's in its result
 (`engine.growth.GrowthResult.measure_is_count`).
@@ -369,7 +370,10 @@ def admit(
     its cells state: an `Interval` of unknown contiguity for one span, since
     nothing says which periods a source collapsed into it, else an `Observation`.
     `cells` defaults to `carried` for each of the frame's `stat_var` cells, as a root's are:
-    a root states its facts for the whole frame.
+    a root states its facts for the whole frame, folded over all its StatVars. A root of
+    StatVars of different classes, filtered to one of them, keeps that fold: it can lose a
+    fact that holds for the kept StatVar, as a count's `measure_is_count`, and never states
+    one that does not hold.
 
     Raises:
         AnalysisRefused: `mixed_time_grain`.
@@ -1339,15 +1343,24 @@ def carry_cells(
     """The facts of each `stat_var` cell of a result of `rule`, and those facts folded over
     the result's frame (`_fold_cells`). `sources` gives each cell the positions of the inputs
     holding it (`cell_sources`), `inputs` each input's facts by cell, and `folded` each
-    input's facts over its frame. A cell an input holds includes those inputs' facts for it
-    (`carry`), so a step that keeps some of its inputs' variables keeps their facts alone. A
-    cell the call minted includes every input's folded facts. A result with no cells includes
-    the inputs' folded facts."""
+    input's facts over its frame. A cell an input holds includes those inputs' additive,
+    dimensionless and count facts for it (`carry`), so a step that keeps some of its inputs'
+    variables keeps those facts alone. A cell the call minted includes every input's folded
+    facts. A result with no cells includes the inputs' folded facts.
+
+    `complete_through` is a fact of the whole frame: every cell states the earliest bound of
+    every input's frame, so no step widens it. A join's rows of one variable exist only
+    where the other side has rows, so a filter to that variable keeps the other side's
+    bound."""
+    whole = carry(rule, folded)
     cells = {
-        cell: carry(rule, [inputs[index][cell] for index in held] if held else folded)
+        cell: dataclasses.replace(
+            carry(rule, [inputs[index][cell] for index in held] if held else folded),
+            complete_through=whole.complete_through,
+        )
         for cell, held in sources.items()
     }
-    return cells, _fold_cells(cells.values()) if cells else carry(rule, folded)
+    return cells, _fold_cells(cells.values()) if cells else whole
 
 
 def _fold_cells(cells: Collection[CarriedFacts]) -> CarriedFacts:
@@ -1409,7 +1422,8 @@ A rendered file's facts have a budget of their own, 8 s for the reading of its r
 the checks together (`datasets_api.render._MOVE_FACTS_BUDGET_S`). `move_facts` checks it
 before each of its checks, so the checks end within one check of it, or are dropped for the
 facts the result's columns give (`unchecked_move_facts`). The longest check is a growth run,
-86 ms over 100,000 rows, of which the facts make two, one per change (`_stated_calls`)."""
+86 ms over 100,000 rows, of which the facts make two, one per change (`_stated_calls`). A
+deadline that passes before the second leaves that growth out and keeps the other checks."""
 
 
 def _result_facts(
@@ -1720,10 +1734,11 @@ def _stated_calls(
     (`role_ambiguous`) where a sum would add values that do not add, as two rates.
 
     Both growth changes are stated, each with its own code, so a caller asking for either
-    change finds it stated. The preferred change comes first and runs first, so a deadline
-    that passes between the two drops the other: `relative` where the measure has a unit
-    (`dimensionless` False) or is a count (`measure_is_count` True), as a population with no
-    unit, and `absolute` otherwise, as a percentage."""
+    change finds it stated. The preferred change comes first and runs first: `relative` where
+    the measure has a unit (`dimensionless` False) or is a count (`measure_is_count` True), as
+    a population with no unit, and `absolute` otherwise, as a percentage. A deadline that
+    passes before the second growth's check leaves that growth out and keeps every call
+    stated before it. One that passes before any earlier check raises `TimeoutError`."""
     through = periods.complete_through
     if through is None or _CALENDAR_YEAR.fullmatch(through) is None:
         return ()
@@ -1742,14 +1757,19 @@ def _stated_calls(
     if first is not None and _CALENDAR_YEAR.fullmatch(first) is not None and first < through:
         relative_first = dimensionless is False or measure_is_count is True
         changes = ("relative", "absolute") if relative_first else ("absolute", "relative")
-        for change in changes:
+        for position, change in enumerate(changes):
             arguments = {
                 "window_start": first,
                 "window_end": through,
                 "entity_by": [role.column for role in roles if role.count > 1],
                 "change": change,
             }
-            in_time()
+            try:
+                in_time()
+            except TimeoutError:
+                if position == 0:
+                    raise
+                break
             stated.append(
                 StatedCall(verb="growth", arguments=arguments, code=_growth_code(arguments, frame))
             )
