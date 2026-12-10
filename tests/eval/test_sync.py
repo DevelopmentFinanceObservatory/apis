@@ -250,17 +250,27 @@ async def _down_run_cases(cases, **_):
     return {case.id: CaseRun(case.id, {}, (), None, 0, "HTTP 503")}
 
 
-def _record(run: m.NightlyRun):
+def _manifest(run: m.NightlyRun, **environment: str):
     started = datetime(2026, 11, 25, 4, 17, tzinfo=UTC)
-    manifest = record_manifest(
+    return record_manifest(
         run_id="nightly-test",
         started_at=started,
         finished_at=started,
         revision="abc",
-        environment={"url": "http://app"},
+        environment={"url": "http://app", **environment},
         dataset_digest=run.dataset_digest,
     )
-    return run_record(run.report, manifest=manifest)
+
+
+def _record(run: m.NightlyRun):
+    return run_record(run.report, manifest=_manifest(run))
+
+
+def _markdown(run: m.NightlyRun, *, experiment: str | None = "exp") -> str:
+    """The nightly summary of ``run`` with a test manifest and no run record."""
+    return m.nightly_markdown(
+        run.states, manifest=_manifest(run), experiment=experiment, record=None
+    )
 
 
 def test_nightly_lists_only_unmarked_failures_of_eligible_cases(tmp_path, monkeypatch, ctx):
@@ -280,7 +290,7 @@ def test_nightly_lists_only_unmarked_failures_of_eligible_cases(tmp_path, monkey
     # `ken` failed its first sample, so it posts again for the rest of its samples.
     assert sorted(posted) == ["eth", "ken", "ken", "ken-known"]
     assert [s.case.id for s in run.states] == ["eth", "ken", "ken-known"]
-    markdown = m.nightly_markdown(run.states, experiment="exp", record=None)
+    markdown = _markdown(run)
     assert "`ken` (ken) `entities`" in markdown
     assert "`ken` (ken) `answer`: entities" in markdown
     assert "(trace `t-ken`)" in markdown
@@ -332,7 +342,7 @@ def test_nightly_reports_a_post_lost_to_infrastructure(tmp_path, monkeypatch, ct
     run = m.nightly(by_file, url="http://app", ctx=ctx)
 
     assert m.nightly_exit_code(run.states) == 3
-    assert "HTTP 503" in m.nightly_markdown(run.states, experiment=None, record=None)
+    assert "HTTP 503" in _markdown(run, experiment=None)
     assert run.outputs == {("eth", 1): {"task_error": "HTTP 503"}}
     (result,) = _record(run).results
     assert result.fault == FaultClass.INFRA
@@ -388,7 +398,7 @@ def test_a_case_that_fails_then_passes_is_unstable_and_no_unmarked_failure(
     (state,) = run.states
     assert state.answer_passes() == [False, True, True]
     assert m.nightly_exit_code(run.states) == 0
-    markdown = m.nightly_markdown(run.states, experiment="exp", record=None)
+    markdown = _markdown(run)
     assert "1 unstable cases" in markdown
     assert "### Unstable" in markdown
     assert "`ken` (ken): `answer` passed 2 of 3 samples; unstable: `entities`, `answer`" in markdown
@@ -430,6 +440,177 @@ def test_a_case_that_passes_its_first_sample_posts_once(tmp_path, monkeypatch, c
     assert next(c for c in result.checks if c.name == "stability").verdict == "n/a"
 
 
+KEN_KNOWN = """
+- id: ken-known
+  query: health aid to Kenya
+  why: Kenya is the recipient.
+  known_failure: {{issue: {issue}, checks: [entities]}}
+  expect:
+    definite:
+      entities: [{{dcid: country/KEN, role: destination}}]
+"""
+
+
+@pytest.mark.parametrize(("issue", "label"), [(769, "#769"), (0, "no issue linked")])
+def test_a_known_failure_passing_every_sample_is_listed_fixed(
+    tmp_path, monkeypatch, ctx, issue, label
+):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_KNOWN.format(issue=issue)})
+    run_cases, calls = _answers("KEN")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+
+    # The passing known failure earns the full three samples.
+    assert [c["samples"] for c in calls] == [1, 2]
+    markdown = _markdown(run)
+    assert "1 fixed known failures." in markdown
+    assert "### Fixed known failures" in markdown
+    assert (
+        f"- `ken-known` (ken) `entities` ({label}): passed on 3 of 3 samples; remove "
+        "`entities` from the case's `known_failure`"
+    ) in markdown
+
+
+def test_a_fixed_known_failure_does_not_change_the_exit_code(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_KNOWN.format(issue=1)})
+    run_cases, _ = _answers("KEN")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+
+    assert run.states[0].judgements()["entities"].fixed
+    assert m.nightly_exit_code(run.states) == 0
+    assert "### Unmarked failures" not in _markdown(run)
+
+
+def test_a_known_failure_failing_a_sample_is_not_fixed(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_KNOWN.format(issue=1)})
+    run_cases, _ = _answers("KEN", "ETH")
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+
+    assert "### Fixed known failures" not in _markdown(run)
+    assert "0 fixed known failures." in _markdown(run)
+
+
+def test_a_fixed_known_failure_with_lost_extra_samples_is_not_yet_confirmed(
+    tmp_path, monkeypatch, ctx
+):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_KNOWN.format(issue=1)})
+    first, _ = _answers("KEN")
+
+    async def run_cases(cases, *, samples, honour_repeat, **kwargs):
+        if honour_repeat:
+            return await first(cases, samples=samples, honour_repeat=honour_repeat, **kwargs)
+        (case,) = cases
+        return {case.id: CaseRun(case.id, {}, (), None, 0, "HTTP 503")}
+
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+
+    markdown = _markdown(run)
+    assert (
+        "- `ken-known` (ken) `entities` (#1): passed on 1 of 1 samples; only 1 samples read "
+        "it, not yet confirmed"
+    ) in markdown
+    assert "remove `entities`" not in markdown
+
+
+KEN_REPEAT_KNOWN = """
+- id: ken-rk
+  query: health aid to Kenya
+  why: Kenya is the recipient.
+  repeat: 2
+  known_failure: {issue: 5, checks: [entities]}
+  expect:
+    definite:
+      entities: [{dcid: country/KEN, role: destination}]
+"""
+
+
+def test_a_repeat_case_with_a_lost_extension_is_not_yet_confirmed(tmp_path, monkeypatch, ctx):
+    """A ``repeat: 2`` case is extended to three samples; losing the extension leaves its
+    fixed known failure unconfirmed on two."""
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_REPEAT_KNOWN})
+    answers, _ = _answers("KEN")
+
+    async def run_cases(cases, *, samples, honour_repeat, **kwargs):
+        (case,) = cases
+        if honour_repeat:
+            return await answers(cases, samples=case.repeat, honour_repeat=honour_repeat, **kwargs)
+        return {case.id: CaseRun(case.id, {}, (), None, 0, "HTTP 503")}
+
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    markdown = _markdown(m.nightly(by_file, url="http://app", ctx=ctx))
+    assert (
+        "- `ken-rk` (ken) `entities` (#5): passed on 2 of 2 samples; only 2 samples read it, "
+        "not yet confirmed"
+    ) in markdown
+    assert "remove `entities`" not in markdown
+
+
+KEN_REPEAT_AGREEMENT = """
+- id: ken-repeat
+  query: health aid to Kenya
+  why: Kenya is the recipient.
+  repeat: 2
+  known_failure: {issue: 103, checks: [agreement]}
+  expect:
+    definite:
+      entities: [{dcid: country/KEN, role: destination}]
+"""
+
+
+def test_the_nightly_does_not_judge_agreement(tmp_path, monkeypatch, ctx):
+    """The nightly sets no ``run_agreement``, so ``agreement`` is n/a on every sample: a
+    known failure of it is neither fixed nor a reason to sample again."""
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_REPEAT_AGREEMENT})
+    answers, calls = _answers("KEN")
+
+    async def run_cases(cases, *, samples, honour_repeat, **kwargs):
+        (case,) = cases
+        taken = case.repeat if honour_repeat and case.repeat else samples
+        return await answers(cases, samples=taken, honour_repeat=honour_repeat, **kwargs)
+
+    monkeypatch.setattr(m, "run_cases", run_cases)
+
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+
+    assert [c["samples"] for c in calls] == [2]
+    assert "agreement" not in run.states[0].judgements()
+    assert "### Fixed known failures" not in _markdown(run)
+
+
+def test_the_summary_heads_with_what_the_run_read(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_ONLY})
+    monkeypatch.setattr(m, "run_cases", _ethiopia_run_cases)
+    run = m.nightly(by_file, url="http://app", ctx=ctx)
+    manifest = _manifest(
+        run, eval_commit="f" * 40, skip_cache="true", graph_release="release-2026-12-01"
+    )
+
+    markdown = m.nightly_markdown(run.states, manifest=manifest, experiment="exp", record=None)
+
+    header = markdown.split("eligible cases")[0]
+    assert "- App revision: `abc`" in header
+    assert f"- Eval commit: `{'f' * 40}`" in header
+    assert "- `skip_cache`: `true`" in header
+    assert "- Graph release: `release-2026-12-01`" in header
+
+
+def test_the_summary_header_says_what_the_manifest_lacks(tmp_path, monkeypatch, ctx):
+    by_file = _write(tmp_path / "corpus", {"ken": KEN_ONLY})
+    monkeypatch.setattr(m, "run_cases", _ethiopia_run_cases)
+
+    markdown = _markdown(m.nightly(by_file, url="http://app", ctx=ctx))
+
+    assert "- Graph release: not recorded" in markdown
+
+
 def test_extra_samples_lost_to_infrastructure_leave_the_first_samples_verdict(
     tmp_path, monkeypatch, ctx
 ):
@@ -447,7 +628,7 @@ def test_extra_samples_lost_to_infrastructure_leave_the_first_samples_verdict(
     run = m.nightly(by_file, url="http://app", ctx=ctx)
 
     assert m.nightly_exit_code(run.states) == 1
-    markdown = m.nightly_markdown(run.states, experiment="exp", record=None)
+    markdown = _markdown(run)
     assert "`ken` (ken) extra samples: HTTP 503 (judged on the samples that completed)" in markdown
     assert "0 checks lost to infrastructure" in markdown
 

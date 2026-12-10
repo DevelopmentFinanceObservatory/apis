@@ -1037,8 +1037,12 @@ def _not_judged_detail(case: Mapping[str, Any], check: str, entry: Mapping[str, 
 
 
 def _issue(case: Mapping[str, Any] | None) -> str:
-    """The known failure's issue as ``#N``, or a none is linked."""
-    issue = case.get("known_failure_issue") if case else None
+    """The known failure's issue of a report case (``issue_label``)."""
+    return issue_label(case.get("known_failure_issue") if case else None)
+
+
+def issue_label(issue: int | None) -> str:
+    """A known failure's issue as ``#N``, or that none is linked (issue 0, until filed)."""
     return f"#{issue}" if issue else "no issue linked"
 
 

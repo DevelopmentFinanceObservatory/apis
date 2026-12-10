@@ -27,9 +27,10 @@ gate, which fails ``task_outcome`` and marks every other check n/a, it scores a 
 first-round post that failed on infrastructure on the error body ``{"task_error": ...}``
 with every check, so checks such as ``disposition`` fail too, even when the case's other
 posts answered. It lists every check that did not pass on any sample and is outside its
-case's ``known_failure``, and the unstable cases with how many samples ``answer`` passed
-on. It exits 0 when no check failed on every sample, 1 when one did, and 3 when the app's
-schema does not load, when the served graph release does not open, or when a post or a
+case's ``known_failure``, the unstable cases with how many samples ``answer`` passed
+on, and the known failures that passed on every sample, which are no failure. It exits 0
+when no check failed on every sample, 1 when one did, and 3 when the app's schema does not
+load, when the served graph release does not open, or when a post or a
 check's read failed on infrastructure and nothing else failed. A post that failed on
 infrastructure is a known failure on a case whose `known_failure.checks` lists
 ``task_outcome``, as in the gate, for the exit code; in the record and in Langfuse its
@@ -98,7 +99,7 @@ from dfo_evals.langfuse_sink import (
     push_run,
     upsert_items,
 )
-from dfo_evals.records import Run, write_run
+from dfo_evals.records import Run, RunManifest, write_run
 from google.api_core.exceptions import GoogleAPIError
 from google.auth.exceptions import GoogleAuthError
 from langfuse.api import DatasetStatus
@@ -165,6 +166,7 @@ from search.eval.sampling import (
     unstable_checks,
     wants_more_samples,
 )
+from search.eval.summary import issue_label
 
 if TYPE_CHECKING:
     from langfuse import Langfuse
@@ -296,6 +298,11 @@ def _archive_absent(langfuse: Langfuse, name: str, kept: set[str]) -> list[str]:
     return archived
 
 
+_UNJUDGED_CHECKS: Final = frozenset({"agreement"})
+"""Checks the nightly does not judge: its ``ScoreContext`` sets no ``run_agreement``, so
+``agreement`` is n/a on every sample and would read as a fixed known failure."""
+
+
 def _known(case: Case) -> frozenset[str]:
     """The checks the case marks as known failures."""
     return frozenset(case.known_failure.checks) if case.known_failure else frozenset()
@@ -333,7 +340,8 @@ class NightlyCase:
         known = _known(self.case)
         first = self.first
         judgements = {}
-        for check in [*(c for c in CHECK_NAMES if c in CHECKS), ANSWER]:
+        judged = (c for c in CHECK_NAMES if c in CHECKS and c not in _UNJUDGED_CHECKS)
+        for check in [*judged, ANSWER]:
             result = (self.results or {}).get(check)
             if first is None:
                 infra = "run"
@@ -367,6 +375,17 @@ class NightlyCase:
                 new_case=True,
             )
         return judgements
+
+    def samples_reaching(self, check: str) -> int:
+        """How many samples ``check`` read: the first, then each extra one whose read of
+        it did not fail on infrastructure, as ``judgements`` counts them."""
+        if self.first is None:
+            return 0
+        return 1 + sum(
+            1
+            for _, results in self.extra
+            if (result := results.get(check)) is not None and not result.infra
+        )
 
     def answer_passes(self) -> list[bool]:
         """Whether ``answer`` passed, per sample: the first, then each extra one."""
@@ -594,21 +613,25 @@ def push_nightly(
 def nightly_markdown(
     states: Sequence[NightlyCase],
     *,
+    manifest: RunManifest,
     experiment: str | None,
     record: Path | None,
     push_error: str | None = None,
 ) -> str:
-    """The nightly summary: unmarked failures and infrastructure losses, check by check,
-    the unstable cases with how often ``answer`` passed, then where the run went.
+    """The nightly summary: what the run read, unmarked failures and infrastructure losses
+    check by check, the unstable cases with how often ``answer`` passed, the known failures
+    that passed on every sample, then where the run went.
 
     Args:
         states: The nightly's judged cases.
+        manifest: The run record's manifest, whose revision, eval commit, ``skip_cache``
+            and graph release head the summary.
         experiment: The Langfuse experiment run name, or None when the push did not
             complete.
         record: The run record's directory, or None when none was written.
         push_error: Why the push did not complete, or None.
     """
-    failures, infra, unstable, lost = [], [], [], []
+    failures, infra, unstable, lost, fixed = [], [], [], [], []
     for state in states:
         where = f"`{state.case.id}` ({state.file})"
         judgements = state.judgements()
@@ -624,6 +647,19 @@ def nightly_markdown(
                 "that completed)"
             )
         for check, judgement in judgements.items():
+            if judgement.fixed:
+                marker = state.case.known_failure
+                issue = issue_label(marker.issue if marker is not None else None)
+                n = state.samples_reaching(check)
+                # Every fixed case is tried at least NIGHTLY_MAX_SAMPLES times, so fewer
+                # readings mean some were lost; the fix stays unconfirmed.
+                if n < NIGHTLY_MAX_SAMPLES:
+                    advice = f"only {n} samples read it, not yet confirmed"
+                else:
+                    advice = f"remove `{check}` from the case's `known_failure`"
+                fixed.append(
+                    f"- {where} `{check}` ({issue}): passed on {n} of {n} samples; {advice}"
+                )
             if judgement.outcome == Outcome.INFRA:
                 error = state.run.infra_error if state.run is not None else "the task raised"
                 infra.append(f"- {where} `{check}`: {error or 'a check read failed'}")
@@ -637,8 +673,11 @@ def nightly_markdown(
     lines = [
         "## Nightly Search eval",
         "",
+        *_run_header(manifest),
+        "",
         f"{len(states)} eligible cases; {len(failures)} unmarked failing checks; "
-        f"{len(infra)} checks lost to infrastructure; {len(unstable)} unstable cases.",
+        f"{len(infra)} checks lost to infrastructure; {len(unstable)} unstable cases; "
+        f"{len(fixed)} fixed known failures.",
         "",
         f"Sampling: {NIGHTLY_SAMPLING}. A failure counts only when it failed on every "
         "sample; a check that passed on some is unstable.",
@@ -647,6 +686,7 @@ def nightly_markdown(
         ("Unmarked failures", failures),
         ("Unstable", unstable),
         ("Infrastructure", infra + lost),
+        ("Fixed known failures", fixed),
     )
     for title, entries in sections:
         if entries:
@@ -668,6 +708,22 @@ def nightly_markdown(
     )
     lines += ["", "### Run", "", langfuse, record_line]
     return "\n".join(lines) + "\n"
+
+
+def _run_header(manifest: RunManifest) -> list[str]:
+    """What the run read, from its manifest: the app's revision, the eval code's commit,
+    whether every post skipped the app's caches, and the graph release."""
+    env = manifest.environment
+
+    def value(key: str) -> str:
+        return f"`{env[key]}`" if key in env else "not recorded"
+
+    return [
+        f"- App revision: `{manifest.revision}`",
+        f"- Eval commit: {value(EVAL_COMMIT_KEY)}",
+        f"- `skip_cache`: {value(SKIP_CACHE_KEY)}",
+        f"- Graph release: {value(GRAPH_RELEASE_KEY)}",
+    ]
 
 
 def nightly_exit_code(states: Sequence[NightlyCase]) -> int:
@@ -972,7 +1028,7 @@ def _nightly_with(
                 crash = exc
 
     markdown = nightly_markdown(
-        run.states, experiment=experiment, record=path, push_error=push_error
+        run.states, manifest=manifest, experiment=experiment, record=path, push_error=push_error
     )
     print(markdown)
     if args.summary:

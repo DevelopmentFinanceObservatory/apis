@@ -8,13 +8,13 @@ failed on infrastructure, or whose ``answer`` is not a definite failure and lost
 graph or coverage (``evaluator.answer_is_infra``), records an infra fault, which the results
 page leaves out of its scores.
 
-The nightly samples a case again when its first sample fails (``search.eval.sampling``), and
-a ``dfo-evals`` run has the same number of trials for every case, so its later samples
-are not trials. The first sample's trial has the ``stability`` check instead, which
-says how its samples agreed. The nightly's manifest environment names its sampling policy
-(``sampling.SAMPLING_KEY``), whether its posts skipped the app's caches (``SKIP_CACHE_KEY``)
-the graph release its checks read (``GRAPH_RELEASE_KEY``) and the eval code's commit
-(``EVAL_COMMIT_KEY``), which
+The nightly samples a case again when its first sample fails or does not reach a check, or
+passes a known failure (``search.eval.sampling``), and a ``dfo-evals`` run has the same
+number of trials for every case, so its later samples are not trials. The first sample's
+trial has the ``stability`` check instead, which says how its samples agreed. The nightly's
+manifest environment names its sampling policy (``sampling.SAMPLING_KEY``), whether its
+posts skipped the app's caches (``SKIP_CACHE_KEY``), the graph release its checks read
+(``GRAPH_RELEASE_KEY``) and the eval code's commit (``EVAL_COMMIT_KEY``), which
 ``scripts/eval_compare_runs.py`` checks before it pairs two runs.
 """
 
