@@ -138,6 +138,7 @@
   expect: {kind: catalogue, scope_place: null}
 
 - id: gap-cat-climate-informed
+  tier: core
   query: which datasets cover climate finance?
   why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
   intent: cat-climate
@@ -476,6 +477,7 @@
       entities: [{dcid: country/ZMB, role: observationAbout}]
 
 - id: gap-debt-exports-ratio-novice
+  tier: core
   query: how much of Zambia's export earnings go on debt payments
   why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio

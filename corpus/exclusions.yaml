@@ -6,7 +6,7 @@
 - id: exclusion-oda-kenya-humanitarian
   query: "ODA to Kenya excluding humanitarian aid in 2022"
   why: 'Search does not subtract humanitarian aid: it answers ODA to Kenya in one part and says the exclusion was not applied.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
+  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, language: es}
   expect:
     definite:
       measure: {family: dac2a.oda_net_received}
@@ -68,7 +68,6 @@
 - id: exclusion-everything-but-humanitarian
   query: "everything but humanitarian aid to Kenya"
   why: 'With the stretch blanked no measure is left: "everything ; to Kenya" reads as a catalogue question, which keeps its answer and carries the warning.'
-  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
   expect:
     kind: catalogue
@@ -85,7 +84,6 @@
 - id: exclusion-debt-kenya-china-debt-relief
   query: "what does Kenya owe China, excluding debt relief"
   why: 'The answer is external debt owed to China, with the exclusion disclosed.'
-  tier: core
   tags: {theme: debt, entity: country, direction: both, door: raw_text}
   expect:
     definite:
@@ -126,7 +124,6 @@
 - id: exclusion-bilateral-oda-bilateral-loans
   query: "bilateral ODA to Kenya excluding bilateral loans in 2022"
   why: 'The stretch goes and the measure stays: the answer is the one bilateral ODA to Kenya gets.'
-  tier: core
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
   expect:
     definite:

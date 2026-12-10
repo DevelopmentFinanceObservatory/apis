@@ -51,7 +51,6 @@
 - id: dq-mls-010
   query: Which sectors get the most imputed multilateral ODA from the UK?
   why: Resolves to mls.imputed for country/GBR as origin.
-  tier: core
   reuse: panel/mls-015
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
@@ -120,6 +119,7 @@
       entities: [{dcid: country/IRL, role: origin}, {label: World Bank Low-Income Countries, role: destination, expands: true}]
 
 - id: dq-mls-017
+  tier: core
   query: How much does Norway give to the UN?
   why: The UN is a channel and no dataset keeps the channel; returning Norway's total aid is wrong.
   reuse: panel/mls-026
@@ -132,7 +132,6 @@
 - id: dq-mls-020
   query: Imputed multilateral ODA from IDA
   why: IDA spends and does not contribute to multilaterals; serving IDA's own CRS spending answers a different question.
-  tier: core
   reuse: panel/mls-031
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [mls_channel]}
   expect:

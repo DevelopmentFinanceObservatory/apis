@@ -92,7 +92,6 @@
 - id: rep-germany-oda-gni
   query: Germany ODA and GNI from 2015 to 2022
   why: Germany's ODA reads the OECD headline total ODA and its GNI the DAC1 series, both from 2015 to 2022, on every run.
-  tier: core
   tags:
     {
       theme: aid,

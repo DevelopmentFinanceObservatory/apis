@@ -172,6 +172,7 @@
       entities: [{dcid: {gl: 'DAC2a ''South of Sahara, total'' recipient node'}, role: destination}]
 
 - id: dq-dac-024
+  tier: core
   query: technical cooperation received by Malawi
   why: DAC2a publishes free-standing technical co-operation received by Malawi from official donors.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: technical, overlap: [crs]}
@@ -193,6 +194,7 @@
       window: {kind: range, start: 1995, end: 1995}
 
 - id: dq-dac-026
+  tier: core
   query: DAC2b other official flows to Kenya in 2020
   why: Naming DAC2b elects its other official flow line, at gross disbursements, for country/KEN as destination in 2020.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical}
@@ -320,6 +322,7 @@
       operations: [{verb: rank, over: origin}]
 
 - id: dq-dac-055
+  tier: core
   query: 'parsed: net ODA including imputed multilateral from the G7 to developing countries, 2022'
   door: parsed
   parsed:
@@ -336,6 +339,7 @@
       window: {kind: range, start: 2022, end: 2022}
 
 - id: dq-dac-056
+  tier: core
   query: 'parsed: net ODA including imputed multilateral from the G7 to all developing countries, 2022'
   door: parsed
   parsed:

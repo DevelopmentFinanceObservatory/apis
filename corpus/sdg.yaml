@@ -167,7 +167,6 @@
 - id: co2-emissions-sdg-kenya
   query: CO2 emissions from fuel combustion in Kenya
   why: The UN SDG copy holds CO2 emissions from fuel combustion for Kenya (2000 to 2021), so undata/sdg/EN_ATM_CO2 answers.
-  tier: core
   tags:
     conjunction: none
   # Known failure: search serves base annual CO2 emissions with the source unbound and no note.
@@ -204,7 +203,6 @@
 - id: forest-area-compare
   query: compare forest cover in Kenya and Tanzania
   why: Forest cover in Kenya and Tanzania is the SDG forest share of land or forest area; either answers alone, or both come as candidates.
-  tier: core
   tags:
     conjunction: none
   expect:
@@ -237,7 +235,6 @@
   query: external debt of Kenya
   why: External debt of Kenya resolves to Amount_FinancialPosition_AmountOutstanding_Nominal with Kenya as destination; the per-person series is refused as an alternate.
   intent: kenya-external-debt
-  tier: core
   tags:
     conjunction: none
   expect:
@@ -520,7 +517,6 @@
 - id: synth-poverty-bangladesh-what
   query: poverty in Bangladesh
   why: Poverty in Bangladesh names no line, so the SDG international or national line rate answers alone, or both lines come as candidates.
-  tier: core
   tags:
     conjunction: none
   expect:
@@ -604,7 +600,6 @@
 - id: terrestrial-protected-area-ghana
   query: terrestrial protected area in Ghana
   why: Terrestrial protected area in Ghana resolves to undata/sdg/ER_PTD_TERR; the marine indicator is a distinct scope.
-  tier: core
   tags:
     conjunction: none
   expect:

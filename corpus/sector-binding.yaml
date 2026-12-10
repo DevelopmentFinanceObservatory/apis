@@ -24,6 +24,7 @@
       window: {kind: range, start: 2010, end: 2024}
 
 - id: sb-population-policies-and-reproductive-health-kenya
+  tier: core
   query: population policies and reproductive health ODA gross disbursements
   door: parsed
   parsed:
@@ -112,6 +113,7 @@
       exclusions: {not_applied: [excluding malaria control]}
 
 - id: sb-compare-health-and-education-one-part
+  tier: core
   query: compare aid to health and education
   door: parsed
   parsed:
@@ -170,6 +172,7 @@
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]}}
 
 - id: sb-contraceptive-services
+  tier: core
   query: contraceptive services ODA
   door: parsed
   parsed:

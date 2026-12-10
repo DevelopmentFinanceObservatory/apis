@@ -19,7 +19,6 @@
 - id: dq-weo-005
   query: gross national savings percent of GDP Zambia
   why: Resolves to weo.savings_share for country/ZMB as observationAbout.
-  tier: core
   reuse: panel/weo-007
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
@@ -28,7 +27,6 @@
 - id: dq-weo-006
   query: investment as share of GDP Kenya
   why: Resolves to weo.investment_share for country/KEN as observationAbout.
-  tier: core
   reuse: panel/weo-008
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
@@ -40,7 +38,6 @@
 - id: dq-weo-007
   query: gross capital formation for Ghana, Nigeria and Kenya since 2000
   why: WEO publishes gross capital formation as a share of GDP, which answers for the three countries since 2000.
-  tier: core
   reuse: panel/weo-009
   tags: {theme: macro, entity: two_countries, direction: subject, unit: default, time: range, operation: compare, breakdown: none, door: raw_text, phrasing: technical}
   expect:
@@ -65,7 +62,6 @@
 - id: dq-weo-009
   query: GDP of Sub-Saharan Africa
   why: No dataset holds GDP for the SubSaharanAfrica node, so the region reads as its member countries; WEO excludes IMF groups.
-  tier: core
   reuse: panel/weo-012
   tags: {theme: macro, entity: region_group, direction: subject, unit: default, time: none, operation: aggregate, breakdown: none, door: raw_text, phrasing: casual, overlap: [weo]}
   expect:
@@ -98,7 +94,6 @@
 - id: dq-weo-013
   query: GDP of Lagos State
   why: Lagos State is a sub-national place with no GDP series; Nigeria's GDP answers a different question.
-  tier: core
   reuse: panel/weo-024
   tags: {theme: macro, entity: region_group, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
   expect:
@@ -110,7 +105,6 @@
 - id: dq-weo-014
   query: GDP of Japan in dollars
   why: The WEO twin lists its US dollar facets; a twin reading yen is dropped.
-  tier: core
   reuse: panel/weo-025
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [weo]}
   expect: {definite: {measure: {family: base.gdp}, entities: [{dcid: country/JPN, role: observationAbout}]}}
@@ -120,7 +114,6 @@
   door: parsed
   parsed: [{variable_text: GDP, entities: [{text: Kenya}], unit_text: Kenyan shillings}]
   why: The World Bank series has no conversion recipe, so a unit request elects the WEO series; recipe_not_declared means the election ignored the twin.
-  tier: core
   reuse: panel/weo-026
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: casual, overlap: [wdi]}
   expect:
@@ -132,7 +125,6 @@
 - id: dq-weo-016
   query: GDP in Kenyan shillings
   why: The currency adjective may or may not bind Kenya as the place; the Kenyan shilling request reaches the unit binder on the WEO series.
-  tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [weo]}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
@@ -212,7 +204,6 @@
 - id: dq-weo-023
   query: cost of living in Egypt
   why: Cost of living names a price level, which no series in DFO measures, so the question ends no_data.
-  tier: core
   reuse: panel/weo-038
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [weo_unpublished]}
   expect:
@@ -235,7 +226,6 @@
 - id: dq-weo-025
   query: government debt as a share of GDP in Kenya
   why: The World Bank's central government debt as a share of GDP holds Kenya's values, so that series answers.
-  tier: core
   reuse: panel/weo-040
   tags: {theme: debt, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [weo_unpublished], overlap: [ids]}
   # Known failure: search matches stock market value to GDP and refuses "debt" and "government" as qualifier_not_bound.
@@ -313,7 +303,6 @@
   door: parsed
   parsed: [{variable_text: gross national savings, entities: [{text: Zambia}], unit_text: euros}]
   why: The savings share is published in Percent, which no currency unit expresses, so a euro request is facet_binding_unsupported.
-  tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, probe: [unsupported_unit]}
   expect: {unsupported: {code: facet_binding_unsupported}}
 
@@ -340,7 +329,6 @@
   door: parsed
   parsed: [{variable_text: GDP, entities: [{text: Kenya}], source_text: IMF}]
   why: The parsed source_text folds into an included source; the IMF publishes the WEO, so the WEO answers with its provenance pinned.
-  tier: core
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical}
   expect: {definite: {measure: {family: weo.gdp}, provenance: {bound: true}, entities: [{dcid: country/KEN, role: observationAbout}]}}
 
@@ -355,6 +343,7 @@
     definite: {measure: {family: weo.gdp_ppp_per_capita}}
 
 - id: dq-weo-035
+  tier: core
   query: latest GDP per capita PPP for Nigeria, Egypt and South Africa
   why: As weo-004, for each country's latest reported year.
   reuse: panel/weo-035
