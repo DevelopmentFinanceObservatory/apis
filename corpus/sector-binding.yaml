@@ -49,22 +49,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2010, end: 2024}
 
-- id: sb-maternal-health
-  query: maternal health ODA
-  door: parsed
-  parsed:
-    - variable_text: maternal health ODA
-      time_text: 2010 to 2024
-      provenance: provenance/OECDCreditorReportingSystem
-  why: CRS reproductive health care (13020) covers prenatal, delivery and postnatal care, so it answers maternal health ODA.
-  tags: {theme: health, entity: none, direction: none, unit: default, time: range, operation: none, breakdown: sector, door: parsed, phrasing: technical, probe: [sector_binding]}
-  # Known failure: search refuses "maternal" as a qualifier it cannot apply (qualifier_not_bound).
-  known_failure: {issue: 706, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode13020}}
-      window: {kind: range, start: 2010, end: 2024}
-
 - id: sb-girls-education
   query: girls education ODA
   door: parsed

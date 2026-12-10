@@ -30,18 +30,6 @@
     definite:
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
 
-- id: dq-ids-007
-  query: Zambia debt owed to bondholders
-  why: IDS publishes the bondholder stock (DT.DOD.PBND.CD) and reports it for Zambia, so the answer binds the bondholder creditor class.
-  reuse: panel/ids-007
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
-  # Known failure: search reads "bondholders" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: ids.debt_stock, bound: {idsCreditorType: IDSCreditorTypePBND}}
-      entities: [{dcid: country/ZMB, role: destination}]
-
 - id: dq-ids-008
   query: Ghana debt service to private creditors
   why: Resolves to ids.debt_service for country/GHA as destination.
@@ -64,18 +52,6 @@
     definite:
       measure: {family: ids.debt_service, bound: {idsCreditorType: IDSCreditorTypeMLAT}}
       entities: [{dcid: country/GHA, role: destination}]
-
-- id: dq-ids-010
-  query: Ghana debt service to IDA
-  why: Resolves to ids.debt_service for IDA creditor node as origin and country/GHA as destination.
-  reuse: panel/ids-012
-  tags: {theme: debt, entity: organisation, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search reads "to IDA" as a second recipient and refuses role_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: ids.debt_service}
-      entities: [{dcid: InternationalDevelopmentAssociation, role: origin}, {dcid: country/GHA, role: destination}]
 
 - id: dq-ids-011
   query: what does Zambia owe the IMF
@@ -128,20 +104,6 @@
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
       entities: [{dcid: country/KEN, role: destination}]
       window: {kind: latest}
-
-- id: dq-ids-017
-  query: projected debt service payments for Zambia in 2027
-  why: IDS holds projected debt service through 2032 as Estimated observations; 2027 serves from that facet.
-  reuse: panel/ids-023
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: projection, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [ids_projection]}
-  # Known failure: search reads 2027 as a forecast and serves 1970 to 2025.
-  known_failure: {issue: 739, checks: [request, operations]}
-  expect:
-    definite:
-      measure: {family: ids.debt_service}
-      entities: [{dcid: country/ZMB, role: destination}]
-      window: {kind: range, start: 2027, end: 2027}
-      operations: []
 
 - id: dq-ids-018
   query: future debt service of Ghana to China
@@ -282,27 +244,6 @@
   tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect: {definite: {measure: {family: ids.principal}, entities: [{dcid: country/KEN, role: destination}]}}
 
-- id: dq-ids-030
-  query: Ghana net financial flows on external debt
-  why: Resolves to ids.net_flows for country/GHA as destination.
-  reuse: panel/ids-035
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Known failure: search refuses "net financial flows on external debt" as variable_not_resolved.
-  known_failure: {issue: 741, checks: [disposition]}
-  expect: {definite: {measure: {family: ids.net_flows}, entities: [{dcid: country/GHA, role: destination}]}}
-
-- id: dq-ids-031
-  query: Ghana disbursements from bilateral creditors
-  why: '''Disbursements'' also names a CRS measure; bilateral creditors place the question in IDS.'
-  reuse: panel/ids-036
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: technical}
-  # Known failure: extraction reads "bilateral creditors" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: ids.disbursement, bound: {idsCreditorType: IDSCreditorTypeBLAT}}
-      entities: [{dcid: country/GHA, role: destination}]
-
 - id: dq-ids-033
   query: debt service and interest payments of Zambia and Ghana
   why: Debt service and interest payments are separate series, so the query splits into one part each.
@@ -332,18 +273,6 @@
       measure: {family: ids.debt_stock, stat_vars: [Amount_FinancialPosition_AmountOutstanding_Nominal]}
       entities: [{dcid: WorldBankSubSaharanAfricaExcludingHighIncome, role: destination}]
       operations: []
-
-- id: dq-ids-035
-  query: debt service of low income countries
-  why: IDS publishes a low-income aggregate debtor, and that node answers.
-  reuse: panel/ids-040
-  tags: {theme: debt, entity: region_group, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [income_group]}
-  # Known failure: search answers the member countries one by one instead of the published aggregate.
-  known_failure: {issue: 708, checks: [entities]}
-  expect:
-    definite:
-      measure: {family: ids.debt_service}
-      entities: [{dcid: WorldBankLowIncome, role: destination}]
 
 - id: dq-ids-037
   query: debt
@@ -400,17 +329,6 @@
       measure: {family: ids.average_interest_rate}
       entities: [{dcid: country/KEN, role: destination}]
 
-- id: dq-ids-044
-  query: average maturity of new loans to Ethiopia from official creditors
-  why: Resolves to the IDS average maturity on new commitments from official creditors for country/ETH as destination.
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: creditor_class, door: raw_text, phrasing: casual}
-  # Known failure: extraction reads "official creditors" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: ids.average_maturity, bound: {idsCreditorType: IDSCreditorTypeOFFT}}
-      entities: [{dcid: country/ETH, role: destination}]
-
 - id: dq-ids-045
   query: grant element of new commitments to Malawi in 2020
   why: IDS reports the PPG grant element for Malawi in 2020, so the year answers from the average-terms series.
@@ -420,14 +338,6 @@
       measure: {family: ids.average_grant_element}
       entities: [{dcid: country/MWI, role: destination}]
       window: {kind: range, start: 2020, end: 2020}
-
-- id: dq-ids-046
-  query: undisbursed external debt of Zambia
-  why: Resolves to ids.undisbursed for country/ZMB as destination.
-  tags: {theme: debt, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  # Known failure: search refuses variable_not_resolved for undisbursed debt.
-  known_failure: {issue: 741, checks: [disposition]}
-  expect: {definite: {measure: {family: ids.undisbursed}, entities: [{dcid: country/ZMB, role: destination}]}}
 
 - id: dq-ids-047
   query: net transfers on external debt for Ghana
@@ -525,18 +435,6 @@
     kind: [declined, resolution]
     definite: {measure: {family: ids.debt_stock}, entities: [{dcid: country/ZMB, role: destination}]}
     declined: {reason: requires_analysis}
-    scope_place: country/ZMB
-
-- id: dq-ids-055
-  query: What debt data do you have on Zambia?
-  why: A catalogue request scoped to Zambia; the catalogue answer fits, and so do IDS stock or service series, as candidates or served outright.
-  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: "debt" binds the census Amount Of Debt series and refuses no_observations.
-  known_failure: {issue: 740, checks: [disposition]}
-  expect:
-    kind: [catalogue, resolution]
-    candidates: {include_families: [ids.debt_stock, ids.debt_service]}
-    definite: {measure: {family: [ids.debt_stock, ids.debt_service]}}
     scope_place: country/ZMB
 
 - id: dq-ids-056

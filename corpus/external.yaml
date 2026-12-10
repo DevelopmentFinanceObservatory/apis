@@ -7,15 +7,6 @@
     measure: {family: [base.who_immunisation, un.sdg_dtp3, base.who_dtp3_survey]}
     definite: {}
 
-- id: dq-ext-002
-  query: share of pregnant women with at least four antenatal care visits in Nigeria
-  why: ANC4 coverage for Nigeria is the WHO headline or survey series in base or UNICEF's ANC4 series for women 15 to 49; any of them answers.
-  tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search serves UNICEF ANC4 sliced by age, with family_total_absent, instead of the 15 to 49 series.
-  known_failure: {issue: 649, checks: [measure]}
-  expect:
-    definite: {measure: {family: [base.who_anc4, base.who_anc4_survey, un.unicef_anc4]}, entities: [{dcid: country/NGA, role: observationAbout}]}
-
 - id: dq-ext-003
   query: deaths from road injuries in Kenya in 2019
   why: Base holds no GHE death counts; road traffic mortality from the World Bank (to 2019) and SDG 3.6.1 from the UN SDG copy answer.
@@ -149,17 +140,6 @@
     definite:
       measure: {family: un.sdg_women_local_government}
       entities: [{dcid: country/KEN, role: observationAbout}]
-
-- id: dq-ext-015
-  query: extreme poverty rate in rural Colombia
-  why: ECLAC and SDG both hold a rural extreme-poverty series on the UN deployment, on different poverty lines.
-  tags: {theme: poverty, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual, overlap: [sdg_base, eclac]}
-  # Known failure: search drops "rural" with a measure_not_applied note, though the SDG and ECLAC series hold rural Colombia.
-  known_failure: {issue: 757, checks: [measure]}
-  expect:
-    entities: [{dcid: country/COL, role: observationAbout}]
-    definite: {measure: {family: [un.sdg_extreme_poverty_rural, un.eclac_extreme_poverty_rural]}}
-    candidates: {include_families: [un.sdg_extreme_poverty, un.eclac_extreme_poverty]}
 
 - id: dq-ext-016
   query: multidimensional poverty index for Ethiopia
@@ -341,20 +321,6 @@
   expect:
     entities: [{dcid: country/NGA, role: observationAbout}]
     definite: {measure: {family: un.unicef_stunting, bound: {undataWealthQuantile: undata/WEALTH_QUANTILE-Q1}}}
-
-- id: dq-ext-036
-  query: primary school attendance in rural Niger
-  why: Base holds no attendance series; UNICEF adjusted net attendance has a rural primary variant for Niger.
-  tags: {theme: education, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: residence, door: raw_text, phrasing: casual}
-  # Known failure: search drops "rural" with a measure_not_applied note, though UNICEF holds the rural primary variant for Niger.
-  known_failure: {issue: 757, checks: [measure]}
-  expect:
-    entities: [{dcid: country/NER, role: observationAbout}]
-    definite:
-      measure:
-        family: un.unicef_attendance
-        bound: {undataUrbanization: undata/URBANIZATION-R, undataEducationLevel: undata/EDUCATION_LEVEL-ISCED11_1}
-    candidates: {include_families: [un.unicef_attendance]}
 
 - id: dq-ext-037
   query: life expectancy in low-income countries

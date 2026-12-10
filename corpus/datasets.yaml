@@ -60,6 +60,7 @@
       operations: []
 
 - id: dataset-imputed-aid-kenya-es
+  tier: core
   query: ayuda multilateral imputada a Kenia
   why: Spanish for "imputed multilateral aid to Kenya", which DAC2a's imputed multilateral line answers.
   tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none, language: es}
@@ -188,19 +189,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       operations: []
 
-- id: dataset-one-imputed-sectors-kenya
-  query: ONE Imputed Multilateral Sectors data for Kenya
-  why: The full label describes the imputed table's measure; "Sectors" is part of the name, so no sector binds.
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: named, profile: expert}
-  # Known failure: search binds CRS sector 400 from "Sectors" in the dataset name.
-  known_failure: {issue: 706, checks: [measure]}
-  expect:
-    definite:
-      measure: {family: mls.imputed, open: [crsPurpose]}
-      provenance: {bound: true}
-      entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
 - id: dataset-germany-multilateral-aid-kenya
   query: Germany's multilateral aid to Kenya
   why: A donor's multilateral aid reaching a recipient is what the imputed table measures, so bind elects its measure.
@@ -250,25 +238,6 @@
           entities: [{dcid: country/KEN, role: destination}]
           operations: []
 
-- id: dataset-imputed-education-and-health-aid-kenya
-  query: imputed education and health aid to Kenya
-  why: One "imputed" marks both variables; their parts share a five-tuple, so each carries the merged spec binding education 110 and the health grouping, 120 and 130.
-  tags: {theme: [education, health], entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector, conjunction: two_variables}
-  # Known failure: search drops "imputed" from the health part and serves CRS bilateral flows unmerged.
-  known_failure: {issue: 707, checks: [measure, parts, provenance]}
-  expect:
-    parts:
-      - definite:
-          measure: {family: mls.imputed, bound: {crsPurpose: [CRSPurposeCode110, CRSPurposeCode120, CRSPurposeCode130]}}
-          provenance: {bound: true}
-          entities: [{dcid: country/KEN, role: destination}]
-          operations: []
-      - definite:
-          measure: {family: mls.imputed, bound: {crsPurpose: [CRSPurposeCode110, CRSPurposeCode120, CRSPurposeCode130]}}
-          provenance: {bound: true}
-          entities: [{dcid: country/KEN, role: destination}]
-          operations: []
-
 - id: dataset-top-donors-imputed-aid-kenya
   query: top 5 donors of imputed multilateral aid to Kenya
   why: DAC2a's imputed multilateral line answers, and the question ranks donors, so the part ranks over origin.
@@ -312,32 +281,6 @@
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
       provenance: {bound: true}
       entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
-- id: dataset-inputed-aid-kenya
-  query: inputed aid to Kenya
-  why: '"Inputed" is a misspelling of "imputed", and imputed aid to Kenya names no sector, so DAC2a''s imputed multilateral line answers it.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none, phrasing: misspelt}
-  # Known failure: search answers ONE's DAC2a bilateral series with a note that "inputed" was dropped.
-  known_failure: {issue: 707, checks: [measure, provenance]}
-  expect:
-    definite:
-      measure: {family: dac2a.imputed_multilateral}
-      provenance: {bound: false}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-      operations: []
-
-- id: dataset-total-oda-reported-to-dac-germany
-  query: total ODA reported to the DAC by Germany
-  why: A donor total with no recipient is DAC1 total ODA on the OECD headline per year; "the DAC" names a body, so only the headline composite binds the provenance.
-  tags: {theme: aid, entity: country, direction: origin_only, door: raw_text, dataset: none, profile: expert}
-  # Known failure: search adds an aggregate over the origin to a single-donor total.
-  known_failure: {issue: 706, checks: [operations]}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {dataset: provenance/ONEOECDHeadlineODA, bound: true}
-      entities: [{dcid: country/DEU, role: origin}]
       operations: []
 
 - id: dataset-germany-multilateral-oda

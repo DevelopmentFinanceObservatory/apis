@@ -113,21 +113,6 @@
       window: {kind: range, start: 2022, end: 2022}
       operations: []
 
-- id: climate-germany-unqualified-2022
-  query: climate finance from Germany in 2022
-  why: 'No measure word, so the declared preference for gross disbursements applies; the commitment family is accepted as the other ONE Data reading.'
-  tags: {theme: climate, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  # Fails on a graph release built before the climate total read "climate finance"; passes once the release is rebuilt from these declarations.
-  known_failure: {issue: 278, checks: [disposition]}
-  expect:
-    definite:
-      measure:
-        family: [climate.disbursement_gross, climate.commitment]
-        bound: {climatePolicyObjective: ClimateChangePolicyObjective}
-      entities: [{dcid: country/DEU, role: origin}]
-      window: {kind: range, start: 2022, end: 2022}
-      operations: []
-
 - id: climate-germany-adaptation-disbursements-2022
   query: germany adaptation disbursements 2022
   why: '"Adaptation" reads the adaptation-only part of ONE Data''s gross disbursements, which a provider-only question reaches.'

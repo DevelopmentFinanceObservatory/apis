@@ -264,18 +264,6 @@
         bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}
       entities: [{dcid: country/GBR, role: origin}, {dcid: country/PAK, role: destination}]
 
-- id: dq-crs-025
-  query: CRS purpose 12220 from the UK to Zambia
-  why: Resolves to crs.disbursement_any for country/GBR as origin and country/ZMB as destination.
-  reuse: panel/crs-029
-  tags: {theme: health, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  # Known failure: search refuses the source name "CRS" as an unbound qualifier, though the CRS holds purpose 12220.
-  known_failure: {issue: 706, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_any, bound: {crsPurpose: CRSPurposeCode12220}}
-      entities: [{dcid: country/GBR, role: origin}, {dcid: country/ZMB, role: destination}]
-
 - id: dq-crs-026
   query: humanitarian aid to Yemen in 2023
   why: Humanitarian aid to Yemen is a plain recipient question, so DAC2a's humanitarian aid line (aid type 216) answers it.

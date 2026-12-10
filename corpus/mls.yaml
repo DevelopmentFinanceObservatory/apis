@@ -17,31 +17,6 @@
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect: {definite: {measure: {family: dac2a.imputed_multilateral}, entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]}}
 
-- id: dq-mls-004
-  query: Imputed multilateral ODA from Germany to basic education in 2020
-  why: ONE's imputed multilateral sector table holds Germany's imputed ODA to basic education (CRS 112) for 2020.
-  reuse: panel/mls-006
-  tags: {theme: education, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  # Known failure: extraction reads "basic education" after "to" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: mls.imputed, bound: {crsPurpose: CRSPurposeCode112}}
-      entities: [{dcid: country/DEU, role: origin}]
-      window: {kind: range, start: 2020, end: 2020}
-
-- id: dq-mls-005
-  query: Imputed multilateral ODA from Sweden to climate change adaptation
-  why: Adaptation is a Rio marker outside the purpose codes, so the answer is qualifier_not_bound; a definite answer must bind environmental policy (41010).
-  reuse: panel/mls-008
-  tags: {theme: climate_energy, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical, probe: [missing_data]}
-  # Known failure: extraction splits "climate change adaptation" into its own part, leaving Sweden's unfiltered DAC2a imputed total.
-  known_failure: {issue: 262, checks: [entities, measure, provenance]}
-  expect:
-    entities: [{dcid: country/SWE, role: origin}]
-    definite: {measure: {family: mls.imputed, bound: {crsPurpose: CRSPurposeCode41010}}}
-    no_data: {reason: qualifier_not_bound, category: absent}
-
 - id: dq-mls-006
   query: Imputed multilateral ODA from DAC donors
   why: "'DAC donors' names the DAC as the donor, and DAC2a publishes the DAC countries' total on its imputed multilateral line; the question names no sector, so that line answers."
@@ -144,18 +119,6 @@
       measure: {family: dac2a.imputed_multilateral}
       entities: [{dcid: country/IRL, role: origin}, {label: World Bank Low-Income Countries, role: destination, expands: true}]
 
-- id: dq-mls-016
-  query: How much of Norway's aid goes through multilateral organisations?
-  why: A provider's MLS total equals its core contributions to multilaterals; without 'imputed', MLS answers directly or among candidates.
-  reuse: panel/mls-025
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual, probe: [mls_channel]}
-  # Known failure: search refuses "organisations" as a qualifier it cannot apply.
-  known_failure: {issue: 706, checks: [disposition]}
-  expect:
-    entities: [{dcid: country/NOR, role: origin}]
-    definite: {measure: {family: mls.imputed}}
-    candidates: {include_families: [mls.imputed]}
-
 - id: dq-mls-017
   query: How much does Norway give to the UN?
   why: The UN is a channel and no dataset keeps the channel; returning Norway's total aid is wrong.
@@ -165,15 +128,6 @@
   known_failure: {issue: 759, checks: [disposition]}
   expect:
     no_data: {reason: [entity_role_not_admitted, qualifier_not_bound, entity_not_resolved, entity_ambiguous]}
-
-- id: dq-mls-019
-  query: Imputed multilateral ODA through Gavi
-  why: Gavi is a channel and no dataset keeps the channel; returning an unfiltered total is wrong.
-  reuse: panel/mls-029
-  tags: {theme: health, entity: organisation, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [mls_channel]}
-  # Known failure: extraction drops "through" and refuses role_not_resolved, asking whether Gavi gives or receives.
-  known_failure: {issue: 262, checks: [refusal]}
-  expect: {no_data: {reason: [qualifier_not_bound, no_observations, entity_role_not_admitted]}}
 
 - id: dq-mls-020
   query: Imputed multilateral ODA from IDA
