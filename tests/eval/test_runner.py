@@ -197,6 +197,28 @@ def test_the_runner_posts_the_built_request_to_the_resolve_route():
     assert json.loads(seen[0].content) == build_request(case)
 
 
+def test_skip_cache_sets_the_option_on_every_post():
+    case = _case()
+    seen: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=_definite())
+
+    async def go() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await run_cases(
+                [case], url="http://app", samples=2, concurrency=1, client=client, skip_cache=True
+            )
+
+    asyncio.run(go())
+
+    assert build_request(case)["response_options"] == {"include_skills": True}
+    assert [json.loads(r.content)["response_options"] for r in seen] == [
+        {"include_skills": True, "skip_cache": True}
+    ] * 2
+
+
 # Retries and sample flags
 
 

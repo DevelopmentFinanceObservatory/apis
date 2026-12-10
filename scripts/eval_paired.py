@@ -174,6 +174,7 @@ from search.eval.runner import (
     modal_sample,
     run_cases,
 )
+from search.eval.sampling import wants_more_samples
 from search.eval.summary import paired_markdown, single_markdown, single_text
 
 if TYPE_CHECKING:
@@ -336,17 +337,9 @@ class CaseState:
         return any(j.outcome == outcome for j in self.judgements.values())
 
     def wants_more_samples(self) -> bool:
-        """Whether more head samples could change a verdict: a check outside the known
-        failures has no head pass from a sample that reached it, or a known failure passed,
-        which is reported fixed only when it passes on every sample. Infra and a known task
-        failure's failed run stay what they are on any number of samples."""
-        settled = {Outcome.PASS, Outcome.KNOWN_FAILURE, *NOT_JUDGED}
-        return any(
-            judgement.fixed
-            if check in self.known
-            else judgement.outcome not in settled or not judgement.reached
-            for check, judgement in self.judgements.items()
-        )
+        """Whether more head samples could change a verdict
+        (``search.eval.sampling.wants_more_samples``)."""
+        return wants_more_samples(self.judgements, known=self.known)
 
 
 @dataclass(frozen=True)

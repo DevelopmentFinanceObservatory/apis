@@ -115,13 +115,15 @@ class _InfraFailure(Exception):
         self.retryable = retryable
 
 
-def build_request(case: Case) -> dict:
+def build_request(case: Case, *, skip_cache: bool = False) -> dict:
     """Build the minimal resolve request body for a case.
 
     The body has only the fields the case sets, so an app built from an older revision
     of the request models accepts it. Every request includes skills, and a case that opts
-    into observations requests them. Raises ``ValueError`` when a resubmit case's slots
-    have a value no identity includes.
+    into observations requests them. With ``skip_cache`` the request sets
+    ``response_options.skip_cache``, so the app answers it as a first-time query, past its
+    answer caches. Raises ``ValueError`` when a resubmit case's slots have a value no
+    identity includes.
     """
     match case.door:
         case "raw_text":
@@ -145,6 +147,8 @@ def build_request(case: Case) -> dict:
     options: dict = {"include_skills": True}
     if case.include_observations:
         options["include_observations"] = True
+    if skip_cache:
+        options["skip_cache"] = True
     request = ResolveRequest.model_validate({"input": request_input, "response_options": options})
     return request.model_dump(mode="json", exclude_unset=True)
 
@@ -230,6 +234,7 @@ async def run_cases(
     backoff_s: float = 2.0,
     gate: asyncio.Semaphore | None = None,
     honour_repeat: bool = True,
+    skip_cache: bool = False,
 ) -> dict[str, CaseRun]:
     """Post every case ``samples`` times to ``<url>/api/search/resolve``, and a case that
     sets ``repeat`` at least that many times unless ``honour_repeat`` is False, as when
@@ -246,11 +251,12 @@ async def run_cases(
     traffic starts. Returns one ``CaseRun`` per case id, in case order. ``client`` defaults
     to a fresh client closed on return. ``gate``, when given, bounds posts in flight in
     place of ``concurrency``, so calls running side by side share one bound.
+    ``skip_cache`` sets ``response_options.skip_cache`` on every post (``build_request``).
     """
     if samples < 1:
         raise ValueError(f"samples must be at least 1, got {samples}")
     endpoint = f"{url.rstrip('/')}{RESOLVE_PATH}"
-    requests = {case.id: build_request(case) for case in cases}
+    requests = {case.id: build_request(case, skip_cache=skip_cache) for case in cases}
     gate = gate or asyncio.Semaphore(concurrency)
     async with _client_scope(client) as http, asyncio.TaskGroup() as tasks:
         runs = {

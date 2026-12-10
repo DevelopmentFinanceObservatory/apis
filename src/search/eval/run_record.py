@@ -1,18 +1,32 @@
 """The ``dfo-evals`` run record of an ``apis-search`` run, shared by single mode and the nightly.
 
 A run evaluates the corpus dataset (``search.eval.corpus_dataset``) with a task that returns
-each case's modal sample as a ``ScoredAnswer``. Its record has one trial per case, tagged
-with the case file, scored by the ``answer`` check, and including the trace id the sample's
-response contains. A sample that failed on infrastructure, or whose ``answer`` is not a definite
-failure and lost a read of the graph or coverage (``evaluator.answer_is_infra``), records an
-infra fault, which the results page leaves out of its scores.
+one scored sample per case as a ``ScoredAnswer``: single mode's modal sample, the nightly's
+first sample. Its record has one trial per case, tagged with the case file, scored by the
+``answer`` check, and including the trace id the sample's response contains. A sample that
+failed on infrastructure, or whose ``answer`` is not a definite failure and lost a read of the
+graph or coverage (``evaluator.answer_is_infra``), records an infra fault, which the results
+page leaves out of its scores.
+
+The nightly samples a case again when its first sample fails or does not reach a check, or
+passes a known failure (``search.eval.sampling``), and a ``dfo-evals`` run has the same
+number of trials for every case, so its later samples are not trials. The first sample's
+trial has the ``stability`` check instead, which says how its samples agreed. The nightly's
+manifest environment names its sampling policy (``sampling.SAMPLING_KEY``), whether its
+posts skipped the app's caches (``SKIP_CACHE_KEY``), the graph release its checks read
+(``GRAPH_RELEASE_KEY``) and the eval code's commit (``EVAL_COMMIT_KEY``), which
+``scripts/eval_compare_runs.py`` checks before it pairs two runs.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import re
+import subprocess
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, Final
 
 from dfo_evals.records import FaultClass, Run, RunManifest, SafeName
 from dfo_evals.report import AnyReportCase, AnyReportCaseFailure, run_from_report
@@ -22,6 +36,28 @@ from pydantic_evals.reporting import EvaluationReport
 from search.eval.checks import ANSWER
 from search.eval.corpus_dataset import SUITE, CorpusCase
 from search.eval.evaluator import ScoredAnswer
+
+GRAPH_RELEASE_KEY: Final = "graph_release"
+"""The manifest environment key naming the id of the graph release the checks read."""
+
+SKIP_CACHE_KEY: Final = "skip_cache"
+"""The manifest environment key saying whether every post set ``response_options.skip_cache``."""
+
+EVAL_COMMIT_KEY: Final = "eval_commit"
+"""The manifest environment key naming the commit of the eval code that scored the run
+(``eval_commit``). The app's revision and the corpus digest stay put when only a check
+changes, so this is what tells two runs scored by different rules apart."""
+
+UNKNOWN_COMMIT: Final = "unknown"
+UNKNOWN_REVISION: Final = "unknown"
+"""The revision a run records when the app names none it can use."""
+DIRTY_SUFFIX: Final = "+dirty"
+"""Appended to ``eval_commit`` when tracked files differ from that commit, so no run reads as
+scored by a commit whose code it did not run."""
+
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_GIT_TIMEOUT_S: Final = 10.0
 
 # A run id identifies the run record's directory, so it follows dfo-evals' safe-name rule.
 _RUN_ID: TypeAdapter[str] = TypeAdapter(SafeName)
@@ -40,6 +76,39 @@ def parse_run_id(value: str) -> str:
             f"run id {value!r} must start with a letter or digit and hold only letters, "
             "digits, '.', '_' and '-'"
         ) from exc
+
+
+def eval_commit() -> str:
+    """The commit of the eval code running now: ``GITHUB_SHA`` in GitHub Actions, else the
+    checkout's ``HEAD``, with ``DIRTY_SUFFIX`` when a tracked file differs from it, else
+    ``unknown`` when neither names a commit."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        sha = os.environ.get("GITHUB_SHA", "").strip().lower()
+        return sha if _COMMIT.fullmatch(sha) else UNKNOWN_COMMIT
+    try:
+        sha = _git("rev-parse", "HEAD").strip().lower()
+        dirty = bool(_git("status", "--porcelain", "--untracked-files=no").strip())
+    except (OSError, subprocess.SubprocessError):
+        return UNKNOWN_COMMIT
+    if not _COMMIT.fullmatch(sha):
+        return UNKNOWN_COMMIT
+    return sha + DIRTY_SUFFIX if dirty else sha
+
+
+def _git(*args: str) -> str:
+    """Run git in the repository this module belongs to and return its output.
+
+    Raises:
+        OSError: git is not installed.
+        subprocess.SubprocessError: git failed or timed out.
+    """
+    return subprocess.run(
+        ["git", "-C", str(_REPO_ROOT), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=_GIT_TIMEOUT_S,
+    ).stdout
 
 
 def record_manifest(
@@ -76,7 +145,7 @@ def record_manifest(
 def run_record(
     report: EvaluationReport[Any, ScoredAnswer, CorpusCase], *, manifest: RunManifest
 ) -> Run:
-    """Return the run record of a report of modal samples, one trial per case.
+    """Return the run record of a report of one scored sample per case, one trial per case.
 
     Args:
         report: The report of the corpus dataset evaluated with ``SearchChecks``.
@@ -99,12 +168,12 @@ def _case_file_tag(case: AnyReportCase | AnyReportCaseFailure) -> tuple[str, ...
 
 
 def _infra_fault(case: AnyReportCase | AnyReportCaseFailure) -> FaultClass | None:
-    """Return an infra fault for a case whose modal sample is infra, else no fault."""
+    """Return an infra fault for a case whose scored sample is infra, else no fault."""
     output = getattr(case, "output", None)
     return FaultClass.INFRA if isinstance(output, ScoredAnswer) and output.infra else None
 
 
 def _trace_id(case: AnyReportCase | AnyReportCaseFailure) -> str | None:
-    """Return the trace id the modal sample's response includes."""
+    """Return the trace id the scored sample's response includes."""
     output = getattr(case, "output", None)
     return output.trace_id if isinstance(output, ScoredAnswer) else None

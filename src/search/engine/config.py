@@ -11,12 +11,13 @@ import hashlib
 import json
 import math
 import os
+import re
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlparse
 
 from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from dfo_platform.flags import lenient_bool
 from dfo_platform.schema_annotations import strip_schema_annotations
@@ -37,6 +38,12 @@ from unit_words.currency_codes import ISO_4217_CODES
 
 # Accepted values for SEARCH boolean flags. Whitespace is significant.
 _SEARCH_BOOL_TRUTHY = frozenset({"1", "true", "yes"})
+
+# A user-managed service account's email. Google accounts of people and the platform's
+# service agents (`*.gserviceaccount.com` without `iam.`) do not match.
+_SERVICE_ACCOUNT_EMAIL = re.compile(
+    r"[a-z0-9][a-z0-9-]{4,28}[a-z0-9]@[a-z0-9-]+\.iam\.gserviceaccount\.com"
+)
 
 
 def _load_dotenv() -> None:
@@ -182,6 +189,12 @@ class SearchSettings(BaseSettings):
 
     # Keys the `query_hmac` of the `resolve` log line. Empty leaves that field null.
     query_hmac_key: SecretStr = SecretStr("")
+
+    # Service accounts, comma-separated, whose ID token may set `response_options.skip_cache`
+    # beside API-key callers, such as the nightly eval account (`EVAL_NIGHTLY_SA`), which only
+    # eval-nightly.yml on dev can impersonate
+    # (`app._skip_cache_caller`). Empty, the default, leaves skip_cache to API-key callers.
+    skip_cache_service_accounts: Annotated[frozenset[str], NoDecode] = frozenset()
 
     # Seconds one Jev call may take in all, from the wait for a concurrency slot through
     # its retry and every chunk of a split request. Jev per part ran p50 281 ms and p95
@@ -682,6 +695,22 @@ class SearchSettings(BaseSettings):
     @classmethod
     def _capability_version_stripped(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    @field_validator("skip_cache_service_accounts", mode="before")
+    @classmethod
+    def _skip_cache_service_accounts_listed(cls, value: object) -> object:
+        """Split the comma-separated list, folding case and dropping blank entries. Every
+        entry must be a service account's email, so no person's token can skip the caches.
+        """
+        if not isinstance(value, str):
+            return value
+        emails = frozenset(e.strip().casefold() for e in value.split(",") if e.strip())
+        if bad := sorted(e for e in emails if not _SERVICE_ACCOUNT_EMAIL.fullmatch(e)):
+            raise ValueError(
+                "SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS must list service-account emails "
+                f"(<name>@<project>.iam.gserviceaccount.com); got {bad!r}"
+            )
+        return emails
 
     @model_validator(mode="after")
     def _derive_defaults(self) -> "SearchSettings":

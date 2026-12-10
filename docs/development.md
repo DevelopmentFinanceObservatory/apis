@@ -132,7 +132,7 @@ The Search API evaluation scores the engine's answers to a set of cases. Each ca
 
 `corpus/README.md` describes the case format. Scoring needs a running app and live credentials (see `.env.example`).
 
-A run record contains one trial per case, its modal sample, with every check's verdict, scored by the derived `answer` check and tagged with its case file. A case whose modal sample failed on infrastructure, or whose `answer` is not a definite failure and lost a read of the graph or coverage, records an infra fault, which the results page leaves out of its scores; a definite `answer` failure stays a finding. Langfuse still scores every case the nightly pushes, so a run that failed on infrastructure shows there as a failed `task_outcome` and `answer`.
+A run record contains one trial per case, with every check's verdict, scored by the derived `answer` check and tagged with its case file. The trial is single mode's modal sample, or the nightly's first sample. A case whose sample failed on infrastructure, or whose `answer` is not a definite failure and lost a read of the graph or coverage, records an infra fault, which the results page leaves out of its scores; a definite `answer` failure stays a finding. Langfuse still scores every case the nightly pushes, so a run that failed on infrastructure shows there as a failed `task_outcome` and `answer`.
 
 ```bash
 just corpus-check                                  # validate cases, list those that cannot gate
@@ -156,9 +156,30 @@ A check that fails at base too is reported as pre-existing and does not block. A
 
 The eval jobs need repository secrets, so they skip on pull requests from forks and on drafts.
 
-A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset per case file, and writes only the items Langfuse lacks or contains differently. The sync and the nightly need `LANGFUSE_PROJECT_ID`, the project the keys must name. `.github/workflows/eval-nightly.yml` scores one sample per case against the deployed `dfo-dev` service (`repeat` samples for a case that sets it), writes a `dfo-evals` run record, pushes it to Langfuse as one experiment per case file, and copies it to the eval runs bucket under `apis-search/<run id>/`.
+A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset per case file, and writes only the items Langfuse lacks or contains differently. The sync and the nightly need `LANGFUSE_PROJECT_ID`, the project the keys must name. `.github/workflows/eval-nightly.yml` scores every case against the deployed `dfo-dev` service, taking more samples of a case as described below, writes a `dfo-evals` run record, pushes it to Langfuse as one experiment per case file, and copies it to the eval runs bucket under `apis-search/<run id>/`.
 
 The bucket contains the raw nightly records. If the upload exhausts its retries, dispatch the nightly again from `dev`.
+
+On `dev` the nightly posts every case with `response_options.skip_cache`, so the service answers each case as a first-time query and a cached answer cannot hide a change. The service allows it only for API-key callers and the service accounts listed in its `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` setting. On `dev` the nightly authenticates as the nightly account, whose email is the repository secret `EVAL_NIGHTLY_SA`. It holds the eval reader's read and invoker grants and mints ID tokens as itself, and its workload identity binding admits only `eval-nightly.yml` on `dev`, so a pull request job cannot borrow its cache bypass. The `dfo-dev` service must list that account, and only that account. Until it does, the nightly on `dev` crashes with exit 2.
+
+A dispatch from any other branch authenticates as the eval reader (`EVAL_WIF_SA`) and passes `--no-skip-cache`, so its posts read the service's caches. Its summary header says `skip_cache: false`, and it uploads no run record. `scripts/eval_compare_runs.py` refuses to compare it with a `dev` nightly.
+
+Roll it out in this order:
+
+1. Merge and apply infra#319, which creates the account and lists it in `search_skip_cache_service_accounts`. First confirm the dev service has no `allUsers` or `allAuthenticatedUsers` invoker binding. The engine trusts the token's `email` claim only because Cloud Run IAM checked the token first.
+2. Set the repository secret `EVAL_NIGHTLY_SA` to the `apis_eval_nightly_service_account_email` output.
+3. Merge.
+4. Dispatch the nightly from `dev` and check its summary header says `skip_cache: true`.
+
+Do not set `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` on the service by hand: Terraform owns the service's environment and the next apply overwrites it.
+
+A case whose first sample fails or does not reach a check outside its `known_failure`, or passes a check in it, takes two more samples. Only a check that fails on every sample is an unmarked failure. A check that passes on some samples and fails on others is unstable: the summary lists it with the number of samples `answer` passed, and the record's `stability` check fails. A known failure that passes on every sample is listed under "Fixed known failures" with its issue: remove it from the case's `known_failure`. When fewer than three samples read the check, the summary says it is not yet confirmed; wait for a nightly that confirms it. It does not change the exit code. The nightly does not judge `agreement`, which compares a run's samples; the PR gate scores it. The record keeps the first sample as trial 1, and its manifest lists the sampling policy, whether the posts skipped the app's caches (`skip_cache`), the graph release and the eval code's commit (`GITHUB_SHA` in CI, else the checkout's `HEAD`, marked `+dirty` when tracked files differ from it). The summary opens with the app's revision, the eval commit, `skip_cache` and the graph release. The results page compares each run with the one before whatever their `skip_cache` or eval commit, so the change it shows for the first nightly after cache-skipping or a scoring-rule change comes from that switch, not the app. After a corpus change it compares only the cases scored on unchanged inputs and notes the change.
+
+`scripts/eval_compare_runs.py RUN_A RUN_B` compares two run records, as run directories or `gs://` paths in the eval runs bucket. It reports how often each check flipped between them, and which cases moved, for example from pass to unstable. Two nightlies of one deployed revision on one graph release measure the eval's noise. The script refuses records whose revisions, graph releases, `skip_cache` settings, eval commits or corpora differ, since a change to the checks moves verdicts while the deployed revision and the corpus stay the same.
+
+Scheduled nightlies rarely share an eval commit and a deployed revision, so for an A/A pair dispatch the nightly twice back to back from `dev` with `workflow_dispatch`. The `eval-langfuse` concurrency group queues the second run behind the first. Then compare the two records. For two runs separated only by commits that leave the eval code unchanged, `--allow-eval-change` accepts their different eval commits.
+
+Alerting is off unless the repository variable `EVAL_NIGHTLY_ALERT` is `true`. With it off, the nightly logs a warning on exit 1 (an unmarked failure) or exit 3 (infrastructure) and the job passes, so a green nightly means only that it did not crash. With it on, exit 1 opens the issue "Nightly Search eval: unmarked failures", or updates its body when it is open, and fails the job, and exit 3 fails the job. A crash (exit 2) fails the job either way. Set the variable to `true` once the known-failure markers point at live issues (#769), so that an unmarked failure is a new one.
 
 ## CI workflows
 

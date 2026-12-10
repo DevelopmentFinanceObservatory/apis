@@ -54,6 +54,19 @@ Scoring reads the graph, SDMX and the graph release's coverage view, so the envi
 
 Run by `just eval-paired` and `just eval-run`, and by `.github/workflows/eval-gate.yml` on pull requests. The nightly eval (`.github/workflows/eval-nightly.yml`) runs `python -m search.eval.sync --nightly`.
 
+## `eval_compare_runs.py`
+
+Compares two `apis-search` run records, each a run directory or a `gs://<bucket>/apis-search/<run id>/` path, on trial 1, each case's first sample. It prints each check's flip rate between pass and fail, the cases that flipped, and the cases whose status moved, such as pass to unstable. Two nightlies of one deployed revision on one graph release are an A/A pair, so their flips measure the eval's own noise.
+
+```bash
+uv run python scripts/eval_compare_runs.py gs://<bucket>/apis-search/<run a>/ gs://<bucket>/apis-search/<run b>/
+uv run python scripts/eval_compare_runs.py runs/apis-search/a runs/apis-search/b --allow-revision-change
+```
+
+Exits 2 when the records are not nightly records, or their graph releases differ, or their revisions differ or are unknown (unless `--allow-revision-change`), or their eval commits differ, are unknown or are `+dirty` (unless `--allow-eval-change`), or their dataset digests differ (unless `--allow-corpus-change`). A `gs://` path needs Google credentials with read access to the eval runs bucket, and a `NotFound` or `Forbidden` error from the bucket ends the script with a traceback.
+
+Run by hand.
+
 ## `eval_role_direction.py`
 
 Scores a flow-direction scanner against the frozen cases in `corpus/direction/role_direction_cases.yaml`.

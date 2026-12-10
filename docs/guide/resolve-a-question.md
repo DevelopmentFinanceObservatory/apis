@@ -140,7 +140,7 @@ A usable result has a `definite` part whose confirmation sentence matches the re
 ## Troubleshooting
 
 - `422 query_too_long` means `input.query` exceeds the current deployment limit. Split the request.
-- `400 request_invalid` with pointer `/response_options/skip_cache` means the request set `skip_cache` without an API key. The option bypasses the answer caches for benchmarking, and any API-key request may set it, through the website or data-mcp.
+- `400 request_invalid` with pointer `/response_options/skip_cache` means a caller that may not set `skip_cache` set it. The option bypasses the answer caches for benchmarking. Vouched `user:` callers (API-key requests, through the website or data-mcp) and the service accounts the deployment lists in `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` may set it, and any other caller is refused.
 - Use [Look up names and codes](look-things-up.md) when a place name resolves incorrectly or remains ambiguous.
 
 ## Next

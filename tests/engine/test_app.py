@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import logging
 import re
@@ -19,6 +20,7 @@ from dc_graph.read_tally import UNPHASED, ReadTally
 from dfo_platform.build import build_commit
 from dfo_platform.caller import UNRESOLVED_IDENTITY
 from dfo_platform.request_deadline import bounded_deadline
+from search.engine import config
 from search.engine.clients.llm import LLM
 from search.engine.config import settings
 from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
@@ -1240,7 +1242,12 @@ def _cached_client(monkeypatch) -> tuple[TestClient, _CountingLLM]:
     return TestClient(app, raise_server_exceptions=True), llm
 
 
-def _post(client: TestClient, *, headers: dict[str, str], skip_cache: bool | None = None):
+def _post(
+    client: TestClient,
+    *,
+    headers: dict[str, str] | list[tuple[str, str]],
+    skip_cache: bool | None = None,
+):
     body: dict = {"input": {"kind": "raw_text", "query": "fertility rate in Kenya"}}
     if skip_cache is not None:
         body["response_options"] = {"skip_cache": skip_cache}
@@ -1361,6 +1368,134 @@ def test_skip_cache_refuses_a_request_made_without_an_api_key(monkeypatch, heade
     body = _assert_error(resp, status=400, code="request_invalid")
     assert body["pointer"] == "/response_options/skip_cache"
     assert llm.calls == 0
+
+
+_EVAL_READER = "eval-reader@dfo-dev.iam.gserviceaccount.com"
+
+
+def _id_token(email: str) -> dict[str, str]:
+    """An `Authorization` header with an ID token naming `email`, its signature stripped as
+    Cloud Run IAM strips it once it has checked the token."""
+    payload = base64.urlsafe_b64encode(json.dumps({"email": email}).encode()).decode()
+    return {"Authorization": f"Bearer e30.{payload.rstrip('=')}."}
+
+
+def _allow_skip_cache(monkeypatch, *emails: str) -> None:
+    monkeypatch.setattr(
+        config,
+        "_SETTINGS",
+        settings().model_copy(update={"skip_cache_service_accounts": frozenset(emails)}),
+    )
+
+
+def test_skip_cache_runs_a_listed_service_account_request_uncached(monkeypatch):
+    client, llm = _cached_client(monkeypatch)
+    _allow_skip_cache(monkeypatch, _EVAL_READER)
+    calls: list[int] = []
+    with resolve_log_lines() as lines:
+        for skip_cache in (None, True):
+            before = llm.calls
+            resp = _post(client, headers=_id_token(_EVAL_READER.upper()), skip_cache=skip_cache)
+            assert resp.status_code == 200
+            calls.append(llm.calls - before)
+
+    assert [line["cache"] for line in lines] == ["miss", "inactive"]
+    assert calls[1] == calls[0] > 0
+
+
+@pytest.mark.parametrize(
+    ("allowed", "headers"),
+    [
+        pytest.param((), _id_token(_EVAL_READER), id="empty-allowlist"),
+        pytest.param(
+            (_EVAL_READER,), _id_token("other@dfo-dev.iam.gserviceaccount.com"), id="unlisted"
+        ),
+        pytest.param((_EVAL_READER,), {}, id="no-token"),
+        pytest.param((_EVAL_READER,), {"Authorization": "Bearer not-a-jwt"}, id="bad-token"),
+    ],
+)
+def test_skip_cache_refuses_a_service_account_the_deployment_does_not_list(
+    monkeypatch, allowed, headers
+):
+    client, llm = _cached_client(monkeypatch)
+    _allow_skip_cache(monkeypatch, *allowed)
+
+    resp = _post(client, headers=headers, skip_cache=True)
+
+    body = _assert_error(resp, status=400, code="request_invalid")
+    assert body["pointer"] == "/response_options/skip_cache"
+    assert llm.calls == 0
+
+
+def _token_value(email: str) -> str:
+    return _id_token(email)["Authorization"]
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        pytest.param(
+            [
+                ("X-Serverless-Authorization", _token_value(_EVAL_READER)),
+                ("X-Serverless-Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="repeated-serverless-authorization",
+        ),
+        pytest.param(
+            [
+                ("Authorization", _token_value(_EVAL_READER)),
+                ("Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="repeated-authorization",
+        ),
+        pytest.param(
+            [
+                ("X-Serverless-Authorization", ""),
+                (
+                    "X-Serverless-Authorization",
+                    _token_value("other@proj-123.iam.gserviceaccount.com"),
+                ),
+                ("Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="blank-then-other-serverless-authorization",
+        ),
+        pytest.param(
+            [
+                ("X-Serverless-Authorization", "  "),
+                ("Authorization", _token_value(_EVAL_READER)),
+            ],
+            id="blank-serverless-authorization",
+        ),
+    ],
+)
+def test_skip_cache_refuses_a_listed_service_account_whose_token_header_is_blank_or_repeats(
+    monkeypatch, headers
+):
+    """The claim names a listed account, but a token header is blank or repeats, so which
+    copy Cloud Run checked is open."""
+    client, llm = _cached_client(monkeypatch)
+    _allow_skip_cache(monkeypatch, _EVAL_READER)
+
+    resp = _post(client, headers=headers, skip_cache=True)
+
+    body = _assert_error(resp, status=400, code="request_invalid")
+    assert body["pointer"] == "/response_options/skip_cache"
+    assert llm.calls == 0
+
+
+def test_skip_cache_runs_a_listed_service_account_in_one_serverless_authorization_header(
+    monkeypatch,
+):
+    client, _ = _cached_client(monkeypatch)
+    _allow_skip_cache(monkeypatch, _EVAL_READER)
+
+    resp = _post(
+        client,
+        headers={"X-Serverless-Authorization": _token_value(_EVAL_READER)},
+        skip_cache=True,
+    )
+
+    assert resp.status_code == 200
 
 
 # ---------------------------------------------------------------------------
