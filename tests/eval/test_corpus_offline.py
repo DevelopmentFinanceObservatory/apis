@@ -63,9 +63,16 @@ from search.models import (
     Spec,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_materialise_double, offline_events
+from tests.engine._harness import (
+    build_materialise_double,
+    graph_with_conversion_tables,
+    offline_events,
+)
 
 _CASES = load_cases()
+_GRAPH = graph_with_conversion_tables()
+"""The suite's fake graph with the conversion-table provenances, so a constant-price case
+completes to their base year."""
 
 CLOSEST_MATCH_FIRES: frozenset[str] = frozenset()
 """The corpus cases whose answer the closest-match rule flags: none. std-02 ("GDP India") binds
@@ -227,6 +234,7 @@ def _resolve(
     try:
         events = offline_events(
             request,
+            graph=_GRAPH,
             sdmx=FakeSdmxClient(),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,

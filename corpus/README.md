@@ -111,28 +111,32 @@ A variant whose correct answer differs for a reason, such as a novice wording th
   why: ...
 ```
 
+### The noise family
+
+`corpus/noise.yaml` asks five base questions again with typing and paste noise: changed casing, a misspelt measure word, and a chat prefix such as "can you show me". Each noisy case shares its base case's `intent` and `expect` and carries `probe: noise`, so it passes only when the noise leaves the answer unchanged. Three bases rest on fragile readings (a creditor class, a sector, a qualifier) and two on sturdy ones. The response cache collapses only whitespace, so every other kind of noise gets a fresh reading; whitespace-only noise would test the cache, and the family leaves it out.
+
 ## Tags
 
 Tags describe a case for reports and never change what it asserts. Each key is one of the axes below, and each value comes from that axis's list; a tag takes one value or a list of them. Any other key or value fails the load, naming the case.
 
-| Axis          | Values                                                                                                                                                                                                                       |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `theme`       | `aid`, `climate`, `climate_energy`, `debt`, `demography`, `education`, `gender`, `governance`, `health`, `humanitarian`, `macro`, `poverty`, `none`                                                                          |
-| `entity`      | `country`, `two_countries`, `two_roles`, `region_group`, `organisation`, `none`                                                                                                                                              |
-| `direction`   | `destination_only`, `origin_only`, `both`, `subject`, `none`                                                                                                                                                                 |
-| `door`        | `raw_text`, `parsed`                                                                                                                                                                                                         |
-| `operation`   | `aggregate`, `compare`, `exclusion`, `forecast`, `growth`, `rank`, `share_of`, `union`, `none`                                                                                                                               |
-| `time`        | `year`, `range`, `latest`, `projection`, `none`                                                                                                                                                                              |
-| `breakdown`   | `sector`, `commitment_vs_disbursement`, `creditor_class`, `flow_type`, `objective`, `modality`, `instrument`, `sex`, `age`, `residence`, `wealth`, `disability`, `none`                                                      |
-| `phrasing`    | `casual`, `technical`, `terse`, `misspelt`                                                                                                                                                                                   |
-| `unit`        | `default`, `currency`, `constant`, `base_year`, `unsupported`                                                                                                                                                                |
-| `probe`       | `sector_binding`, `missing_data`, `crs_quirk`, `income_group`, `source_election`, `stability`, `unsupported_unit`, `weo_unpublished`, `ids_projection`, `source_code`, `mls_channel`, `waf_blocked`, `constant_synonym_miss` |
-| `overlap`     | `crs`, `dac1`, `dac2a`, `eclac`, `ids`, `iom`, `mls`, `sdg_base`, `sdg_un`, `unaids`, `unhcr`, `unicef`, `unodc`, `wb_datasets`, `wdi`, `weo`, `who_un`                                                                      |
-| `dataset`     | `named`, `described`, `excluded`, `undeclared`, `none`                                                                                                                                                                       |
-| `language`    | `es`, `fr`                                                                                                                                                                                                                   |
-| `conjunction` | `two_variables`, `two_questions`, `cross_shape`, `same_shape`, `none`                                                                                                                                                        |
-| `feature`     | `skills`                                                                                                                                                                                                                     |
-| `profile`     | `expert`, `informed`, `novice`: who asks                                                                                                                                                                                     |
+| Axis          | Values                                                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `theme`       | `aid`, `climate`, `climate_energy`, `debt`, `demography`, `education`, `gender`, `governance`, `health`, `humanitarian`, `macro`, `poverty`, `none`                                                                                   |
+| `entity`      | `country`, `two_countries`, `two_roles`, `region_group`, `organisation`, `none`                                                                                                                                                       |
+| `direction`   | `destination_only`, `origin_only`, `both`, `subject`, `none`                                                                                                                                                                          |
+| `door`        | `raw_text`, `parsed`                                                                                                                                                                                                                  |
+| `operation`   | `aggregate`, `compare`, `exclusion`, `forecast`, `growth`, `rank`, `share_of`, `union`, `none`                                                                                                                                        |
+| `time`        | `year`, `range`, `latest`, `projection`, `none`                                                                                                                                                                                       |
+| `breakdown`   | `sector`, `commitment_vs_disbursement`, `creditor_class`, `flow_type`, `objective`, `modality`, `instrument`, `sex`, `age`, `residence`, `wealth`, `disability`, `none`                                                               |
+| `phrasing`    | `casual`, `technical`, `terse`, `misspelt`                                                                                                                                                                                            |
+| `unit`        | `default`, `currency`, `constant`, `base_year`, `unsupported`                                                                                                                                                                         |
+| `probe`       | `sector_binding`, `missing_data`, `crs_quirk`, `income_group`, `source_election`, `stability`, `unsupported_unit`, `weo_unpublished`, `ids_projection`, `source_code`, `mls_channel`, `waf_blocked`, `constant_synonym_miss`, `noise` |
+| `overlap`     | `crs`, `dac1`, `dac2a`, `eclac`, `ids`, `iom`, `mls`, `sdg_base`, `sdg_un`, `unaids`, `unhcr`, `unicef`, `unodc`, `wb_datasets`, `wdi`, `weo`, `who_un`                                                                               |
+| `dataset`     | `named`, `described`, `excluded`, `undeclared`, `none`                                                                                                                                                                                |
+| `language`    | `es`, `fr`                                                                                                                                                                                                                            |
+| `conjunction` | `two_variables`, `two_questions`, `cross_shape`, `same_shape`, `none`                                                                                                                                                                 |
+| `feature`     | `skills`                                                                                                                                                                                                                              |
+| `profile`     | `expert`, `informed`, `novice`: who asks                                                                                                                                                                                              |
 
 `climate` tags climate finance; `climate_energy` tags the wider set of energy, emissions and pollution questions. To add a value, add it to its axis's `Literal` in `src/search/eval/cases.py` and to this table.
 

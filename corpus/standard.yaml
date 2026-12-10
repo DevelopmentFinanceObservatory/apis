@@ -694,6 +694,7 @@
 - id: gdp-per-capita-vietnam-2023
   query: GDP per capita of Vietnam in 2023
   why: GDP per capita of Vietnam in 2023 resolves to the per-capita variant of nominal GDP, whose PerCapita denominator is unresolved on this graph.
+  intent: gdp-per-capita-vietnam-2023
   tier: core
   tags:
     conjunction: none
@@ -2030,6 +2031,7 @@
 - id: crs-grant-equivalent-kenya
   query: grant equivalent aid to Kenya
   why: Grant equivalent aid to Kenya fixes measuredProperty grantEquivalent and Disbursement, leaves nettingBasis unbound, and counts CRS flows 10 and 60 as the OECD's headline does.
+  intent: grant-equivalent-aid-kenya
   tier: core
   tags:
     conjunction: none

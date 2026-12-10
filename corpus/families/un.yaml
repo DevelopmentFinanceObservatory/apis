@@ -277,3 +277,28 @@ un.sdg_overweight_u5:
   dataset: undata/p/SDG
   shape: {population_type: undata/sdg/SERIES-SN_STA_OVWGT, measured_property: value, stat_type: measuredValue}
   stat_vars: [undata/sdg/SN_STA_OVWGT.AGE--Y0T4]
+un.sdg_tax_revenue_share:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-GC_TAX_TOTL_GD_ZS, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/GC_TAX_TOTL_GD_ZS]
+un.sdg_fdi_inflows:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-GF_FRN_FDI, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/GF_FRN_FDI]
+un.sdg_fdi_inflows_share:
+  origin: un_system
+  dataset: undata/p/SDG
+  shape: {population_type: undata/sdg/SERIES-BX_KLT_DINV_WD_GD_ZS, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/sdg/BX_KLT_DINV_WD_GD_ZS]
+un.who_ghed_government_per_capita:
+  origin: un_system
+  dataset: undata/p/WHO
+  shape: {population_type: undata/who/SERIES-GHED_PER_CAP, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/who/GHED_PER_CAP.HE_CATEGORY--DGGHE]
+un.who_malaria_deaths:
+  origin: un_system
+  dataset: undata/p/WHO
+  shape: {population_type: undata/who/SERIES-MAL_EST_DTHS, measured_property: value, stat_type: measuredValue}
+  stat_vars: [undata/who/MAL_EST_DTHS]

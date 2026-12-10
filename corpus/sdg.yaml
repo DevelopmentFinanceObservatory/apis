@@ -236,6 +236,7 @@
 - id: kenya-external-debt
   query: external debt of Kenya
   why: External debt of Kenya resolves to Amount_FinancialPosition_AmountOutstanding_Nominal with Kenya as destination; the per-person series is refused as an alternate.
+  intent: kenya-external-debt
   tier: core
   tags:
     conjunction: none

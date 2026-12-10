@@ -811,6 +811,7 @@
 - id: dq-crs-063
   query: energy aid from Japan to Bangladesh
   why: Resolves to crs.disbursement_gross for country/JPN as origin and country/BGD as destination.
+  intent: energy-aid-japan-bangladesh
   tier: core
   tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
