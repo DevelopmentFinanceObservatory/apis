@@ -4,6 +4,7 @@
   why: Maternal mortality ratio with no place resolves to sdg/SH_STA_MORT.SEX--F; the word ratio pins the SDG rate over the raw count.
   tags:
     conjunction: none
+    door: raw_text
   expect:
     definite:
       measure:
@@ -23,6 +24,7 @@
     topic expansion.
   tags:
     conjunction: none
+    door: raw_text
   expect:
     definite:
       measure:
@@ -43,6 +45,7 @@
     siblings inside that one reading.
   tags:
     conjunction: none
+    door: raw_text
   expect:
     definite:
       measure:

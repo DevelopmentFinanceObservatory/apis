@@ -10,49 +10,12 @@
       window: {kind: all}
       operations: []
 
-- id: dq-mls-002
-  query: Imputed multilateral ODA from Norway to Kenya
-  why: Imputed multilateral ODA from Norway to Kenya names no sector, so DAC2a's imputed multilateral line answers it.
-  reuse: panel/mls-002
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect:
-    definite:
-      measure: {family: dac2a.imputed_multilateral}
-      entities: [{dcid: country/NOR, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: all}
-      operations: []
-
 - id: dq-mls-003
   query: Imputed multilateral aid to Kenya
   why: Imputed multilateral aid to Kenya names no sector, so DAC2a's imputed multilateral line answers it.
   reuse: panel/mls-003
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect: {definite: {measure: {family: dac2a.imputed_multilateral}, entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]}}
-
-- id: dq-mls-004
-  query: Imputed multilateral ODA from Germany to basic education in 2020
-  why: ONE's imputed multilateral sector table holds Germany's imputed ODA to basic education (CRS 112) for 2020.
-  reuse: panel/mls-006
-  tags: {theme: education, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: sector, door: raw_text, phrasing: technical}
-  # Known failure: extraction reads "basic education" after "to" as a place and refuses entity_not_resolved.
-  known_failure: {issue: 262, checks: [disposition]}
-  expect:
-    definite:
-      measure: {family: mls.imputed, bound: {crsPurpose: CRSPurposeCode112}}
-      entities: [{dcid: country/DEU, role: origin}]
-      window: {kind: range, start: 2020, end: 2020}
-
-- id: dq-mls-005
-  query: Imputed multilateral ODA from Sweden to climate change adaptation
-  why: Adaptation is a Rio marker outside the purpose codes, so the answer is qualifier_not_bound; a definite answer must bind environmental policy (41010).
-  reuse: panel/mls-008
-  tags: {theme: climate_energy, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: technical, probe: [missing_data]}
-  # Known failure: extraction splits "climate change adaptation" into its own part, leaving Sweden's unfiltered DAC2a imputed total.
-  known_failure: {issue: 262, checks: [entities, measure, provenance]}
-  expect:
-    entities: [{dcid: country/SWE, role: origin}]
-    definite: {measure: {family: mls.imputed, bound: {crsPurpose: CRSPurposeCode41010}}}
-    no_data: {reason: qualifier_not_bound, category: absent}
 
 - id: dq-mls-006
   query: Imputed multilateral ODA from DAC donors
@@ -74,13 +37,6 @@
       measure: {family: dac2a.imputed_multilateral}
       entities: [{dcid: EuropeanUnion, role: origin, expands: true}]
 
-- id: dq-mls-008
-  query: Imputed multilateral ODA from the UAE
-  why: Imputed multilateral ODA from the UAE names no sector, so DAC2a's imputed multilateral line answers; CRS gross disbursements answer a different question.
-  reuse: panel/mls-012
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [crs]}
-  expect: {definite: {measure: {family: dac2a.imputed_multilateral}, entities: [{dcid: country/ARE, role: origin}]}}
-
 - id: dq-mls-009
   query: Which donors give the most imputed multilateral ODA to Ethiopia?
   why: Which donors give the most imputed multilateral ODA to Ethiopia ranks donors on DAC2a's imputed multilateral line, which names no sector.
@@ -95,7 +51,6 @@
 - id: dq-mls-010
   query: Which sectors get the most imputed multilateral ODA from the UK?
   why: Resolves to mls.imputed for country/GBR as origin.
-  tier: core
   reuse: panel/mls-015
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: rank, breakdown: sector, door: raw_text, phrasing: casual}
   expect:
@@ -138,6 +93,7 @@
       unit: {currency: USD, prices: constant, base_year: 2022}
 
 - id: dq-mls-014
+  tier: core
   query: 'parsed: imputed multilateral ODA from Norway, constant 2022 US dollars'
   door: parsed
   parsed:
@@ -163,19 +119,8 @@
       measure: {family: dac2a.imputed_multilateral}
       entities: [{dcid: country/IRL, role: origin}, {label: World Bank Low-Income Countries, role: destination, expands: true}]
 
-- id: dq-mls-016
-  query: How much of Norway's aid goes through multilateral organisations?
-  why: A provider's MLS total equals its core contributions to multilaterals; without 'imputed', MLS answers directly or among candidates.
-  reuse: panel/mls-025
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual, probe: [mls_channel]}
-  # Known failure: search refuses "organisations" as a qualifier it cannot apply.
-  known_failure: {issue: 706, checks: [disposition]}
-  expect:
-    entities: [{dcid: country/NOR, role: origin}]
-    definite: {measure: {family: mls.imputed}}
-    candidates: {include_families: [mls.imputed]}
-
 - id: dq-mls-017
+  tier: core
   query: How much does Norway give to the UN?
   why: The UN is a channel and no dataset keeps the channel; returning Norway's total aid is wrong.
   reuse: panel/mls-026
@@ -185,26 +130,9 @@
   expect:
     no_data: {reason: [entity_role_not_admitted, qualifier_not_bound, entity_not_resolved, entity_ambiguous]}
 
-- id: dq-mls-018
-  query: How much goes through the World Bank?
-  why: '''World Bank'' is ambiguous between IBRD and IDA, so the answer is entity_ambiguous.'
-  reuse: panel/mls-027
-  tags: {theme: aid, entity: organisation, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [mls_channel]}
-  expect: {no_data: {reason: entity_ambiguous, category: unresolved}}
-
-- id: dq-mls-019
-  query: Imputed multilateral ODA through Gavi
-  why: Gavi is a channel and no dataset keeps the channel; returning an unfiltered total is wrong.
-  reuse: panel/mls-029
-  tags: {theme: health, entity: organisation, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [mls_channel]}
-  # Known failure: extraction drops "through" and refuses role_not_resolved, asking whether Gavi gives or receives.
-  known_failure: {issue: 262, checks: [refusal]}
-  expect: {no_data: {reason: [qualifier_not_bound, no_observations, entity_role_not_admitted]}}
-
 - id: dq-mls-020
   query: Imputed multilateral ODA from IDA
   why: IDA spends and does not contribute to multilaterals; serving IDA's own CRS spending answers a different question.
-  tier: core
   reuse: panel/mls-031
   tags: {theme: aid, entity: organisation, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, probe: [mls_channel]}
   expect:
@@ -224,17 +152,6 @@
     definite:
       measure: {family: mls.imputed}
       provenance: {bound: true}
-      entities: [{dcid: country/NOR, role: origin}, {dcid: country/KEN, role: destination}]
-
-- id: dq-mls-022
-  query: Norway's bilateral-only aid to Kenya, not counting what goes through multilaterals
-  why: A donor-to-recipient flow is bilateral on DAC2a, so the word restricts nothing, and the recipient total counts net disbursements by the OECD's convention.
-  reuse: panel/mls-033
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [mls]}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: country/NOR, role: origin}, {dcid: country/KEN, role: destination}]
 
 - id: dq-mls-023

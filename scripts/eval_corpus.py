@@ -7,6 +7,9 @@ schema error (a tag outside its axis's vocabulary among them), duplicate id, unk
 expect different answers without an `intent_delta`, or required warning code outside the
 allowlist for the case's door (`search.eval.assertable_warnings`). It prints each ineligible case with its reasons; ineligibility
 alone does not fail, except on a `core` case, which the eval gate would silently skip.
+It warns, without failing, on core cases other core cases already cover three times over
+(`search.eval.coverage.redundant_core`) and when one eval gate shard's estimated run time
+passes half the job's timeout. `tests/eval/test_corpus_tiers.py` fails on a coverage gap.
 `--corpus-dir` points it at another corpus.
 
 `schema` prints the JSON schema of one case file, generated from `search.eval.cases.Case`.
@@ -18,8 +21,11 @@ Requires the eval extra (`uv sync --extra eval`). `just corpus-check` and
 import argparse
 import importlib
 import json
+import math
 import sys
 from pathlib import Path
+
+import yaml
 
 from search.eval.assertable_warnings import check_cases_assertable_warnings
 from search.eval.cases import (
@@ -28,8 +34,18 @@ from search.eval.cases import (
     ineligibility,
     load_cases,
 )
+from search.eval.coverage import redundant_core
 
-CORPUS_DIR = Path(__file__).parent.parent / "corpus"
+REPO = Path(__file__).parent.parent
+CORPUS_DIR = REPO / "corpus"
+GATE_WORKFLOW = REPO / ".github" / "workflows" / "eval-gate.yml"
+MEASURED_SHARD_CASES = 179
+MEASURED_SHARD_MINUTES = 15.6
+"""Gate run 47687039691 (6 Dec 2026), before tiers, ran every eligible case at three
+samples; its slowest shard ran 179 cases in 15.6 minutes, setup included."""
+GATE_HEADROOM = 0.5
+"""Share of the gate job's timeout the core run may take, leaving the rest for the cases
+a pull request changes."""
 
 
 def implemented_checks() -> frozenset[str]:
@@ -67,12 +83,31 @@ def check(corpus_dir: Path) -> int:
         return _failed(core_ineligible)
     for case_id, reasons in ineligible.items():
         print(f"ineligible {case_id}: {'; '.join(reasons)}")
+    for case_id in redundant_core(cases, implemented_checks=implemented):
+        print(f"warning: core case {case_id} is covered three times over by other core cases")
     core = sum(1 for case in cases if case.tier == "core")
+    if (warning := gate_time_warning(core)) is not None:
+        print(warning)
     print(
         f"CORPUS CHECK PASSED: {len(cases)} cases, "
         f"{len(cases) - len(ineligible)} eligible, {len(ineligible)} ineligible, {core} core"
     )
     return 0
+
+
+def gate_time_warning(core: int, workflow_path: Path = GATE_WORKFLOW) -> str | None:
+    """A warning when one gate shard's core run, at the measured minutes per case, would
+    take more than ``GATE_HEADROOM`` of the gate job's timeout; None when it fits."""
+    workflow = yaml.safe_load(workflow_path.read_text())
+    shards = int(workflow["env"]["EVAL_SHARDS"])
+    timeout_minutes = int(workflow["jobs"]["run"]["timeout-minutes"])
+    minutes = MEASURED_SHARD_MINUTES * math.ceil(core / shards) / MEASURED_SHARD_CASES
+    if minutes <= GATE_HEADROOM * timeout_minutes:
+        return None
+    return (
+        f"warning: {core} core cases take about {minutes:.0f} min per gate shard, "
+        f"over {GATE_HEADROOM:.0%} of its {timeout_minutes} min timeout"
+    )
 
 
 def _failed(errors: list[str]) -> int:

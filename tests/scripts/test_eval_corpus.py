@@ -134,3 +134,40 @@ def test_check_fails_on_a_tag_outside_the_vocabulary(tmp_path: Path, all_checks,
     assert "  - standard.yaml: tagged: tags.domain: Extra inputs are not permitted" in (
         capsys.readouterr().out.splitlines()
     )
+
+
+GATE_WORKFLOW = """
+env:
+  EVAL_SHARDS: "4"
+jobs:
+  run:
+    timeout-minutes: 45
+"""
+
+
+def test_gate_time_warning_fits_the_measured_shard(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW)
+
+    assert m.gate_time_warning(4 * m.MEASURED_SHARD_CASES, workflow) is None
+
+
+def test_gate_time_warning_scales_with_the_shard_count(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW.replace('"4"', '"8"'))
+
+    assert m.gate_time_warning(8 * m.MEASURED_SHARD_CASES, workflow) is None
+
+
+def test_gate_time_warning_fires_past_half_the_timeout(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW)
+
+    warning = m.gate_time_warning(1200, workflow)
+
+    assert warning is not None
+    assert "1200 core cases" in warning and "45 min timeout" in warning
+
+
+def test_gate_time_warning_reads_the_real_workflow():
+    assert m.gate_time_warning(4 * m.MEASURED_SHARD_CASES) is None

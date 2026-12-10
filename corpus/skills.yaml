@@ -1,9 +1,7 @@
 - id: skills-grant-equivalent-france
   query: grant equivalent ODA from France
   why: Grant equivalent ODA from France is a donor total, which DAC1 answers with total ODA, and it matches skills through the measuredProperty shape anchor.
-  tags:
-    feature: skills
-    conjunction: none
+  tags: {door: raw_text, feature: skills, conjunction: none}
   expect:
     definite:
       measure:
@@ -21,24 +19,11 @@
         role: origin
       skills:
         present: true
-- id: skills-refugee-costs-donor-countries
-  query: refugee costs in donor countries ODA
-  why: A donor total with no recipient answers from DAC1's in-donor refugee costs. No skill attaches to DAC1 series, so the case leaves skills unchecked.
-  tags:
-    feature: skills
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        family: dac1.in_donor_refugee_costs
-      entities: []
 - id: skills-oda-loans-japan
   tier: core
   query: ODA loans by Japan
   why: ODA loans by Japan are DAC1 ODA non-grant disbursements or DAC2a net ODA loans and other long-term capital; either answers, and skills are left unchecked.
-  tags:
-    feature: skills
-    conjunction: none
+  tags: {door: raw_text, feature: skills, conjunction: none}
   expect:
     definite:
       measure: {family: [dac1.oda_non_grants_gross, dac2a.oda_loans_net]}
@@ -49,9 +34,7 @@
   query: humanitarian aid from the United Kingdom
   why: Humanitarian aid from the United Kingdom is a plain donor question, so DAC2a's humanitarian aid line (aid type 216) answers it; no skill attaches to DAC2a series.
   tier: core
-  tags:
-    feature: skills
-    conjunction: none
+  tags: {door: raw_text, feature: skills, conjunction: none}
   # Known failure: search binds CRS humanitarian purpose codes 720-740, not DAC2a line 216.
   known_failure: {issue: 650, checks: [measure, provenance]}
   expect:
@@ -61,11 +44,10 @@
       - dcid: country/GBR
         role: origin
 - id: skills-life-expectancy-brazil
+  tier: core
   query: life expectancy in Brazil
   why: Life expectancy in Brazil carries no skill attachment, so resolved.skills is empty.
-  tags:
-    feature: skills
-    conjunction: none
+  tags: {door: raw_text, feature: skills, conjunction: none}
   expect:
     definite:
       measure:

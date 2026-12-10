@@ -85,6 +85,7 @@
 
 # debt-china-africa: debt owed to China by African debtors.
 - id: gap-debt-china-africa-expert
+  tier: core
   query: PPG external debt owed to China, Sub-Saharan African debtors, IDS
   why: IDS publishes PPG debt stocks by creditor, so the answer binds PPG with China as creditor and the Sub-Saharan debtors as members.
   intent: debt-china-africa
@@ -138,6 +139,7 @@
   expect: {kind: catalogue, scope_place: null}
 
 - id: gap-cat-climate-informed
+  tier: core
   query: which datasets cover climate finance?
   why: The question asks which datasets DFO holds and names no place, so a catalogue with no scope place answers.
   intent: cat-climate
@@ -241,6 +243,7 @@
 
 # uk-constant: UK ODA since 2020 in constant prices.
 - id: gap-uk-constant-expert
+  tier: core
   query: UK ODA, constant prices, 2020-2024
   why: DAC1 grant equivalents are the UK's headline ODA, served in constant prices for 2020 to 2024.
   intent: uk-constant
@@ -254,6 +257,7 @@
       unit: {prices: constant}
 
 - id: gap-uk-constant-novice
+  tier: core
   query: how much has the UK cut aid since 2020
   why: How much the UK cut is a judgement on a change, so requires_analysis fits; the UK's DAC1 grant equivalents since 2020 serve too.
   intent: uk-constant
@@ -316,6 +320,7 @@
       window: {kind: range, start: 2000}
 
 - id: gap-u5mr-trend-informed
+  tier: core
   query: under-five mortality in Nigeria since 2000
   why: WDI, SDG 3.2.1 and UNICEF all publish under-five mortality for Nigeria; any answers from 2000 on.
   intent: u5mr-trend
@@ -360,6 +365,7 @@
           entities: [{dcid: country/MWI, role: observationAbout}]
 
 - id: gap-aid-malaria-novice
+  tier: core
   query: how much aid does Malawi get and how many people die of malaria there
   why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
   intent: aid-malaria
@@ -391,6 +397,7 @@
       operations: []
 
 - id: gap-debt-projections-informed
+  tier: core
   query: Zambia's debt service due over the next five years
   why: IDS holds projected debt service as data, so the coming years serve with no forecast operation. The window cannot yet assert that projected years are included.
   intent: debt-projections
@@ -420,7 +427,7 @@
   query: is Ghana at high risk of debt distress?
   why: A debt distress rating is the IMF-World Bank DSF's judgement, which DFO does not hold, so requires_analysis fits.
   intent: debt-sustainable
-  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
+  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
   # Known failure: search reads "risk of debt distress" as a measure and refuses variable_not_resolved.
   known_failure: {issue: 783, checks: [disposition]}
   expect:
@@ -432,7 +439,7 @@
   query: is Ghana's debt sustainable?
   why: Whether Ghana's debt is sustainable is a judgement, not a series, so requires_analysis fits.
   intent: debt-sustainable
-  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
   expect:
     kind: declined
     declined: {reason: requires_analysis}
@@ -442,7 +449,7 @@
   query: will Ghana go bankrupt?
   why: Whether Ghana goes bankrupt is a judgement on the future, not a series, so requires_analysis fits.
   intent: debt-sustainable
-  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   expect:
     kind: declined
     declined: {reason: requires_analysis}
@@ -476,6 +483,7 @@
       entities: [{dcid: country/ZMB, role: observationAbout}]
 
 - id: gap-debt-exports-ratio-novice
+  tier: core
   query: how much of Zambia's export earnings go on debt payments
   why: DFO holds WDI's total debt service as a percent of exports (DT.TDS.DECT.EX.ZS), which answers.
   intent: debt-exports-ratio

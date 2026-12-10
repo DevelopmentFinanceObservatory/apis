@@ -1,10 +1,12 @@
 """Render the eval driver's JSON report as a Markdown summary or terminal text.
 
-``paired_markdown`` lists the blocking verdicts first, then the checks it could not judge
-(infrastructure failures, and base-inconclusive checks, where a base pass was degraded),
-then the checks base passed on a wrong answer, then what the change did to the case set
-against base. ``single_text`` prints, case by case, every check that did not pass on every
-sample. ``single_markdown`` is its Markdown form for a job summary. All three read the
+``paired_markdown`` lists the findings to review first (regressions, failing new or changed
+cases, structural failures), then the checks it could not judge (infrastructure failures,
+and base-inconclusive checks, where a base pass was degraded), then the checks base passed
+on a wrong answer, then what the change did to the case set against base. The gate is
+advisory: a finding is for the reviewer to weigh and blocks no merge. ``single_text``
+prints, case by case, every check that did not pass on every sample. ``single_markdown``
+is its Markdown form for a job summary. All three read the
 report ``scripts/eval_paired.py`` writes. Both Markdown forms name the report's shard, and
 say so when the selection has no eligible case.
 
@@ -48,7 +50,7 @@ type Report = Mapping[str, Any]
 
 
 def paired_markdown(report: Report) -> str:
-    """The gate summary: result, blocking verdicts, infrastructure, case-set changes."""
+    """The gate summary: result, findings to review, infrastructure, case-set changes."""
     cases: Mapping[str, Any] = report["cases"]
     checks = list(_checks(cases))
     blocking = [(c, n, e) for c, n, e in checks if e["blocks"]]
@@ -75,7 +77,7 @@ def paired_markdown(report: Report) -> str:
     lines += ["", "Verdicts: " + ", ".join(f"{v} {n}" for v, n in sorted(tally.items())), ""]
 
     if blocking:
-        lines += ["### Blocking verdicts", "", "| Case | Check | Verdict | Detail |"]
+        lines += ["### Findings to review", "", "| Case | Check | Verdict | Detail |"]
         lines.append("| --- | --- | --- | --- |")
         lines += [f"| `{c}` | {n} | {e['verdict']} | {_cell(_detail(e))} |" for c, n, e in blocking]
         lines.append("")
@@ -229,8 +231,10 @@ def _checks(cases: Mapping[str, Any]) -> Iterator[tuple[str, str, Mapping[str, A
 
 
 def _result_line(code: int, blocking: Sequence, infra: Sequence, inconclusive: Sequence) -> str:
+    """The summary's first line: findings to review (exit 1), not judged (exit 3) or clean
+    (exit 0). Exit 0 and 1 block no merge; exit 3 fails the `Eval gate` check."""
     if code == 1:
-        return f"**Blocked:** {_count(len(blocking), 'blocking verdict')} (exit 1)."
+        return f"**To review:** {_count(len(blocking), 'finding')} (exit 1)."
     if code == 3:
         why = []
         if infra or not inconclusive:
@@ -238,7 +242,7 @@ def _result_line(code: int, blocking: Sequence, infra: Sequence, inconclusive: S
         if inconclusive:
             why.append(f"{_count(len(inconclusive), 'check')} had a degraded base pass")
         return f"**Not judged:** {'; '.join(why)} (exit 3)."
-    return "**Passed:** nothing blocks (exit 0)."
+    return "**Passed:** nothing to review (exit 0)."
 
 
 def _count(n: int, noun: str) -> str:

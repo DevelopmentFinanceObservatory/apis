@@ -1,8 +1,7 @@
 - id: sdg-01
   query: maternal mortality ratio female SDG
   why: Maternal mortality ratio for women under the SDG framing resolves to undata/sdg/SH_STA_MORT.SEX--F; the raw-count shape has too little data to compete.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, breakdown: sex, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -17,8 +16,7 @@
 - id: sdg-03
   query: tuberculosis incidence rate SDG 3.3.2 Ethiopia
   why: Tuberculosis incidence rate SDG 3.3.2 in Ethiopia resolves to undata/sdg/SH_TBS_INCD through the SDG taxonomy topic expansion.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -35,8 +33,7 @@
 - id: sdg-04
   query: HIV incidence rate Kenya
   why: HIV incidence rate in Kenya resolves to the bare aggregate undata/sdg/SH_HIV_INCD, with the sex-disaggregated siblings inside that one reading.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -54,8 +51,7 @@
 - id: sdg-05b
   query: poverty headcount ratio below national poverty line in Ethiopia
   why: Poverty headcount ratio below the national poverty line in Ethiopia resolves to undata/sdg/SI_POV_NAHC, the national line.
-  tags:
-    conjunction: none
+  tags: {theme: poverty, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -73,8 +69,7 @@
 - id: adolescent-birth-rate
   query: adolescent birth rate
   why: Adolescent birth rate with no place resolves to undata/sdg/SP_DYN_ADKL.AGE--Y15T19__SEX--F, identified by its age and sex constraints.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -92,8 +87,7 @@
 - id: adolescent-birth-rate-bangladesh
   query: adolescent birth rate in Bangladesh
   why: Adolescent birth rate in Bangladesh resolves to undata/sdg/SP_DYN_ADKL.AGE--Y15T19__SEX--F with no competing shape.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -113,8 +107,7 @@
 - id: child-stunting
   query: prevalence of stunting in young children
   why: Prevalence of stunting in young children resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4, the under-5 bucket.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, breakdown: age, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -131,8 +124,7 @@
 - id: children-stunting-global
   query: global stunting prevalence in children under 5
   why: Global stunting prevalence in children under 5 resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4 with no place bound.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, breakdown: age, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -149,8 +141,7 @@
 - id: clean-water-access-nigeria
   query: access to safe drinking water in Nigeria
   why: Access to safe drinking water in Nigeria resolves to undata/sdg/SH_H2O_SAFE, matching the 'safely managed' framing.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -167,9 +158,7 @@
 - id: co2-emissions-sdg-kenya
   query: CO2 emissions from fuel combustion in Kenya
   why: The UN SDG copy holds CO2 emissions from fuel combustion for Kenya (2000 to 2021), so undata/sdg/EN_ATM_CO2 answers.
-  tier: core
-  tags:
-    conjunction: none
+  tags: {theme: climate_energy, entity: country, direction: subject, door: raw_text, conjunction: none}
   # Known failure: search serves base annual CO2 emissions with the source unbound and no note.
   known_failure: {issue: 757, checks: [measure]}
   expect:
@@ -188,8 +177,7 @@
 - id: extreme-poverty-global
   query: global rate of extreme poverty
   why: Global rate of extreme poverty resolves to undata/sdg/SI_POV_DAY1, the international line, with no place bound.
-  tags:
-    conjunction: none
+  tags: {theme: poverty, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -204,9 +192,7 @@
 - id: forest-area-compare
   query: compare forest cover in Kenya and Tanzania
   why: Forest cover in Kenya and Tanzania is the SDG forest share of land or forest area; either answers alone, or both come as candidates.
-  tier: core
-  tags:
-    conjunction: none
+  tags: {theme: none, entity: two_countries, direction: subject, operation: compare, door: raw_text, conjunction: none}
   expect:
     entities:
     - dcid: country/KEN
@@ -222,8 +208,7 @@
 - id: forest-area-ethiopia
   query: forest area in Ethiopia
   why: Forest area in Ethiopia is the SDG forest area or forest share of land; either answers alone, or both come as candidates.
-  tags:
-    conjunction: none
+  tags: {theme: none, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     entities:
     - dcid: country/ETH
@@ -237,9 +222,7 @@
   query: external debt of Kenya
   why: External debt of Kenya resolves to Amount_FinancialPosition_AmountOutstanding_Nominal with Kenya as destination; the per-person series is refused as an alternate.
   intent: kenya-external-debt
-  tier: core
-  tags:
-    conjunction: none
+  tags: {theme: debt, entity: country, direction: destination_only, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -256,8 +239,7 @@
 - id: marine-protected-area
   query: share of marine area protected
   why: Share of marine area protected resolves to undata/sdg/ER_MRN_MPA; the terrestrial indicator is a distinct scope.
-  tags:
-    conjunction: none
+  tags: {theme: none, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -272,8 +254,7 @@
 - id: maternal-mortality
   query: maternal mortality ratio
   why: The word ratio pins the rate over the raw count, which the SDG database and UNICEF both publish, so either answers with no place bound.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure: {family: [un.sdg_maternal_mortality, un.unicef_maternal_mortality]}
@@ -281,8 +262,7 @@
 - id: maternal-mortality-compare-nigeria-india
   query: compare maternal mortality in Nigeria and India
   why: Comparing maternal mortality in Nigeria and India resolves to undata/sdg/SH_STA_MORT.SEX--F with both countries bound as one set.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: two_countries, direction: subject, operation: compare, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -304,8 +284,7 @@
 - id: maternal-mortality-india
   query: maternal mortality in India
   why: Maternal mortality in India resolves to the single SDG ratio shape undata/sdg/SH_STA_MORT.SEX--F.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -324,8 +303,7 @@
 - id: maternal-mortality-latest-rwanda
   query: most recent maternal mortality ratio in Rwanda
   why: Most recent maternal mortality ratio in Rwanda resolves to undata/sdg/SH_STA_MORT.SEX--F; the raw-count shape has no Rwandan observations.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, time: latest, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -344,8 +322,7 @@
 - id: neonatal-mortality-bangladesh
   query: neonatal mortality in Bangladesh
   why: Neonatal mortality in Bangladesh resolves to undata/sdg/SH_DYN_NMRT.AGE--M0, the SDG rate shape that carries data.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -364,8 +341,7 @@
 - id: neonatal-mortality-rate
   query: neonatal mortality rate
   why: Neonatal mortality rate with no place resolves to undata/sdg/SH_DYN_NMRT.AGE--M0, the one indicator with observations.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -382,8 +358,7 @@
 - id: poverty-compare-kenya-ethiopia
   query: extreme poverty rate in Kenya compared to Ethiopia
   why: Extreme poverty rate in Kenya compared to Ethiopia resolves to undata/sdg/SI_POV_DAY1 with both countries bound as one set.
-  tags:
-    conjunction: none
+  tags: {theme: poverty, entity: two_countries, direction: subject, operation: compare, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -402,8 +377,7 @@
 - id: poverty-headcount-nigeria
   query: poverty headcount ratio at $2.15 per day in Nigeria
   why: Poverty headcount ratio at $2.15 per day in Nigeria resolves to undata/sdg/SI_POV_DAY1.
-  tags:
-    conjunction: none
+  tags: {theme: poverty, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -421,8 +395,7 @@
   query: pre-primary school enrollment rate
   why: Pre-primary enrolment is SDG 4.2.2 participation in organised learning or UNICEF pre-primary attendance; either answers alone, or both come as candidates.
   tier: core
-  tags:
-    conjunction: none
+  tags: {theme: education, entity: none, direction: none, door: raw_text, conjunction: none}
   # Known failure: the every-place answer's scope members fail the groundedness check.
   known_failure: {issue: 578, checks: [groundedness]}
   expect:
@@ -436,8 +409,7 @@
 - id: renewable-energy-india
   query: renewable energy share in India
   why: Renewable energy share in India resolves to undata/sdg/EG_FEC_RNEW; the electricity-only share is narrower and does not compete.
-  tags:
-    conjunction: none
+  tags: {theme: climate_energy, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -455,8 +427,7 @@
 - id: renewable-energy-share
   query: share of renewable energy in total energy
   why: The query asks for renewable energy over total energy. The SDG and World Development Indicators series both divide renewables by total final energy consumption, so either answers.
-  tags:
-    conjunction: none
+  tags: {theme: climate_energy, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -464,8 +435,7 @@
 - id: sanitation-access-bangladesh
   query: basic sanitation coverage in Bangladesh
   why: Basic sanitation coverage in Bangladesh resolves to undata/sdg/SP_ACS_BSRVSAN.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -482,8 +452,7 @@
 - id: stunting-children-ghana
   query: percentage of children under 5 who are stunted in Ghana
   why: Percentage of children under 5 who are stunted in Ghana resolves to undata/sdg/SH_STA_STNT.AGE--Y0T4.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, breakdown: age, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -502,8 +471,7 @@
 - id: synth-malaria-incidence-kenya
   query: malaria incidence rate in Kenya
   why: Malaria incidence rate in Kenya resolves to undata/sdg/SH_STA_MALR, the SDG incidence-rate indicator.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -520,9 +488,7 @@
 - id: synth-poverty-bangladesh-what
   query: poverty in Bangladesh
   why: Poverty in Bangladesh names no line, so the SDG international or national line rate answers alone, or both lines come as candidates.
-  tier: core
-  tags:
-    conjunction: none
+  tags: {theme: poverty, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure: {family: [un.sdg_extreme_poverty, un.sdg_national_poverty]}
@@ -538,8 +504,7 @@
 - id: synth-poverty-rate-bangladesh
   query: poverty headcount ratio in Bangladesh
   why: Poverty headcount ratio in Bangladesh names no line, so the SDG international or national poverty line rate answers.
-  tags:
-    conjunction: none
+  tags: {theme: poverty, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -547,29 +512,10 @@
       entities:
       - dcid: country/BGD
         role: observationAbout
-- id: synth-tb-incidence-ethiopia
-  query: tuberculosis incidence rate in Ethiopia
-  why: Tuberculosis incidence rate in Ethiopia resolves to undata/sdg/SH_TBS_INCD.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: undata/sdg/SERIES-SH_TBS_INCD
-          measured_property: value
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [undata/sdg/SH_TBS_INCD]
-      entities:
-      - dcid: country/ETH
-        role: observationAbout
 - id: synth-women-parliament-togo
   query: women in parliament in Togo
   why: Women in parliament in Togo resolves to undata/sdg/SG_GEN_PARL.SEX--F, with no other shape competing.
-  tags:
-    conjunction: none
+  tags: {theme: gender, entity: country, direction: subject, breakdown: sex, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -588,8 +534,7 @@
 - id: tb-incidence-global
   query: global tuberculosis incidence rate
   why: Global tuberculosis incidence rate resolves to undata/sdg/SH_TBS_INCD with no place bound.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -604,8 +549,7 @@
 - id: tb-incidence-kenya
   query: tuberculosis incidence in Kenya
   why: Tuberculosis incidence in Kenya resolves to undata/sdg/SH_TBS_INCD.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -622,9 +566,7 @@
 - id: terrestrial-protected-area-ghana
   query: terrestrial protected area in Ghana
   why: Terrestrial protected area in Ghana resolves to undata/sdg/ER_PTD_TERR; the marine indicator is a distinct scope.
-  tier: core
-  tags:
-    conjunction: none
+  tags: {theme: none, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -641,8 +583,7 @@
 - id: women-in-parliament
   query: share of women in parliament
   why: Share of women in parliament with no place resolves to undata/sdg/SG_GEN_PARL.SEX--F; the topic node is not a resolvable StatVar.
-  tags:
-    conjunction: none
+  tags: {theme: gender, entity: none, direction: none, breakdown: sex, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -660,8 +601,7 @@
   query: current global share of women in national parliaments
   why: The SDG database publishes the world share of parliamentary seats held by women, so the global question reads the World aggregate for the latest year.
   tier: core
-  tags:
-    conjunction: none
+  tags: {theme: gender, entity: region_group, direction: subject, time: latest, breakdown: sex, door: raw_text, conjunction: none}
   # Known failure: answers with every country's share and no World value.
   known_failure: {issue: 708, checks: [entities]}
   expect:
@@ -681,8 +621,7 @@
 - id: women-parliament-kenya
   query: proportion of women in parliament in Kenya in 2020
   why: Proportion of women in parliament in Kenya in 2020 resolves to undata/sdg/SG_GEN_PARL.SEX--F; the year is a date window.
-  tags:
-    conjunction: none
+  tags: {theme: gender, entity: country, direction: subject, time: year, breakdown: sex, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -702,8 +641,7 @@
   query: SDG 3.3.1 HIV new infections per 1000 women
   slice: holdout
   why: SDG 3.3.1 HIV new infections per 1000 women resolves to the female series undata/sdg/SH_HIV_INCD.SEX--F.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: none, direction: none, breakdown: sex, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:
@@ -721,8 +659,7 @@
   query: maternal mortality in Nauru
   slice: holdout
   why: Maternal mortality in Nauru resolves to the SDG maternal mortality ratio for women (SDG 3.1.1, deaths per 100,000 live births), which holds Nauru from 2000 to 2023.
-  tags:
-    conjunction: none
+  tags: {theme: health, entity: country, direction: subject, door: raw_text, conjunction: none}
   expect:
     definite:
       measure:

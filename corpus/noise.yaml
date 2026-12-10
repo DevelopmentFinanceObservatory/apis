@@ -93,7 +93,7 @@
   query: "Grant Equivalent Aid to Kenya"
   why: "Casing is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
   intent: grant-equivalent-aid-kenya
-  tags: {conjunction: none, probe: noise}
+  tags: {door: raw_text, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -111,7 +111,7 @@
   query: "grant equivelant aid to Kenya"
   why: "A misspelt measure word is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
   intent: grant-equivalent-aid-kenya
-  tags: {conjunction: none, probe: noise, phrasing: misspelt}
+  tags: {door: raw_text, phrasing: misspelt, probe: noise, conjunction: none}
   # Known failure: search drops the misspelt "grant equivalent" (query_qualifier_dropped) and serves gross CRS disbursements.
   known_failure: {issue: 777, checks: [measure]}
   expect:
@@ -130,7 +130,7 @@
   query: "I'd like to see grant equivalent aid to Kenya"
   why: "A chat prefix is typing noise, so the answer is crs-grant-equivalent-kenya's: grant-equivalent aid to Kenya."
   intent: grant-equivalent-aid-kenya
-  tags: {conjunction: none, probe: noise}
+  tags: {door: raw_text, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -147,7 +147,7 @@
   query: "gdp per capita of vietnam in 2023"
   why: "Casing is typing noise, so the answer is gdp-per-capita-vietnam-2023's: Vietnam's GDP per capita in 2023."
   intent: gdp-per-capita-vietnam-2023
-  tags: {conjunction: none, probe: noise}
+  tags: {door: raw_text, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -162,7 +162,7 @@
   query: "GDP per capta of Vietnam in 2023"
   why: "A misspelt measure word is typing noise, so the answer is gdp-per-capita-vietnam-2023's: Vietnam's GDP per capita in 2023."
   intent: gdp-per-capita-vietnam-2023
-  tags: {conjunction: none, probe: noise, phrasing: misspelt}
+  tags: {door: raw_text, phrasing: misspelt, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -177,7 +177,7 @@
   query: "Search: GDP per capita of Vietnam in 2023"
   why: "A chat prefix is typing noise, so the answer is gdp-per-capita-vietnam-2023's: Vietnam's GDP per capita in 2023."
   intent: gdp-per-capita-vietnam-2023
-  tags: {conjunction: none, probe: noise}
+  tags: {door: raw_text, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -192,7 +192,7 @@
   query: "EXTERNAL DEBT OF KENYA"
   why: "Casing is typing noise, so the answer is kenya-external-debt's: Kenya's external debt stock."
   intent: kenya-external-debt
-  tags: {conjunction: none, probe: noise}
+  tags: {door: raw_text, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -206,7 +206,7 @@
   query: "external dept of Kenya"
   why: "A misspelt measure word is typing noise, so the answer is kenya-external-debt's: Kenya's external debt stock."
   intent: kenya-external-debt
-  tags: {conjunction: none, probe: noise, phrasing: misspelt}
+  tags: {door: raw_text, phrasing: misspelt, probe: noise, conjunction: none}
   expect:
     definite:
       measure:
@@ -220,7 +220,7 @@
   query: "could you find external debt of Kenya"
   why: "A chat prefix is typing noise, so the answer is kenya-external-debt's: Kenya's external debt stock."
   intent: kenya-external-debt
-  tags: {conjunction: none, probe: noise}
+  tags: {door: raw_text, probe: noise, conjunction: none}
   expect:
     definite:
       measure:

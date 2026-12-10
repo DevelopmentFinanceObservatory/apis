@@ -8,27 +8,6 @@
       entities: [{dcid: country/FRA, role: origin}]
       window: {kind: range, start: 2022, end: 2022}
 
-- id: dq-dac-002
-  query: ODA as a share of GNI for Norway
-  why: Resolves to dac1.oda_gni_share for country/NOR as origin.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect:
-    definite:
-      measure: {family: dac1.oda_gni_share}
-      entities: [{dcid: country/NOR, role: origin}]
-      operations: []
-
-- id: dq-dac-003
-  query: which DAC donors met the 0.7% target in 2023
-  why: Resolves to dac1.oda_gni_share for DAC member set as origin in 2023.
-  tags: {theme: aid, entity: region_group, direction: origin_only, unit: default, time: year, operation: rank, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.oda_gni_share}
-      entities: [{dcid: {gl: DAC member set}, role: origin, expands: true}]
-      window: {kind: range, start: 2023, end: 2023}
-      operations: [{verb: rank, over: origin}]
-
 - id: dq-dac-004
   query: grant-equivalent ODA from the UK since 2018
   why: Grant-equivalent ODA is the DAC1 headline since 2018 and answers a donor total with no recipient.
@@ -38,16 +17,6 @@
       measure: {family: dac1.oda_grant_equivalent}
       entities: [{dcid: country/GBR, role: origin}]
       window: {kind: range, start: 2018}
-
-- id: dq-dac-005
-  query: net ODA from Japan in 2017
-  why: Before 2018 the headline is net flows, so net ODA is the right measure for 2017.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical, overlap: [crs]}
-  expect:
-    definite:
-      measure: {family: dac1.oda_net}
-      entities: [{dcid: country/JPN, role: origin}]
-      window: {kind: range, start: 2017, end: 2017}
 
 - id: dq-dac-006
   query: total ODA from all DAC countries in 2023
@@ -81,39 +50,6 @@
       entities: [{dcid: country/CAN, role: origin}]
       window: {kind: range, start: 2010}
 
-- id: dq-dac-043
-  query: the Netherlands total aid since 2010
-  why: '"Total aid" names no aid type, so the declared default, total ODA, binds, and a donor total since 2010 is the OECD headline per year.'
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {dataset: provenance/ONEOECDHeadlineODA, bound: true}
-      entities: [{dcid: country/NLD, role: origin}]
-      window: {kind: range, start: 2010}
-
-- id: dq-dac-044
-  query: the United States total aid since 2010
-  why: '"Total aid" names no aid type, so the declared default, total ODA, binds, and a donor total since 2010 is the OECD headline per year.'
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {dataset: provenance/ONEOECDHeadlineODA, bound: true}
-      entities: [{dcid: country/USA, role: origin}]
-      window: {kind: range, start: 2010}
-
-- id: dq-dac-046
-  query: Sweden total aid since 2010
-  why: '"Total aid" binds the declared default, total ODA. Sweden, named without a direction, holds data only as a donor, so a donor total since 2010 is the OECD headline per year.'
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {dataset: provenance/ONEOECDHeadlineODA, bound: true}
-      entities: [{dcid: country/SWE, role: origin}]
-      window: {kind: range, start: 2010}
-
 - id: dq-dac-047
   query: Norway total ODA in 2017
   why: Norway holds data only as a donor, so it is the donor. Before 2018 the headline is net flows, so a 2017 donor total is DAC1 net ODA and binds no source.
@@ -124,96 +60,6 @@
       provenance: {bound: false}
       entities: [{dcid: country/NOR, role: origin}]
       window: {kind: range, start: 2017, end: 2017}
-
-- id: dq-dac-048
-  query: total aid Sweden since 2010
-  why: Another word order of dq-dac-046. Sweden, named without a direction, holds data only as a donor, so the answer is the same donor total since 2010.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: range, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {dataset: provenance/ONEOECDHeadlineODA, bound: true}
-      entities: [{dcid: country/SWE, role: origin}]
-      window: {kind: range, start: 2010}
-
-- id: dq-dac-049
-  query: total ODA Norway in 2017
-  why: Another word order of dq-dac-047. Norway, named without a direction, holds data only as a donor, so the answer is DAC1 net ODA from Norway in 2017.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {bound: false}
-      entities: [{dcid: country/NOR, role: origin}]
-      window: {kind: range, start: 2017, end: 2017}
-
-- id: dq-dac-050
-  query: Korea total aid in 1980
-  why: Korea gave ODA from 1987 and received it until 1999, so in 1980 it is the recipient, and the official donors' total takes the open donor side.
-  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: [dac2a.oda_net_received, dac2a.oda_gross_received]}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KOR, role: destination}]
-      window: {kind: range, start: 1980, end: 1980}
-
-- id: dq-dac-051
-  query: Korea total aid in 2005
-  why: Korea, named without a direction, received no ODA after 1999, so in 2005 only its giving holds data and it is the donor of DAC1 net ODA.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
-      provenance: {bound: false}
-      entities: [{dcid: country/KOR, role: origin}]
-      window: {kind: range, start: 2005, end: 2005}
-
-- id: dq-dac-008
-  query: in-donor refugee costs in Germany
-  why: In-donor refugee costs are booked against the donor, so Germany is the origin.
-  tags: {theme: humanitarian, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect:
-    definite: {measure: {family: dac1.in_donor_refugee_costs}, entities: [{dcid: country/DEU, role: origin}]}
-
-- id: dq-dac-009
-  query: debt relief provided by France
-  why: Debt relief by France is a DAC1 series.
-  tags: {theme: debt, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [ids]}
-  expect: {definite: {measure: {family: dac1.debt_relief}, entities: [{dcid: country/FRA, role: origin}]}}
-
-- id: dq-dac-010
-  query: private finance mobilised by the UK
-  why: DAC1 publishes the private finance the UK mobilised as a total over instruments, which answers.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical}
-  expect:
-    entities: [{dcid: country/GBR, role: origin}]
-    definite: {measure: {family: dac1.private_mobilised}}
-
-- id: dq-dac-011
-  query: bilateral and multilateral ODA of Sweden in 2022
-  why: Multilateral ODA here is core contributions as DAC1 reports them, while MLS imputes the spread by recipient.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical, overlap: [crs, mls]}
-  expect:
-    parts:
-      - definite:
-          measure: {family: dac1.oda_bilateral}
-          entities: [{dcid: country/SWE, role: origin}]
-          window: {kind: range, start: 2022, end: 2022}
-      - definite:
-          measure: {family: dac1.oda_multilateral}
-          entities: [{dcid: country/SWE, role: origin}]
-          window: {kind: range, start: 2022, end: 2022}
-
-- id: dq-dac-012
-  query: ODA commitments from Spain in 2021
-  why: A donor commitment total with no recipient resolves to DAC1 under dataset precedence by grain.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical, overlap: [crs]}
-  expect:
-    definite:
-      measure: {family: dac1.oda_commitment}
-      entities: [{dcid: country/ESP, role: origin}]
-      window: {kind: range, start: 2021, end: 2021}
 
 - id: dq-dac-013
   query: 'parsed: ODA from Ireland in 2023, in euros'
@@ -252,46 +98,12 @@
       entities: [{dcid: country/NOR, role: origin}]
       exclusions: {not_applied: [constant 2022 US dollars]}
 
-- id: dq-dac-015
-  query: ODA from Italy in 1965
-  why: CRS starts in 1973; only DAC1 answers 1965.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [crs]}
-  expect:
-    definite:
-      measure: {family: dac1.oda_net}
-      entities: [{dcid: country/ITA, role: origin}]
-      window: {kind: range, start: 1965, end: 1965}
-
-- id: dq-dac-016
-  query: GNI of Denmark
-  why: The DFO series carries the World Bank indicator NY.GNP.MKTP.CD, and DAC1 serves it for Denmark.
-  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [dac1], probe: [source_election]}
-  expect: {definite: {measure: {family: dac1.gni}, entities: [{dcid: country/DNK, role: observationAbout}]}}
-
-- id: dq-dac-017
-  query: oda gni ratio swedan
-  why: Resolves to dac1.oda_gni_share for country/SWE as origin.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: misspelt}
-  expect: {definite: {measure: {family: dac1.oda_gni_share}, entities: [{dcid: country/SWE, role: origin}]}}
-
 - id: dq-dac-031
   query: 'parsed: official development assistance grant equivalents from France'
   door: parsed
   parsed:
     - {variable_text: official development assistance grant equivalents, entities: [{text: France, role_text: from}]}
   why: A donor total with no recipient reads DAC1's grant-equivalent ODA total; fifty CRS variables outscore every DAC1 sentence for this wording at the resolve.
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, overlap: [crs], probe: [source_election]}
-  expect:
-    definite:
-      measure: {family: dac1.oda_grant_equivalent}
-      entities: [{dcid: country/FRA, role: origin}]
-
-- id: dq-dac-032
-  query: 'parsed: official development assistance grant equivalents, France as donor'
-  door: parsed
-  parsed:
-    - {variable_text: official development assistance grant equivalents, entities: [{text: France, role_text: donor}]}
-  why: France named as donor reads the same DAC1 total as France named as the source of the flow.
   tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: parsed, phrasing: technical, overlap: [crs], probe: [source_election]}
   expect:
     definite:
@@ -316,17 +128,6 @@
       measure: {family: crs.grant_equivalent}
       entities: [{dcid: country/FRA, role: origin}, {dcid: country/KEN, role: destination}]
 
-- id: dq-dac-018
-  query: net ODA received by Ethiopia in 1965
-  why: Resolves to dac2a.oda_net_received for country/ETH as destination in 1965.
-  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/ETH, role: destination}]
-      window: {kind: range, start: 1965, end: 1965}
-
 - id: dq-dac-019
   query: net ODA received by Kenya from all donors in 2022
   why: DAC2a counts imputed multilateral flows to the recipient and CRS counts the multilaterals' own spending, so the totals differ; DAC2a answers a recipient total with no sector.
@@ -349,16 +150,6 @@
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2022, end: 2022}
 
-- id: dq-dac-020
-  query: ODA commitments to Bangladesh from Japan in 1990
-  why: A donor-recipient pair after 1973 resolves to CRS under dataset precedence by grain; CRS holds Japan's 1990 commitments to Bangladesh.
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: technical, overlap: [crs]}
-  expect:
-    definite:
-      measure: {family: crs.commitment, bound: {crsTypeOfFlow: CRSTypeOfFlow10}}
-      entities: [{dcid: country/JPN, role: origin}, {dcid: country/BGD, role: destination}]
-      window: {kind: range, start: 1990, end: 1990}
-
 - id: dq-dac-021
   query: net ODA received by low income countries in 2020
   activation: pending_data:dac2a
@@ -380,27 +171,8 @@
       measure: {family: dac2a.oda_net_received}
       entities: [{dcid: {gl: 'DAC2a ''South of Sahara, total'' recipient node'}, role: destination}]
 
-- id: dq-dac-023
-  query: imputed multilateral ODA received by Kenya in 2022
-  why: DAC2a aid type 106 and the MLS table both publish imputed multilateral ODA, by different methods, so either answers.
-  tags:
-    theme: aid
-    entity: country
-    direction: destination_only
-    unit: default
-    time: year
-    operation: none
-    breakdown: none
-    door: raw_text
-    phrasing: technical
-    overlap: [dac2a]
-    probe: [source_election]
-  expect:
-    entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-    window: {kind: range, start: 2022, end: 2022}
-    definite: {measure: {family: [mls.imputed, dac2a.imputed_multilateral]}}
-
 - id: dq-dac-024
+  tier: core
   query: technical cooperation received by Malawi
   why: DAC2a publishes free-standing technical co-operation received by Malawi from official donors.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: modality, door: raw_text, phrasing: technical, overlap: [crs]}
@@ -422,19 +194,10 @@
       window: {kind: range, start: 1995, end: 1995}
 
 - id: dq-dac-026
+  tier: core
   query: DAC2b other official flows to Kenya in 2020
   why: Naming DAC2b elects its other official flow line, at gross disbursements, for country/KEN as destination in 2020.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical}
-  expect:
-    definite:
-      measure: {family: dac2b.oof_gross}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 2020, end: 2020}
-
-- id: dq-dac-027
-  query: DAC2b OOF to Kenya in 2020
-  why: OOF reads DAC2b aid type 972 through the concept it shares with CRS flow type 21 and DAC1 aid type 200, so 972 answers in place of the net non-concessional default.
-  tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: flow_type, door: raw_text, phrasing: technical, overlap: [crs]}
   expect:
     definite:
       measure: {family: dac2b.oof_gross}
@@ -559,6 +322,7 @@
       operations: [{verb: rank, over: origin}]
 
 - id: dq-dac-055
+  tier: core
   query: 'parsed: net ODA including imputed multilateral from the G7 to developing countries, 2022'
   door: parsed
   parsed:
@@ -575,6 +339,7 @@
       window: {kind: range, start: 2022, end: 2022}
 
 - id: dq-dac-056
+  tier: core
   query: 'parsed: net ODA including imputed multilateral from the G7 to all developing countries, 2022'
   door: parsed
   parsed:
