@@ -12,12 +12,13 @@ any other error.
 ``python -m search.eval.sync --nightly URL`` loads the app's schema and the served graph
 release, syncs the datasets, then runs every eligible case on the app at URL as the corpus
 dataset (``search.eval.corpus_dataset``): one post per case, or ``repeat`` posts for a case
-that sets it. Every post sets ``response_options.skip_cache``, unless ``--no-skip-cache`` is
-passed for an app with its caches off, so the app answers each case as a first-time query,
-past its answer caches; an app that refuses it, because the identity
+that sets it. Every post sets ``response_options.skip_cache``, so the app answers each case
+as a first-time query, past its answer caches; an app that refuses it, because the identity
 the nightly calls it as is not in its ``SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS``, crashes the
-run (exit 2). It scores each case's first sample with the gate's checks and the derived
-``answer`` check. A case whose first round earns more samples (``search.eval.sampling``: a
+run (exit 2). ``--no-skip-cache`` leaves the option out, and the manifest records
+``skip_cache`` false: the nightly workflow passes it off ``dev``, where it runs as the eval
+reader, which the app does not allow to skip its caches. It scores each case's first
+sample with the gate's checks and the derived ``answer`` check. A case whose first round earns more samples (``search.eval.sampling``: a
 check outside its ``known_failure`` failed or went unreached, or a known failure passed)
 takes more, up to 3 in all, and the gate judges each check on every sample, so a check that
 passed on one sample is unstable rather than failing. Every sample is scored with every
@@ -891,7 +892,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         dest="skip_cache",
         action="store_false",
         help="let the nightly's posts read the app's caches, for an app that serves the eval "
-        "profile or refuses skip_cache to the caller, such as one on localhost",
+        "profile or refuses skip_cache to the caller, such as one on localhost or the dev "
+        "service called as the eval reader",
     )
     args = parser.parse_args(argv)
     if (args.records or args.run_id or not args.skip_cache) and not args.nightly:

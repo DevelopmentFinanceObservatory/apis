@@ -191,7 +191,8 @@ class SearchSettings(BaseSettings):
     query_hmac_key: SecretStr = SecretStr("")
 
     # Service accounts, comma-separated, whose ID token may set `response_options.skip_cache`
-    # beside API-key callers, such as the eval reader the nightly eval runs as
+    # beside API-key callers, such as the nightly eval account (`EVAL_NIGHTLY_SA`), which only
+    # eval-nightly.yml on dev can impersonate
     # (`app._skip_cache_caller`). Empty, the default, leaves skip_cache to API-key callers.
     skip_cache_service_accounts: Annotated[frozenset[str], NoDecode] = frozenset()
 

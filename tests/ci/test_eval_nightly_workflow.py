@@ -10,6 +10,7 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 _WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
@@ -29,6 +30,107 @@ def test_the_nightly_writes_its_record_and_names_its_langfuse_project():
 
     assert _RECORDS in run["run"]
     assert run["env"]["LANGFUSE_PROJECT_ID"] == "${{ vars.LANGFUSE_PROJECT_ID }}"
+
+
+def test_the_run_authenticates_as_the_nightly_account_on_dev_and_the_reader_elsewhere():
+    """Only the nightly account, which admits this workflow on dev alone, is on the
+    service's skip_cache allowlist; any apis workflow can impersonate the eval reader."""
+    names = [step.get("name", "") for step in _STEPS]
+    nightly = _step("as the nightly account")
+    reader = _step("as the eval reader")
+    provider = "${{ secrets.EVAL_WIF_PROVIDER }}"
+
+    assert nightly["if"] == "${{ github.ref == 'refs/heads/dev' }}"
+    assert reader["if"] == "${{ github.ref != 'refs/heads/dev' }}"
+    assert nightly["uses"] == reader["uses"]
+    assert nightly["uses"].startswith("google-github-actions/auth@")
+    assert nightly["with"] == {
+        "workload_identity_provider": provider,
+        "service_account": "${{ secrets.EVAL_NIGHTLY_SA }}",
+    }
+    assert reader["with"] == {
+        "workload_identity_provider": provider,
+        "service_account": "${{ secrets.EVAL_WIF_SA }}",
+    }
+    run = names.index("Run the nightly eval")
+    assert {names.index(nightly["name"]), names.index(reader["name"])} == {run - 2, run - 1}
+
+
+def test_the_nightly_account_secret_is_checked_before_it_is_used():
+    """auth@v3 treats an empty service_account as direct workload identity federation and
+    fails later with a 403, so an unset secret must fail on dev with its own message."""
+    names = [step.get("name", "") for step in _STEPS]
+    guard = _step("secret is set")
+    nightly = _step("as the nightly account")
+
+    assert names.index(guard["name"]) == names.index(nightly["name"]) - 1
+    assert guard["if"] == nightly["if"] == "${{ github.ref == 'refs/heads/dev' }}"
+    # The secret reaches the script through env, never interpolated into it.
+    assert guard["env"] == {"EVAL_NIGHTLY_SA": "${{ secrets.EVAL_NIGHTLY_SA }}"}
+    assert "${{" not in guard["run"]
+    assert "::error::EVAL_NIGHTLY_SA is unset" in guard["run"]
+
+
+@pytest.mark.parametrize(("secret", "code"), [("", 1), ("sa@p.iam.gserviceaccount.com", 0)])
+def test_the_guard_fails_on_an_empty_secret_alone(secret, code):
+    done = subprocess.run(
+        ["bash", "-c", _step("secret is set")["run"]],
+        env={**os.environ, "EVAL_NIGHTLY_SA": secret},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == code
+    assert ("::error::EVAL_NIGHTLY_SA is unset" in done.stdout) is (code == 1)
+
+
+def _run_nightly_step(tmp_path: Path, ref: str) -> list[str]:
+    """Run the nightly step's shell on ``ref`` with ``uv`` stubbed to exit 0; return each
+    ``uv`` call's arguments."""
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    calls = tmp_path / "calls"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    uv = bin_dir / "uv"
+    uv.write_text(f'#!/bin/sh\necho "$*" >> "{calls}"\n')
+    uv.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "RUNNER_TEMP": str(runner_temp),
+        "GITHUB_REF": ref,
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+        "SEARCH_API_URL": "http://app",
+    }
+    done = subprocess.run(
+        ["bash", "-c", _step("Run the nightly eval")["run"]],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return calls.read_text().splitlines()
+
+
+@pytest.mark.parametrize(
+    ("ref", "flags"),
+    [("refs/heads/dev", ""), ("refs/heads/feat/x", " --no-skip-cache")],
+    ids=["dev", "off-dev"],
+)
+def test_the_run_skips_the_service_s_caches_on_dev_alone(tmp_path, ref, flags):
+    """Off dev the run is the eval reader, which the service refuses skip_cache."""
+    calls = _run_nightly_step(tmp_path, ref)
+
+    runner = tmp_path / "runner"
+    summary = runner / "nightly.md"
+    records = runner / "eval-records"
+    assert calls == [
+        f"run python -m search.eval.sync --nightly http://app --summary {summary} "
+        f"--records {records}{flags}"
+    ]
 
 
 _ON_DEV = "${{ !cancelled() && github.ref == 'refs/heads/dev' }}"

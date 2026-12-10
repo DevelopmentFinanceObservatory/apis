@@ -1,6 +1,7 @@
 name: Eval nightly
 
-# One sample of every eligible corpus case against the deployed dev service
+# The first sample of every eligible corpus case, with up to two more for a
+# case that fails, against the deployed dev service
 # (python -m search.eval.sync --nightly, which syncs the Langfuse datasets
 # first). The run is written as a dfo-evals run record and pushed to Langfuse
 # as one experiment per case file. The run summary lists every check that
@@ -26,17 +27,22 @@ name: Eval nightly
 # warning and the job passes. With it on, either fails the job, and an unmarked
 # failure opens one issue, or updates its body when it is already open.
 #
-# Every request to the service carries a Cloud Run ID token the eval reader
-# account mints and refreshes for the run (search.eval.apis_auth). A 401 or 403
-# from the service is a crash (2), which fails the job. An eval the service
-# refuses measures nothing.
+# Every request to the service carries a Cloud Run ID token the run's account
+# mints and refreshes for the run (search.eval.apis_auth): the nightly account
+# on dev, the eval reader elsewhere. A 401 or 403 from the service is a crash
+# (2), which fails the job. An eval the service refuses measures nothing.
 #
-# Every post sets response_options.skip_cache, so the service answers each
-# case as a first-time query. The service allows it only for the eval reader
-# when its SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS lists that account, and a refusal
-# is a crash (2). A case whose first sample fails takes up to two more samples,
-# and only a check that fails on every sample is an unmarked failure (1); one
-# that passes on some is listed as unstable in the summary.
+# On dev every post sets response_options.skip_cache, so the service answers
+# each case as a first-time query. The service allows it only for the accounts
+# its SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS lists, which name the nightly account
+# alone, and a refusal is a crash (2). Only this workflow on dev can impersonate
+# that account. Off dev the run passes --no-skip-cache and reads the service's
+# caches as the eval reader; its summary says skip_cache: false, and it
+# uploads nothing.
+#
+# A case whose first sample fails takes up to two more samples, and only a
+# check that fails on every sample is an unmarked failure (1); one that passes
+# on some is listed as unstable in the summary.
 
 on:
   schedule:
@@ -85,15 +91,38 @@ jobs:
       - name: Install dependencies
         run: uv sync ${{ env.UV_SYNC_ARGS }} --no-default-groups
 
+      # auth@v3 reads an empty service_account as direct workload identity
+      # federation and fails later with an unclear 403.
+      - name: Check the nightly account secret is set
+        if: ${{ github.ref == 'refs/heads/dev' }}
+        env:
+          EVAL_NIGHTLY_SA: ${{ secrets.EVAL_NIGHTLY_SA }}
+        run: |
+          if [ -z "$EVAL_NIGHTLY_SA" ]; then
+            echo "::error::EVAL_NIGHTLY_SA is unset. Set the repository secret to the apis_eval_nightly_service_account_email output of the infra apis stack."
+            exit 1
+          fi
+
       # The checks read the deployed graph release and origin catalogue
       # buckets, and the eval calls the dev service with ID tokens it mints as
       # this account. The checks also read the graph service, which admits only
       # callers holding roles/run.invoker. For each *.run.app host,
       # dfo_platform.cloud_run_auth mints an ID token from this step's workload
-      # identity credentials as the eval reader, which holds
+      # identity credentials as the account, which holds
       # roles/iam.serviceAccountOpenIdTokenCreator on itself, and refreshes it
-      # before it expires.
+      # before it expires. On dev the account is the nightly account, which has
+      # the eval reader's grants, is the one account the service allows
+      # skip_cache, and admits only this workflow file on dev. Elsewhere it is
+      # the eval reader, which any apis workflow can impersonate.
+      - name: Authenticate to Google Cloud as the nightly account
+        if: ${{ github.ref == 'refs/heads/dev' }}
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
+          service_account: ${{ secrets.EVAL_NIGHTLY_SA }}
+
       - name: Authenticate to Google Cloud as the eval reader
+        if: ${{ github.ref != 'refs/heads/dev' }}
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ secrets.EVAL_WIF_PROVIDER }}
@@ -119,8 +148,13 @@ jobs:
           set -euo pipefail
           summary="$RUNNER_TEMP/nightly.md"
           rc=0
+          # Only the nightly account on dev may skip the service's caches.
+          set --
+          if [ "$GITHUB_REF" != "refs/heads/dev" ]; then
+            set -- --no-skip-cache
+          fi
           uv run python -m search.eval.sync --nightly "$SEARCH_API_URL" --summary "$summary" \
-            --records "$RUNNER_TEMP/eval-records" || rc=$?
+            --records "$RUNNER_TEMP/eval-records" "$@" || rc=$?
           if [ -f "$summary" ]; then
             cat "$summary" >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -160,11 +160,18 @@ A push to `dev` that touches `corpus/` syncs the cases to Langfuse, one dataset 
 
 The bucket contains the raw nightly records. If the upload exhausts its retries, dispatch the nightly again from `dev`.
 
-The nightly posts every case with `response_options.skip_cache`, so the service answers each case as a first-time query and a cached answer cannot hide a change. The service allows it only for API-key callers and the service accounts listed in its `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` setting, so the `dfo-dev` service must list the eval reader there. Until it does, the nightly crashes with exit 2. Roll it out in this order:
+On `dev` the nightly posts every case with `response_options.skip_cache`, so the service answers each case as a first-time query and a cached answer cannot hide a change. The service allows it only for API-key callers and the service accounts listed in its `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` setting. On `dev` the nightly authenticates as the nightly account, whose email is the repository secret `EVAL_NIGHTLY_SA`. It holds the eval reader's read and invoker grants and mints ID tokens as itself, and its workload identity binding admits only `eval-nightly.yml` on `dev`, so a pull request job cannot borrow its cache bypass. The `dfo-dev` service must list that account, and only that account. Until it does, the nightly on `dev` crashes with exit 2.
 
-1. Set `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` on the dev apis service before merging. First confirm the service admits invokers only: no `allUsers` or `allAuthenticatedUsers` invoker binding, and the invoker IAM check enabled. The engine trusts the token's `email` claim only because Cloud Run IAM checked the token first.
-2. Merge.
-3. Dispatch the nightly once from `dev` to confirm it runs.
+A dispatch from any other branch authenticates as the eval reader (`EVAL_WIF_SA`) and passes `--no-skip-cache`, so its posts read the service's caches. Its summary header says `skip_cache: false`, and it uploads no run record. `scripts/eval_compare_runs.py` refuses to compare it with a `dev` nightly.
+
+Roll it out in this order:
+
+1. Merge and apply infra#319, which creates the account and lists it in `search_skip_cache_service_accounts`. First confirm the dev service has no `allUsers` or `allAuthenticatedUsers` invoker binding. The engine trusts the token's `email` claim only because Cloud Run IAM checked the token first.
+2. Set the repository secret `EVAL_NIGHTLY_SA` to the `apis_eval_nightly_service_account_email` output.
+3. Merge.
+4. Dispatch the nightly from `dev` and check its summary header says `skip_cache: true`.
+
+Do not set `SEARCH_SKIP_CACHE_SERVICE_ACCOUNTS` on the service by hand: Terraform owns the service's environment and the next apply overwrites it.
 
 A case whose first sample fails or does not reach a check outside its `known_failure`, or passes a check in it, takes two more samples. Only a check that fails on every sample is an unmarked failure. A check that passes on some samples and fails on others is unstable: the summary lists it with the number of samples `answer` passed, and the record's `stability` check fails. A known failure that passes on every sample is listed under "Fixed known failures" with its issue: remove it from the case's `known_failure`. When fewer than three samples read the check, the summary says it is not yet confirmed; wait for a nightly that confirms it. It does not change the exit code. The nightly does not judge `agreement`, which compares a run's samples; the PR gate scores it. The record keeps the first sample as trial 1, and its manifest lists the sampling policy, whether the posts skipped the app's caches (`skip_cache`), the graph release and the eval code's commit (`GITHUB_SHA` in CI, else the checkout's `HEAD`, marked `+dirty` when tracked files differ from it). The summary opens with the app's revision, the eval commit, `skip_cache` and the graph release. The results page compares each run with the one before whatever their `skip_cache` or eval commit, so the change it shows for the first nightly after cache-skipping or a scoring-rule change comes from that switch, not the app. After a corpus change it compares only the cases scored on unchanged inputs and notes the change.
 

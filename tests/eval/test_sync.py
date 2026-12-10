@@ -1236,14 +1236,24 @@ def test_two_nightlies_of_one_revision_compare_as_an_aa_pair(tmp_path, monkeypat
     assert "3 paired cases" in capsys.readouterr().out
 
 
-def test_no_skip_cache_leaves_the_option_out_and_says_so(tmp_path, monkeypatch):
-    corpus, records = tmp_path / "corpus", tmp_path / "records"
+@pytest.mark.parametrize(
+    ("flags", "skip_cache", "recorded"),
+    [([], True, "true"), (["--no-skip-cache"], False, "false")],
+    ids=["default", "no-skip-cache"],
+)
+def test_the_nightly_skips_caches_unless_told_not_to_and_says_which(
+    tmp_path, monkeypatch, flags, skip_cache, recorded
+):
+    """The nightly workflow passes ``--no-skip-cache`` off dev, where the eval reader may not
+    skip the app's caches; the manifest and the summary header must say so."""
+    corpus, records, summary = tmp_path / "corpus", tmp_path / "records", tmp_path / "n.md"
     _write(corpus, {"ken": KEN_ONLY})
     run_cases, calls = _answers("KEN")
     _stub_nightly(monkeypatch, run_cases=run_cases, graph=AllExist(), push_run=lambda **_: "exp")
 
-    args = ["--nightly=http://app", f"--records={records}", "--run-id=r1", "--no-skip-cache"]
-    assert m.main([f"--corpus-dir={corpus}", *args]) == 0
+    args = ["--nightly=http://app", f"--records={records}", "--run-id=r1", f"--summary={summary}"]
+    assert m.main([f"--corpus-dir={corpus}", *args, *flags]) == 0
 
-    assert [c["skip_cache"] for c in calls] == [False]
-    assert read_run(records / SUITE / "r1").manifest.environment["skip_cache"] == "false"
+    assert [c["skip_cache"] for c in calls] == [skip_cache]
+    assert read_run(records / SUITE / "r1").manifest.environment["skip_cache"] == recorded
+    assert f"- `skip_cache`: `{recorded}`" in summary.read_text()
