@@ -67,10 +67,18 @@ def test_the_release_loads_beside_the_catalogue_under_the_callers_context(
     assert all(isinstance(fields["duration_ms"], int) for _, fields in stages)
 
 
+# A release load can take over five seconds on a loaded runner. A join that gives up early
+# lets the test leave the singletons' `isolated()` before the load's callback gives back
+# its service, so the release raises `RuntimeError` and the service stays alive.
+_RELEASE_LOAD_JOIN_SECONDS = 120
+
+
 def _join_release_load() -> None:
+    """Wait for every release load thread to finish, its done-callbacks included."""
     for thread in threading.enumerate():
         if thread.name == "graph-release-load":
-            thread.join(timeout=5)
+            thread.join(timeout=_RELEASE_LOAD_JOIN_SECONDS)
+            assert not thread.is_alive(), "the release load did not finish"
 
 
 @pytest.mark.parametrize("release_fails", [True, False])
