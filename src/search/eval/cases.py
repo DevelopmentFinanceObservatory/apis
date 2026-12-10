@@ -288,7 +288,7 @@ def _expanding(info: SerializationInfo) -> bool:
 class ExpectedEntity(_CaseModel):
     """One entity the answer binds, on one role. ``expands`` marks a group read as members.
 
-    A group the graph holds no node for (G20, the African Union) is named by its membership
+    A group the graph has no node for (G20, the African Union) is named by its membership
     registry id, ``group_id``, matching the ``group_id`` the answer's ``entity_groups``
     records, or by ``label``, matching the label recorded there. The id does not depend on
     wording, so prefer it.
@@ -395,7 +395,7 @@ class ExpectedExclusions(_CaseModel):
 
 
 class ExpectedDepartures(_CaseModel):
-    """The departure codes the part must carry (``present``, extras pass) and must not carry
+    """The departure codes the part must have (``present``, extras pass) and must not have
     (``absent``). An omitted field is unasserted."""
 
     present: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
@@ -600,8 +600,8 @@ class _StatusKeyed(_Assertions):
 
         A definite answer drawn from the candidate set passes: its measure is any candidate
         form, with a form pinning several StatVars split into one form per StatVar, so the
-        answer serves exactly one of them, and each ``include_families`` family. It carries
-        the shared fields and the candidates block's ``entities`` and ``window``; the other
+        answer serves exactly one of them, and each ``include_families`` family. It has the
+        shared fields and the candidates block's ``entities`` and ``window``. The other
         candidates-block fields describe the offering, not the answer. Built at scoring
         time, it never enters the expectation hash.
         """

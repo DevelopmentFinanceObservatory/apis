@@ -1,6 +1,6 @@
 """``total``: a definite answer to a question asking for one total is one total.
 
-Asserted by ``total: true`` on a ``definite`` block. The answer fails when its part carries
+Asserted by ``total: true`` on a ``definite`` block. The answer fails when its part has
 a ``family_total_absent`` warning (``parts[].warnings[].code``: the member it names is not
 its family's total), or when it serves more than one StatVar: ``resolved.stat_vars.
 served_count`` above one, or, where the wire leaves the count null, more than one StatVar

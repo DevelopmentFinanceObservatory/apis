@@ -1,4 +1,4 @@
-"""``departures``: the departure codes the part must carry and those it must not.
+"""``departures``: the departure codes the part must have and those it must not.
 
 Reads ``parts[].departures[].code``. Every ``present`` code must be on the part, extra
 departures passing, and no ``absent`` code may be.
@@ -23,7 +23,7 @@ from search.eval.checks.base import (
 
 
 def _codes(part: PartView, ctx: ScoreContext) -> set[str]:
-    """The departure codes the part carries."""
+    """The departure codes on the part."""
     at = f"{PartView.path}.departures[]"
     departures = read_path(part.body, "departures", ctx, at=PartView.path) or []
     return {read_path(departure, "code", ctx, at=at) for departure in departures}

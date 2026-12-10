@@ -1,7 +1,7 @@
 """``warnings``: the warning codes the part must include, and those it must not.
 
 Extra warnings pass. A code listed under ``warnings_absent`` fails the check when the part
-or the request carries it. Reads ``parts[].warnings[].code`` and the request-level
+or the request has it. Reads ``parts[].warnings[].code`` and the request-level
 ``diagnostics.warnings[].code``.
 """
 
