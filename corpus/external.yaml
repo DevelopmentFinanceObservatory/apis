@@ -2,6 +2,7 @@
   tier: core
   query: DTP3 immunisation coverage in Chad
   why: Base holds two DTP3 coverage series for Chad (WHO WUENIC, WHO survey) and the UN SDG copy holds SDG 3.b.1, so any of the three answers.
+  known_failure: {issue: 787, checks: [disposition]}
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
   expect:
     entities: [{dcid: country/TCD, role: observationAbout}]
@@ -47,6 +48,7 @@
 - id: dq-ext-006
   query: deaths from air pollution in India
   why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one answers.
+  known_failure: {issue: 787, checks: [disposition]}
   tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
@@ -130,6 +132,7 @@
   tier: core
   query: share of researchers who are women in Kenya
   why: Base holds no female researcher share; UNESCO publishes it for Kenya on headcount and full-time-equivalent bases.
+  known_failure: {issue: 787, checks: [disposition]}
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/KEN, role: observationAbout}]
@@ -137,6 +140,7 @@
     definite: {}
 
 - id: dq-ext-014
+  tier: core
   query: proportion of seats held by women in local government in Kenya
   why: The SDG goldens cover national parliaments only (SG_GEN_PARL); this is SDG 5.5.1b, served from the UN System copy.
   tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: technical, overlap: [sdg_base]}
@@ -321,6 +325,7 @@
   tier: core
   query: stunting among the poorest children in Nigeria
   why: UNICEF stunting carries wealth-quintile variants for Nigeria, so the lowest quintile binds.
+  known_failure: {issue: 757, checks: [disposition]}
   tags: {theme: health, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: wealth, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/NGA, role: observationAbout}]

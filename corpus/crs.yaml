@@ -279,6 +279,7 @@
       window: {kind: range, start: 2023, end: 2023}
 
 - id: dq-crs-027
+  tier: core
   query: climate finance from Germany to Bangladesh
   why: ONE Data Climate Finance answers climate finance, at its total objective when the question names none; all German aid to Bangladesh under that label would be wrong.
   reuse: panel/crs-031
