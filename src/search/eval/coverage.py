@@ -4,9 +4,9 @@ An item is one thing a pull request's eval gate should exercise: a tag value
 (``theme:aid``), a provenance dataset the case asserts (``dataset:<dcid>``), an
 answerability kind (``answerability:no_data``) or an issue a ``known_failure``
 cites (``issue:706``). Core covers an item when ``CORE_COVERAGE`` eligible core
-cases carry it, or every eligible case does where fewer exist, so one flaky
-case cannot hide a regression on its own. A core case is redundant when other
-core cases carry each of its items ``REDUNDANT_AT`` times or more.
+cases have it, or every eligible case does where fewer exist, so one flaky
+case cannot hide a regression alone. A core case is redundant when other
+core cases have each of its items ``REDUNDANT_AT`` times or more.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from search.eval.run_record import answerability
 CORE_COVERAGE = 2
 """Eligible core cases each item needs, where the corpus holds that many."""
 REDUNDANT_AT = 3
-"""Times other core cases carry each item of a core case before it is flagged."""
+"""Times other core cases have each item of a core case before it is flagged."""
 _SKIPPED_AXES = frozenset({"conjunction", "overlap", "probe"})
 """Axes that describe how a case was written rather than a path the gate exercises."""
 _SKIPPED_VALUES = frozenset({"none"})
@@ -62,13 +62,13 @@ def coverage_items(case: Case) -> frozenset[str]:
 
 @dataclass(frozen=True)
 class Gap:
-    """An item core carries fewer times than it needs."""
+    """An item core has fewer times than it needs."""
 
     item: str
     core: int
     needed: int
     candidates: tuple[str, ...]
-    """Eligible full-tier cases that carry the item."""
+    """Eligible full-tier cases that have the item."""
 
 
 def _eligible(
@@ -82,8 +82,8 @@ def _eligible(
 
 
 def coverage_gaps(cases: Iterable[Case], *, implemented_checks: Collection[str]) -> list[Gap]:
-    """Items eligible core cases carry fewer than ``CORE_COVERAGE`` times, or fewer
-    times than eligible cases carry them where that is less."""
+    """Items eligible core cases have fewer than ``CORE_COVERAGE`` times, or fewer
+    times than eligible cases have them where that is less."""
     eligible = _eligible(cases, implemented_checks)
     supply: Counter[str] = Counter()
     core: Counter[str] = Counter()
@@ -107,7 +107,7 @@ def coverage_gaps(cases: Iterable[Case], *, implemented_checks: Collection[str])
 
 
 def redundant_core(cases: Iterable[Case], *, implemented_checks: Collection[str]) -> list[str]:
-    """Eligible core cases each of whose items other core cases carry ``REDUNDANT_AT``
+    """Eligible core cases each of whose items other core cases have ``REDUNDANT_AT``
     times or more, so demoting one of them alone keeps coverage."""
     core = [
         (case, items)

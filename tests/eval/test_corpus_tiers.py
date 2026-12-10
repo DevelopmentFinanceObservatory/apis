@@ -3,7 +3,7 @@
 The gate runs only eligible cases, so an ineligible core case would drop from it without a
 word. `scripts/eval_corpus.py check` refuses one too, but only the pre-commit hook runs it.
 A pull request runs the core cases and the cases it changes, so a path or a tracked fault
-with no core case carrying it shows only on the nightly.
+with no core case for it shows only on the nightly.
 """
 
 from search.eval.cases import ineligibility, load_cases
@@ -27,7 +27,7 @@ def test_core_covers_every_item_twice() -> None:
     """Each tag value, asserted dataset, answerability kind and cited issue has
     ``CORE_COVERAGE`` eligible core cases, or every eligible case where fewer exist."""
     gaps = {
-        gap.item: f"{gap.core} of {gap.needed} core; full cases carrying it: {', '.join(gap.candidates)}"
+        gap.item: f"{gap.core} of {gap.needed} core; full cases with it: {', '.join(gap.candidates)}"
         for gap in coverage_gaps(load_cases(), implemented_checks=CHECKS)
     }
 
