@@ -307,7 +307,7 @@ class NightlyCase:
 
     ``run`` is the first round: one post, or ``repeat`` posts for a case that sets it.
     ``results`` are every check's results on its first sample, the case's trial 1, or on the
-    error body when the round failed on infrastructure. ``extra`` holds every later sample
+    error body when the round failed on infrastructure. ``extra`` lists every later sample
     that completed, the first round's and the extension's, with every check's results.
     ``extension_error`` is the extension's infrastructure error: its
     lost samples are left out of the verdicts, which the samples that completed decide.

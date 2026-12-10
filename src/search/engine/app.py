@@ -237,7 +237,7 @@ def _accepts_sse(request: Request) -> bool:
 
 
 def _single_token_header(request: Request) -> bool:
-    """Whether the request carries exactly one token header Cloud Run could have checked.
+    """Whether the request has exactly one token header Cloud Run could have checked.
 
     `X-Serverless-Authorization`, if present at all, must be one non-blank copy; without it,
     `Authorization` must appear once. A repeated or blank header leaves open which copy
