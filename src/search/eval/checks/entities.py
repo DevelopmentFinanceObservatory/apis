@@ -3,8 +3,9 @@
 Reads ``definition.identity.entities`` (role to dcids) and, for an entity marked
 ``expands``, ``resolved.entity_groups``: a group read as members passes when the answer
 records that group's node on its role and binds at least one member there. A group named by
-``label`` matches a recorded group with no node (a null dcid) whose label is the same,
-ignoring case and surrounding space. An unsupported answer has no ``resolved`` half and
+``group_id`` matches a recorded group with the same membership registry ``group_id``. A
+group named by ``label`` matches a recorded group with no node (a null dcid) whose label
+is the same, ignoring case and surrounding space. An unsupported answer has no ``resolved`` half and
 records no group. The members on a group's role are left out of the exact comparison.
 """
 
@@ -38,7 +39,13 @@ def _group(entity: ExpectedEntity, answer: Answer, ctx: ScoreContext) -> Result:
     recorded = answer.read("resolved.entity_groups", ctx) if answer.is_spec else None
     group = (recorded or {}).get(role) or {}
     dcid = group.get("ref")
-    if entity.label is not None:
+    if entity.group_id is not None:
+        name = entity.group_id
+        group_id = group.get("group_id")
+        if group_id != name:
+            named = dcid or group_id or group.get("label")
+            return fail(f"group {name} on {role}: the answer names group {named!r}")
+    elif entity.label is not None:
         name = entity.label
         label = group.get("label")
         if dcid is not None or not _same_label(label, name):

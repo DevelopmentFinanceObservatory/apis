@@ -1,6 +1,8 @@
-"""``warnings``: the warning codes the part must include. Extra warnings pass.
+"""``warnings``: the warning codes the part must include, and those it must not.
 
-Reads ``parts[].warnings[].code`` and the request-level ``diagnostics.warnings[].code``.
+Extra warnings pass. A code listed under ``warnings_absent`` fails the check when the part
+or the request has it. Reads ``parts[].warnings[].code`` and the request-level
+``diagnostics.warnings[].code``.
 """
 
 from __future__ import annotations
@@ -31,14 +33,18 @@ def _codes(warnings: list[Mapping[str, Any]] | None, at: str, ctx: ScoreContext)
 def warnings(
     block: StatusExpect, part: PartView, response: Mapping[str, Any], ctx: ScoreContext
 ) -> Result:
-    """Every required code is on the part or on the request."""
-    required = block.warnings
-    if required is None:
+    """Every required code is on the part or on the request, and no absent code is."""
+    required, absent = block.warnings, block.warnings_absent
+    if required is None and absent is None:
         return NA
     if unconfirmed(required):
         return unverifiable("warnings are unconfirmed")
     part_at = f"{PartView.path}.warnings[]"
     codes = _codes(read_path(part.body, "warnings", ctx, at=PartView.path), part_at, ctx)
     codes |= _codes(read_path(response, "diagnostics.warnings", ctx), "diagnostics.warnings[]", ctx)
-    missing = sorted(set(map(str, required)) - codes)
-    return PASS if not missing else fail(f"warnings missing {missing}, got {sorted(codes)}")
+    problems = []
+    if missing := sorted(set(map(str, required or ())) - codes):
+        problems.append(f"warnings missing {missing}")
+    if carried := sorted(set(absent or ()) & codes):
+        problems.append(f"warnings expected absent {carried}")
+    return PASS if not problems else fail(f"{'; '.join(problems)}, got {sorted(codes)}")

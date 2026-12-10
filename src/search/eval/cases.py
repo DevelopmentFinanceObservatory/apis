@@ -45,6 +45,7 @@ from search.models import (
     AssumptionKind,
     DataCommonsId,
     DeclinedReason,
+    DepartureCode,
     EntityRoleKey,
     EntryPath,
     IdentityCurrency,
@@ -72,9 +73,11 @@ CheckName = Literal[
     "warnings",
     "assumptions",
     "exclusions",
+    "departures",
     "candidates",
     "parts",
     "skills",
+    "total",
     "entry_path",
     "structural",
     "groundedness",
@@ -228,6 +231,13 @@ class Measure(_CaseModel):
         """The acceptable measures with families expanded. Any one matching passes."""
         return self._forms
 
+    @classmethod
+    def of_forms(cls, forms: list[MeasureForm]) -> Self:
+        """A measure whose forms are ``forms``, built without validation for scoring only."""
+        measure = cls.model_construct()
+        measure._forms = forms  # noqa: SLF001 -- its own class, on a constructed copy
+        return measure
+
     @model_validator(mode="after")
     def _expand(self, info: ValidationInfo) -> Self:
         if self.family is not None and self.shape is not None:
@@ -278,11 +288,17 @@ def _expanding(info: SerializationInfo) -> bool:
 class ExpectedEntity(_CaseModel):
     """One entity the answer binds, on one role. ``expands`` marks a group read as members.
 
-    A group the graph holds no node for (G20, the African Union) is named by ``label``
-    instead of ``dcid``, matching the label the answer's ``entity_groups`` records.
+    A group the graph has no node for (G20, the African Union) is named by its membership
+    registry id, ``group_id``, matching the ``group_id`` the answer's ``entity_groups``
+    records, or by ``label``, matching the label recorded there. The id does not depend on
+    wording, so prefer it.
     """
 
     dcid: Pending | None = None
+    group_id: Annotated[str, StringConstraints(pattern=r"^groups/\S+$")] | None = Field(
+        default=None,
+        description="an expanding group's membership registry id, for a group with no graph node",
+    )
     label: _NonEmpty | None = Field(
         default=None, description="an expanding group's name, for a group with no graph node"
     )
@@ -291,12 +307,26 @@ class ExpectedEntity(_CaseModel):
 
     @model_validator(mode="after")
     def _names_the_entity_once(self) -> Self:
+        names = [name for name in (self.dcid, self.group_id, self.label) if name is not None]
         if self.expands:
-            if (self.dcid is None) == (self.label is None):
-                raise ValueError("an expanding entity needs exactly one of dcid and label")
-        elif self.dcid is None or self.label is not None:
-            raise ValueError("an entity that does not expand needs dcid and takes no label")
+            if len(names) != 1:
+                raise ValueError(
+                    "an expanding entity needs exactly one of dcid, group_id and label"
+                )
+        elif self.dcid is None or len(names) != 1:
+            raise ValueError(
+                "an entity that does not expand needs dcid and takes no group_id or label"
+            )
         return self
+
+    @model_serializer(mode="wrap")
+    def _serialise(self, handler: SerializerFunctionWrapHandler) -> Any:
+        # An unasserted group_id stays out of the dump, so a case without one keeps the
+        # expectation hash it has without the field.
+        dumped = handler(self)
+        if self.group_id is None:
+            dumped.pop("group_id", None)
+        return dumped
 
 
 class Window(_CaseModel):
@@ -364,6 +394,23 @@ class ExpectedExclusions(_CaseModel):
         return self
 
 
+class ExpectedDepartures(_CaseModel):
+    """The departure codes the part must have (``present``, extras pass) and must not have
+    (``absent``). An omitted field is unasserted."""
+
+    present: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
+    absent: Annotated[list[DepartureCode], Field(min_length=1)] | None = None
+
+    @model_validator(mode="after")
+    def _asserts_something_consistent(self) -> Self:
+        if self.present is None and self.absent is None:
+            raise ValueError("departures asserts nothing; omit it")
+        both = set(self.present or ()) & set(self.absent or ())
+        if both:
+            raise ValueError(f"departure code(s) {sorted(both)} are both present and absent")
+        return self
+
+
 class ExpectedUnit(_CaseModel):
     """The unit request the identity carries. An omitted field is unasserted."""
 
@@ -401,6 +448,9 @@ class _Assertions(_CaseModel):
     warnings: list[Pending] | None = Field(
         default=None, description="warning codes the answer must carry; extra warnings pass"
     )
+    warnings_absent: Annotated[list[_NonEmpty], Field(min_length=1)] | None = Field(
+        default=None, description="warning codes the answer must not carry"
+    )
     assumptions: list[ExpectedAssumption] | None = Field(
         default=None,
         description="the part's assumptions in clause order; [] asserts none",
@@ -409,16 +459,34 @@ class _Assertions(_CaseModel):
         default=None,
         description="the sources the part leaves out and the organisation warnings it carries",
     )
+    departures: ExpectedDepartures | None = Field(
+        default=None, description="departure codes the part must and must not carry"
+    )
 
     @field_validator("entities")
     @classmethod
     def _entities_are_a_set(
         cls, entities: list[ExpectedEntity] | None
     ) -> list[ExpectedEntity] | None:
-        keys = [e.model_dump_json(include={"dcid", "label", "role"}) for e in entities or []]
+        keys = [
+            e.model_dump_json(include={"dcid", "group_id", "label", "role"}) for e in entities or []
+        ]
         if len(set(keys)) != len(keys):
-            raise ValueError("entities repeat a (dcid or label, role) pair")
+            raise ValueError("entities repeat a (dcid, group_id or label, role) pair")
         return entities
+
+    @model_validator(mode="after")
+    def _warnings_required_or_absent(self) -> Self:
+        _refuse_warning_conflicts(self)
+        return self
+
+
+def _refuse_warning_conflicts(block: _Assertions) -> None:
+    """Raise when ``block`` both requires and forbids a warning code."""
+    required = {code for code in block.warnings or [] if isinstance(code, str)}
+    both = required & set(block.warnings_absent or ())
+    if both:
+        raise ValueError(f"warning code(s) {sorted(both)} are both required and absent")
 
 
 SHARED_FIELDS: tuple[str, ...] = tuple(_Assertions.model_fields)
@@ -426,6 +494,13 @@ SHARED_FIELDS: tuple[str, ...] = tuple(_Assertions.model_fields)
 
 class DefiniteExpect(_Assertions):
     skills: Skills | None = None
+    total: Literal[True] | None = Field(
+        default=None,
+        description=(
+            "the question asks for one total: the answer serves one StatVar, or a declared "
+            "composite summed or spliced into one, and carries no family_total_absent warning"
+        ),
+    )
 
 
 class CandidatesExpect(_Assertions):
@@ -481,6 +556,25 @@ type StatusExpect = (
 )
 
 
+_CARRIED_FROM_CANDIDATES: tuple[str, ...] = ("entities", "window")
+"""The candidates-block fields a definite answer drawn from the candidate set must meet."""
+
+
+def _one_form_per_stat_var(measure: Measure | None) -> list[MeasureForm]:
+    """``measure``'s forms, with a form pinning several StatVars split into one per StatVar."""
+    if measure is None:
+        return []
+    return [
+        split
+        for form in measure.forms
+        for split in (
+            [form]
+            if form.stat_vars is None
+            else [form.model_copy(update={"stat_vars": [sv]}) for sv in form.stat_vars]
+        )
+    ]
+
+
 class _StatusKeyed(_Assertions):
     definite: DefiniteExpect | None = None
     candidates: CandidatesExpect | None = None
@@ -500,6 +594,33 @@ class _StatusKeyed(_Assertions):
         shared = {name: getattr(self, name) for name in self._shared_fields_set()}
         return block.model_copy(update=shared)
 
+    def definite_from_candidates(self) -> DefiniteExpect | None:
+        """The block a definite answer meets when this expectation accepts candidates and
+        has no ``definite`` block, or None otherwise.
+
+        A definite answer drawn from the candidate set passes: its measure is any candidate
+        form, with a form pinning several StatVars split into one form per StatVar, so the
+        answer serves exactly one of them, and each ``include_families`` family. It has the
+        shared fields and the candidates block's ``entities`` and ``window``. The other
+        candidates-block fields describe the offering, not the answer. Built at scoring
+        time, it never enters the expectation hash.
+        """
+        if self.definite is not None or self.candidates is None:
+            return None
+        block = self.candidates
+        values: dict[str, Any] = {name: getattr(self, name) for name in self._shared_fields_set()}
+        values |= {
+            name: getattr(block, name)
+            for name in _CARRIED_FROM_CANDIDATES
+            if name in block.model_fields_set
+        }
+        measure = values.get("measure") or block.measure
+        forms = [*_one_form_per_stat_var(measure), *block.family_forms.values()]
+        values.pop("measure", None)
+        if forms:
+            values["measure"] = Measure.of_forms(forms)
+        return DefiniteExpect.model_construct(_fields_set=set(values), **values)
+
     def _shared_fields_set(self) -> set[str]:
         return self.model_fields_set & set(SHARED_FIELDS)
 
@@ -510,6 +631,9 @@ class _StatusKeyed(_Assertions):
             repeated = shared & getattr(self, status).model_fields_set
             if repeated:
                 raise ValueError(f"{status} repeats shared field(s) {sorted(repeated)}")
+            merged = self.for_status(status)
+            if merged is not None:
+                _refuse_warning_conflicts(merged)
         return self
 
 
@@ -833,16 +957,20 @@ def assertion_checks(block: _Assertions) -> set[CheckName]:
         checks.add("request")
     if "operations" in fields:
         checks.add("operations")
-    if "warnings" in fields:
+    if fields & {"warnings", "warnings_absent"}:
         checks.add("warnings")
     if "assumptions" in fields:
         checks.add("assumptions")
     if "exclusions" in fields:
         checks.add("exclusions")
+    if "departures" in fields:
+        checks.add("departures")
     if isinstance(block, DefiniteExpect | MixedExpect):
         checks.add("materialisation")
     if isinstance(block, DefiniteExpect) and "skills" in fields:
         checks.add("skills")
+    if isinstance(block, DefiniteExpect) and "total" in fields:
+        checks.add("total")
     if isinstance(block, CandidatesExpect) and "include_families" in fields:
         checks.add("candidates")
     if isinstance(block, NoDataExpect) and fields & {"reason", "category", "gate"}:
