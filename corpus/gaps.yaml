@@ -348,7 +348,7 @@
   query: ODA to Malawi; malaria deaths in Malawi
   why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
   intent: aid-malaria
-  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: terse, conjunction: cross_shape, profile: expert}
+  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: terse, conjunction: two_questions, profile: expert}
   expect:
     parts:
       - definite:
@@ -363,7 +363,7 @@
   query: how much aid does Malawi get and how many people die of malaria there
   why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
   intent: aid-malaria
-  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, conjunction: cross_shape, profile: novice}
+  tags: {theme: [aid, health], entity: country, direction: [destination_only, subject], unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, conjunction: two_questions, profile: novice}
   expect:
     parts:
       - definite:
