@@ -72,6 +72,7 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.retrieval.role_scope import role_index_for_named_entities
 from search.engine.role_text import DoorRole
+from search.engine.unit.base_year import TABLE_PROVENANCES
 from search.models import (
     BindingValue,
     BreadthDim,
@@ -94,7 +95,7 @@ from series_coverage.shared import CoverageSnapshot
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
+from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM, _load_json
 from tests.fixtures.provenance import facet_provenance
 from tests.materialise._scope_availability import NO_SCOPE_READ
 from tests.materialise.conftest import FakeGraphReader
@@ -812,6 +813,31 @@ def stub_preview_result(
         },
         warnings=(),
     )
+
+
+CONVERSION_TABLES_BASE_YEAR = "2024"
+"""The deflator base year the offline conversion tables declare."""
+CONVERSION_TABLES_REFRESHED = "2026-10-01"
+"""The `lastDataRefreshDate` the offline conversion tables carry."""
+
+
+def conversion_table_nodes() -> dict[str, dict]:
+    """A node per conversion-table provenance (`TABLE_PROVENANCES`) carrying its refresh
+    date and base year, so a constant-price ask that names no year completes from it."""
+    table = {
+        "label": "Conversion tables",
+        "arcs": {
+            "lastDataRefreshDate": {"nodes": [{"value": CONVERSION_TABLES_REFRESHED}]},
+            "deflatorBaseYear": {"nodes": [{"value": CONVERSION_TABLES_BASE_YEAR}]},
+        },
+    }
+    return dict.fromkeys(TABLE_PROVENANCES, table)
+
+
+def graph_with_conversion_tables() -> FakeGraph:
+    """The shared fixture graph with the conversion-table provenances
+    (`conversion_table_nodes`), which it leaves out so a test can assert their absence."""
+    return FakeGraph(nodes={**_load_json("graph_nodes.json"), **conversion_table_nodes()})
 
 
 _FAKE_GRAPH = FakeGraph()

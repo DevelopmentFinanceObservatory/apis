@@ -59,6 +59,7 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     PINNED_DATE,
     build_materialise_double,
+    graph_with_conversion_tables,
     member_walk_reader,
     offline_events,
 )
@@ -67,6 +68,9 @@ from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _CASES = [c for c in load_cases() if c.door in ("raw_text", "parsed")]
+_CORPUS_GRAPH = graph_with_conversion_tables()
+"""The suite's fake graph with the conversion-table provenances, so a constant-price case
+completes to their base year."""
 
 # What a replay may change, as paths inside an event's payload: the request's own echo
 # wording, trace id, timing and token usage.
@@ -155,6 +159,7 @@ def test_second_identical_sse_request_replays_the_first_bundle(case: Case) -> No
         began = time.perf_counter()
         events = offline_events(
             request,
+            graph=_CORPUS_GRAPH,
             sdmx=FakeSdmxClient(),
             materialise_graph=materialise_graph,
             materialise_sdmx=materialise_sdmx,
