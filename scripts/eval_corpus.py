@@ -39,10 +39,10 @@ from search.eval.coverage import redundant_core
 REPO = Path(__file__).parent.parent
 CORPUS_DIR = REPO / "corpus"
 GATE_WORKFLOW = REPO / ".github" / "workflows" / "eval-gate.yml"
-MEASURED_CORE = 184
-MEASURED_SHARD_MINUTES = 11.0
-"""The slowest of four gate shards over a 184-case core took about 11 minutes, setup,
-head and base rounds, extra samples and retries included (eval-gate.yml's header)."""
+MEASURED_SHARD_CASES = 179
+MEASURED_SHARD_MINUTES = 15.6
+"""Gate run 47687039691 (6 Dec 2026), before tiers, ran every eligible case at three
+samples; its slowest shard ran 179 cases in 15.6 minutes, setup included."""
 GATE_HEADROOM = 0.5
 """Share of the gate job's timeout the core run may take, leaving the rest for the cases
 a pull request changes."""
@@ -96,14 +96,12 @@ def check(corpus_dir: Path) -> int:
 
 
 def gate_time_warning(core: int, workflow_path: Path = GATE_WORKFLOW) -> str | None:
-    """A warning when one gate shard's core run, scaled from the measured shard time by
-    cases per shard, would take more than ``GATE_HEADROOM`` of the gate job's timeout;
-    None when it fits."""
+    """A warning when one gate shard's core run, at the measured minutes per case, would
+    take more than ``GATE_HEADROOM`` of the gate job's timeout; None when it fits."""
     workflow = yaml.safe_load(workflow_path.read_text())
     shards = int(workflow["env"]["EVAL_SHARDS"])
     timeout_minutes = int(workflow["jobs"]["run"]["timeout-minutes"])
-    measured_per_shard = math.ceil(MEASURED_CORE / shards)
-    minutes = MEASURED_SHARD_MINUTES * math.ceil(core / shards) / measured_per_shard
+    minutes = MEASURED_SHARD_MINUTES * math.ceil(core / shards) / MEASURED_SHARD_CASES
     if minutes <= GATE_HEADROOM * timeout_minutes:
         return None
     return (

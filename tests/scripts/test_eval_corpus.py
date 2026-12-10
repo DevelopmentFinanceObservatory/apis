@@ -145,22 +145,29 @@ jobs:
 """
 
 
-def test_gate_time_warning_fits_the_measured_core(tmp_path: Path):
+def test_gate_time_warning_fits_the_measured_shard(tmp_path: Path):
     workflow = tmp_path / "eval-gate.yml"
     workflow.write_text(GATE_WORKFLOW)
 
-    assert m.gate_time_warning(m.MEASURED_CORE, workflow) is None
+    assert m.gate_time_warning(4 * m.MEASURED_SHARD_CASES, workflow) is None
+
+
+def test_gate_time_warning_scales_with_the_shard_count(tmp_path: Path):
+    workflow = tmp_path / "eval-gate.yml"
+    workflow.write_text(GATE_WORKFLOW.replace('"4"', '"8"'))
+
+    assert m.gate_time_warning(8 * m.MEASURED_SHARD_CASES, workflow) is None
 
 
 def test_gate_time_warning_fires_past_half_the_timeout(tmp_path: Path):
     workflow = tmp_path / "eval-gate.yml"
     workflow.write_text(GATE_WORKFLOW)
 
-    warning = m.gate_time_warning(400, workflow)
+    warning = m.gate_time_warning(1200, workflow)
 
     assert warning is not None
-    assert "400 core cases" in warning and "45 min timeout" in warning
+    assert "1200 core cases" in warning and "45 min timeout" in warning
 
 
 def test_gate_time_warning_reads_the_real_workflow():
-    assert m.gate_time_warning(m.MEASURED_CORE) is None
+    assert m.gate_time_warning(4 * m.MEASURED_SHARD_CASES) is None

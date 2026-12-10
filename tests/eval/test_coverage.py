@@ -65,3 +65,16 @@ def test_a_known_failure_covers_only_its_issue() -> None:
     }
 
     assert coverage_items(validate_case(raw, families={})) == {"issue:706"}
+
+
+def test_an_unfiled_known_failure_covers_nothing() -> None:
+    raw = {
+        "id": "kf0",
+        "query": "query kf0",
+        "why": "A test case.",
+        "expect": {"definite": {"measure": {"stat_vars": ["Count_Person"]}}},
+        "tags": {"theme": "aid"},
+        "known_failure": {"issue": 0, "checks": ["measure"]},
+    }
+
+    assert coverage_items(validate_case(raw, families={})) == frozenset()
