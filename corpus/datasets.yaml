@@ -170,6 +170,7 @@
       operations: []
 
 - id: dataset-aid-attributed-to-donors-via-multilaterals
+  tier: core
   query: aid attributed to donors via multilaterals
   why: DAC2a's imputed multilateral line attributes multilateral outflows to donors and, with no donor named, reads them over all official donors.
   tags: {theme: aid, entity: none, door: raw_text, dataset: described}

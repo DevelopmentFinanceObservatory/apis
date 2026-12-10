@@ -607,6 +607,7 @@
       entities: [{dcid: country/SWE, role: origin}, {dcid: country/TZA, role: destination}]
 
 - id: dq-crs-053
+  tier: core
   query: top recipients of US aid
   why: A ranking of recipients of US aid reads DAC2a, and each recipient's amount counts net disbursements, the OECD's convention for a recipient total.
   reuse: panel/crs-045
@@ -689,6 +690,7 @@
       window: {kind: range, start: 2022, end: 2022}
 
 - id: dq-crs-060
+  tier: core
   query: ODA to KEN 2020 gross disb
   why: Resolves to dac2a.oda_gross_received for country/KEN as destination in 2020; gross disbursement is a DAC2a binding.
   tags: {theme: aid, entity: country, direction: destination_only, unit: default, time: year, operation: none, breakdown: commitment_vs_disbursement, door: raw_text, phrasing: misspelt}
@@ -794,6 +796,7 @@
       entities: [{dcid: country/FRA, role: origin}, {dcid: africa, role: destination, expands: true}]
 
 - id: dq-crs-069
+  tier: core
   query: Emergency response aid to Somalia
   why: Emergency response is CRS sector 720, which DAC2a does not publish, so the CRS answers with that sector.
   tags: {theme: humanitarian, entity: country, direction: destination_only, unit: default, time: none, operation: none, breakdown: sector, door: raw_text, phrasing: casual}
@@ -839,6 +842,7 @@
       window: {kind: range, start: 2020, end: 2024}
 
 - id: dq-crs-073
+  tier: core
   query: Germany budget support to low income countries 2020 to 2024
   why: The directed twin of dq-crs-072. Gemini binds purpose 510 until the graph names it general budget support, and fails here till then.
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: none, breakdown: modality, door: raw_text, phrasing: casual, probe: [income_group]}

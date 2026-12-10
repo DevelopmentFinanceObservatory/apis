@@ -85,6 +85,7 @@
 
 # debt-china-africa: debt owed to China by African debtors.
 - id: gap-debt-china-africa-expert
+  tier: core
   query: PPG external debt owed to China, Sub-Saharan African debtors, IDS
   why: IDS publishes PPG debt stocks by creditor, so the answer binds PPG with China as creditor and the Sub-Saharan debtors as members.
   intent: debt-china-africa
@@ -242,6 +243,7 @@
 
 # uk-constant: UK ODA since 2020 in constant prices.
 - id: gap-uk-constant-expert
+  tier: core
   query: UK ODA, constant prices, 2020-2024
   why: DAC1 grant equivalents are the UK's headline ODA, served in constant prices for 2020 to 2024.
   intent: uk-constant
@@ -255,6 +257,7 @@
       unit: {prices: constant}
 
 - id: gap-uk-constant-novice
+  tier: core
   query: how much has the UK cut aid since 2020
   why: How much the UK cut is a judgement on a change, so requires_analysis fits; the UK's DAC1 grant equivalents since 2020 serve too.
   intent: uk-constant
@@ -317,6 +320,7 @@
       window: {kind: range, start: 2000}
 
 - id: gap-u5mr-trend-informed
+  tier: core
   query: under-five mortality in Nigeria since 2000
   why: WDI, SDG 3.2.1 and UNICEF all publish under-five mortality for Nigeria; any answers from 2000 on.
   intent: u5mr-trend
@@ -361,6 +365,7 @@
           entities: [{dcid: country/MWI, role: observationAbout}]
 
 - id: gap-aid-malaria-novice
+  tier: core
   query: how much aid does Malawi get and how many people die of malaria there
   why: "Two parts: net ODA Malawi receives from DAC2a's official donors, and WHO's estimated malaria deaths in Malawi."
   intent: aid-malaria
@@ -392,6 +397,7 @@
       operations: []
 
 - id: gap-debt-projections-informed
+  tier: core
   query: Zambia's debt service due over the next five years
   why: IDS holds projected debt service as data, so the coming years serve with no forecast operation. The window cannot yet assert that projected years are included.
   intent: debt-projections

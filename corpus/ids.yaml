@@ -215,6 +215,7 @@
       entities: [{dcid: country/GHA, role: destination}]
 
 - id: dq-ids-027
+  tier: core
   query: Ghana short-term external debt
   why: Resolves to ids.debt_stock for country/GHA as destination.
   reuse: panel/ids-031

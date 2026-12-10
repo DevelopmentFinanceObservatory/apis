@@ -39,10 +39,13 @@ from search.eval.coverage import redundant_core
 REPO = Path(__file__).parent.parent
 CORPUS_DIR = REPO / "corpus"
 GATE_WORKFLOW = REPO / ".github" / "workflows" / "eval-gate.yml"
-LATENCY_BASELINE = REPO / "baselines" / "eval-latency.json"
+MEASURED_CORE = 184
+MEASURED_SHARD_MINUTES = 11.0
+"""The slowest of four gate shards over a 184-case core took about 11 minutes, setup,
+head and base rounds, extra samples and retries included (eval-gate.yml's header)."""
 GATE_HEADROOM = 0.5
 """Share of the gate job's timeout the core run may take, leaving the rest for the cases
-a pull request changes, setup and retries."""
+a pull request changes."""
 
 
 def implemented_checks() -> frozenset[str]:
@@ -92,19 +95,15 @@ def check(corpus_dir: Path) -> int:
     return 0
 
 
-def gate_time_warning(core: int) -> str | None:
-    """A warning when one gate shard's core run, at the latency baseline's mean, would take
-    more than ``GATE_HEADROOM`` of the gate job's timeout; None when it fits."""
-    workflow = yaml.safe_load(GATE_WORKFLOW.read_text())
+def gate_time_warning(core: int, workflow_path: Path = GATE_WORKFLOW) -> str | None:
+    """A warning when one gate shard's core run, scaled from the measured shard time by
+    cases per shard, would take more than ``GATE_HEADROOM`` of the gate job's timeout;
+    None when it fits."""
+    workflow = yaml.safe_load(workflow_path.read_text())
     shards = int(workflow["env"]["EVAL_SHARDS"])
-    concurrency = int(workflow["env"]["EVAL_CONCURRENCY"])
     timeout_minutes = int(workflow["jobs"]["run"]["timeout-minutes"])
-    goldens = json.loads(LATENCY_BASELINE.read_text())["goldens"].values()
-    seconds = [run["seconds"] for golden in goldens for run in golden["runs"]]
-    if not seconds:
-        raise ValueError(f"{LATENCY_BASELINE} holds no timed runs")
-    mean_seconds = sum(seconds) / len(seconds)
-    minutes = math.ceil(core / shards) / concurrency * mean_seconds / 60
+    measured_per_shard = math.ceil(MEASURED_CORE / shards)
+    minutes = MEASURED_SHARD_MINUTES * math.ceil(core / shards) / measured_per_shard
     if minutes <= GATE_HEADROOM * timeout_minutes:
         return None
     return (

@@ -27,8 +27,8 @@ name: Eval gate
 # summary to its own job summary. Nothing here writes to Langfuse.
 #
 # The run keeps to the cases whose `tier` is `core` (eval_paired.py --tier
-# core), which covers every tag, dataset, answer kind and tracked issue
-# twice (corpus/README.md), plus every case the PR adds or
+# core), which covers what the corpus exercises (corpus/README.md), plus
+# every case the PR adds or
 # changes; the nightly runs every case. A
 # dispatch with scope `full`, which the `run-eval-full` label requests, runs
 # every eligible case.

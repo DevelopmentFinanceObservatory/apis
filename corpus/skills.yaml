@@ -50,6 +50,7 @@
       - dcid: country/GBR
         role: origin
 - id: skills-life-expectancy-brazil
+  tier: core
   query: life expectancy in Brazil
   why: Life expectancy in Brazil carries no skill attachment, so resolved.skills is empty.
   tags:

@@ -52,3 +52,16 @@ def test_a_core_case_is_redundant_when_three_others_carry_its_items() -> None:
     ]
 
     assert redundant_core(cases, implemented_checks=CHECK_NAMES) == ["a", "b", "c"]
+
+
+def test_a_known_failure_covers_only_its_issue() -> None:
+    raw = {
+        "id": "kf",
+        "query": "query kf",
+        "why": "A test case.",
+        "expect": {"definite": {"measure": {"stat_vars": ["Count_Person"]}}},
+        "tags": {"theme": "aid"},
+        "known_failure": {"issue": 706, "checks": ["measure"]},
+    }
+
+    assert coverage_items(validate_case(raw, families={})) == {"issue:706"}

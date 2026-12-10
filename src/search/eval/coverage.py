@@ -43,7 +43,11 @@ def _datasets(node: Any) -> Iterator[str]:
 
 def coverage_items(case: Case) -> frozenset[str]:
     """The items a case exercises: its tag values, asserted datasets, answerability
-    kinds and the issue its ``known_failure`` cites."""
+    kinds and the issue its ``known_failure`` cites. A case with a known failure covers
+    only its issue, since the check it fails may be the one that would show a regression
+    on its other items."""
+    if case.known_failure and case.known_failure.issue:
+        return frozenset({f"issue:{case.known_failure.issue}"})
     items: set[str] = set()
     for axis, value in case.tags.items():
         if axis in _SKIPPED_AXES:
@@ -52,8 +56,6 @@ def coverage_items(case: Case) -> frozenset[str]:
         items.update(f"{axis}:{v}" for v in values if v not in _SKIPPED_VALUES)
     items.update(f"dataset:{d}" for d in _datasets(_expanded_expect(case)))
     items.update(f"answerability:{kind}" for kind in answerability(case))
-    if case.known_failure and case.known_failure.issue:
-        items.add(f"issue:{case.known_failure.issue}")
     return frozenset(items)
 
 

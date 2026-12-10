@@ -93,6 +93,7 @@
       unit: {currency: USD, prices: constant, base_year: 2022}
 
 - id: dq-mls-014
+  tier: core
   query: 'parsed: imputed multilateral ODA from Norway, constant 2022 US dollars'
   door: parsed
   parsed:
