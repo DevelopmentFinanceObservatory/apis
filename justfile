@@ -481,7 +481,7 @@ eval-sync *ARGS: _check-env
     uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} \
         python -m search.eval.sync {{ARGS}}
 
-# Exits 0 when nothing blocks, 1 on a blocking verdict, 3 on infrastructure failure.
+# Exits 0 with nothing to review, 1 with findings to review, 3 on infrastructure failure.
 #
 # Run the paired gate: score every eligible case on two running apps, head against base
 eval-paired HEAD_URL BASE_URL BASE_REF *ARGS:

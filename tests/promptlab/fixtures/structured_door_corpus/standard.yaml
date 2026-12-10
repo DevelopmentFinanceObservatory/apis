@@ -41,6 +41,7 @@
   why: A dataset_resubmit case the structured-door exclusion test names.
   tags:
     conjunction: none
+    door: dataset_resubmit
   expect:
     definite:
       measure:

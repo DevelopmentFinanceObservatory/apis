@@ -283,7 +283,7 @@
   query: climate finance from Germany to Bangladesh
   why: ONE Data Climate Finance answers climate finance, at its total objective when the question names none; all German aid to Bangladesh under that label would be wrong.
   reuse: panel/crs-031
-  tags: {theme: climate_energy, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
+  tags: {theme: climate, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [crs_quirk]}
   expect:
     definite:
       measure:
@@ -565,7 +565,7 @@
 - id: dq-crs-049
   tier: core
   query: share of ODA going to Kenya out of all German aid 2015 to 2020
-  why: Search does not compute shares, so Germany's net ODA to Kenya and Germany's headline ODA total answer as two parts; the share belongs in Studio.
+  why: Search computes no share. Germany's net ODA to Kenya and its headline ODA total answer as two parts, and the Kenya part carries share_of.
   reuse: panel/crs-040
   tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: range, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
   # Known failure: search reads the Kenya part from every DAC donor, not Germany.
@@ -577,11 +577,13 @@
           provenance: {origin: dfo}
           entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
           window: {kind: range, start: 2015, end: 2020}
+          operations: [{verb: share_of}]
       - definite:
           measure: {family: dac1.disbursement_net, bound: {dac1AidType: DAC1AidType1010}}
           provenance: {dataset: provenance/ONEOECDHeadlineODA}
           entities: [{dcid: country/DEU, role: origin}]
           window: {kind: range, start: 2015, end: 2020}
+          operations: []
 
 - id: dq-crs-050
   query: trend in aid from Germany to Kenya from 2015 to 2020

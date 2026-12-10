@@ -427,7 +427,7 @@
   query: is Ghana at high risk of debt distress?
   why: A debt distress rating is the IMF-World Bank DSF's judgement, which DFO does not hold, so requires_analysis fits.
   intent: debt-sustainable
-  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
+  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, profile: expert}
   # Known failure: search reads "risk of debt distress" as a measure and refuses variable_not_resolved.
   known_failure: {issue: 783, checks: [disposition]}
   expect:
@@ -439,7 +439,7 @@
   query: is Ghana's debt sustainable?
   why: Whether Ghana's debt is sustainable is a judgement, not a series, so requires_analysis fits.
   intent: debt-sustainable
-  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
+  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: informed}
   expect:
     kind: declined
     declined: {reason: requires_analysis}
@@ -449,7 +449,7 @@
   query: will Ghana go bankrupt?
   why: Whether Ghana goes bankrupt is a judgement on the future, not a series, so requires_analysis fits.
   intent: debt-sustainable
-  tags: {theme: macro, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
+  tags: {theme: debt, entity: country, direction: none, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, profile: novice}
   expect:
     kind: declined
     declined: {reason: requires_analysis}

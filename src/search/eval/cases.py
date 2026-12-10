@@ -123,7 +123,7 @@ Theme = Literal[
 ]
 EntityTag = Literal["country", "none", "organisation", "region_group", "two_countries", "two_roles"]
 DirectionTag = Literal["both", "destination_only", "none", "origin_only", "subject"]
-DoorTag = Literal["parsed", "raw_text"]
+DoorTag = Literal["dataset_resubmit", "parsed", "raw_text"]
 OperationTag = Literal[
     "aggregate", "compare", "exclusion", "forecast", "growth", "none", "rank", "share_of", "union"
 ]
@@ -787,6 +787,15 @@ class Case(_CaseModel):
             raise ValueError("parsed is required exactly when door is parsed")
         if (self.door == "dataset_resubmit") != (self.resubmit is not None):
             raise ValueError("resubmit is required exactly when door is dataset_resubmit")
+        return self
+
+    @model_validator(mode="after")
+    def _door_tag_matches_door(self) -> Self:
+        """A tagged case names its door in tags, so coverage counts it for that door."""
+        if self.tags and self.tags.get("door") != self.door:
+            raise ValueError(
+                f"tags.door must be {self.door!r}, the case's door, when the case has tags"
+            )
         return self
 
 

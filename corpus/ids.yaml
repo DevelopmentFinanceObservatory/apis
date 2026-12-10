@@ -181,15 +181,22 @@
 
 - id: dq-ids-024
   query: what share of Kenya's debt is owed to China
-  why: The share divides China's stock by Kenya's total, a calculation Search does not do, so it declines and the analysis belongs in Studio.
+  why: Search computes no share. Kenya's debt stock owed to China and its total debt stock answer as two parts, and the China part carries share_of.
   tier: core
   reuse: panel/ids-028
   tags: {theme: debt, entity: two_roles, direction: both, unit: default, time: none, operation: share_of, breakdown: none, door: raw_text, phrasing: casual}
-  # Known failure: search reads the share as an indicator "debt share" and refuses it role_incompatible instead of declining.
-  known_failure: {issue: 742, checks: [disposition]}
+  # Known failure: search reads the share as one ratio and refuses it (denominator_not_available uncached) instead of answering the two stocks.
+  known_failure: {issue: 742, checks: [disposition, parts]}
   expect:
-    kind: declined
-    declined: {reason: requires_analysis}
+    parts:
+      - definite:
+          measure: {family: ids.debt_stock}
+          entities: [{dcid: country/CHN, role: origin}, {dcid: country/KEN, role: destination}]
+          operations: [{verb: share_of}]
+      - definite:
+          measure: {family: ids.debt_stock}
+          entities: [{dcid: country/KEN, role: destination}]
+          operations: []
 
 - id: dq-ids-025
   query: growth in Zambia's external debt since 2000

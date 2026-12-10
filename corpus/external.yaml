@@ -49,7 +49,6 @@
   query: deaths from air pollution in India
   why: WHO and World Bank base series and the UN SDG copy split air-pollution deaths into ambient, household and combined; any one answers.
   known_failure: {issue: 787, checks: [disposition]}
-  tier: core
   tags: {theme: climate_energy, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
   expect:
     entities: [{dcid: country/IND, role: observationAbout}]

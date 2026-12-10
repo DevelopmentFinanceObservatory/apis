@@ -22,12 +22,18 @@ def _corpus_case(**fields: object) -> CorpusCase:
 
 def test_a_case_is_tagged_with_its_file_tags_intent_and_answerability():
     corpus_case = _corpus_case(
-        tags={"theme": "health", "probe": ["stability", "missing_data"], "profile": "novice"},
+        tags={
+            "theme": "health",
+            "probe": ["stability", "missing_data"],
+            "profile": "novice",
+            "door": "raw_text",
+        },
         intent="population-kenya",
     )
     assert case_tags(corpus_case) == (
         "corpus/standard.yaml",
         "theme:health",
+        "door:raw_text",
         "probe:stability",
         "probe:missing_data",
         "profile:novice",

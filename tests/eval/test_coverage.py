@@ -14,7 +14,8 @@ def _case(case_id: str, *, tier: str = "full", **tags: Any) -> Case:
         "query": f"query {case_id}",
         "why": "A test case.",
         "expect": {"definite": {"measure": {"stat_vars": ["Count_Person"]}}},
-        "tags": tags,
+        # A tagged case tags its door, as the case model requires.
+        "tags": {"door": "raw_text"} | tags if tags else tags,
     }
     if tier == "core":
         raw["tier"] = "core"
@@ -24,7 +25,12 @@ def _case(case_id: str, *, tier: str = "full", **tags: Any) -> Case:
 def test_items_skip_writing_axes_and_none() -> None:
     case = _case("a", theme="aid", conjunction="none", time="none", phrasing="terse")
 
-    assert coverage_items(case) == {"theme:aid", "phrasing:terse", "answerability:answer"}
+    assert coverage_items(case) == {
+        "theme:aid",
+        "phrasing:terse",
+        "door:raw_text",
+        "answerability:answer",
+    }
 
 
 def test_an_item_needs_two_core_cases_where_two_exist() -> None:
@@ -42,6 +48,7 @@ def test_an_item_needs_two_core_cases_where_two_exist() -> None:
     assert gaps == {
         "theme:aid": (1, 2, ("b",)),
         "theme:debt": (0, 1, ("c",)),
+        "door:raw_text": (1, 2, ("b", "c")),
         "answerability:answer": (1, 2, ("b", "c")),
     }
 
@@ -60,7 +67,7 @@ def test_a_known_failure_covers_only_its_issue() -> None:
         "query": "query kf",
         "why": "A test case.",
         "expect": {"definite": {"measure": {"stat_vars": ["Count_Person"]}}},
-        "tags": {"theme": "aid"},
+        "tags": {"theme": "aid", "door": "raw_text"},
         "known_failure": {"issue": 706, "checks": ["measure"]},
     }
 
@@ -73,7 +80,7 @@ def test_an_unfiled_known_failure_covers_nothing() -> None:
         "query": "query kf0",
         "why": "A test case.",
         "expect": {"definite": {"measure": {"stat_vars": ["Count_Person"]}}},
-        "tags": {"theme": "aid"},
+        "tags": {"theme": "aid", "door": "raw_text"},
         "known_failure": {"issue": 0, "checks": ["measure"]},
     }
 
