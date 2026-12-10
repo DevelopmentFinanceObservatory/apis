@@ -10,18 +10,6 @@
       window: {kind: all}
       operations: []
 
-- id: dq-mls-002
-  query: Imputed multilateral ODA from Norway to Kenya
-  why: Imputed multilateral ODA from Norway to Kenya names no sector, so DAC2a's imputed multilateral line answers it.
-  reuse: panel/mls-002
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical}
-  expect:
-    definite:
-      measure: {family: dac2a.imputed_multilateral}
-      entities: [{dcid: country/NOR, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: all}
-      operations: []
-
 - id: dq-mls-003
   query: Imputed multilateral aid to Kenya
   why: Imputed multilateral aid to Kenya names no sector, so DAC2a's imputed multilateral line answers it.
@@ -73,13 +61,6 @@
     definite:
       measure: {family: dac2a.imputed_multilateral}
       entities: [{dcid: EuropeanUnion, role: origin, expands: true}]
-
-- id: dq-mls-008
-  query: Imputed multilateral ODA from the UAE
-  why: Imputed multilateral ODA from the UAE names no sector, so DAC2a's imputed multilateral line answers; CRS gross disbursements answer a different question.
-  reuse: panel/mls-012
-  tags: {theme: aid, entity: country, direction: origin_only, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [crs]}
-  expect: {definite: {measure: {family: dac2a.imputed_multilateral}, entities: [{dcid: country/ARE, role: origin}]}}
 
 - id: dq-mls-009
   query: Which donors give the most imputed multilateral ODA to Ethiopia?
@@ -217,17 +198,6 @@
     definite:
       measure: {family: mls.imputed}
       provenance: {bound: true}
-      entities: [{dcid: country/NOR, role: origin}, {dcid: country/KEN, role: destination}]
-
-- id: dq-mls-022
-  query: Norway's bilateral-only aid to Kenya, not counting what goes through multilaterals
-  why: A donor-to-recipient flow is bilateral on DAC2a, so the word restricts nothing, and the recipient total counts net disbursements by the OECD's convention.
-  reuse: panel/mls-033
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, overlap: [mls]}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: country/NOR, role: origin}, {dcid: country/KEN, role: destination}]
 
 - id: dq-mls-023

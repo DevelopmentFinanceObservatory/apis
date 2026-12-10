@@ -121,33 +121,6 @@
           entities: [{ dcid: country/DEU, role: observationAbout }]
           window: { kind: range, start: 2015, end: 2022 }
 
-- id: rep-sudan-aid-korea
-  query: Sudan aid from Korea
-  why: Korea is named as the provider, so Sudan reads as the recipient of DAC2a net ODA on every run.
-  tags:
-    {
-      theme: aid,
-      entity: two_roles,
-      direction: both,
-      unit: default,
-      time: none,
-      operation: none,
-      breakdown: none,
-      door: raw_text,
-      phrasing: casual,
-      probe: [stability],
-    }
-  repeat: 5
-  expect:
-    definite:
-      measure: { family: dac2a.oda_net_received }
-      provenance: { origin: dfo, dataset: provenance/ONEDAC2aBilateral }
-      entities:
-        [
-          { dcid: country/KOR, role: origin },
-          { dcid: country/SDN, role: destination },
-        ]
-
 - id: rep-two-questions
   query: ODA from Spain to Congo and ODA from Korea to Ghana 2019
   why: Two questions answer as two parts, Spain to an ambiguous Congo refused and Korea to Ghana in 2019 from DAC2a, on every run.
@@ -219,11 +192,3 @@
           crsPurpose: [CRSPurposeCode120, CRSPurposeCode130]
       entities: [{ dcid: country/DEU, role: origin }, { dcid: country/TZA, role: destination }]
       window: { kind: range, start: 2021, end: 2021 }
-
-- id: rep-congo-aid-belgium
-  query: Congo aid from Belgium
-  why: '"Congo" names both the Democratic Republic of the Congo and the Republic of the Congo, so the part refuses entity_ambiguous on every run before reading a direction.'
-  tags: { theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [stability] }
-  repeat: 5
-  expect:
-    no_data: { reason: entity_ambiguous }

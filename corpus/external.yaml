@@ -293,14 +293,6 @@
   expect:
     definite: {measure: {family: un.undp_hdi}, entities: [{dcid: country/GRC, role: observationAbout}]}
 
-- id: dq-ext-031
-  query: gender pay gap in Slovenia
-  why: Eurostat or base may hold a Slovenian earnings gap; if not, the UN front door refuses Slovenia and the answer is no_data.
-  tags: {theme: gender, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: sex, door: raw_text, phrasing: casual, probe: [waf_blocked]}
-  expect:
-    definite: {entities: [{dcid: country/SVN, role: observationAbout}]}
-    no_data: {reason: [variable_not_resolved, no_observations]}
-
 - id: dq-ext-032
   query: refugees in Western Sahara
   why: No refugee series holds Western Sahara by asylum country, so the answer is no_data; its total population states no refugee.

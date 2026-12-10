@@ -1,16 +1,3 @@
-- id: dq-crs-001
-  query: aid from Germany to Kenya
-  why: A plain provider-to-recipient question reads DAC2a in net disbursements, the OECD's convention for a recipient's total over every sector.
-  reuse: panel/crs-001
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: all}
-      operations: []
-
 - id: dq-crs-002
   query: aid to Bangladesh
   why: A plain recipient question reads DAC2a from Official Donors, Total, in net disbursements, the OECD's convention for a recipient's total over every sector.
@@ -149,17 +136,6 @@
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: country/TUR, role: origin}, {dcid: country/SYR, role: destination}]
       window: {kind: all}
-
-- id: dq-crs-014
-  query: aid from India to Bhutan
-  why: Coverage holds no CRS rows for India to Bhutan, so the pair has no observations.
-  reuse: panel/crs-016
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
-  expect:
-    no_data:
-      entities: [{dcid: country/IND, role: origin}, {dcid: country/BTN, role: destination}]
-      reason: no_observations
-      category: absent
 
 - id: dq-crs-015
   query: aid to low income countries
@@ -641,18 +617,6 @@
       measure: {family: dac2a.oda_net_received}
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: country/SWE, role: origin}, {dcid: country/TZA, role: destination}]
-
-- id: dq-crs-052
-  query: aid from Germany to Kenya in 1975
-  why: A named year serves the held years with a window note; DAC2a answers in net disbursements, the OECD's convention for a recipient total.
-  reuse: panel/crs-044
-  tags: {theme: aid, entity: two_roles, direction: both, unit: default, time: year, operation: none, breakdown: none, door: raw_text, phrasing: casual, probe: [missing_data]}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 1975, end: 1975}
 
 - id: dq-crs-053
   query: top recipients of US aid

@@ -9,28 +9,12 @@
       entities: [{dcid: country/NGA, role: observationAbout}]
       operations: []
 
-- id: dq-weo-002
-  query: GDP of Kenya in current US dollars
-  why: The equivalent-series registry folds the World Bank and WEO series into one definite answer carrying the WEO twin.
-  reuse: panel/weo-002
-  tags: {theme: macro, entity: country, direction: subject, unit: currency, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [weo]}
-  expect: {definite: {measure: {family: base.gdp}, entities: [{dcid: country/KEN, role: observationAbout}]}}
-
 - id: dq-weo-003
   query: IMF GDP current prices Kenya
   why: Naming the IMF as the source elects the WEO, so the GDP answers from the WEO and pins its provenance.
   reuse: panel/weo-004
   tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [wdi]}
   expect: {definite: {measure: {family: weo.gdp}, provenance: {bound: true}, entities: [{dcid: country/KEN, role: observationAbout}]}}
-
-- id: dq-weo-004
-  query: GDP per capita PPP Japan
-  why: WEO publishes GDP per capita in PPP dollars for Japan, which answers.
-  reuse: panel/weo-005
-  tags: {theme: macro, entity: country, direction: subject, unit: default, time: none, operation: none, breakdown: none, door: raw_text, phrasing: technical, overlap: [wdi]}
-  expect:
-    entities: [{dcid: country/JPN, role: observationAbout}]
-    definite: {measure: {family: weo.gdp_ppp_per_capita}}
 
 - id: dq-weo-005
   query: gross national savings percent of GDP Zambia

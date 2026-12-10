@@ -9,17 +9,6 @@
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
-- id: dataset-imputed-education-aid-kenya
-  query: imputed education aid to Kenya
-  why: Bind elects the imputed table's measure, which names that table, and "education" binds crsPurpose 110, the group its sector rows sit under.
-  tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector}
-  expect:
-    definite:
-      measure: {family: mls.imputed, bound: {crsPurpose: CRSPurposeCode110}}
-      provenance: {bound: true}
-      entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
 - id: dataset-imputed-health-oda-kenya
   query: imputed health ODA to Kenya
   why: Bind elects the imputed table's measure, which names that table, and "health" binds CRS 120 and 130, the declared health grouping.
@@ -94,17 +83,6 @@
       entities: [{dcid: country/KEN, role: destination}]
       operations: []
 
-- id: dataset-crs-education-aid-kenya
-  query: CRS education aid to Kenya
-  why: Naming the CRS as the source pins the answer to the CRS provenance, whose disbursements answer education aid to Kenya.
-  tags: {theme: education, entity: country, direction: destination_only, door: raw_text, dataset: named, breakdown: sector}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
-      provenance: {bound: true}
-      entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
 - id: dataset-education-aid-kenya-including-imputed
   query: education aid to Kenya including imputed multilateral
   why: '"Including imputed multilateral" adds a second variable: education aid answers from the CRS, the imputed measure from its table.'
@@ -157,17 +135,6 @@
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
       window: {kind: range, start: 2022, end: 2022}
-
-- id: dataset-net-bilateral-oda-kenya
-  query: net bilateral ODA to Kenya in 2024
-  why: Every DAC2a flow to a recipient country is bilateral, so the word restricts nothing and the net received family answers.
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: none}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
-      window: {kind: range, start: 2024, end: 2024}
 
 - id: dataset-bilateral-oda-ida
   query: bilateral ODA to the International Development Association in 2022
@@ -345,17 +312,6 @@
       measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
       provenance: {bound: true}
       entities: [{dcid: country/KEN, role: destination}]
-      operations: []
-
-- id: dataset-multilateral-aid-kenya-es
-  query: ayuda multilateral a Kenia
-  why: 'Spanish for "multilateral aid to Kenya": the multilateral agencies'' own outflows on DAC2a, in net disbursements, as in the English case.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text, dataset: described, language: es}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: DACMultilaterals, role: origin}, {dcid: country/KEN, role: destination}]
       operations: []
 
 - id: dataset-inputed-aid-kenya

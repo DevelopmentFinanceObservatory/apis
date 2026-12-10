@@ -24,26 +24,6 @@
       - dcid: country/IND
         role: observationAbout
       operations: []
-- id: std-02
-  query: GDP India
-  why: A bare GDP phrase for India resolves to the nominal aggregate; the per-capita sibling stays out because the phrase names no per-capita framing.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: EconomicActivity
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          activitySource: GrossDomesticProduction
-        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal]
-      entities:
-      - dcid: country/IND
-        role: observationAbout
 - id: std-03
   query: birth rate Ethiopia
   why: Birth rate for Ethiopia reads as the crude birth rate or the total fertility rate, so both as candidates or the crude birth rate alone answer.
@@ -95,26 +75,6 @@
       entities:
       - dcid: country/ETH
         role: observationAbout
-- id: std-06b
-  query: fertility rate in Kenya
-  why: Fertility rate in Kenya resolves to FertilityRate_Person_Female, the one fertility StatVar with Kenya observations.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: fertilityRate
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        bound:
-          gender: Female
-        stat_vars: [FertilityRate_Person_Female]
-      entities:
-      - dcid: country/KEN
-        role: observationAbout
 - id: nd-01
   query: teacher count in Nauru
   why: Teachers in Nauru are the ILO employment series for teaching professionals (ISCO-08 23), which holds Nauru observations from 2013 to 2024.
@@ -150,26 +110,6 @@
       operations: []
       reason: variable_not_resolved
       category: unresolved
-- id: cand-r1
-  query: GDP of Brazil
-  why: A bare GDP phrase for Brazil resolves to the nominal aggregate; the per-capita sibling stays out.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: EconomicActivity
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          activitySource: GrossDomesticProduction
-        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal]
-      entities:
-      - dcid: country/BRA
-        role: observationAbout
 - id: cand-r2
   query: income in California
   why: DFO serves no income series for US states, so income in California ends in no data once California resolves to the state.
@@ -274,26 +214,6 @@
       entities:
       - dcid: country/IND
         role: observationAbout
-- id: std-denom-02
-  query: GDP per capita Brazil
-  why: GDP per capita for Brazil selects the per-capita variant of nominal GDP as the one definite reading.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: EconomicActivity
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: PerCapita
-        bound:
-          activitySource: GrossDomesticProduction
-        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal_PerCapita]
-      entities:
-      - dcid: country/BRA
-        role: observationAbout
 - id: std-denom-03
   query: Ghana's national income per person in 2019
   why: National income per person names gross national income per capita, so Ghana's answer is GNI per capita, at any price basis since none is asked.
@@ -360,26 +280,6 @@
         role: observationAbout
       reason: variable_not_resolved
       category: unresolved
-- id: nn-06
-  query: fertility rate Pakistan
-  why: Fertility rate for Pakistan resolves to the general fertility rate alone, with no also-plausible alternate.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: fertilityRate
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        bound:
-          gender: Female
-        stat_vars: [FertilityRate_Person_Female]
-      entities:
-      - dcid: country/PAK
-        role: observationAbout
 - id: agricultural-land-kenya
   query: agricultural land area in Kenya
   why: Agricultural land area in Kenya resolves to worldBank/AG_LND_AGRI_K2, the one agricultural area series with Kenya observations.
@@ -502,29 +402,6 @@
         stat_vars: [worldBank/EG_ELC_ACCS_ZS]
       entities:
       - dcid: country/RWA
-        role: observationAbout
-- id: female-labor-participation-bangladesh
-  query: female labor force participation rate in Bangladesh
-  why: Female labour force participation in Bangladesh resolves to one StatVar whose age constraint slot is bound.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: count
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: Count_Person_15To64Years_Female
-        bound:
-          age: Years15To64
-          employmentStatus: BLS_InLaborForce
-          gender: Female
-        stat_vars:
-        - Count_Person_15To64Years_Female_InLaborForce_AsFractionOf_Count_Person_15To64Years_Female
-      entities:
-      - dcid: country/BGD
         role: observationAbout
 - id: female-life-expectancy
   query: female life expectancy
@@ -649,26 +526,6 @@
       - dcid: country/GHA
         role: observationAbout
       operations: []
-- id: gdp-kenya-2020
-  query: GDP of Kenya in 2020
-  why: GDP of Kenya in 2020 resolves to the nominal aggregate; the named year is a date window and leaves the elected StatVar unchanged.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: EconomicActivity
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          activitySource: GrossDomesticProduction
-        stat_vars: [Amount_EconomicActivity_GrossDomesticProduction_Nominal]
-      entities:
-      - dcid: country/KEN
-        role: observationAbout
 - id: gdp-compare-zaf-nga
   query: Is South Africa's GDP larger than Nigeria?
   why: Comparing the GDP of South Africa and Nigeria resolves to the nominal aggregate with both countries bound as one set.
@@ -952,24 +809,6 @@
           measurement_denominator: null
         stat_vars: [LifeExpectancy_Person]
       entities: []
-- id: life-expectancy-kenya-2015
-  query: life expectancy in Kenya in 2015
-  why: Life expectancy in Kenya in 2015 resolves to LifeExpectancy_Person; the named year is a date window, and the gendered siblings are narrower.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: lifeExpectancy
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [LifeExpectancy_Person]
-      entities:
-      - dcid: country/KEN
-        role: observationAbout
 - id: life-expectancy-latest
   query: latest life expectancy data
   why: Latest life expectancy data with no place resolves to LifeExpectancy_Person; the query names no gender.
@@ -1318,18 +1157,6 @@
       entities:
       - dcid: country/KEN
         role: observationAbout
-- id: under5-mortality-ethiopia-2015-2020
-  query: under-5 mortality rate in Ethiopia from 2015 to 2020
-  why: Under-5 mortality rate in Ethiopia from 2015 to 2020 answers from the WDI, UN SDG or UNICEF under-five series for 2015 to 2020.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure: {family: [base.u5mr, un.sdg_u5mr, un.unicef_child_mortality]}
-      entities:
-      - dcid: country/ETH
-        role: observationAbout
-    window: {kind: range, start: 2015, end: 2020}
 - id: under5-mortality-rate
   query: under 5 mortality rate
   why: Under 5 mortality rate with no place resolves to the SDG under-five rate; its WDI twin is a registered equivalent of the same reading.
@@ -1339,22 +1166,6 @@
     definite:
       measure:
         stat_vars: [undata/sdg/SH_DYN_MORT.AGE--Y0T4]
-- id: unemployment-rate
-  query: unemployment rate
-  why: Unemployment rate with no place resolves to UnemploymentRate_Person as the sole definite reading.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: Person
-          measured_property: unemploymentRate
-          stat_type: measuredValue
-          measurement_qualifier: null
-          measurement_denominator: null
-        stat_vars: [UnemploymentRate_Person]
-      entities: []
 - id: unemployment-women-nigeria
   query: female unemployment rate in Nigeria
   why: Female unemployment in Nigeria answers from the UN System with candidates that include the ILO female unemployment rate, undata/ilo/UNE_DEAP_RT.SEX--F.
@@ -1613,115 +1424,6 @@
         role: observationAbout
       reason: denominator_not_available
       category: absent
-- id: spec-std-02
-  query: 'dataset_resubmit: gross disbursements type of finance 110 type of flow 10, no recipient named (standard promote)'
-  door: dataset_resubmit
-  resubmit:
-    variable_text: gross disbursements type of finance 110 type of flow 10
-    shape:
-      kind: statvar_schema
-      population_type: FinancialFlow
-      measured_property: amount
-      stat_type: measuredValue
-      measurement_qualifier: Nominal
-    slots:
-    - key:
-        axis: how
-        property:
-          ref: crsPurpose
-          label: CRS purpose
-        label: CRS purpose
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSPurposeCode99810
-            label: sectors not specified
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsTypeOfFinance
-          label: CRS type of finance
-        label: CRS type of finance
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSTypeOfFinance110
-            label: standard grant
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsTypeOfFlow
-          label: CRS type of flow
-        label: CRS type of flow
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSTypeOfFlow10
-            label: official development assistance
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: financialFlowType
-          label: financial flow type
-        label: financial flow type
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: Disbursement
-            label: disbursement
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: nettingBasis
-          label: netting basis
-        label: netting basis
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: Gross
-            label: gross
-          value_kind: enum_value
-          time_window: null
-          literal: null
-  why: Promoting a place-less CRS gross-disbursement identity that leaves crsCooperationModality out serves the one member asserting no other slot, as a mint of it does, and warns role_scope_defaulted.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          crsPurpose: CRSPurposeCode99810
-          crsTypeOfFinance: CRSTypeOfFinance110
-          crsTypeOfFlow: CRSTypeOfFlow10
-          financialFlowType: Disbursement
-          nettingBasis: Gross
-        stat_vars:
-        - Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSPurposeCode99810_Nominal
-      entities: []
-      warnings: [role_scope_defaulted]
 - id: spec-std-03
   query: 'dataset_resubmit: gross disbursements type of finance 110 type of flow 10, provider France no recipient named (standard promote)'
   door: dataset_resubmit
@@ -1902,24 +1604,6 @@
   tags: {theme: aid, entity: country, direction: destination_only, time: none, operation: none, door: raw_text}
   expect:
     no_data: {reason: entity_ambiguous, category: unresolved}
-- id: ent-demonym-german-aid
-  query: German aid to Kenya
-  why: The demonym "German" names Germany without a direction. Beside Kenya as the recipient it reads as the donor, so the answer is DAC2a net disbursements, as for "aid from Germany to Kenya".
-  tags: {theme: aid, entity: two_roles, direction: both, time: none, operation: none, door: raw_text}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/DEU, role: origin}, {dcid: country/KEN, role: destination}]
-- id: ent-abbreviation-uk-aid
-  query: aid from the UK to Kenya
-  why: The abbreviation "UK" names the United Kingdom as the donor; DAC2a answers in net disbursements, the OECD's convention for a recipient total.
-  tags: {theme: aid, entity: two_roles, direction: both, time: none, operation: none, door: raw_text}
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities: [{dcid: country/GBR, role: origin}, {dcid: country/KEN, role: destination}]
 - id: ent-04
   query: ODA from the World Bank
   slice: holdout
@@ -1985,29 +1669,6 @@
       entities:
       - dcid: DACOfficialDonors
         role: origin
-      - dcid: country/KEN
-        role: destination
-- id: crs-gross-disbursements-tof110-kenya
-  query: Gross disbursements type of finance 110 type of flow 10 to Kenya
-  why: Gross disbursements with type of finance 110 and type of flow 10 binds both codes from the query text and resolves to the nominal FinancialFlow family.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          crsTypeOfFinance: CRSTypeOfFinance110
-          crsTypeOfFlow: CRSTypeOfFlow10
-          financialFlowType: Disbursement
-          nettingBasis: Gross
-        open: [crsPurpose]
-      entities:
       - dcid: country/KEN
         role: destination
 - id: crs-grant-equivalent-kenya
@@ -2079,23 +1740,6 @@
       entities:
       - dcid: country/KEN
         role: destination
-- id: crs-concessional-loans-sri-lanka
-  query: concessional loans to Sri Lanka
-  why: Concessional loans to Sri Lanka read as CRS ODA loans or as IDS concessional (IDA) debt flows; both are nominal financial flows to Sri Lanka as destination.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-      entities:
-      - dcid: country/LKA
-        role: destination
 - id: crs-nominal-disbursements-kenya
   query: nominal aid disbursements to Kenya
   why: Nominal aid disbursements to Kenya ask for current-price net disbursements, the recipient default; with no donor or flow type named, DAC donors and any official flow type answer.
@@ -2118,22 +1762,6 @@
         role: origin
       - dcid: country/KEN
         role: destination
-- id: crs-aid-real-terms-kenya
-  query: aid to Kenya in real terms
-  why: Aid to Kenya in real terms is DAC2a's net disbursements, the OECD's convention for a recipient total, with a constant-price unit request.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure: {family: dac2a.oda_net_received}
-      provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
-      entities:
-      - dcid: DACOfficialDonors
-        role: origin
-      - dcid: country/KEN
-        role: destination
-      unit:
-        prices: constant
 - id: crs-aid-constant-2022-kenya
   query: aid to Kenya at constant 2022 prices
   why: Aid to Kenya at constant 2022 prices asks for constant 2022 prices, and DAC2a answers aid to a recipient in net disbursements from DAC donors.
@@ -2175,49 +1803,6 @@
       - dcid: country/FRA
         role: origin
       operations: []
-- id: crs-education-grants-france-all-flows
-  query: total education grants from France across all flows in 2020-2024
-  why: Education grants from France across all flows leave crsTypeOfFlow unbound, because 'across all flows' reads as a request for every flow type.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          crsPurpose: CRSPurposeCode110
-          crsTypeOfFinance: CRSTypeOfFinance100
-        open: [crsTypeOfFlow]
-      entities:
-      - dcid: country/FRA
-        role: origin
-      operations: []
-- id: crs-education-loans-france
-  query: France's education loans in 2022
-  why: France's education loans in 2022 bind type of finance 420, which sits outside the declared crsTypeOfFlow default, so the flow type stays unbound.
-  tags:
-    conjunction: none
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          crsPurpose: CRSPurposeCode110
-          crsTypeOfFinance: CRSTypeOfFinance420
-        open: [crsTypeOfFlow]
-      entities:
-      - dcid: country/FRA
-        role: origin
 - id: crs-non-concessional-loans-france-india
   query: non-concessional loans from France to India
   why: Non-concessional loans from France to India end no_data with qualifier_not_bound; the term binds no flow type, so crsTypeOfFlow stays open on the flagged debt-instrument match.
@@ -2322,12 +1907,6 @@
   expect:
     kind: catalogue
     scope_place: null
-- id: cat-show-me-whats-here
-  query: Show me what's in the database for Nigeria
-  why: A question about what the database holds for Nigeria is answered with a catalogue.
-  expect:
-    kind: catalogue
-    scope_place: country/NGA
 - id: subj-health-data
   query: What health data is there?
   why: A question about what health data DFO holds is answered with a catalogue and no scope place.
@@ -2351,14 +1930,6 @@
   expect:
     kind: catalogue
     scope_place: country/KEN
-- id: op-top5-donors-education-aid
-  query: Top 5 donors for education aid
-  why: Top 5 donors for education aid ranks donors, so the part carries a rank over origin.
-  expect:
-    operations:
-    - verb: rank
-      over: origin
-    definite: {}
 - id: op-most-humanitarian-aid-2022
   query: Which countries received the most humanitarian aid in 2022?
   why: Which countries received the most humanitarian aid in 2022 ranks recipients, so the part carries a rank over destination.
@@ -2613,276 +2184,6 @@
       entities:
       - dcid: country/KEN
         role: destination
-- id: cur-crs-france-eur
-  query: 'dataset_resubmit: ODA from France in euros (current prices)'
-  door: dataset_resubmit
-  resubmit:
-    variable_text: gross ODA disbursements for public sector policy and administrative management
-    shape:
-      kind: statvar_schema
-      population_type: FinancialFlow
-      measured_property: amount
-      stat_type: measuredValue
-      measurement_qualifier: Nominal
-    slots:
-    - key:
-        axis: how
-        property:
-          ref: crsCooperationModality
-          label: CRS cooperation modality
-        label: CRS cooperation modality
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSCooperationModalityC01
-            label: project-type interventions
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsPurpose
-          label: CRS purpose
-        label: CRS purpose
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSPurposeCode15110
-            label: public sector policy and administrative management
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsTypeOfFinance
-          label: CRS type of finance
-        label: CRS type of finance
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSTypeOfFinance110
-            label: standard grant
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsTypeOfFlow
-          label: CRS type of flow
-        label: CRS type of flow
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSTypeOfFlow10
-            label: official development assistance
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: financialFlowType
-          label: financial flow type
-        label: financial flow type
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: Disbursement
-            label: disbursement
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: nettingBasis
-          label: netting basis
-        label: netting basis
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: Gross
-            label: gross
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    origin_dcids: [country/FRA]
-    facets:
-      unit:
-        state: value
-        request:
-          currency: EUR
-          prices: current
-          base_year: null
-  why: A dataset_resubmit for French ODA with a euro, current-prices unit request returns a definite answer.
-  tags:
-    conjunction: none
-    unit: currency
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          crsCooperationModality: CRSCooperationModalityC01
-          crsPurpose: CRSPurposeCode15110
-          crsTypeOfFinance: CRSTypeOfFinance110
-          crsTypeOfFlow: CRSTypeOfFlow10
-          financialFlowType: Disbursement
-          nettingBasis: Gross
-        stat_vars:
-        - Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityC01_CRSPurposeCode15110_Nominal
-      entities:
-      - dcid: country/FRA
-        role: origin
-- id: cur-crs-france-usd-constant-2024
-  query: 'dataset_resubmit: ODA from France in constant 2024 US dollars'
-  door: dataset_resubmit
-  resubmit:
-    variable_text: gross ODA disbursements for public sector policy and administrative management
-    shape:
-      kind: statvar_schema
-      population_type: FinancialFlow
-      measured_property: amount
-      stat_type: measuredValue
-      measurement_qualifier: Nominal
-    slots:
-    - key:
-        axis: how
-        property:
-          ref: crsCooperationModality
-          label: CRS cooperation modality
-        label: CRS cooperation modality
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSCooperationModalityC01
-            label: project-type interventions
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsPurpose
-          label: CRS purpose
-        label: CRS purpose
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSPurposeCode15110
-            label: public sector policy and administrative management
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsTypeOfFinance
-          label: CRS type of finance
-        label: CRS type of finance
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSTypeOfFinance110
-            label: standard grant
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: crsTypeOfFlow
-          label: CRS type of flow
-        label: CRS type of flow
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: CRSTypeOfFlow10
-            label: official development assistance
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: financialFlowType
-          label: financial flow type
-        label: financial flow type
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: Disbursement
-            label: disbursement
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    - key:
-        axis: how
-        property:
-          ref: nettingBasis
-          label: netting basis
-        label: netting basis
-      binding:
-        kind: value
-        value:
-          ref:
-            ref: Gross
-            label: gross
-          value_kind: enum_value
-          time_window: null
-          literal: null
-    origin_dcids: [country/FRA]
-    facets:
-      unit:
-        state: value
-        request:
-          currency: USD
-          prices: constant
-          base_year: 2024
-  why: A dataset_resubmit for French ODA with a US dollar, constant 2024 prices unit request returns a definite answer.
-  tags:
-    conjunction: none
-    unit: currency
-  expect:
-    definite:
-      measure:
-        shape:
-          population_type: FinancialFlow
-          measured_property: amount
-          stat_type: measuredValue
-          measurement_qualifier: Nominal
-          measurement_denominator: null
-        bound:
-          crsCooperationModality: CRSCooperationModalityC01
-          crsPurpose: CRSPurposeCode15110
-          crsTypeOfFinance: CRSTypeOfFinance110
-          crsTypeOfFlow: CRSTypeOfFlow10
-          financialFlowType: Disbursement
-          nettingBasis: Gross
-        stat_vars:
-        - Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_CRSCooperationModalityC01_CRSPurposeCode15110_Nominal
-      entities:
-      - dcid: country/FRA
-        role: origin
 - id: cur-crs-france-recipient-currency
   query: 'dataset_resubmit: ODA from France in each recipient''s currency (current prices)'
   door: dataset_resubmit

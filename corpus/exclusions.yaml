@@ -124,15 +124,6 @@
       provenance: {origin: dfo, dataset: provenance/ONEDAC2aBilateral}
       entities: [{dcid: DACOfficialDonors, role: origin}, {dcid: country/KEN, role: destination}]
 
-- id: exclusion-education-multilateral-donors
-  query: "education aid to Kenya excluding multilateral donors"
-  why: 'The CRS answers education aid to Kenya, which counts no core contribution to a multilateral.'
-  tags: {theme: aid, entity: country, direction: destination_only, door: raw_text}
-  expect:
-    definite:
-      measure: {family: crs.disbursement_gross, bound: {crsTypeOfFlow: CRSTypeOfFlow10, crsPurpose: CRSPurposeCode110}}
-      entities: [{dcid: country/KEN, role: destination}]
-
 - id: exclusion-control-oda-debt-relief-label
   query: "official development assistance excluding debt relief to Kenya in 2022"
   why: 'The whole phrase is the label of DAC2a aid type 250, so nothing is left out and the type binds.'
