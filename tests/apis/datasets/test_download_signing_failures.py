@@ -14,8 +14,9 @@ from dfo_apis.datasets.doors.stored.files import (
     resolve_link,
 )
 from dfo_apis.datasets.wire.codes.snapshot import SnapshotSigningFailed
-from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactSigningError, Tier
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError, ArtifactSigningError
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

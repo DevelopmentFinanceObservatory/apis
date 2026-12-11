@@ -13,8 +13,8 @@ import pytest
 
 from dfo_apis.datasets.doors.stored import pin as pin_door
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.artifacts.store import Tier
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.platform.wire.caller import address_key
 from tests.apis.datasets._app_factories import make_client, offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

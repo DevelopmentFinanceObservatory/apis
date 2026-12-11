@@ -24,7 +24,7 @@ from dfo_apis.datasets.doors.stored.pin import pin_artifact
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
 from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     ManifestFacts,

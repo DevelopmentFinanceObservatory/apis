@@ -44,11 +44,11 @@ from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue

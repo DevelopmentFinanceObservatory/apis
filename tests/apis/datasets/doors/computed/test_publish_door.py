@@ -55,8 +55,8 @@ from dfo_apis.datasets.wire.records.versions import (
     VersionRecord,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import StoredFrameUnreadable
-from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.artifacts.inventory import InventoryBatch, LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,

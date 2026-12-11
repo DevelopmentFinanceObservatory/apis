@@ -69,9 +69,9 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import LiveDatasetStore
-from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry

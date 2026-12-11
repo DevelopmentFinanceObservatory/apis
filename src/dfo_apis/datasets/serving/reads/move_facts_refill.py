@@ -152,8 +152,8 @@ from dfo_apis.datasets.wire.models.manifest import (
     facts_row_under,
 )
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionLister
-from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, select_servable_locations
 from dfo_data_tools.indexes.binding.catalogue import (

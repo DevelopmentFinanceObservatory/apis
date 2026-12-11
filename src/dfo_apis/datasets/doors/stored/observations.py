@@ -92,14 +92,14 @@ from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import stored_frame_rows
-from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     SnapshotRevoked,
     StoredArtifactLocation,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

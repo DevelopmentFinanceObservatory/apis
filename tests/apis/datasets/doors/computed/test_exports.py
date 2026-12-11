@@ -73,13 +73,18 @@ from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep_tier
-from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
-from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
+from dfo_apis.stores.artifacts.errors import (
+    ArtifactInventoryError,
+    ArtifactNotFoundError,
+    ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
-from dfo_apis.stores.specs.errors import IdentityCollision
+from dfo_apis.stores.specs.errors import IdentityCollision, IdentityQuarantined
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -41,8 +41,9 @@ from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
-from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.identity import recompute_identity
 from tests.apis.datasets import test_analysis_cut_sums as cut_sums

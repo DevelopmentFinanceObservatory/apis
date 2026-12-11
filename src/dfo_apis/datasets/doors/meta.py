@@ -136,7 +136,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotReader,
     SnapshotRevoked,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

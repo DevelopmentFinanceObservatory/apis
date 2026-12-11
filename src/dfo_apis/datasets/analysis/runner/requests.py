@@ -367,7 +367,7 @@ from dfo_apis.datasets.wire.warnings import (
     reporters_combined_message,
     reporters_summed_message,
 )
-from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.artifacts.store import ArtifactStore
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,

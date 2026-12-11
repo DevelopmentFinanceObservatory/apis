@@ -29,8 +29,8 @@ from dfo_apis.datasets.render.reshape import (
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.reads import frame_rendering as current_module
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
-from dfo_apis.stores.artifacts.inventory import InventoryEntry
+from dfo_apis.stores.artifacts.inventory import InventoryEntry, LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     ArtifactNotFound,
@@ -39,8 +39,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     read_servable_version,
     working_tier_expired,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
