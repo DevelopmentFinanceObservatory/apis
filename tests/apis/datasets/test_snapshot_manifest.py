@@ -13,6 +13,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.doors.stored.files import resolve_link
+from dfo_apis.datasets.doors.stored.snapshot import (
+    build_snapshot_door,
+)
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp, stored_judged
 from dfo_apis.datasets.render.reshape import (
     DATA_LAYOUT_VERSION,
@@ -24,7 +27,6 @@ from dfo_apis.datasets.render.reshape import (
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.serving.reads.snapshots import (
-    build_snapshot_door,
     read_snapshot_currency,
     read_snapshot_manifest,
 )
