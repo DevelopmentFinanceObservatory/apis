@@ -27,12 +27,12 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_definition_door import _client
-from tests.apis.datasets.test_definition_door_groupby_collapse import (
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
     _hierarchical_code_index,
     _RenderableArtifactStore,
 )
-from tests.apis.datasets.test_serve_groupby_collapse import (
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _coverage_service,
     _graph,
     _mint,

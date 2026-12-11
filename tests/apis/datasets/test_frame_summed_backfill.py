@@ -11,7 +11,7 @@ import pytest
 
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_backfill_frame_summed
-from tests.apis.datasets.test_version_file_selector import (
+from tests.apis.datasets.wire.test_version_file_selector import (
     _CUT_FAMILY_IDENTITY,
     _cut_family_code_index,
     _cut_with_groupby,

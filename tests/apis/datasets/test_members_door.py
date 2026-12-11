@@ -17,9 +17,11 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._identity_builders import described_identity, pinned_identity
+from tests.apis.datasets.doors.minting.test_definition_door import _client, _coverage_service
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
-from tests.apis.datasets.test_definition_door import _client, _coverage_service
-from tests.apis.datasets.test_resolve_definition_members_guards import _InconsistentReadGraphReader
+from tests.apis.datasets.wire.codes.test_resolve_definition_members_guards import (
+    _InconsistentReadGraphReader,
+)
 
 _RECIPIENT = "country/KEN"
 _ROOT = "Count_Person"

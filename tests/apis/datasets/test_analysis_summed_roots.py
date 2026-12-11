@@ -81,8 +81,6 @@ from dfo_data_tools.indexes.source_facts import method_status
 from dfo_data_tools.materialise.vocabulary.trace import ResolvedStatVar
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
-from tests.apis.datasets import test_definition_door as definition_tests
-from tests.apis.datasets import test_serve_party_totals as party_totals
 from tests.apis.datasets._analysis_doubles import FakeRootSource
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._description_doubles import _FakeHeadStore, read_record
@@ -94,10 +92,14 @@ from tests.apis.datasets._frame_doubles import (
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_definition_door import _client
-from tests.apis.datasets.test_definition_door_groupby_collapse import _hierarchical_code_index
-from tests.apis.datasets.test_meta_doors import _operation
-from tests.apis.datasets.test_serve_groupby_collapse import (
+from tests.apis.datasets.doors.minting import test_definition_door as definition_tests
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
+    _hierarchical_code_index,
+)
+from tests.apis.datasets.doors.test_meta_doors import _operation
+from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _ALL_WITH_PARTIAL,
     _CSV_BODY,
     _IDENTITY,

@@ -42,13 +42,19 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
 )
 from tests.apis.datasets._snapshot_doubles import make_client_for_door as _make_snapshot_client
+from tests.apis.datasets.doors.minting.test_mint_concurrency import (
+    _BODY,
+    _coverage_service,
+    _default_graph,
+)
+from tests.apis.datasets.doors.minting.test_mint_primes_head import _client as _primed_client
+from tests.apis.datasets.doors.minting.test_mint_primes_head import (
+    _CountingTransport as _PrimedTransport,
+)
+from tests.apis.datasets.doors.minting.test_mint_primes_head import _graph as _primed_graph
+from tests.apis.datasets.doors.minting.test_mint_primes_head import _spec_sidecar as _primed_sidecar
+from tests.apis.datasets.doors.stored.test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
-from tests.apis.datasets.test_mint_concurrency import _BODY, _coverage_service, _default_graph
-from tests.apis.datasets.test_mint_primes_head import _client as _primed_client
-from tests.apis.datasets.test_mint_primes_head import _CountingTransport as _PrimedTransport
-from tests.apis.datasets.test_mint_primes_head import _graph as _primed_graph
-from tests.apis.datasets.test_mint_primes_head import _spec_sidecar as _primed_sidecar
-from tests.apis.datasets.test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 
