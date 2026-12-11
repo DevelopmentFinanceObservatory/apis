@@ -17,8 +17,8 @@ import presentation_api.app as presentation_app
 import presentation_api.doors.frames as frames_door
 import presentation_store.frame_store as frame_store_module
 from dfo_apis.datasets.admission.allowance import AllowanceExhausted
-from dfo_apis.datasets.doors.minting.definition import SpecNotFound
 from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
+from dfo_apis.datasets.serving.heads.heads import SpecNotFound
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable

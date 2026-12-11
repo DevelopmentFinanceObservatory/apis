@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from dfo_apis.datasets.doors.minting import definition as definition_module
+from dfo_apis.datasets.serving.heads import heads
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.datasets.wire.schema import OptionsEnvelope as PublishedOptionsEnvelope
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
@@ -312,6 +313,7 @@ def test_posted_definition_registers_an_unregistered_spec_and_the_next_mint_is_a
         return real_rehydrate(stored, **kwargs)
 
     monkeypatch.setattr(definition_module, "rehydrate_definition", _counted_rehydrate)
+    monkeypatch.setattr(heads, "rehydrate_definition", _counted_rehydrate)
     manifest = _minted_manifest()
     spec_id = manifest["definition"]["spec_id"]
     store = FakeDatasetStore()

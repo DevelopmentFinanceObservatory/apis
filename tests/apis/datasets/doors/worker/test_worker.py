@@ -15,7 +15,6 @@ import pytest
 
 from dfo_apis.datasets.doors.minting.definition import (
     DefinitionDeps,
-    SpecNotFound,
     classify_definition_exception,
 )
 from dfo_apis.datasets.doors.worker import runner as worker_module
@@ -27,6 +26,9 @@ from dfo_apis.datasets.doors.worker.runner import (
 from dfo_apis.datasets.identities.adapter import MemberReadBounds, family_basis
 from dfo_apis.datasets.render.reshape import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.heads import (
+    SpecNotFound,
+)
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
 from dfo_apis.datasets.serving.reads import frame_rendering as current_module
 from dfo_apis.datasets.serving.reads import serve as serve_module

@@ -50,9 +50,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
 from dfo_apis.datasets.doors.computed import analysis as analysis_door
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
-from dfo_apis.datasets.doors.minting import definition as definition_door
+from dfo_apis.datasets.doors.minting import definition
 from dfo_apis.datasets.render import reshape as render_module
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import heads as heads_heads
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
 from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
@@ -1291,13 +1292,14 @@ def test_a_head_whose_stored_frame_aged_out_renews_it_and_builds_nothing(
             ("2000-01-01T00:00:00+00:00", root["content_version"], json.dumps({"format": "frame"})),
         )
     materialised: list[str] = []
-    serve = definition_door.serve_spec
+    serve = heads_heads.serve_spec
 
     def serving(**kwargs: Any) -> Any:
         kwargs["on_materialised"] = materialised.append
         return serve(**kwargs)
 
-    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    monkeypatch.setattr(heads_heads, "serve_spec", serving)
+    monkeypatch.setattr(definition, "serve_spec", serving)
 
     response = _post(client, _aggregate(spec_root, group_by=["recipient", "stat_var"]))
 
@@ -1334,13 +1336,14 @@ def test_an_aged_head_whose_year_coverage_was_never_counted_rebuilds_without_ren
 
     monkeypatch.setattr(current, "renew_location", renewing)
     materialised: list[str] = []
-    serve = definition_door.serve_spec
+    serve = heads_heads.serve_spec
 
     def serving(**kwargs: Any) -> Any:
         kwargs["on_materialised"] = materialised.append
         return serve(**kwargs)
 
-    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    monkeypatch.setattr(heads_heads, "serve_spec", serving)
+    monkeypatch.setattr(definition, "serve_spec", serving)
 
     response = _post(client, _aggregate(spec_root, group_by=["recipient", "stat_var"]))
 
@@ -1386,13 +1389,14 @@ def test_a_fresh_head_whose_frame_object_is_gone_rebuilds_and_answers(
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     _lose_frame_object(monkeypatch, store, root)
     materialised: list[str] = []
-    serve = definition_door.serve_spec
+    serve = heads_heads.serve_spec
 
     def serving(**kwargs: Any) -> Any:
         kwargs["on_materialised"] = materialised.append
         return serve(**kwargs)
 
-    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    monkeypatch.setattr(heads_heads, "serve_spec", serving)
+    monkeypatch.setattr(definition, "serve_spec", serving)
 
     response = _post(client, _aggregate(spec_root, group_by=["recipient"]))
 
@@ -1432,13 +1436,14 @@ def test_a_live_check_over_a_head_whose_frame_object_is_gone_rebuilds_it_and_ans
         )
     _lose_frame_object(monkeypatch, store, root)
     materialised: list[str] = []
-    serve = definition_door.serve_spec
+    serve = heads_heads.serve_spec
 
     def serving(**kwargs: Any) -> Any:
         kwargs["on_materialised"] = materialised.append
         return serve(**kwargs)
 
-    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    monkeypatch.setattr(heads_heads, "serve_spec", serving)
+    monkeypatch.setattr(definition, "serve_spec", serving)
     if rebuilt == "another_version":
         settle = analysis_roots._settled
         monkeypatch.setattr(
@@ -1976,7 +1981,7 @@ def test_a_request_over_three_stale_datasets_rebuilds_one_inline_and_queues_the_
     monkeypatch.setattr(current, "_head_is_fresh", lambda head, *, now, deps: False)
     monkeypatch.setattr(current, "_max_age", lambda head, *, deps: timedelta(0))
     materialised: list[str] = []
-    serve = definition_door.serve_spec
+    serve = heads_heads.serve_spec
 
     def serving(**kwargs: Any) -> Any:
         recorded = kwargs.get("on_materialised")
@@ -1989,7 +1994,8 @@ def test_a_request_over_three_stale_datasets_rebuilds_one_inline_and_queues_the_
         kwargs["on_materialised"] = on_materialised
         return serve(**kwargs)
 
-    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    monkeypatch.setattr(heads_heads, "serve_spec", serving)
+    monkeypatch.setattr(definition, "serve_spec", serving)
     first, second, third = (
         {"spec_id": spec_id, "rendering": root["rendering"]} for spec_id in spec_ids
     )
@@ -2034,7 +2040,7 @@ def test_a_request_over_a_kept_head_and_a_cold_one_rebuilds_the_cold_one_inline(
         ),
     )
     materialised: list[str] = []
-    serve = definition_door.serve_spec
+    serve = heads_heads.serve_spec
 
     def serving(**kwargs: Any) -> Any:
         recorded = kwargs["on_materialised"]
@@ -2045,7 +2051,8 @@ def test_a_request_over_a_kept_head_and_a_cold_one_rebuilds_the_cold_one_inline(
 
         return serve(**{**kwargs, "on_materialised": on_materialised})
 
-    monkeypatch.setattr(definition_door, "serve_spec", serving)
+    monkeypatch.setattr(heads_heads, "serve_spec", serving)
+    monkeypatch.setattr(definition, "serve_spec", serving)
     first, second = ({"spec_id": one, "rendering": root["rendering"]} for one in spec_ids)
     tree = {
         "verb": "share_of",

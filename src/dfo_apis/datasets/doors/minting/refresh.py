@@ -119,8 +119,6 @@ from dfo_apis.datasets.doors.minting.definition import (
     SERVING_EXCEPTION_TYPES,
     _run_retrieval,
     request_definition_deps,
-    serve_spec,
-    served_spec,
 )
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
@@ -136,6 +134,10 @@ from dfo_apis.datasets.render.recorded_rendering import (
 from dfo_apis.datasets.render.reshape import servable_frame_location
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import door_call, phase
+from dfo_apis.datasets.serving.heads.heads import (
+    serve_spec,
+    served_spec,
+)
 from dfo_apis.datasets.serving.operations.submit import (
     OPERATION_SUBMIT_RETRY_AFTER_MS,
     OperationSubmitted,

@@ -42,11 +42,7 @@ from dfo_apis.datasets.doors.computed.recipe import (
 from dfo_apis.datasets.doors.meta import OperationFailed, OperationNotFound
 from dfo_apis.datasets.doors.minting.definition import (
     DefinitionBackpressure,
-    DefinitionMemberNotResolvable,
     StoredTraceMissingResolvedStatVars,
-)
-from dfo_apis.datasets.doors.minting.definition import (
-    SpecNotFound as DefinitionSpecNotFound,
 )
 from dfo_apis.datasets.doors.minting.refresh import (
     FrameNotRefreshable,
@@ -64,6 +60,12 @@ from dfo_apis.datasets.doors.stored.pin import PinBackpressure, PinBudgetExhaust
 from dfo_apis.datasets.doors.stored.snapshot import SnapshotBackpressure
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.serving.heads.heads import (
+    DefinitionMemberNotResolvable,
+)
+from dfo_apis.datasets.serving.heads.heads import (
+    SpecNotFound as DefinitionSpecNotFound,
+)
 from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,
     CurrencyRoleUndeclared,
