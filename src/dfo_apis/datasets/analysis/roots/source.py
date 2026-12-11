@@ -178,7 +178,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     StatVarsNeeded,
     StoredHead,
 )
-from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.frames.default_enrichment import (
     KIND_COLUMNS,
     coverage_roles,
@@ -257,6 +256,7 @@ from dfo_apis.datasets.wire.records.versions import (
     enrichment_stamp,
     rendering_stamp,
 )
+from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.wire.refusals.store_errors import (
     DatasetsStoreUnavailable,
     read_stored_frame,

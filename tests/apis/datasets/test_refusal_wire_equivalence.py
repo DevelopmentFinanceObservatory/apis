@@ -47,7 +47,6 @@ from dfo_apis.datasets.doors.minting.definition import (
 from dfo_apis.datasets.doors.minting.refresh import (
     FrameNotRefreshable,
     RefreshBackpressure,
-    RefreshRebuildFailed,
     RenderingNotRecorded,
 )
 from dfo_apis.datasets.doors.minting.register import RegistryBackpressure
@@ -92,6 +91,9 @@ from dfo_apis.datasets.wire.codes.snapshot import (
 )
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.refresh import (
+    RefreshRebuildFailed,
+)
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import (
     ArtifactInventoryError,
