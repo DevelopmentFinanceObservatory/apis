@@ -18,8 +18,6 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-from artifact_store import LiveArtifactInventory, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
 from datasets_api import current
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import files as files_module
@@ -29,6 +27,10 @@ from datasets_api.render import FrameMode, artifact_rendering
 from datasets_api.retention import version_retention
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
+from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
+from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
@@ -42,8 +44,6 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
     write_frame1,
 )
-from spec_registry import IdentityQuarantined
-from spec_registry.identity import recompute_identity
 from tests.datasets_api import test_serve_party_totals as party_totals
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import closable_ledgers, fake_deps_cell, settings_with

@@ -111,7 +111,6 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, cast
 
-from dataset_store import DatasetStore
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import (
     Operation,
@@ -127,6 +126,7 @@ from datasets_api.operations.head_check import (
 )
 from datasets_api.operations.task_client import TaskClient
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import DatasetStore
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics

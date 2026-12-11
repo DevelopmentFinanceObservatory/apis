@@ -78,8 +78,6 @@ from fastapi import APIRouter, FastAPI, HTTPException, Response
 from pydantic import BaseModel, ConfigDict
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
@@ -96,6 +94,16 @@ from datasets_api.principals import Principals
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import (
+    ArtifactNotFoundError,
+    LiveArtifactInventory,
+    LiveArtifactStore,
+    Tier,
+)
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import ReleaseRegistry
 from dfo_data_tools.assembler.testing.fakes import FakeRevisionStore
@@ -123,10 +131,8 @@ from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
 from presentation_api.newest_frames import DatasetsNewestFrames
 from presentation_store import LiveFrameStore, LiveShareStore
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
+from tests.apis.stores.specs.conftest import FakeDatasetStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
@@ -136,7 +142,6 @@ from tests.data_tools.release.support import build_session_release
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.presentation_store.conftest import FakePresentationStore
-from tests.spec_registry.conftest import FakeDatasetStore
 
 LIVE_REFRESH_PRINCIPAL = "live-refresh-test-principal"
 PUBLISH_PRINCIPAL = "datasets-publish-test-principal"

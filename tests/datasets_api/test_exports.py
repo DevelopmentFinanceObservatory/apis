@@ -40,9 +40,6 @@ import datasets_api.doors.analysis as analysis_door
 import datasets_api.doors.derived as derived_door
 import datasets_api.doors.exports as exports_door
 import datasets_api.exports as exports_module
-from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
-from artifact_store.errors import ArtifactInventoryError, ArtifactWriteError
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.allowance import (
     BUDGET_KEY,
     SWEEP_INTERVAL_SECONDS,
@@ -73,6 +70,13 @@ from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.retention_admission import PinUnitHeld, PreparingCopy
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
+from dfo_apis.stores.specs.errors import IdentityCollision
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -86,10 +90,6 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import CallerUnresolved, address_key
-from spec_registry import IdentityQuarantined, LiveSpecRegistry
-from spec_registry.errors import IdentityCollision
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._analysis_doubles import AID, AID_V1, POPULATION, POPULATION_V1, Stores
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._graph_doubles import FakeMintGraphReader

@@ -16,12 +16,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import presentation_api.doors.render as render_door
-from dataset_store.snapshot import Revocation
 from datasets_api.doors.refresh import StoredRendering
 from datasets_api.live_refresh import LiveRefreshPrincipal
 from datasets_api.recipe_store import RecipeRecord
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.snapshot import Revocation
 from dfo_data_tools.assembler.catalogue import load_release
 from dfo_data_tools.assembler.core.errors import (
     BindingInvalid,

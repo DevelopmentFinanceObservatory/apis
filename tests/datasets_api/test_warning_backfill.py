@@ -14,9 +14,6 @@ from typing import Any
 
 import pytest
 
-from dataset_store.bounds import TransactionBounds
-from dataset_store.errors import PoolTimeoutError
-from dataset_store.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
 from datasets_api import maintenance
 from datasets_api.warning_backfill import (
     PAGE_ROWS,
@@ -25,6 +22,9 @@ from datasets_api.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
+from dfo_apis.stores.database.bounds import TransactionBounds
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )

@@ -46,9 +46,9 @@ from typing import cast
 
 from pydantic import JsonValue, ValidationError
 
-from dataset_store import DatasetStore, Transaction
-from dataset_store.clock import Clock, utc_now
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
     Basis,

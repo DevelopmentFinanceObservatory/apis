@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from dataset_store.snapshot import FrameLineage, ManifestFacts, VersionFacts
+from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts, VersionFacts
 
 GOLDEN_PATH = Path(__file__).with_name("version_facts_golden.json")
 

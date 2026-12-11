@@ -5,14 +5,14 @@ from __future__ import annotations
 import pg8000.exceptions
 import pytest
 
-from dataset_store.pool import ConnectionPool
-from dataset_store.store import LiveDatasetStore
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.assembler.core.ports import RevisionRecord
 from presentation_store import provider
 from presentation_store.connection import PresentationStoreSettings
 from presentation_store.store import LivePresentationStore
 from presentation_store.store_errors import PresentationStoreUnavailable
-from tests.dataset_store.conftest import RecordingConnection
+from tests.apis.stores.database.conftest import RecordingConnection
 
 
 @pytest.fixture(autouse=True)

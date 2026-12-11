@@ -29,8 +29,6 @@ import datasets_api.current as current
 import datasets_api.doors.analysis as analysis_door
 import datasets_api.doors.derived as derived_door
 import datasets_api.manifest_models as manifest_models
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
 from datasets_api.move_facts import serving_facts_stamp
@@ -52,9 +50,11 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.datasets_api.conftest import FakeDatasetStore
 from tests.datasets_api.test_analysis_cut_sums import (

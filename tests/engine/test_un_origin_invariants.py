@@ -21,6 +21,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
@@ -38,8 +40,6 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.derive import derive_shapes
 from search.models import ResubmitIdentityPayload, Spec
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     provenance_row,

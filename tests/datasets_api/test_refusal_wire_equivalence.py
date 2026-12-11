@@ -16,14 +16,6 @@ import pytest
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
 
-from artifact_store import (
-    ArtifactInventoryError,
-    ArtifactRecordConflictError,
-    ArtifactSigningError,
-    ArtifactWriteError,
-    Tier,
-)
-from dataset_store.snapshot import ArtifactNotFound, SnapshotNotFound, SnapshotRevoked
 from datasets_api.app import datasets_surface
 from datasets_api.backpressure import Backpressure
 from datasets_api.codes_materialise import (
@@ -89,6 +81,21 @@ from datasets_api.principals import PublishNotPermitted, RefreshNotPermitted
 from datasets_api.query_options import QueryOptionsInvalid
 from datasets_api.recipe_store import RecipeDiverges, RecipeFrameNotStored, ReplayKeyHeld
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts import (
+    ArtifactInventoryError,
+    ArtifactRecordConflictError,
+    ArtifactSigningError,
+    ArtifactWriteError,
+    Tier,
+)
+from dfo_apis.stores.database.snapshot import ArtifactNotFound, SnapshotNotFound, SnapshotRevoked
+from dfo_apis.stores.specs import (
+    IdentityCollision,
+    IdentityQuarantined,
+    LiveSpecRegistry,
+    SpecIdMismatch,
+    SpecRegistryUnavailable,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
@@ -137,13 +144,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from dfo_data_tools.platform.web.refusal import classify_default
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
-from spec_registry import (
-    IdentityCollision,
-    IdentityQuarantined,
-    LiveSpecRegistry,
-    SpecIdMismatch,
-    SpecRegistryUnavailable,
-)
 from tests.datasets_api.conftest import FakeDatasetStore
 
 

@@ -66,19 +66,6 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response, Streamin
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from starlette.types import Message, Receive, Scope, Send
 
-from artifact_store import ArtifactSigningError, Tier
-from artifact_store.inventory import InventoryBatch
-from artifact_store.signing import SIGNED_URL_REUSE_WINDOW
-from dataset_store.snapshot import (
-    ArtifactNotFound,
-    ServableVersion,
-    SnapshotNotFound,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    read_servable_version,
-    stamped_reader,
-)
-
 # Register the route converter before building routes.
 from datasets_api import (
     pricing,
@@ -140,6 +127,18 @@ from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.retention import version_retention
 from datasets_api.timings import door_call, run_with_timings
 from datasets_api.versions import ArtifactRecord
+from dfo_apis.stores.artifacts import ArtifactSigningError, Tier
+from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW
+from dfo_apis.stores.database.snapshot import (
+    ArtifactNotFound,
+    ServableVersion,
+    SnapshotNotFound,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    read_servable_version,
+    stamped_reader,
+)
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.materialise.download.bundle_naming import bare_file_name, sources_slug
 from dfo_data_tools.materialise.output.formats import (

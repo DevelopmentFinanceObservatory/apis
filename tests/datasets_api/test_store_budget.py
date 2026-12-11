@@ -25,18 +25,18 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dataset_store.store import DatasetStore, Transaction
 from datasets_api.operation_store import LiveOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.database.store import DatasetStore, Transaction
+from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.platform.telemetry.timings import count
-from spec_registry import LiveSpecRegistry, recompute_identity
-from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.data_tools.indexes.code_index.aid_identity import IMPUTED_PROVENANCE
 from tests.datasets_api import test_mint_canonical_identity as canonical_fixture
 from tests.datasets_api._app_factories import make_client
@@ -155,7 +155,7 @@ def _built_surface(
         budget.signings += 1
         return f"https://storage.googleapis.com/signed/{kwargs['object_name']}"
 
-    monkeypatch.setattr("artifact_store.store.sign_get_url", counted_sign)
+    monkeypatch.setattr("dfo_apis.stores.artifacts.store.sign_get_url", counted_sign)
     start = datetime.now(UTC)
     offset = [timedelta(0)]
     version_store = FakeVersionRecordDatasetStore()

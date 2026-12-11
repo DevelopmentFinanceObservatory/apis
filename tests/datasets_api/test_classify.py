@@ -7,7 +7,7 @@ from __future__ import annotations
 from dfo_spec_kit.identity import IdentityError
 
 from datasets_api.app import RegistryBackpressure, classify_datasets_exception
-from spec_registry import (
+from dfo_apis.stores.specs import (
     IdentityCollision,
     IdentityQuarantined,
     SpecIdMismatch,

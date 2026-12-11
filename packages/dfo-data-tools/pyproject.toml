@@ -59,7 +59,7 @@ resolve = ["resolvekit==0.1.13", "dfo-data-tools[generation]"]
 # dfo_data_tools.platform.generation.source.CloudRunGenerationSource authenticates its Cloud
 # Run Admin API read with Application Default Credentials --
 # google.auth.default() plus a bearer-token refresh, the same shape as
-# artifact_store.signing.sign_get_url (src/artifact_store/signing.py:93) --
+# dfo_apis.stores.artifacts.signing.sign_get_url (src/dfo_apis/stores/artifacts/signing.py:93) --
 # and polls that API over httpx.
 generation = ["httpx>=0.28.1", "google-auth[requests]>=2.55"]
 # The series_coverage package's own in-memory index (dfo_data_tools.indexes.series_coverage.kernels.bits)

@@ -1,9 +1,9 @@
 """A stored `trace.conversion` in the single-object shape and the list it migrates to.
 
 Migrations `0017_trace_conversion_entries.sql` and
-`0020_trace_conversion_entries_after_deploy.sql` in `src/dataset_store/migrations/` rewrite
+`0020_trace_conversion_entries_after_deploy.sql` in `src/dfo_apis/stores/database/migrations/` rewrite
 `LEGACY_CONVERSION` into `MIGRATED_CONVERSION`. The live migration test in
-`tests/dataset_store/test_live.py` asserts that mapping against Postgres, and the
+`tests/apis/stores/database/test_live.py` asserts that mapping against Postgres, and the
 definition-door test serves `MIGRATED_CONVERSION` from a stored row.
 
 The `native_facets` keys sort differently in byte order (`ODA_Total` first) and

@@ -26,25 +26,6 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_frame_grammar.grammar import FrameError, derive_columns
 from pydantic import MISSING
 
-from artifact_store import ArtifactLocation, CopyBounds
-from artifact_store.errors import (
-    ArtifactIntegrityError,
-    ArtifactInventoryError,
-    ArtifactNotFoundError,
-    ArtifactWriteError,
-)
-from artifact_store.store import ArtifactSink, StoredArtifact, Tier
-from dataset_store.snapshot import (
-    ArtifactNotFound,
-    FrameLineage,
-    ManifestFacts,
-    Revocation,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    StoredVersion,
-    VersionFacts,
-    VersionState,
-)
 from datasets_api.allowance import (
     BUDGET_KEY,
     AllowanceExhausted,
@@ -59,6 +40,32 @@ from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts import ArtifactLocation, CopyBounds
+from dfo_apis.stores.artifacts.errors import (
+    ArtifactIntegrityError,
+    ArtifactInventoryError,
+    ArtifactNotFoundError,
+    ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.store import ArtifactSink, StoredArtifact, Tier
+from dfo_apis.stores.database.snapshot import (
+    ArtifactNotFound,
+    FrameLineage,
+    ManifestFacts,
+    Revocation,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    StoredVersion,
+    VersionFacts,
+    VersionState,
+)
+from dfo_apis.stores.specs import recompute_identity
+from dfo_apis.stores.specs.errors import (
+    IdentityQuarantined,
+    SpecRegistryStoreError,
+    SpecRegistryUnavailable,
+)
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.ports import (
     Continuation,
@@ -124,13 +131,6 @@ from presentation_store.frame_store import (
     _CachedFrame,
     frame_reads_bounded_by,
 )
-from spec_registry import recompute_identity
-from spec_registry.errors import (
-    IdentityQuarantined,
-    SpecRegistryStoreError,
-    SpecRegistryUnavailable,
-)
-from spec_registry.reader import StoredDefinition
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,

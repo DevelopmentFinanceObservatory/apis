@@ -17,7 +17,6 @@ from dfo_frame_grammar import UNIT_COLUMN, frame_sha256
 
 import datasets_api.current as current_module
 import datasets_api.render as render_module
-from artifact_store import LiveArtifactInventory, Tier
 from datasets_api.background_admission import BACKGROUND_HEADER
 from datasets_api.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,
@@ -28,6 +27,8 @@ from datasets_api.config import (
 from datasets_api.ledger import ByteLedger
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.version_store import rendering_key
+from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.formats import (
@@ -39,7 +40,6 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
     write_frame1,
 )
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     link_frame1_only,

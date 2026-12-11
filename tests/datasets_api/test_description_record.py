@@ -24,7 +24,6 @@ from pydantic import MISSING
 
 import datasets_api.analysis as analysis
 import datasets_api.description_record as description_record
-from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api.analysis import ResolvedRoot
 from datasets_api.description_record import (
     CHOICE_RANKING,
@@ -48,6 +47,7 @@ from datasets_api.versions import VersionRecord
 from dfo_analysis_engine.run.calls import admit, build_op_spec, derive_frame_content_version
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_analysis_engine.spec.steps import TotalMembers
+from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

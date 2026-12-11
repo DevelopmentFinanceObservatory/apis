@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import cast
 
-from dataset_store.errors import DatasetStoreError
+from dfo_apis.stores.database.errors import DatasetStoreError
 
 
 @dataclass

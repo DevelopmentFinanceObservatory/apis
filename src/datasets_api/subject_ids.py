@@ -11,7 +11,7 @@ naming a posted id honours revocations under the posted id and every served id b
 from __future__ import annotations
 
 from datasets_api.codes_snapshot import SpecNotFound
-from spec_registry.reader import SpecReader
+from dfo_apis.stores.specs.reader import SpecReader
 
 
 def served_subject_ids(id: str, *, spec_reader: SpecReader) -> tuple[str, ...]:

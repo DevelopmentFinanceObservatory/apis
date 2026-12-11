@@ -100,8 +100,6 @@ from dfo_frame_grammar.grammar import (
     unit_cell_from_json,
 )
 
-from dataset_store import DatasetStore, Transaction
-from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.root_options import (
     READ_OPTIONS,
@@ -126,10 +124,12 @@ from dfo_analysis_engine.spec.recipe import (
     root_identity,
 )
 from dfo_analysis_engine.spec.rolling import anchor_roots_of
+from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
-from spec_registry import LiveSpecReader
 
 logger = logging.getLogger(__name__)
 

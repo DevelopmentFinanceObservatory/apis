@@ -1,7 +1,7 @@
 """Postgres writers for immutable version records and mutable subject heads.
 
 `LiveVersionRecordWriter` stores a version and its artefact links in one transaction. A version's
-facts go in their columns (`dataset_store.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
+facts go in their columns (`dfo_apis.stores.database.snapshot.VERSION_FACT_COLUMNS`), and `immutable_body`
 has the body those facts encode (`datasets_api.manifest.version_body`). Nothing in this image
 reads the column. The writer keeps filling it for any image that decodes version bodies from it.
 Version inserts use `ON CONFLICT DO NOTHING`, so records are immutable and retries are idempotent.
@@ -30,7 +30,7 @@ reads one back.
 `record_replacement_artifact` does the same while copying the references of the digest it
 replaces.
 `write_inventory` writes the inventory rows a serve's stored artefacts owe
-(`artifact_store.inventory.write_entry`) in one transaction, and `write_version`
+(`dfo_apis.stores.artifacts.inventory.write_entry`) in one transaction, and `write_version`
 stores the rest of the serve's write in another: the record and its links, the
 rendered links and collapsed version when the stored record has the body they
 were rendered from, and the served version read back.
@@ -90,20 +90,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import cast
 
-from artifact_store.errors import ArtifactRecordConflictError
-from artifact_store.inventory import InventoryEntry, write_entry
-from dataset_store import DatasetStore, Transaction
-from dataset_store.snapshot import (
-    NO_FACTS,
-    VERSION_FACT_COLUMNS,
-    WORKING_TIER_RETENTION,
-    ManifestFacts,
-    VersionState,
-    own_column_coverage,
-    stored_coverage,
-    version_fact_values,
-    version_state_in,
-)
 from datasets_api.description_store import (
     fill_late_fields,
     insert_description,
@@ -145,6 +131,21 @@ from datasets_api.versions import (
     sums,
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
+from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
+from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
+from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.snapshot import (
+    NO_FACTS,
+    VERSION_FACT_COLUMNS,
+    WORKING_TIER_RETENTION,
+    ManifestFacts,
+    VersionState,
+    own_column_coverage,
+    stored_coverage,
+    version_fact_values,
+    version_state_in,
+)
+from dfo_apis.stores.specs.reader import StoredDefinition, read_stored_definitions
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,
@@ -153,7 +154,6 @@ from dfo_data_tools.materialise.vocabulary.trace import (
     recorded_family_json,
 )
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
-from spec_registry.reader import StoredDefinition, read_stored_definitions
 
 Clock = Callable[[], datetime]
 
@@ -320,7 +320,7 @@ def _insert_artifact(
     the graph metadata a bundle reads has changed, and a stale link would otherwise hide them
     from snapshot reads and pins for good.
 
-    The `WHERE` mirrors `select_servable_locations` in `dataset_store.snapshot`, which stays
+    The `WHERE` mirrors `select_servable_locations` in `dfo_apis.stores.database.snapshot`, which stays
     the one Python definition: a `pinned` location, or a `working` location no older than
     `WORKING_TIER_RETENTION` at `now` (`working_tier_expired`). Postgres evaluates it under
     the conflicting row's lock, so concurrent replacements of one stale link have one winner.

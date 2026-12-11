@@ -71,12 +71,6 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import TypeAdapter, ValidationError
 
-from dataset_store.snapshot import (
-    ManifestFacts,
-    SnapshotNotFound,
-    SnapshotRevoked,
-    read_servable_version,
-)
 from datasets_api import routing  # noqa: F401 -- registers the route converter
 from datasets_api.codes_snapshot import SpecNotFound
 from datasets_api.deps import Deps, DepsCell
@@ -99,6 +93,13 @@ from datasets_api.schema import (
     DescriptionValuesPage,
 )
 from datasets_api.timings import door_call, run_with_timings
+from dfo_apis.stores.database.snapshot import (
+    ManifestFacts,
+    SnapshotNotFound,
+    SnapshotRevoked,
+    read_servable_version,
+)
+from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.description.records.facts import DescriptionRecord, DimensionValue
 from dfo_data_tools.description.text.blocks import Words, input_evidence
@@ -118,7 +119,6 @@ from dfo_data_tools.materialise.reads.provenance_doc import read_source_citation
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.web.static_response import dynamic_public_json
 from dfo_data_tools.platform.wire.problem import Refusal
-from spec_registry import IdentityQuarantined
 
 logger = logging.getLogger(__name__)
 
@@ -176,7 +176,7 @@ def read_record(*, id: str, content_version: str, deps: Deps) -> DescriptionReco
 @dataclass(frozen=True, slots=True)
 class Described:
     """A servable version's description record, and the `incomplete_after` its version row
-    stores (`dataset_store.snapshot.ManifestFacts.incomplete_after`), `None` when it stores
+    stores (`dfo_apis.stores.database.snapshot.ManifestFacts.incomplete_after`), `None` when it stores
     none."""
 
     record: DescriptionRecord

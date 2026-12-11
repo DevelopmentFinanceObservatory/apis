@@ -17,7 +17,7 @@ from collections.abc import Sequence
 
 import pytest
 
-from artifact_store.store import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.description.records.facts import (
     Builds,

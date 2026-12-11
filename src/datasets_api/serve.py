@@ -75,17 +75,6 @@ from typing import TYPE_CHECKING, cast
 
 from dfo_frame_grammar import Frame
 
-from artifact_store import ArtifactStore, ArtifactStoreError
-from artifact_store.inventory import InventoryBatch, InventoryEntry
-from dataset_store.clock import utc_now
-from dataset_store.snapshot import (
-    ManifestFacts,
-    SnapshotReader,
-    StoredArtifactLocation,
-    StoredVersion,
-    VersionState,
-    select_servable_locations,
-)
 from datasets_api import pricing
 from datasets_api.adapter import (
     composite_components,
@@ -162,6 +151,18 @@ from datasets_api.versions import (
     link_digest,
 )
 from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
+from dfo_apis.stores.artifacts import ArtifactStore, ArtifactStoreError
+from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
+from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.snapshot import (
+    ManifestFacts,
+    SnapshotReader,
+    StoredArtifactLocation,
+    StoredVersion,
+    VersionState,
+    select_servable_locations,
+)
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
@@ -239,7 +240,6 @@ from dfo_data_tools.materialise.vocabulary.progress import (
 )
 from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace, StatedFamily
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
-from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
     # The deps name the ledger the build reserves on. Nothing here calls into it.

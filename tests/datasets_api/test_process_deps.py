@@ -16,12 +16,12 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import LiveArtifactStore
-from artifact_store import store as artifact_store_module
-from dataset_store import provider
 from datasets_api import generation as generation_module
 from datasets_api.app import datasets_surface
 from datasets_api.operations.task_client import LiveTaskClient
+from dfo_apis.stores.artifacts import LiveArtifactStore
+from dfo_apis.stores.artifacts import store as artifact_store_module
+from dfo_apis.stores.database import provider
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
 from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import UN_BASE_URL
@@ -84,7 +84,9 @@ def test_the_surface_builds_one_client_of_each_kind_across_a_lifespan_serving_se
 ) -> None:
     monkeypatch.setenv("DATASET_STORE_RUNTIME_DB_USER", "runtime")
     monkeypatch.delenv("DATASET_STORE_INSTANCE_CONNECTION_NAME", raising=False)
-    monkeypatch.setattr("dataset_store.connection.connect", lambda **_kwargs: _FakeConnection())
+    monkeypatch.setattr(
+        "dfo_apis.stores.database.connection.connect", lambda **_kwargs: _FakeConnection()
+    )
     for var, value in _SETTINGS_ENV.items():
         monkeypatch.setenv(var, value)
     monkeypatch.setattr(artifact_store_module.storage, "Client", lambda: object())

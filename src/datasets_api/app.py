@@ -44,9 +44,6 @@ from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
 
-from artifact_store import ArtifactStore
-from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import ArtifactReferenceWriter, SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
@@ -94,6 +91,12 @@ from datasets_api.routing import build_id_grammar_refusal_router
 from datasets_api.store_errors import classify_store_exception
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
+from dfo_apis.stores.artifacts import ArtifactStore
+from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.snapshot import ArtifactReferenceWriter, SnapshotReader
+from dfo_apis.stores.specs import SpecRegistry
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_served_release
@@ -115,9 +118,6 @@ from dfo_data_tools.platform.web.doors import (
     flatten,
 )
 from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
-from spec_registry import SpecRegistry
-from spec_registry.errors import SpecRegistryStoreError
-from spec_registry.reader import SpecReader
 
 # Classifiers depend only on exception types, so the module-level combination does not need any Surface.
 # Store and operation-store exceptions span multiple doors and join the door classifiers here.
