@@ -39,7 +39,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import CallerClass, Reservation, holding
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
-from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.roots.plans import CarriedReads
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
@@ -341,7 +341,7 @@ def test_a_stored_growth_leaving_its_rolling_bound_for_latest_to_fill_replays_on
         parameters = body["tree"]["op_spec"]["parameters"]
         assert "window_start" in parameters["rolling"]
         del parameters["window_start"]
-        normal, key = recipe_store.recipe_hashes(body)
+        normal, key = forms.recipe_hashes(body)
         with stores.store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.frame_recipe SET recipe = %s, normal_form_hash = %s, "
@@ -404,8 +404,8 @@ def test_a_rolling_rank_whose_anchor_only_roots_come_reversed_answers_the_first_
         "tree": {**body["tree"], "anchor_roots": sorted(anchors, key=lambda node: node["root"])},
         "roots": [read, *anchor_only[::-1]],
     }
-    assert recipe_store.recipe_hashes(numbered_otherwise) != recipe_store.recipe_hashes(body)
-    assert recipe_store._runner_form(numbered_otherwise) == recipe_store._runner_form(body)
+    assert forms.recipe_hashes(numbered_otherwise) != forms.recipe_hashes(body)
+    assert forms._runner_form(numbered_otherwise) == forms._runner_form(body)
 
 
 def test_the_anchor_route_refuses_roots_past_the_root_row_bound(

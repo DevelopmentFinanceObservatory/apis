@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 import presentation_api.doors.render as render_door
 from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
-from dfo_apis.datasets.analysis.recipes.store import RecipeRecord
+from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.doors.minting.refresh import StoredRendering
 from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable

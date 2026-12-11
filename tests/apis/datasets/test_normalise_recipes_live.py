@@ -16,7 +16,7 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_restore_recipes, run_survey_recipes
 from dfo_apis.stores.database.store import LiveDatasetStore
@@ -171,14 +171,14 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Have the engine refuse the anchor tree's rolling roots, and the rewrite miss the
     canonical form on the one-sided flow row, so those rows skip as `anchor_undetermined` and
     `form_unreached`."""
-    anchors = recipe_store.anchor_roots_of
+    anchors = forms.anchor_roots_of
 
     def refusing(tree: Mapping[str, Any]) -> Any:
         if tree.get("frame") == _ANCHOR_REFUSED:
             raise AnalysisRefused(Refusal.op_spec_invalid(detail="a predicate must be an object"))
         return anchors(tree)
 
-    monkeypatch.setattr(recipe_store, "anchor_roots_of", refusing)
+    monkeypatch.setattr(forms, "anchor_roots_of", refusing)
     rewrite = maintenance._normalised_recipe
 
     def missing(recipe: Mapping[str, Any], **kwargs: Any) -> Any:

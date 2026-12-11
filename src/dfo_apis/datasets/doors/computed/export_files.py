@@ -115,7 +115,7 @@ from dfo_apis.datasets.analysis.derived import (
     full_recipe_citation,
     stored_recipe_roots,
 )
-from dfo_apis.datasets.analysis.recipes.store import RecipeRecord
+from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord
 from dfo_apis.datasets.analysis.roots.source import newest_spec_version
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
 from dfo_apis.datasets.doors.computed.derived import derived_file

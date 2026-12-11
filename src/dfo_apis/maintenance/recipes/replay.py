@@ -79,6 +79,7 @@ from dfo_analysis_engine.spec.recipe import derived_nodes
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.ledger import CapacityOverCeiling
 from dfo_apis.datasets.analysis.derived import root_rendering
+from dfo_apis.datasets.analysis.recipes.forms import RENDERING_SHARED
 from dfo_apis.datasets.analysis.recipes.output_digest import minted_variable_names, output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     FrozenReason,
@@ -90,7 +91,7 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     filled_options,
     read_options,
 )
-from dfo_apis.datasets.analysis.recipes.store import RENDERING_SHARED, RecipeReader
+from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
 from dfo_apis.datasets.analysis.roots.source import frame_from_frame_layout
 from dfo_apis.datasets.analysis.runner.requests import (

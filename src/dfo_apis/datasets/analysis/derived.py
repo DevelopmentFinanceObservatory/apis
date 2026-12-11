@@ -68,9 +68,11 @@ from typing import Any, cast
 
 from dfo_frame_grammar import Frame
 
+from dfo_apis.datasets.analysis.recipes.forms import (
+    RecipeRecord,
+)
 from dfo_apis.datasets.analysis.recipes.store import (
     RecipeReader,
-    RecipeRecord,
     RunWarnings,
     check_stored_recipe,
 )
