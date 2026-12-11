@@ -33,11 +33,11 @@ from dfo_apis.datasets.doors.stored.description import build_description_door
 from dfo_apis.datasets.doors.stored.files import build_files_door
 from dfo_apis.datasets.doors.stored.observations import build_observations_door
 from dfo_apis.datasets.doors.stored.pin import build_pin_door
+from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.doors.stored.versions import build_versions_door
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import classify_operation_store_exception
-from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.wire.refusals.store_errors import classify_store_exception
 from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.platform.web.doors import (

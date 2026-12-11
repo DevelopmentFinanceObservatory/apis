@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.datasets.doors.stored import snapshot
 from dfo_apis.datasets.runtime.delivery import (
     MEASURES_CAP,
     Delivery,
@@ -20,7 +21,6 @@ from dfo_apis.datasets.runtime.delivery import (
     record_manifest,
     record_rows_served,
 )
-from dfo_apis.datasets.serving.reads import snapshots as snapshot_door
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
@@ -394,7 +394,7 @@ def test_a_response_that_fails_to_build_logs_no_line(
     def unbuildable(*args: object, **kwargs: object) -> object:
         raise ValueError("the manifest does not encode")
 
-    monkeypatch.setattr(snapshot_door, "linked_under", unbuildable)
+    monkeypatch.setattr(snapshot, "linked_under", unbuildable)
     with caplog.at_level(logging.INFO, logger=_LOGGER):
         resp = rig.client.get(
             f"/api/datasets/{frame['spec_id']}/{frame['content_version']}",

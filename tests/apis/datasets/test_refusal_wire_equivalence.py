@@ -61,9 +61,9 @@ from dfo_apis.datasets.doors.stored.observations import (
     StoredFrameCorrupt,
 )
 from dfo_apis.datasets.doors.stored.pin import PinBackpressure, PinBudgetExhausted
+from dfo_apis.datasets.doors.stored.snapshot import SnapshotBackpressure
 from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
-from dfo_apis.datasets.serving.reads.snapshots import SnapshotBackpressure
 from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,
     CurrencyRoleUndeclared,

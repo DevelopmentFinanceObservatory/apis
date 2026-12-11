@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import dfo_apis.datasets.serving.reads.snapshots as snapshot_module
+from dfo_apis.datasets.doors.stored import snapshot
 from dfo_apis.datasets.render.reshape import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.models.mint import MintOptions
@@ -111,6 +112,7 @@ def test_a_default_enrichment_head_hit_reads_its_version_once(
         return read(**kwargs)
 
     monkeypatch.setattr(snapshot_module, "read_stored_version", counted)
+    monkeypatch.setattr(snapshot, "read_stored_version", counted)
 
     minted = _DATASETS["flow"].mint(rig.client, {**_FRAME, "enrichment": "default"})
 
