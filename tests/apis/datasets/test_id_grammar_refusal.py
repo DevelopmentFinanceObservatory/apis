@@ -12,8 +12,8 @@ from dfo_apis.stores.specs import LiveSpecRegistry
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, FakeSpecReader
+from tests.apis.datasets.doors.minting.test_definition_door import _client, _graph
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_definition_door import _client, _graph
 
 _MALFORMED_ID = "not_an_id"
 _UNREGISTERED_ID = "spec_nonexistent_for_grammar_test"

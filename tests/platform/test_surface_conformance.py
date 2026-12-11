@@ -276,7 +276,7 @@ def _classify_on_some_endpoint(surface: Surface, exemplar: BaseException) -> Pro
     the surface's endpoints whose registry status for the code resolves. The app binds the
     endpoint of the route that raised (`codes.bound_registry_endpoint`), and a code whose
     status differs by endpoint resolves only under one; which routes raise which type is each
-    surface's own sweep, as `tests/apis/datasets/test_refusal_registry.py` is for Datasets."""
+    surface's own sweep, as `tests/apis/datasets/doors/test_refusal_registry.py` is for Datasets."""
     for endpoint in (None, *sorted(set(surface.registry_endpoints.values()))):
         with bound_registry_endpoint(endpoint):
             try:

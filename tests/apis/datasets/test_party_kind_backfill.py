@@ -13,9 +13,9 @@ from typing import Any
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_backfill_party_kind_coverage
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from tests.apis.datasets import test_serve_party_totals as party_totals
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
-from tests.apis.datasets.test_version_file_selector import (
+from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals
+from tests.apis.datasets.wire.test_version_file_selector import (
     _cut_family_code_index,
     _cut_with_groupby,
     _PartyRig,

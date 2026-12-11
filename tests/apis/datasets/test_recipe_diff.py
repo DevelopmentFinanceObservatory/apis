@@ -104,7 +104,7 @@ from tests.apis.datasets._frame_doubles import (
 )
 from tests.apis.datasets._held_io import refuse_held_transactions
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
-from tests.apis.datasets.test_normalise_recipes import (
+from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _FLOW,
     _FRAME_LAYOUT,
     _ROLES,

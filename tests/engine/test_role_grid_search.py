@@ -10,7 +10,7 @@ and the open axes the request asks for:
   from the answer, which carries the open roles the rule admits.
 
 Each is compared with the rule and with what the members door serves for the minted
-identity (`tests.apis.datasets.test_role_grid_members`). The fixture code index decides the
+identity (`tests.apis.datasets.identities.test_role_grid_members`). The fixture code index decides the
 fixture cells, a synthetic index swapped in for the process index decides one population,
 and the recall path reads a synthetic population from the shape's recalled members, with
 the member walk Search runs for `stated_members`.
@@ -85,7 +85,7 @@ from search.engine.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
 from search.models import BaseIdentity, RoleAxis
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.datasets.test_role_grid_members import (
+from tests.apis.datasets.identities.test_role_grid_members import (
     FIXTURE,
     NOT_REPRODUCIBLE,
     SYNTHETIC_INDEX,

@@ -42,14 +42,14 @@ from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_mint_statvar_set import (
+from tests.apis.datasets.doors.minting.test_mint_statvar_set import (
     _CSV_BODY,
     _FACET,
     _STAT_VAR,
     _STAT_VAR_REF,
     _coverage_service,
 )
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _SPEC_ID = "spec_materialisation_record"

@@ -1208,7 +1208,7 @@ def collapse_frame(
     (`build_frame_from_arrow`). A table of tuple rows is built row by row (`Frame.build`), with
     each `UnitRequest` cell unwrapped to the JSON `Frame.build` accepts. Both builders normalise
     and sort each cell alike, so the frames, their bytes and their hashes are equal
-    (`tests/apis/datasets/test_render_collapse_frame_columnar.py`)."""
+    (`tests/apis/datasets/render/test_render_collapse_frame_columnar.py`)."""
     if isinstance(collapsed, pa.Table):
         table = collapsed.select(
             [

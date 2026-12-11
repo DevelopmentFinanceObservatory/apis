@@ -36,7 +36,7 @@ from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
 from tests.apis.datasets._analysis_doubles import Stores, source
 from tests.apis.datasets._verdict_cases import CASES, IDS, VerdictCase, hold, routed
-from tests.apis.datasets.test_normalise_recipes import (
+from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _analysed,
     _roles_coverage,
     _store_recipe,

@@ -30,8 +30,8 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
+from tests.apis.datasets.doors.stored.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.support.fixtures import FakeDatasetStore
-from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 
 
 def test_signing_a_missing_artifact_propagates_unclassified():

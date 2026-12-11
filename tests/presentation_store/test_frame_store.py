@@ -898,7 +898,7 @@ def test_load_bounds_a_frame1_document_by_its_recorded_size_as_datasets_does(
 ):
     """A frame1 document recorded one byte past the default `frame1_decode_max_bytes` refuses
     `missing_rendering` before its object is fetched, as the Datasets observations door refuses
-    it `over_ceiling` (`tests/apis/datasets/test_observations_door.py`). One at the cap loads."""
+    it `over_ceiling` (`tests/apis/datasets/doors/stored/test_observations_door.py`). One at the cap loads."""
     snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     snapshots.locations[key] = [
@@ -1012,7 +1012,7 @@ DECODE_FAILURES = [
     ),
 ]
 """A failure of each kind a reader of stored frame bytes raises for bytes that do not decode,
-which Datasets refuses alike (`tests/apis/datasets/test_stored_frame1.py`)."""
+which Datasets refuses alike (`tests/apis/datasets/wire/refusals/test_stored_frame1.py`)."""
 
 
 @pytest.mark.parametrize("raised", DECODE_FAILURES)

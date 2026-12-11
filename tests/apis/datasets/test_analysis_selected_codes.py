@@ -18,9 +18,13 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._description_doubles import read_record
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
+    _CSV_BODY,
+    _MEMBER_A,
+    _MEMBER_B,
+)
 from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _post, _two_axis_code_index
 from tests.apis.datasets.test_analysis_summed_roots import _rig as _rig_unselected
-from tests.apis.datasets.test_serve_groupby_collapse import _CSV_BODY, _MEMBER_A, _MEMBER_B
 
 
 def _rig(*, selects: bool = True, **kwargs: Any):

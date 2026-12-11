@@ -17,8 +17,10 @@ from dfo_apis.datasets.analysis.runner.requests import StepNode, resolved_breakd
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._deps_doubles import settings_with
+from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
+    _hierarchical_code_index,
+)
 from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _count_work, _post, _rig
-from tests.apis.datasets.test_definition_door_groupby_collapse import _hierarchical_code_index
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 # The purpose labels fragility-finance filters `stat_var_crsPurpose` by (the website's

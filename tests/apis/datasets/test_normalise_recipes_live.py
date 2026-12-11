@@ -23,7 +23,7 @@ from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.datasets._analysis_doubles import Stores
-from tests.apis.datasets.test_normalise_recipes import (
+from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _AXES,
     _CONSTANT,
     _DAC,

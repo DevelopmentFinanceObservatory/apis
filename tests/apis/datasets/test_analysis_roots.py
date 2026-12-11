@@ -90,13 +90,12 @@ from tests.apis.datasets._frame_doubles import (
 )
 from tests.apis.datasets._render_inputs import ENRICHMENT, PREPARED_AT, SITE
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.test_definition_door import _client
-from tests.apis.datasets.test_definition_door_groupby_collapse import (
+from tests.apis.datasets.doors.minting.test_definition_door import _client
+from tests.apis.datasets.doors.minting.test_definition_door_groupby_collapse import (
     _hierarchical_code_index,
     _RenderableArtifactStore,
 )
-from tests.apis.datasets.test_meta_doors import _operation
-from tests.apis.datasets.test_refresh_door import (
+from tests.apis.datasets.doors.minting.test_refresh_door import (
     _GROUPBY,
     _MEMBER_A_ROW,
     _MEMBER_B_ROW,
@@ -105,7 +104,8 @@ from tests.apis.datasets.test_refresh_door import (
     _move_to,
     _one_contributor_rig,
 )
-from tests.apis.datasets.test_serve_groupby_collapse import (
+from tests.apis.datasets.doors.test_meta_doors import _operation
+from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _coverage_service,
     _graph,
     _mint,
