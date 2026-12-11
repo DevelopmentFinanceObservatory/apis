@@ -53,8 +53,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MaterialisationError,
     OverCeilingError,
 )
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 
 def reshape(

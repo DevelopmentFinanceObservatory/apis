@@ -8,9 +8,8 @@ from __future__ import annotations
 from typing import Any
 
 from datasets_api.analysis import AnalysisBounds, AnalysisRequest, DatasetRoot, plan_roots
-
-from ._analysis_doubles import FakeRootSource
-from .test_analysis_summed_roots import _aggregate, _post, _rig
+from tests.datasets_api._analysis_doubles import FakeRootSource
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _post, _rig
 
 
 def _rank(data: dict, **arguments: Any) -> dict:

@@ -14,9 +14,11 @@ from datasets_api.reference_store import (
     list_live_reference_principals,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
-
-from ._store_fault_doubles import DriverExplodingFakeDatasetStore, SqlstateExplodingFakeDatasetStore
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._store_fault_doubles import (
+    DriverExplodingFakeDatasetStore,
+    SqlstateExplodingFakeDatasetStore,
+)
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _PRINCIPAL = "first-party-key"
 _DIGEST = "sha256:aaa"

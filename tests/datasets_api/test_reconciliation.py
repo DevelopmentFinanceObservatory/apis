@@ -7,9 +7,8 @@ from datetime import UTC, datetime, timedelta
 from artifact_store import Tier
 from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.reconciliation import sweep, sweep_tier
-
-from ._artifact_doubles import FakeArtifactStore
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 

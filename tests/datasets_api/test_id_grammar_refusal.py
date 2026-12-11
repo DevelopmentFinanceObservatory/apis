@@ -9,12 +9,11 @@ from datetime import datetime
 import pytest
 
 from spec_registry import LiveSpecRegistry
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._snapshot_doubles import FakeSnapshotReader, FakeSpecReader
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client, _graph
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, FakeSpecReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client, _graph
 
 _MALFORMED_ID = "not_an_id"
 _UNREGISTERED_ID = "spec_nonexistent_for_grammar_test"

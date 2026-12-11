@@ -62,8 +62,7 @@ from datasets_api.operations.worker import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-
-from ._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
 
 _STAMP = "index+coverage+move_facts.6"
 _START = datetime(2026, 12, 8, 9, tzinfo=UTC)

@@ -18,16 +18,15 @@ from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.assembler.mint.provenance import WARNING_KIND_BY_CODE
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.materialise.download.bundle import BUNDLE_CODE_CATALOGUE
-
-from . import test_manifest_facet_warnings as facet_fixture
-from ._description_doubles import (
+from tests.datasets_api import test_manifest_facet_warnings as facet_fixture
+from tests.datasets_api._description_doubles import (
     GROUPBY_OPTIONS,
     datasets_client,
     mint_definition,
     mint_family,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_remint_returns_persisted_version import _StaleCatalogue
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_remint_returns_persisted_version import _StaleCatalogue
 
 REROUTED = (
     "revision_unavailable",

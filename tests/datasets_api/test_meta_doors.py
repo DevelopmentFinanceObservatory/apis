@@ -72,25 +72,24 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell, settings_with
-from ._operation_store import FakeOperationDatasetStore
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
     _store_and_locate,
     _version,
     version_body,
 )
-from ._version_facts import facts_from_body
-from ._version_record_store import TEST_BASIS
-from .conftest import FakeDatasetStore
-from .test_head_freshness import _redeployed
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_worker_app import _client as _worker_client
-from .test_worker_app import _run_path, _task_body
+from tests.datasets_api._version_facts import facts_from_body
+from tests.datasets_api._version_record_store import TEST_BASIS
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_head_freshness import _redeployed
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_worker_app import _client as _worker_client
+from tests.datasets_api.test_worker_app import _run_path, _task_body
 
 # An operation poll reads the release its request scope binds alone, as in production.
 _SCOPE_RELEASE = pytest.mark.usefixtures("release_from_request_scope")

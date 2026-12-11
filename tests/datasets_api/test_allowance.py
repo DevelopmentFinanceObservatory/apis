@@ -32,9 +32,8 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.platform.wire.caller import Caller
-
-from ._artifact_doubles import FakeArtifactStore
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _NOON = datetime(2026, 6, 1, 12, tzinfo=UTC)
 _ALICE = Caller(kind="address", key="ip:" + "a" * 32)

@@ -308,7 +308,7 @@ def cutting_in(
     completion, as a worker finishing it before this caller's create."""
 
     # `_version_record_store` imports this module, so its basis is read when the cut-in runs.
-    from ._version_record_store import TEST_BASIS
+    from tests.datasets_api._version_record_store import TEST_BASIS
 
     def cut_in() -> None:
         queue()

@@ -27,12 +27,11 @@ from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
 from tests.artifact_store.conftest import FakeGCSClient
-
-from ._app_factories import offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
-from ._snapshot_doubles import FakeSpecReader, _version, make_client_for_door
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._app_factories import offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api._snapshot_doubles import FakeSpecReader, _version, make_client_for_door
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _PRINCIPAL = "first-party-key"
 _MINTED_AT = datetime(2026, 1, 1, tzinfo=UTC)

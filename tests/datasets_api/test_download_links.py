@@ -43,11 +43,10 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell, ledger_of
-from ._frame_doubles import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, ledger_of
+from tests.datasets_api._frame_doubles import (
     _BASE_URL,
     _body,
     _coverage_service,
@@ -56,7 +55,7 @@ from ._frame_doubles import (
     canonical_frame_digest,
     link_frame1_only,
 )
-from ._snapshot_doubles import (
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
     FakeSpecReader,
@@ -65,10 +64,17 @@ from ._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from .conftest import FakeDatasetStore
-from .test_materialise_semaphore import _CountedLedger, _FrameTrackingLedger, _PermitLog
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _deferred_batch, _InventoryRecordingArtifactStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_materialise_semaphore import (
+    _CountedLedger,
+    _FrameTrackingLedger,
+    _PermitLog,
+)
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_snapshot_lifecycle import (
+    _deferred_batch,
+    _InventoryRecordingArtifactStore,
+)
 
 _FIVE_MINUTES = timedelta(minutes=5)
 

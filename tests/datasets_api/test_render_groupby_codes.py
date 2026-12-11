@@ -25,9 +25,8 @@ from dfo_data_tools.indexes.code_index.model.types import AbsentObservation, Cod
 from dfo_data_tools.materialise.output import groupby_codes
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._graph_doubles import FakeMintGraphReader
-from .test_render_collapse_frame_columnar import (
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.test_render_collapse_frame_columnar import (
     _ALL,
     _DEVELOPING,
     _ENTITY_COLUMNS,

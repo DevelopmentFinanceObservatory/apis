@@ -21,8 +21,7 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

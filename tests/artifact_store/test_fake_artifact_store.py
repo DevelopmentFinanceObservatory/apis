@@ -9,8 +9,7 @@ import pytest
 from artifact_store.errors import ArtifactNotFoundError
 from artifact_store.signing import SIGNED_URL_TTL_CEILING, SIGNED_URL_TTL_FLOOR
 from artifact_store.store import Tier
-
-from .conftest import FakeArtifactStore
+from tests.artifact_store.conftest import FakeArtifactStore
 
 
 def test_put_is_not_deduplicated_the_first_time():

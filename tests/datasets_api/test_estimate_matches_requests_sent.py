@@ -33,9 +33,7 @@ from dfo_data_tools.materialise.run.request import (
 )
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.data_tools.materialise.conftest import FakeGraphReader
-from tests.engine._fake_coverage import build_coverage_index
-
-from .test_serve_bounds import (
+from tests.datasets_api.test_serve_bounds import (
     _BASE_URL,
     _FACET,
     _RECIPIENT,
@@ -45,6 +43,7 @@ from .test_serve_bounds import (
     _graph_for,
     _sdmx_transport,
 )
+from tests.engine._fake_coverage import build_coverage_index
 
 _LATEST_BUDGET_DONOR = "country/USA"
 _LATEST_BUDGET_RECIPIENT = "country/KEN"

@@ -15,8 +15,7 @@ from datasets_api.maintenance import _job_budget_bytes, run_record_recipe_golden
 from datasets_api.recipe_golden import cases, recorded_facts, replay_case
 from datasets_api.recipe_replay import StoredRootSource
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     POPULATION,
@@ -30,7 +29,7 @@ from ._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from ._frame_doubles import link_frame1_only, spy_on_requests
+from tests.datasets_api._frame_doubles import link_frame1_only, spy_on_requests
 
 _CASES = cases(Path(__file__).parents[1] / "fixtures" / "analysis_golden")
 

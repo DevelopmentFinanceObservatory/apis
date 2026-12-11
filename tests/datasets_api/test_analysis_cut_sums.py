@@ -26,13 +26,12 @@ from dfo_data_tools.indexes.code_index.model.types import (
 )
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry.identity import recompute_identity
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_currency import _FakeHeadStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_currency import _FakeHeadStore
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _MEMBERS = {"FlowMemberA": "TestAxisA", "FlowMemberB": "TestAxisB"}
 _FRANCE = "country/FRA"

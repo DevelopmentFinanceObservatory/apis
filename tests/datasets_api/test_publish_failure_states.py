@@ -20,8 +20,7 @@ from datasets_api.doors import publish as publish_door
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-
-from ._description_doubles import (
+from tests.datasets_api._description_doubles import (
     OCV,
     OPS_ID,
     datasets_client,
@@ -30,9 +29,9 @@ from ._description_doubles import (
     read_record,
     version_rows,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door_currency import _RenderableArtifactStore
-from .test_description_record_writers import _summing_steps
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door_currency import _RenderableArtifactStore
+from tests.datasets_api.test_description_record_writers import _summing_steps
 
 
 def _inventoried(store: FakeVersionRecordDatasetStore) -> int:

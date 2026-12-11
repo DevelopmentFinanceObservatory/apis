@@ -71,15 +71,14 @@ from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.release.support import release_with
-
-from . import test_serve_party_totals as party_totals
-from ._graph_doubles import FakeMintGraphReader
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_materialisation_record import _registered
-from .test_mint_statvar_set import _CSV_BODY, _FACET, _STAT_VAR, _coverage_service
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api import test_serve_party_totals as party_totals
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_materialisation_record import _registered
+from tests.datasets_api.test_mint_statvar_set import _CSV_BODY, _FACET, _STAT_VAR, _coverage_service
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _PROVENANCE = "OECD_DAC2A"
 _REFRESH_DATE = "2026-10-07"

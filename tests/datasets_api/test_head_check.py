@@ -51,9 +51,8 @@ from datasets_api.shutdown import ShutdownBudget
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
-
-from ._operation_store import CutInOperationStore, FakeOperationDatasetStore
-from ._version_record_store import TEST_BASIS
+from tests.datasets_api._operation_store import CutInOperationStore, FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import TEST_BASIS
 
 _SPEC = "spec_head_check"
 _BACKLOG_MAX = 20

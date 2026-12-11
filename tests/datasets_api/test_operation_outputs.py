@@ -19,9 +19,15 @@ from dfo_frame_grammar import Frame
 from datasets_api.analysis import AnalysisRequest, compute_analysis
 from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_data_tools.materialise.frames.frame_build import build_frame
+from tests.datasets_api._analysis_doubles import (
+    AID,
+    AID_V1,
+    POPULATION,
+    POPULATION_V1,
+    FakeRootSource,
+    dataset,
+)
 from tests.spec_kit_bundle import spec_kit_dir
-
-from ._analysis_doubles import AID, AID_V1, POPULATION, POPULATION_V1, FakeRootSource, dataset
 
 _VECTORS = (
     spec_kit_dir() / "python/client-contract/src/dfo_client_contract/rules/operation-outputs.json"

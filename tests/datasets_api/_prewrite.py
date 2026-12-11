@@ -15,8 +15,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from spec_registry.reader import StoredDefinition
-
-from ._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
 
 def prewrite(

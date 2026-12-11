@@ -17,10 +17,9 @@ from datasets_api.analysis import StepNode, resolved_breakdown_values
 from datasets_api.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
-
-from ._deps_doubles import settings_with
-from .test_analysis_summed_roots import _aggregate, _count_work, _post, _rig
-from .test_definition_door_groupby_collapse import _hierarchical_code_index
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _count_work, _post, _rig
+from tests.datasets_api.test_definition_door_groupby_collapse import _hierarchical_code_index
 
 # The purpose labels fragility-finance filters `stat_var_crsPurpose` by (the website's
 # fragility-finance `_data/live.json` `purposes`), and hiv-financing's loans filter.

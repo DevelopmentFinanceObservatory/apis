@@ -7,8 +7,7 @@ from datetime import UTC, datetime
 
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 PREPARED_AT = datetime(2026, 10, 4, 9, 0, tzinfo=UTC)
 SITE = PublicSiteSettings(public_site_url="https://site.example")

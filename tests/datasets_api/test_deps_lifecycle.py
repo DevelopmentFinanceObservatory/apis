@@ -35,8 +35,7 @@ from dfo_data_tools.release.serving.service import get_release_service
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.data_tools.indexes.code_index.support import load_index
 from tests.data_tools.release.support import serving_index
-
-from ._artifact_doubles import FakeArtifactStore, RecordingArtifactStore
+from tests.datasets_api._artifact_doubles import FakeArtifactStore, RecordingArtifactStore
 
 _SETTINGS_ENV = {
     "DATASETS_GRAPH_BASE_URL": "https://graph.example.org",

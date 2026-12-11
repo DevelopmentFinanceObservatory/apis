@@ -37,12 +37,11 @@ from datasets_api.versions import ArtifactRecord, VersionRecord
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell, settings_with
-from ._executor_doubles import BrokenSubmitExecutor
-from ._frame_doubles import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with
+from tests.datasets_api._executor_doubles import BrokenSubmitExecutor
+from tests.datasets_api._frame_doubles import (
     _BASE_URL,
     _body,
     _canonical_frame_row,
@@ -52,7 +51,7 @@ from ._frame_doubles import (
     _statistics_row,
     _version_artifact_rows,
 )
-from ._snapshot_doubles import (
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     BlockingFakeSpecReader,
     FakeSnapshotReader,
@@ -62,9 +61,9 @@ from ._snapshot_doubles import (
     make_client_for_door,
     version_body,
 )
-from ._version_facts import facts_from_body
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._version_facts import facts_from_body
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 # --- Backpressure on the read executor ---
 
