@@ -17,7 +17,7 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
-from dfo_apis.datasets.analysis.recipes.store import RecipeRecord, recipe_hashes
+from dfo_apis.datasets.analysis.recipes.forms import RecipeRecord, recipe_hashes
 from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import (
