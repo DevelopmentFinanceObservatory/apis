@@ -258,7 +258,6 @@ from dfo_apis.datasets.doors.minting.definition import (
     _run_retrieval,
     definition_deps,
 )
-from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.delivery import record_analysis
@@ -272,6 +271,7 @@ from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.dataset_records.snapshot import SharedVersionReads, stamped_reader
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

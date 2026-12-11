@@ -150,6 +150,7 @@ from dfo_apis.datasets.serving.reads.frame_rendering import (
 from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
+from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, SnapshotReader
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.output.formats import ParquetSizeBoundError
@@ -172,28 +173,6 @@ class FrameNotRefreshable(Refusal):
         super().__init__(
             f"{spec_id!r} is a derived frame; only a dataset frame (`spec_`) is refreshed here"
         )
-
-
-class RefreshRebuildFailed(Refusal):
-    """The queued rebuild of the frame's dataset failed and will not be retried. Maps to
-    non-retryable `internal_error` (500). `refusal_code` and `refusal` are the failed
-    operation's, so a caller can branch on the refusal the rebuild met."""
-
-    code = "internal_error"
-
-    def __init__(
-        self,
-        *,
-        operation_id: str,
-        refusal_code: str | None,
-        refusal: ProblemSpec | None = None,
-    ) -> None:
-        super().__init__(
-            f"the queued rebuild {operation_id!r} failed with {refusal_code or 'no recorded code'}"
-        )
-        self.operation_id = operation_id
-        self.refusal_code = refusal_code
-        self.refusal = refusal
 
 
 class RefreshBackpressure(Backpressure):
@@ -821,7 +800,6 @@ __all__ = [
     "FramePending",
     "RefreshBackpressure",
     "RefreshFrameRequest",
-    "RefreshRebuildFailed",
     "RenderingNotRecorded",
     "StoredRendering",
     "answer_frame_refresh",
