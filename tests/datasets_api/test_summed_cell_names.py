@@ -25,11 +25,10 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output import groupby_codes, reshape
 from spec_registry.identity import recompute_identity
-
-from ._description_doubles import _FakeHeadStore
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import (
+from tests.datasets_api._description_doubles import _FakeHeadStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import (
     _BARE,
     _SUMMED,
     _aggregate,
@@ -38,8 +37,8 @@ from .test_analysis_summed_roots import (
     _rig,
     _two_axis_code_index,
 )
-from .test_definition_door import _client
-from .test_serve_groupby_collapse import (
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_serve_groupby_collapse import (
     _CSV_BODY,
     _IDENTITY,
     _MEMBER_A,

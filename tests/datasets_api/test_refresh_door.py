@@ -56,18 +56,23 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-
-from . import test_serve_groupby_collapse as collapse_fixture
-from . import test_serve_party_totals as party_fixture
-from . import test_version_file_selector as selector_fixture
-from ._app_factories import make_client
-from ._frame_doubles import link_frame1_only
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_concurrency import _SETTINGS_ENV
-from .test_definition_door import _CSV_HEADER, _RECIPIENT, _STAT_VAR, _STAT_VAR_REF, _mint_one_spec
-from .test_definition_door_currency import (
+from tests.datasets_api import test_serve_groupby_collapse as collapse_fixture
+from tests.datasets_api import test_serve_party_totals as party_fixture
+from tests.datasets_api import test_version_file_selector as selector_fixture
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._frame_doubles import link_frame1_only
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_concurrency import _SETTINGS_ENV
+from tests.datasets_api.test_definition_door import (
+    _CSV_HEADER,
+    _RECIPIENT,
+    _STAT_VAR,
+    _STAT_VAR_REF,
+    _mint_one_spec,
+)
+from tests.datasets_api.test_definition_door_currency import (
     _FACET,
     _FACET_CHANGED,
     _PAST_INTERVAL,
@@ -78,7 +83,7 @@ from .test_definition_door_currency import (
     _RenderableArtifactStore,
     _row,
 )
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 _BASE_URL = "https://datacommons.one.org/core/api"
 _ROUTE = "/api/datasets/frames/refresh"

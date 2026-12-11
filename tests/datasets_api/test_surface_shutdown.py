@@ -26,24 +26,23 @@ from dfo_data_tools.platform.generation.fake import FakeGeneration
 from dfo_data_tools.platform.web.app import create_app
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
-
-from ._app_factories import offline_allowances, offline_recipe_stores
-from ._artifact_doubles import FakeArtifactStore, RecordingArtifactStore
-from ._identity_builders import pinned_identity, register_body
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import offline_allowances, offline_recipe_stores
+from tests.datasets_api._artifact_doubles import FakeArtifactStore, RecordingArtifactStore
+from tests.datasets_api._identity_builders import pinned_identity, register_body
+from tests.datasets_api._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
     _store_and_locate,
     _version,
 )
-from ._store_fault_doubles import BlockingFakeDatasetStore
-from .conftest import wire_definition_for
-from .test_deps_lifecycle import (
+from tests.datasets_api._store_fault_doubles import BlockingFakeDatasetStore
+from tests.datasets_api.conftest import wire_definition_for
+from tests.datasets_api.test_deps_lifecycle import (
     _RecordingGraphReader,
     _RecordingSdmxClient,
     _RecordingTaskClient,
 )
-from .test_pin_door import BlockingFakeArtifactReferenceWriter
+from tests.datasets_api.test_pin_door import BlockingFakeArtifactReferenceWriter
 
 _PRINCIPAL = "first-party-key"
 

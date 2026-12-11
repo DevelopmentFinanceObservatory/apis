@@ -10,9 +10,8 @@ from typing import Any
 import pytest
 
 from datasets_api import analysis_roots, version_store, versions
-
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import _aggregate, _filter, _post, _rig
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _filter, _post, _rig
 
 _EARLIER_FORMAT = "axis_dcid"
 """The render format frame-layout files were written in before `RENDER_FORMAT`."""

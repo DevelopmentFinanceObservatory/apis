@@ -27,15 +27,14 @@ from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS, cut
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._identity_builders import described_identity, pinned_identity, register_body
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore, wire_definition_for
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._identity_builders import described_identity, pinned_identity, register_body
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore, wire_definition_for
-from .test_pin_door import FakeArtifactReferenceWriter
 
 _STAT_VAR = "MalariaGrantDisbursements"
 _STAT_VAR_REF = f"dcid:{_STAT_VAR}"

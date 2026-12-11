@@ -20,8 +20,7 @@ from datasets_api.recorded_rendering import (
     serving_frames,
 )
 from datasets_api.render import FrameMode
-
-from ._snapshot_doubles import _version
+from tests.datasets_api._snapshot_doubles import _version
 
 _SUMMED = {"format": "csv", "bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}
 _CUT = {"format": "csv", "bundle": False, "without_party_totals": True}

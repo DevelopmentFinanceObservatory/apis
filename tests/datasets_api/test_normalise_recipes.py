@@ -48,15 +48,13 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import recompute_identity
+from tests._json_fields import json_fields
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
-from tests.presentation_store.conftest import FakePresentationStore
-
-from .._json_fields import json_fields
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     AID_V2,
@@ -68,10 +66,11 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from .test_recipe_door import _AUTH_HEADERS as _DOOR_HEADERS
-from .test_recipe_door import _CONTENT_VERSION as _DOOR_CONTENT_VERSION
-from .test_recipe_door import _SPEC_ID as _DOOR_SPEC_ID
-from .test_recipe_door import _Deps as _DoorDeps
+from tests.datasets_api.test_recipe_door import _AUTH_HEADERS as _DOOR_HEADERS
+from tests.datasets_api.test_recipe_door import _CONTENT_VERSION as _DOOR_CONTENT_VERSION
+from tests.datasets_api.test_recipe_door import _SPEC_ID as _DOOR_SPEC_ID
+from tests.datasets_api.test_recipe_door import _Deps as _DoorDeps
+from tests.presentation_store.conftest import FakePresentationStore
 
 # Every flow enrichment column, out of order: a flow root's request the run only sorts.
 _COLUMNS = [

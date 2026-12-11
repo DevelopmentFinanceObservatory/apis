@@ -61,8 +61,7 @@ from dfo_data_tools.description.records.facts import CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.materialise._ledger import LEDGER, NORTH, PLAIN, SOUTH, ledger_index
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     FakeRootSource,
@@ -72,13 +71,13 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._release_doubles import IndexServingRelease
-from ._render_inputs import SITE
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_analysis import _stored_frame_of
-from .test_definition_door import _client
-from .test_serve_groupby_collapse import (
+from tests.datasets_api._release_doubles import IndexServingRelease
+from tests.datasets_api._render_inputs import SITE
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_analysis import _stored_frame_of
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_serve_groupby_collapse import (
     _APART,
     _LEDGER,
     _RECIPIENT,
@@ -93,7 +92,7 @@ from .test_serve_groupby_collapse import (
     _ledger_spec,
     _mint,
 )
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _LEDGER_SPEC = "spec_" + "c" * 32
 _LEDGER_V1 = "cv_" + "4" * 32

@@ -55,10 +55,9 @@ from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count
 from spec_registry.identity import recompute_identity
-
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_analysis_cut_sums import (
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_analysis_cut_sums import (
     _BARE,
     _CSV,
     _IDENTITY,
@@ -67,11 +66,11 @@ from .test_analysis_cut_sums import (
     _graph,
     _mint,
 )
-from .test_definition_door import _client
-from .test_definition_door_currency import _PAST_INTERVAL, _FakeHeadStore
-from .test_meta_doors import _operation
-from .test_renew_on_read import _INSIDE_THE_MARGIN, _answer_frame, _renewals
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_currency import _PAST_INTERVAL, _FakeHeadStore
+from tests.datasets_api.test_meta_doors import _operation
+from tests.datasets_api.test_renew_on_read import _INSIDE_THE_MARGIN, _answer_frame, _renewals
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _PATH = "/api/datasets/analysis"
 _CUT = {"without_party_totals": True}

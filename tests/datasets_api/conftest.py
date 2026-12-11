@@ -12,6 +12,8 @@ from dfo_client_contract.analysis_summary import check_wire_summary
 
 from datasets_api import analysis
 from dfo_data_tools.indexes.binding import release as release_context
+from tests.datasets_api._held_io import refuse_held_transactions
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.spec_registry.conftest import (  # noqa: F401 -- re-exported for datasets_api tests
     FakeDatasetStore,
     FakeRegistryState,
@@ -20,9 +22,6 @@ from tests.spec_registry.conftest import (  # noqa: F401 -- re-exported for data
     minimal_identity,
     wire_definition_for,
 )
-
-from ._held_io import refuse_held_transactions
-from ._version_record_store import FakeVersionRecordDatasetStore
 
 
 @pytest.fixture(autouse=True)

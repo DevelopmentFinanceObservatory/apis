@@ -60,8 +60,7 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from spec_registry import LiveSpecRegistry
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     AID_V2,
@@ -76,9 +75,9 @@ from ._analysis_doubles import (
     source,
     step,
 )
-from ._app_factories import make_client
-from ._deps_doubles import settings_with
-from .conftest import FakeDatasetStore
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _PATH = "/api/datasets/analysis"
 _TREE = step(

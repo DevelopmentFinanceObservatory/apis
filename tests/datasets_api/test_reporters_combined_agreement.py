@@ -36,10 +36,8 @@ from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_store.frame_store import LiveFrameStore
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.description._kit import validate_description
-from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
-
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_serve_groupby_collapse import (
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_serve_groupby_collapse import (
     _APART,
     _APART_SOLO,
     _EAST,
@@ -57,7 +55,8 @@ from .test_serve_groupby_collapse import (
     _ledger_spec,
     _mint,
 )
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
 _SUM = {"groupby": {"by": ["recipient"], "op": "sum"}}
 

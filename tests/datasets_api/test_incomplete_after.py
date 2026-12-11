@@ -48,17 +48,16 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
-
-from ._description_doubles import (
+from tests.datasets_api._description_doubles import (
     FAMILY_MEMBERS,
     GROUPBY_OPTIONS,
     GROUPBY_QUERY,
     datasets_client,
     mint_family,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door_currency import _FakeHeadStore
-from .test_elected_year import _AID, _MALAWI, _MWI, _PROVENANCE, _Rig
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door_currency import _FakeHeadStore
+from tests.datasets_api.test_elected_year import _AID, _MALAWI, _MWI, _PROVENANCE, _Rig
 
 _ALL = RequestedWindow(kind="all", include=frozenset({"partial"}))
 _DAC2A = "provenance/OECDDAC2A"

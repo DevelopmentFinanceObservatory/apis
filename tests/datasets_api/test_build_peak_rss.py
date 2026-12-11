@@ -50,13 +50,12 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.datasets_api._app_factories import make_app
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_mint_pool_contention import _FACET, _SETTINGS_ENV
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._app_factories import make_app
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from .conftest import FakeDatasetStore
-from .test_mint_pool_contention import _FACET, _SETTINGS_ENV
 
 # 50 providers x 100 recipients x 50 years of one StatVar, exactly the ceiling, which the guard
 # admits.

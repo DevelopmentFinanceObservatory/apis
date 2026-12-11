@@ -27,14 +27,13 @@ from dfo_data_tools.materialise.run import finish as finish_module
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_client, offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps_cell
-from ._graph_doubles import FakeMintGraphReader
-from ._identity_builders import pinned_identity, register_body
-from ._operation_store import FakeOperationDatasetStore
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import make_client, offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._identity_builders import pinned_identity, register_body
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._snapshot_doubles import (
     FakeSnapshotReader,
     FakeSpecReader,
     RecordingVersionWriter,
@@ -42,14 +41,14 @@ from ._snapshot_doubles import (
     _store_and_locate,
     _version,
 )
-from ._snapshot_doubles import make_client_for_door as _make_snapshot_client
-from .conftest import FakeDatasetStore, wire_definition_for
-from .test_mint_concurrency import _BODY, _coverage_service, _default_graph
-from .test_mint_primes_head import _client as _primed_client
-from .test_mint_primes_head import _CountingTransport as _PrimedTransport
-from .test_mint_primes_head import _graph as _primed_graph
-from .test_mint_primes_head import _spec_sidecar as _primed_sidecar
-from .test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
+from tests.datasets_api._snapshot_doubles import make_client_for_door as _make_snapshot_client
+from tests.datasets_api.conftest import FakeDatasetStore, wire_definition_for
+from tests.datasets_api.test_mint_concurrency import _BODY, _coverage_service, _default_graph
+from tests.datasets_api.test_mint_primes_head import _client as _primed_client
+from tests.datasets_api.test_mint_primes_head import _CountingTransport as _PrimedTransport
+from tests.datasets_api.test_mint_primes_head import _graph as _primed_graph
+from tests.datasets_api.test_mint_primes_head import _spec_sidecar as _primed_sidecar
+from tests.datasets_api.test_pin_door import _PRINCIPAL, FakeArtifactReferenceWriter
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)
 

@@ -77,17 +77,16 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.output import formats
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.release.serving.service import Release
+from tests.datasets_api import test_analysis_summed_roots as summed_roots
+from tests.datasets_api import test_exports
+from tests.datasets_api._deps_doubles import fake_deps
+from tests.datasets_api._description_doubles import _FakeHeadStore
+from tests.datasets_api._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
+from tests.datasets_api._release_doubles import IndexServingRelease
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _post, _rig
+from tests.datasets_api.test_render_ahead import _captured_deps
 from tests.engine._fake_coverage import build_coverage_index
-
-from . import test_analysis_summed_roots as summed_roots
-from . import test_exports
-from ._deps_doubles import fake_deps
-from ._description_doubles import _FakeHeadStore
-from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
-from ._release_doubles import IndexServingRelease
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import _aggregate, _post, _rig
-from .test_render_ahead import _captured_deps
 
 
 def _deferred_rig(

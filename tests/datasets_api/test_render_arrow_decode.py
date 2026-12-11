@@ -22,12 +22,11 @@ from dfo_data_tools.materialise.output.pivot import decode_columns
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
-
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_chunks import frame_chunks_of, frame_of_rows
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT, SITE
-from .test_move_facts import _FRAME_FILE, _STAMP, _statvar
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_chunks import frame_chunks_of, frame_of_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api.test_move_facts import _FRAME_FILE, _STAMP, _statvar
 
 
 class _Sink:

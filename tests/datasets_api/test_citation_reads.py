@@ -21,14 +21,13 @@ from dfo_data_tools.materialise.reads.provenance_doc import (
 )
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_serve_bounds import (
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_serve_bounds import (
     _FACET,
     _RECIPIENT,
     _coverage_service,

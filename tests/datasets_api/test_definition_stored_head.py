@@ -27,10 +27,15 @@ from datasets_api.operations.task_client import ENQUEUE_TIMEOUT_SECONDS, FakeTas
 from datasets_api.operations.task_create_pool import TaskCreatePool
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-
-from ._operation_store import FakeOperationDatasetStore
-from .test_definition_door import _CSV_HEADER, _RECIPIENT, _STAT_VAR, _STAT_VAR_REF, _mint_one_spec
-from .test_definition_door_currency import (
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api.test_definition_door import (
+    _CSV_HEADER,
+    _RECIPIENT,
+    _STAT_VAR,
+    _STAT_VAR_REF,
+    _mint_one_spec,
+)
+from tests.datasets_api.test_definition_door_currency import (
     _FACET,
     _PAST_INTERVAL,
     _PAST_MAX_AGE,

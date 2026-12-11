@@ -29,8 +29,7 @@ from dfo_data_tools.platform.wire.caller import (
     reset_delivery_identity,
     set_delivery_identity,
 )
-
-from .test_exports import (
+from tests.datasets_api.test_exports import (
     _CALLER_HEADERS,
     _KENYA,
     _PLACE_STAT_VAR,

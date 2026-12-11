@@ -32,14 +32,13 @@ from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-
-from . import test_serve_groupby_collapse as groupby_fixture
-from ._app_factories import make_client
-from ._graph_doubles import FakeMintGraphReader
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client as definition_door_client
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_serve_bounds import (
+from tests.datasets_api import test_serve_groupby_collapse as groupby_fixture
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client as definition_door_client
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_serve_bounds import (
     _FACET,
     _RECIPIENT,
     _coverage_service,
@@ -47,7 +46,7 @@ from .test_serve_bounds import (
     _mint_body,
     _sdmx_transport,
 )
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _PROVENANCE_REF = "OECD_DAC2A"
 _DATASET = "dc/d/OECD_DevelopmentAssistanceCommittee"

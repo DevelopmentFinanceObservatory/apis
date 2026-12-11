@@ -26,9 +26,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
-
-from ._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
-from .test_resolve_definition_members_guards import (
+from tests.datasets_api._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
+from tests.datasets_api.test_resolve_definition_members_guards import (
     _root_and_gendered_arcs,
     _unbound_gender_identity,
 )

@@ -20,10 +20,9 @@ from search.engine.retrieval.bound_values import bound_values_from_bindings
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
-from .conftest import FakeDatasetStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _SPEC_ID = "spec_test"
 

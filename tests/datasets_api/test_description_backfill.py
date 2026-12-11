@@ -63,11 +63,10 @@ from tests.data_tools.materialise._canonical_frame import (
     stored_canonical_frame_959f8bc,
 )
 from tests.dataset_store._warning_refs import UN_DETAIL, old_withheld
-
-from . import test_serve_groupby_collapse as family_fixture
-from . import test_serve_party_totals as party_fixture
-from ._artifact_doubles import FakeArtifactStore
-from ._description_doubles import (
+from tests.datasets_api import test_serve_groupby_collapse as family_fixture
+from tests.datasets_api import test_serve_party_totals as party_fixture
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._description_doubles import (
     FAMILY_AXIS,
     GROUPBY_OPTIONS,
     datasets_client,
@@ -77,8 +76,8 @@ from ._description_doubles import (
     read_record,
     version_rows,
 )
-from ._version_facts import facts_from_body, golden_cases
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._version_facts import facts_from_body, golden_cases
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _BACKFILL_AT = datetime(2026, 10, 20, 6, 0, tzinfo=UTC)
 # The family fixture's definition, whose stored bodies these versions are.

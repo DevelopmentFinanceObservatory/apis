@@ -9,9 +9,12 @@ from google.api_core.exceptions import ServiceUnavailable
 
 from artifact_store.errors import ArtifactWriteError
 from artifact_store.store import SPILL_THRESHOLD_BYTES, LiveArtifactStore, Tier
-
-from . import conftest as conftest_module
-from .conftest import DiscardingFakeGCSBlobWriter, FakeGCSClient, RecordingArtifactInventory
+from tests.artifact_store import conftest as conftest_module
+from tests.artifact_store.conftest import (
+    DiscardingFakeGCSBlobWriter,
+    FakeGCSClient,
+    RecordingArtifactInventory,
+)
 
 _BUCKETS = {
     Tier.working: "dev-fin-observatory-datasets-working",

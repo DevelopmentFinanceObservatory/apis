@@ -28,10 +28,9 @@ from datasets_api.rendering_names import rendering_name
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import RenderingName
-
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_remint_returns_persisted_version import _arcs, _client
-from .test_serve_bounds import _mint_body
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_remint_returns_persisted_version import _arcs, _client
+from tests.datasets_api.test_serve_bounds import _mint_body
 
 _VECTORS = json.loads(Path(__file__).with_name("rendering_name_vectors.json").read_text())[
     "vectors"
@@ -213,7 +212,7 @@ def test_a_mint_whose_names_cannot_be_recorded_refuses_retryable(version_store):
 def test_a_collapsed_version_minted_at_a_head_hit_names_its_rendering_under_its_own_version():
     """A groupby that sums away a member records a derived version of its own, and the name of
     its rendering points at that version."""
-    from . import test_serve_groupby_collapse as collapse
+    from tests.datasets_api import test_serve_groupby_collapse as collapse
 
     version_store = FakeVersionRecordDatasetStore()
     client = collapse._client(
@@ -279,8 +278,8 @@ def test_every_door_that_links_a_data_file_names_it_before_it_answers():
     an empty table: the mint, GETs that render a file, the refresh's render of the collapse at a
     head no rendering of it was made from, and a refresh's rebuild. A GET answered from the head
     links nothing and names nothing, and the `/options` rebuild links no data file."""
-    from . import test_serve_groupby_collapse as collapse_fixture
-    from .test_refresh_door import _GROUPBY, _PAST_MAX_AGE, _collapse_rig
+    from tests.datasets_api import test_serve_groupby_collapse as collapse_fixture
+    from tests.datasets_api.test_refresh_door import _GROUPBY, _PAST_MAX_AGE, _collapse_rig
 
     collapsed = _collapse_rig()
     rig, spec_id = collapsed.rig, collapsed.spec_id
@@ -332,8 +331,8 @@ def test_a_refresh_names_the_plain_file_it_links_under_a_head_another_rendering_
     """A frame recorded under the plain and the summed rendering refreshes as the plain one.
     When a groupby mint moved the head, the head links no plain file, and the refresh links one
     there and names it."""
-    from . import test_serve_groupby_collapse as collapse_fixture
-    from .test_refresh_door import (
+    from tests.datasets_api import test_serve_groupby_collapse as collapse_fixture
+    from tests.datasets_api.test_refresh_door import (
         _MEMBER_A_ROW,
         _PLAIN_MINT,
         _SUMMED_MINT,
@@ -455,7 +454,7 @@ def _linked_digests(rig, spec_id: str) -> set[str]:
 def test_a_link_whose_name_cannot_be_written_does_not_commit(door: str):
     """The name is written in the transaction that links the file, so a failed name insert
     leaves no link: the door refuses retryable, and the retry links the file and names it."""
-    from .test_refresh_door import _collapse_rig
+    from tests.datasets_api.test_refresh_door import _collapse_rig
 
     collapsed = _collapse_rig()
     rig, spec_id = collapsed.rig, collapsed.spec_id

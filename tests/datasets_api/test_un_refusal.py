@@ -38,8 +38,7 @@ from tests.data_tools.materialise.frames.test_observation_rows import (
     sdmx_never_called,
 )
 from tests.data_tools.materialise.un_deployment import OURS_API, UN_VARIABLE, UnDeployments
-
-from ._prewrite import prewrite
+from tests.datasets_api._prewrite import prewrite
 
 _GRC = "country/GRC"
 # Our mixer holds no data for `Count_Person` here, so its default place scope is empty.

@@ -26,10 +26,9 @@ from dfo_data_tools.datacommons.graph.errors import (
     GraphReadError,
 )
 from dfo_data_tools.materialise.output.profile import MeasuredProfile
-
-from . import test_serve_groupby_collapse as groupby_fixture
-from ._graph_doubles import FakeMintGraphReader
-from .test_definition_door import _client as definition_door_client
+from tests.datasets_api import test_serve_groupby_collapse as groupby_fixture
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.test_definition_door import _client as definition_door_client
 
 _GROUPBY = {"bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}
 

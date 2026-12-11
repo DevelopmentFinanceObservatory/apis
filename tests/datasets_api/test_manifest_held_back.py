@@ -17,10 +17,9 @@ import pytest
 from datasets_api.manifest_models import Manifest
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
-
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_elected_year import _AID, _MALAWI, _PROVENANCE, _Rig
-from .test_incomplete_after import _DAC2A, _source_as
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_elected_year import _AID, _MALAWI, _PROVENANCE, _Rig
+from tests.datasets_api.test_incomplete_after import _DAC2A, _source_as
 
 
 def _held_back(minted: Manifest) -> object:

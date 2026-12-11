@@ -27,10 +27,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.web.app import create_app
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
-
-from ._deps_doubles import Unwired, settings_with
-from ._snapshot_doubles import offline_version_pair
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._deps_doubles import Unwired, settings_with
+from tests.datasets_api._snapshot_doubles import offline_version_pair
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 
 def offline_recipe_stores() -> dict[str, object]:

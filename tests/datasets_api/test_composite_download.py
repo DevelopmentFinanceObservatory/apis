@@ -40,12 +40,10 @@ from search.scope.composite import (
     served_components,
 )
 from search.scope.tables import ScopeFacts
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from .test_definition_door import _client
-from .test_mint_composite import (
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_mint_composite import (
     _CRS_FACET,
     _CRS_YEARS,
     _CSV_HEADER,
@@ -61,6 +59,7 @@ from .test_mint_composite import (
     _members,
     _mint,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _HEADLINE = COMPOSITES[3].provenance
 _DAC1 = "provenance/OECDDAC1"

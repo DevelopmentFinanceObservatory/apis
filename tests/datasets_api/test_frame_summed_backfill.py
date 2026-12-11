@@ -11,8 +11,7 @@ import pytest
 
 from datasets_api import maintenance
 from datasets_api.maintenance import run_backfill_frame_summed
-
-from .test_version_file_selector import (
+from tests.datasets_api.test_version_file_selector import (
     _CUT_FAMILY_IDENTITY,
     _cut_family_code_index,
     _cut_with_groupby,

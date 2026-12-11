@@ -20,8 +20,7 @@ import pytest
 
 from artifact_store import LiveArtifactInventory
 from dfo_data_tools.description.records.facts import DescriptionRecord
-
-from ._description_doubles import (
+from tests.datasets_api._description_doubles import (
     DENOMINATOR,
     NUMERATOR,
     OCV,
@@ -36,8 +35,11 @@ from ._description_doubles import (
     served_steps,
     store_as_frame1_era,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door_currency import _FakeHeadStore, _RenderableArtifactStore
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door_currency import (
+    _FakeHeadStore,
+    _RenderableArtifactStore,
+)
 
 # Past every configured head maximum age, so the next mint rebuilds.
 _STALE = timedelta(days=30)

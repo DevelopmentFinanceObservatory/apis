@@ -15,13 +15,12 @@ from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 
 def _field_max_length(model: type, field_name: str) -> int | None:

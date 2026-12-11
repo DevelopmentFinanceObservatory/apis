@@ -90,20 +90,19 @@ from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from spec_registry.errors import IdentityCollision
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
+from tests.datasets_api._analysis_doubles import AID, AID_V1, POPULATION, POPULATION_V1, Stores
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _BASE_URL
+from tests.datasets_api.test_definition_door_currency import _FakeHeadStore
+from tests.datasets_api.test_derived import _roots
+from tests.datasets_api.test_derived import _stored as _stored_derived
+from tests.datasets_api.test_pin_door import _ledger, _spent
+from tests.datasets_api.test_serve_groupby_collapse import _mint
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._analysis_doubles import AID, AID_V1, POPULATION, POPULATION_V1, Stores
-from ._app_factories import make_client
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_door import _BASE_URL
-from .test_definition_door_currency import _FakeHeadStore
-from .test_derived import _roots
-from .test_derived import _stored as _stored_derived
-from .test_pin_door import _ledger, _spent
-from .test_serve_groupby_collapse import _mint
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 # A flow dataset as DAC2a serves one: France and Germany give to Kenya.
 _MEMBER = "FlowMember"

@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import datasets_api.serve as serve_module
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-
-from ._artifact_doubles import FakeArtifactStore
-from .conftest import FakeDatasetStore
-from .test_mint_spec_id import _STATVAR_SET_BODY, _client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_mint_spec_id import _STATVAR_SET_BODY, _client
 
 
 def test_mint_door_serves_with_an_injected_rate_cache_and_shares_that_instance(monkeypatch):

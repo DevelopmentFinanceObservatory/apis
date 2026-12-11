@@ -44,11 +44,10 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
-
-from ._app_factories import offline_allowances
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import fake_deps, fake_deps_cell
-from ._snapshot_doubles import (
+from tests.datasets_api._app_factories import offline_allowances
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import fake_deps, fake_deps_cell
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     FakeSnapshotReader,
     _store_and_locate,
@@ -56,9 +55,9 @@ from ._snapshot_doubles import (
     make_client_for_door,
     version_body,
 )
-from ._version_facts import facts_from_body
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api._version_facts import facts_from_body
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 
 def _posted_identity() -> dict:

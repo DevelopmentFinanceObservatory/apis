@@ -40,12 +40,18 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     dev_provenance_nodes,
     documenting,
 )
-
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_elected_year import _AID as _ELECTED_AID
-from .test_elected_year import _ALL_REPORT_2025, _MALAWI, Held, _donors, _index, _Rig
-from .test_incomplete_after import _DAC2A as _DAC2A_NODE
-from .test_incomplete_after import _source_as
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_elected_year import _AID as _ELECTED_AID
+from tests.datasets_api.test_elected_year import (
+    _ALL_REPORT_2025,
+    _MALAWI,
+    Held,
+    _donors,
+    _index,
+    _Rig,
+)
+from tests.datasets_api.test_incomplete_after import _DAC2A as _DAC2A_NODE
+from tests.datasets_api.test_incomplete_after import _source_as
 
 _DAC2A = "provenance/OECDDAC2A"
 _IDS = "provenance/WorldBankInternationalDebtStatistics"

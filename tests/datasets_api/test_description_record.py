@@ -96,9 +96,8 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.data_tools.description._kit import validate_description
 from tests.data_tools.description.text.test_accept_compose import PROVIDERS as _WORKED_PROVIDERS
 from tests.data_tools.description.text.test_accept_compose import WORKED_DIMENSIONS
-
-from . import test_serve_groupby_collapse as family_fixture
-from ._description_doubles import (
+from tests.datasets_api import test_serve_groupby_collapse as family_fixture
+from tests.datasets_api._description_doubles import (
     DENOMINATOR,
     FAMILY_AXIS,
     GROUPBY_OPTIONS,
@@ -110,8 +109,8 @@ from ._description_doubles import (
     publish_body,
     quotient_steps,
 )
-from ._version_facts import facts_from_body
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._version_facts import facts_from_body
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _COMPUTED_AT = datetime.datetime(2026, 10, 11, 9, 0, tzinfo=datetime.UTC)
 _FIXTURE_STAMP = CodeIndexStamp(

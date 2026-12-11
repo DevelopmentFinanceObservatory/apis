@@ -39,11 +39,10 @@ from dfo_data_tools.materialise.download.bundle import ReproducingCall
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_chunks import frame_of_rows
-from ._graph_doubles import FakeMintGraphReader
-from ._render_inputs import PREPARED_AT
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_chunks import frame_of_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._render_inputs import PREPARED_AT
 
 _SITE = PublicSiteSettings(public_site_url="https://site.example", site_dataset_links=True)
 

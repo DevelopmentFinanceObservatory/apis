@@ -41,12 +41,11 @@ from datasets_api.versions import (
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from spec_registry import IdentityQuarantined, LiveSpecRegistry
 from tests.artifact_store.conftest import FakeGCSClient
-
-from ._app_factories import make_client
-from ._snapshot_doubles import FakeSpecReader
-from ._version_facts import facts_from_body, golden_cases
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._snapshot_doubles import FakeSpecReader
+from tests.datasets_api._version_facts import facts_from_body, golden_cases
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _FRAME1_RENDERING = {"format": "frame1"}
 _STATISTICS_RENDERING = {"statistics": "series"}

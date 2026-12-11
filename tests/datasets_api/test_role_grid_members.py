@@ -48,9 +48,8 @@ from tests.data_tools.indexes.statvar_members.role_grid import (
     synthetic_cells,
     synthetic_index,
 )
-
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader

@@ -15,12 +15,11 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from spec_registry.identity import recompute_identity
-
-from ._graph_doubles import FakeMintGraphReader
-from ._identity_builders import described_identity, pinned_identity
-from .conftest import FakeDatasetStore, wire_definition_for
-from .test_definition_door import _client, _coverage_service
-from .test_resolve_definition_members_guards import _InconsistentReadGraphReader
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._identity_builders import described_identity, pinned_identity
+from tests.datasets_api.conftest import FakeDatasetStore, wire_definition_for
+from tests.datasets_api.test_definition_door import _client, _coverage_service
+from tests.datasets_api.test_resolve_definition_members_guards import _InconsistentReadGraphReader
 
 _RECIPIENT = "country/KEN"
 _ROOT = "Count_Person"

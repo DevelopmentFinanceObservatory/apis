@@ -24,16 +24,18 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-
-from . import test_definition_door as definition_fixture
-from . import test_serve_groupby_collapse as family_fixture
-from ._app_factories import RunningClient, make_client
-from ._frame_doubles import link_frame1_only
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_door_currency import _FakeHeadStore, _RenderableArtifactStore
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api import test_definition_door as definition_fixture
+from tests.datasets_api import test_serve_groupby_collapse as family_fixture
+from tests.datasets_api._app_factories import RunningClient, make_client
+from tests.datasets_api._frame_doubles import link_frame1_only
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door_currency import (
+    _FakeHeadStore,
+    _RenderableArtifactStore,
+)
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 if TYPE_CHECKING:
     from dfo_data_tools.description.records.facts import DescriptionRecord

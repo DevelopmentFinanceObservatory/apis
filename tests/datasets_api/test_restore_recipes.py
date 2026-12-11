@@ -14,9 +14,8 @@ import pytest
 
 from datasets_api import maintenance
 from datasets_api.maintenance import main, run_restore_recipes
-
-from ._analysis_doubles import Stores
-from .test_normalise_recipes import (
+from tests.datasets_api._analysis_doubles import Stores
+from tests.datasets_api.test_normalise_recipes import (
     _ACCEPTED,
     _FRAME_LAYOUT,
     _HASHES,

@@ -38,15 +38,22 @@ from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader
 from tests.artifact_store.conftest import FakeGCSClient
 from tests.data_tools.indexes.code_index.aid_identity import IMPUTED_PROVENANCE
-
-from . import test_mint_canonical_identity as canonical_fixture
-from ._app_factories import make_client
-from ._frame_doubles import _BASE_URL, _body, _coverage_service, _graph, _sdmx_transport
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_door import _coverage_service as _definition_coverage_service
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api import test_mint_canonical_identity as canonical_fixture
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._frame_doubles import (
+    _BASE_URL,
+    _body,
+    _coverage_service,
+    _graph,
+    _sdmx_transport,
+)
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import (
+    _coverage_service as _definition_coverage_service,
+)
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 
 # A first mint of a sidecar: the definition read, its registration and read-back, the head
 # read, the stored frame's and statistics' inventory rows, the version record and the head

@@ -44,19 +44,17 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from spec_registry import IdentityQuarantined
 from spec_registry.identity import recompute_identity
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from . import test_serve_party_totals as party_totals
-from ._artifact_doubles import FakeArtifactStore
-from ._deps_doubles import closable_ledgers, fake_deps_cell, settings_with
-from ._frame_doubles import (
+from tests.datasets_api import test_serve_party_totals as party_totals
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._deps_doubles import closable_ledgers, fake_deps_cell, settings_with
+from tests.datasets_api._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     canonical_frame_digest,
     link_frame1_only,
     spy_on_requests,
 )
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import (
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import (
     _NOW,
     BlockingFakeSpecReader,
     FakeSnapshotReader,
@@ -65,21 +63,21 @@ from ._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_currency import _FakeHeadStore
-from .test_definition_door_groupby_collapse import (
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_currency import _FakeHeadStore
+from tests.datasets_api.test_definition_door_groupby_collapse import (
     _GROUPBY_OPTIONS,
     _record_excel_overflowing_rows,
     _writer_row_detail,
 )
-from .test_download_links import (
+from tests.datasets_api.test_download_links import (
     _mint_and_age_every_location,
     _RenewingArtifactStore,
     _surface_client,
 )
-from .test_serve_groupby_collapse import (
+from tests.datasets_api.test_serve_groupby_collapse import (
     _code_index,
     _coverage_service,
     _graph,
@@ -87,6 +85,7 @@ from .test_serve_groupby_collapse import (
     _sdmx_transport,
     _spec_id_and_sidecar,
 )
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _SITE = DatasetsBuildSettings().site
 _PARQUET = "format=parquet&bundle=false"

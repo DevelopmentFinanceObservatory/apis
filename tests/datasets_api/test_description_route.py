@@ -60,10 +60,9 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,
 )
-
-from . import test_definition_door as definition_fixture
-from ._app_factories import RunningClient
-from ._description_doubles import (
+from tests.datasets_api import test_definition_door as definition_fixture
+from tests.datasets_api._app_factories import RunningClient
+from tests.datasets_api._description_doubles import (
     DENOMINATOR,
     FAMILY_AXIS,
     GROUPBY_OPTIONS,
@@ -80,9 +79,9 @@ from ._description_doubles import (
     revoke,
     version_rows,
 )
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_definition_door_currency import _RenderableArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_definition_door_currency import _RenderableArtifactStore
 
 _KINDS = ["spec", "ops"]
 _RECORDED = datetime(2026, 10, 11, 8, 0, tzinfo=UTC)

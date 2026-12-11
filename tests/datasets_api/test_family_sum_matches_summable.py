@@ -55,20 +55,21 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
-from tests.engine._builders import unbound_slot, value_slot
-
-from . import test_composite_download as download
-from . import test_definition_door as definition_fixture
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._frame_chunks import frame_of_rows
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_definition_door import _client
-from .test_definition_door_currency import _FakeHeadStore, _RenderableArtifactStore
-from .test_mint_composite import (
+from tests.datasets_api import test_composite_download as download
+from tests.datasets_api import test_definition_door as definition_fixture
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._frame_chunks import frame_of_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_currency import (
+    _FakeHeadStore,
+    _RenderableArtifactStore,
+)
+from tests.datasets_api.test_mint_composite import (
     _PROVIDER,
     _RECIPIENT,
     _csv_rows,
@@ -76,7 +77,8 @@ from .test_mint_composite import (
     _identity,
     _mint,
 )
-from .test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.engine._builders import unbound_slot, value_slot
 
 _SUMMABLE_AXES = ("crsCooperationModality", "crsPurpose", "crsTypeOfFinance", "crsTypeOfFlow")
 # The imputed five-tuple declares two of the CRS code systems.

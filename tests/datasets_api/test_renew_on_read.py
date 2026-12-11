@@ -24,12 +24,11 @@ from datasets_api.operations.renewal import RENEW_MARKER, renew_if_expiring
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import OperationTransientFailure, run_operation
 from datasets_api.store_errors import DatasetsStoreUnavailable
-
-from ._deps_doubles import settings_with
-from ._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import _aggregate, _post, _rig
-from .test_render_ahead import _captured_deps
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import _aggregate, _post, _rig
+from tests.datasets_api.test_render_ahead import _captured_deps
 
 _INSIDE_THE_MARGIN = WORKING_TIER_RETENTION - timedelta(days=5)
 _OUTSIDE_THE_MARGIN = timedelta(days=10)

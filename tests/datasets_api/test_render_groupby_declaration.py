@@ -34,10 +34,9 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
 from search.models import BaseIdentity
 from tests.data_tools.release.support import serving_index
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._builders import unbound_slot
 from tests.engine._fake_coverage import build_coverage_index
-
-from ._graph_doubles import FakeMintGraphReader
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

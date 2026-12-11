@@ -30,17 +30,19 @@ from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api._store_fault_doubles import (
+    DriverExplodingFakeDatasetStore,
+    SqlstateExplodingFakeDatasetStore,
+)
+from tests.datasets_api._version_facts import facts_from_body, golden_cases
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._graph_doubles import FakeMintGraphReader
-from ._snapshot_doubles import FakeSnapshotReader
-from ._store_fault_doubles import DriverExplodingFakeDatasetStore, SqlstateExplodingFakeDatasetStore
-from ._version_facts import facts_from_body, golden_cases
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
-from .test_pin_door import FakeArtifactReferenceWriter
 
 _STAT_VAR_A = "GrantA"
 _STAT_VAR_B = "GrantB"

@@ -15,9 +15,8 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.principals import Grant, Principals
 from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import LiveSpecRegistry
-
-from ._app_factories import make_app
-from .conftest import FakeDatasetStore
+from tests.datasets_api._app_factories import make_app
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _HEADER = "x-dfo-principal"
 _SECRETS = {"publish": "publish-secret", "pin": "pin-secret", "refresh": "refresh-secret"}

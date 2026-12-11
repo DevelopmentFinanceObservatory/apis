@@ -10,8 +10,7 @@ import pytest
 from dfo_spec_kit.identity import IdentityError, canonicalize, mint_spec_id
 
 from spec_registry.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
-
-from .conftest import identity_of_encoded_size, minimal_identity, shape_for
+from tests.spec_registry.conftest import identity_of_encoded_size, minimal_identity, shape_for
 
 
 def test_recompute_identity_mints_the_same_id_the_kit_would() -> None:

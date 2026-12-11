@@ -21,11 +21,14 @@ from datasets_api import maintenance
 from datasets_api.description_record import UnrecordedSets, unrecorded_sets
 from datasets_api.maintenance import run_backfill_within_sets
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, DescriptionRecord
-
-from . import test_serve_groupby_collapse as family_fixture
-from ._description_doubles import FAMILY_AXIS, read_record
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_description_backfill import _backfill, _family_body, _stored_without_record
+from tests.datasets_api import test_serve_groupby_collapse as family_fixture
+from tests.datasets_api._description_doubles import FAMILY_AXIS, read_record
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_description_backfill import (
+    _backfill,
+    _family_body,
+    _stored_without_record,
+)
 
 _SPEC_ID = family_fixture._spec_id_and_sidecar()[0]
 _BEFORE_SETS = "cv_" + "a1" * 16

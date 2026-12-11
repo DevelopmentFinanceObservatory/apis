@@ -47,9 +47,8 @@ from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import TEST_BASIS
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import TEST_BASIS
 
 _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 _WORKER_URL = "https://worker.example.org"

@@ -47,9 +47,8 @@ from tests.data_tools.indexes.code_index.aid_identity import (
     imputed_education_aid_identity,
 )
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
-
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
 
 _DAC1_PROVENANCE = "provenance/OECDDAC1"
 _IDS_PROVENANCE = "provenance/WorldBankInternationalDebtStatistics"

@@ -6,9 +6,8 @@ from __future__ import annotations
 
 import datasets_api.serve as serve_module
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-
-from ._artifact_doubles import FakeArtifactStore
-from .test_mint_spec_id import _STATVAR_SET_BODY, _client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api.test_mint_spec_id import _STATVAR_SET_BODY, _client
 
 
 def test_datasets_surface_shares_one_injected_rate_cache_across_both_doors(monkeypatch):

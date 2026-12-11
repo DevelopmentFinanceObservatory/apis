@@ -19,10 +19,9 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-
-from ._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
-from ._member_bounds import mint_bounds
-from .conftest import FakeDatasetStore
+from tests.datasets_api._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
+from tests.datasets_api.conftest import FakeDatasetStore
 
 _STAT_VAR_REF = "dcid:MalariaGrantDisbursements"
 

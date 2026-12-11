@@ -16,8 +16,7 @@ from dfo_spec_kit.identity import parse_identity_bytes
 
 from spec_registry.identity import recompute_identity
 from spec_registry.registry import LiveSpecRegistry
-
-from .conftest import FakeDatasetStore
+from tests.spec_registry.conftest import FakeDatasetStore
 
 
 def _spec_kit_dir() -> Path:

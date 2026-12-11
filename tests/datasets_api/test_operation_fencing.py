@@ -31,11 +31,10 @@ from datasets_api.versions import NullVersionRecordWriter
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
-
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import TEST_BASIS
-from .test_worker import _deps
-from .test_worker_app import _client, _run_path, _submit, _task_body
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import TEST_BASIS
+from tests.datasets_api.test_worker import _deps
+from tests.datasets_api.test_worker_app import _client, _run_path, _submit, _task_body
 
 _CONFIRMED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 _T0 = datetime(2026, 6, 1, tzinfo=UTC)

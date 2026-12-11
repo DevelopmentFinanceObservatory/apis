@@ -13,9 +13,8 @@ import pytest
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveHeadStore
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
-
-from ._store_fault_doubles import PoolTimeoutFakeDatasetStore
-from ._version_record_store import (
+from tests.datasets_api._store_fault_doubles import PoolTimeoutFakeDatasetStore
+from tests.datasets_api._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
     materialisation_record,

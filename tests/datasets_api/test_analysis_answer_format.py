@@ -12,8 +12,7 @@ from typing import Any
 import pytest
 
 from datasets_api import analysis
-
-from .test_analysis_root_pins import _PLAIN, _Rig
+from tests.datasets_api.test_analysis_root_pins import _PLAIN, _Rig
 
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")
 

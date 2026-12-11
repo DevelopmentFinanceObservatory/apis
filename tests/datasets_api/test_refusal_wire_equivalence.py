@@ -144,8 +144,7 @@ from spec_registry import (
     SpecIdMismatch,
     SpecRegistryUnavailable,
 )
-
-from .conftest import FakeDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
 
 
 def _definition_refusal(exc: Refusal) -> Refusal:

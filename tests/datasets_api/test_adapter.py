@@ -36,9 +36,8 @@ from search.engine.region.observations import fetch
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from spec_registry.identity import recompute_identity
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
-
-from ._graph_doubles import FakeMintGraphReader
-from ._member_bounds import mint_bounds
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._member_bounds import mint_bounds
 
 _SHAPE = StatVarShape(
     stat_var="dcid:MalariaGrantDisbursements",

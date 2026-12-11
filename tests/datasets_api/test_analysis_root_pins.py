@@ -45,19 +45,22 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.root_options import RootRendering
 from datasets_api.version_store import LiveVersionLister
 from spec_registry.identity import recompute_identity
-
-from . import test_analysis_cut_sums as cut_sums
-from ._deps_doubles import settings_with
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, record_frame1_size
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .test_analysis_summed_roots import _old_trace as old_traces
-from .test_definition_door import _client
-from .test_definition_door_currency import _FakeHeadStore
-from .test_definition_door_groupby_collapse import (
+from tests.datasets_api import test_analysis_cut_sums as cut_sums
+from tests.datasets_api._deps_doubles import settings_with
+from tests.datasets_api._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    record_frame1_size,
+)
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.test_analysis_summed_roots import _old_trace as old_traces
+from tests.datasets_api.test_definition_door import _client
+from tests.datasets_api.test_definition_door_currency import _FakeHeadStore
+from tests.datasets_api.test_definition_door_groupby_collapse import (
     _hierarchical_code_index,
     _RenderableArtifactStore,
 )
-from .test_serve_groupby_collapse import (
+from tests.datasets_api.test_serve_groupby_collapse import (
     _coverage_service,
     _graph,
     _mint,

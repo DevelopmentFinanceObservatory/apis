@@ -24,8 +24,7 @@ from spec_registry.registry import (
     IDENTITY_COLLISION_QUARANTINED_MARKER,
     LiveSpecRegistry,
 )
-
-from .conftest import (
+from tests.spec_registry.conftest import (
     FakeDatasetStore,
     FakeRegistryState,
     FakeTransaction,

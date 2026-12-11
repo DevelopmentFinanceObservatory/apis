@@ -15,8 +15,7 @@ from artifact_store import Tier
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import artifact_rendering
-
-from .test_exports import _DATASETS, _Rig
+from tests.datasets_api.test_exports import _DATASETS, _Rig
 
 _FRAME = {"format": "parquet", "bundle": False, "layout": "frame"}
 _SITE = DatasetsBuildSettings().site

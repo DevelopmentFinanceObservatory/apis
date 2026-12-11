@@ -36,14 +36,13 @@ from tests.data_tools.materialise.un_deployment import (
     UN_VARIABLE,
     UnDeployments,
 )
-
-from ._app_factories import make_client
-from ._artifact_doubles import FakeArtifactStore
-from ._snapshot_doubles import FakeSnapshotReader
-from .conftest import FakeDatasetStore
-from .test_mint_unbound_entities import _coverage
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_worker_e2e import api_and_worker
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._artifact_doubles import FakeArtifactStore
+from tests.datasets_api._snapshot_doubles import FakeSnapshotReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_mint_unbound_entities import _coverage
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_worker_e2e import api_and_worker
 
 _GRC, _KEN, _GHA, _NGA = "country/GRC", "country/KEN", "country/GHA", "country/NGA"
 _VARIABLES = (UN_VARIABLE, UN_SECOND_VARIABLE)

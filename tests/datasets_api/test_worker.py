@@ -41,11 +41,13 @@ from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
 from dfo_data_tools.materialise.facets.candidates import read_variable_breadths
 from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadError
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
-
-from ._graph_doubles import FakeMintGraphReader
-from ._operation_store import FakeOperationDatasetStore
-from ._version_record_store import materialisation_record
-from .test_resolve_definition_members_guards import _resolve, _value_bound_broad_family
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._operation_store import FakeOperationDatasetStore
+from tests.datasets_api._version_record_store import materialisation_record
+from tests.datasets_api.test_resolve_definition_members_guards import (
+    _resolve,
+    _value_bound_broad_family,
+)
 
 _SUBJECT_ID = "spec_abc123"
 _CONFIRMED_AT = datetime(2026, 1, 1, 12, tzinfo=UTC)

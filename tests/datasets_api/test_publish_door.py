@@ -72,13 +72,12 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from tests.artifact_store.conftest import FakeGCSClient
-
-from ._deps_doubles import fake_deps_cell
-from ._frame_doubles import canonical_frame_digest, partial_frame1_document
-from ._render_inputs import PREPARED_AT, SITE
-from ._snapshot_doubles import make_client_for_door
-from ._version_facts import facts_from_body, golden_cases
-from ._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api._deps_doubles import fake_deps_cell
+from tests.datasets_api._frame_doubles import canonical_frame_digest, partial_frame1_document
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api._snapshot_doubles import make_client_for_door
+from tests.datasets_api._version_facts import facts_from_body, golden_cases
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 
 _SPEC_ID = "ops_abc123"
 _CONTENT_VERSION = "ocv_abc123"

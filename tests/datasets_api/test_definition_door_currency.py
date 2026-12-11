@@ -59,15 +59,13 @@ from tests.data_tools.materialise._rate_table_support import (
     conversion_arcs,
     recipe_table_bodies,
 )
-from tests.engine._fake_coverage import build_coverage_index
-
-from ._deps_doubles import ledger_of
-from ._frame_doubles import _version_artifact_rows, link_frame1_only
-from ._graph_doubles import FakeMintGraphReader
-from ._identity_builders import pinned_identity, register_body
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore, wire_definition_for
-from .test_definition_door import (
+from tests.datasets_api._deps_doubles import ledger_of
+from tests.datasets_api._frame_doubles import _version_artifact_rows, link_frame1_only
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._identity_builders import pinned_identity, register_body
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore, wire_definition_for
+from tests.datasets_api.test_definition_door import (
     _CSV_HEADER,
     _DESCRIBED_TWO_MEMBER_IDENTITY,
     _ODA_GRANTS,
@@ -81,13 +79,10 @@ from .test_definition_door import (
     _mint_one_spec,
     _multi_stat_var_sdmx_transport,
 )
-from .test_definition_door import (
-    _client as _base_client,
-)
-from .test_materialise_semaphore import (
-    _FrameTrackingLedger,
-)
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_definition_door import _client as _base_client
+from tests.datasets_api.test_materialise_semaphore import _FrameTrackingLedger
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.engine._fake_coverage import build_coverage_index
 
 
 class _RenderableArtifactStore(_InventoryRecordingArtifactStore):

@@ -31,9 +31,8 @@ from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.reshape import Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.wire.named import named_capped
-
-from ._frame_chunks import frame_of_rows
-from ._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._frame_chunks import frame_of_rows
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
 
 _STAMP = IndexStamp(
     graph_endpoint="https://example.test/core/api",

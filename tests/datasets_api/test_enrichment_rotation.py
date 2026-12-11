@@ -39,13 +39,11 @@ from dfo_data_tools.platform.vocabulary import roles
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
-from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-
-from . import test_mint_single_role as subject_only
-from ._app_factories import make_client
-from ._graph_doubles import FakeMintGraphReader
-from .conftest import FakeDatasetStore
-from .test_mint_party_kind import (
+from tests.datasets_api import test_mint_single_role as subject_only
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_mint_party_kind import (
     _DONOR,
     _FACET,
     _HEADER,
@@ -53,8 +51,9 @@ from .test_mint_party_kind import (
     _RECIPIENTS,
     _STAT_VAR,
 )
-from .test_pin_door import FakeArtifactReferenceWriter
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _CHANGED_PARTY = "DACAfricaUnallocated"
 _PUBLISHER = "publisher-principal"

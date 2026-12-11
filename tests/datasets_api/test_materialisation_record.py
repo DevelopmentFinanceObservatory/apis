@@ -36,16 +36,21 @@ from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-
-from ._graph_doubles import FakeMintGraphReader
-from ._version_record_store import (
+from tests.datasets_api._graph_doubles import FakeMintGraphReader
+from tests.datasets_api._version_record_store import (
     TEST_BASIS,
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from .conftest import FakeDatasetStore
-from .test_mint_statvar_set import _CSV_BODY, _FACET, _STAT_VAR, _STAT_VAR_REF, _coverage_service
-from .test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.datasets_api.conftest import FakeDatasetStore
+from tests.datasets_api.test_mint_statvar_set import (
+    _CSV_BODY,
+    _FACET,
+    _STAT_VAR,
+    _STAT_VAR_REF,
+    _coverage_service,
+)
+from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _SPEC_ID = "spec_materialisation_record"
 _REFRESH_DATE = "2026-10-07"

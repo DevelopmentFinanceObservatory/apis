@@ -66,8 +66,7 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
     write_frame1,
 )
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     POPULATION,
@@ -82,15 +81,15 @@ from ._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from ._frame_doubles import (
+from tests.datasets_api._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     link_frame1_only,
     record_frame1_size,
     spy_on_requests,
 )
-from ._held_io import refuse_held_transactions
-from ._render_inputs import PREPARED_AT, SITE
-from .test_normalise_recipes import (
+from tests.datasets_api._held_io import refuse_held_transactions
+from tests.datasets_api._render_inputs import PREPARED_AT, SITE
+from tests.datasets_api.test_normalise_recipes import (
     _FLOW,
     _FRAME_LAYOUT,
     _ROLES,

@@ -71,8 +71,7 @@ from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import derived_nodes, pair
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     AID_V2,
@@ -88,9 +87,9 @@ from ._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from ._deps_doubles import Unwired
-from ._description_doubles import read_record, store_as_frame1_era
-from ._frame_doubles import (
+from tests.datasets_api._deps_doubles import Unwired
+from tests.datasets_api._description_doubles import read_record, store_as_frame1_era
+from tests.datasets_api._frame_doubles import (
     FRAME1_PAST_DECODE_CAP,
     canonical_frame_digest,
     link_frame1_only,

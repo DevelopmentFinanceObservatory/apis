@@ -54,8 +54,7 @@ from dfo_data_tools.materialise.output.formats import (
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import LiveSpecRegistry
 from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
-
-from ._analysis_doubles import (
+from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,
     AID_V2,
@@ -67,14 +66,18 @@ from ._analysis_doubles import (
     step,
     strip_rolling_rule,
 )
-from ._app_factories import make_client
-from ._deps_doubles import closable_ledgers
-from ._frame_doubles import FRAME1_PAST_DECODE_CAP, link_frame1_only, spy_on_requests
-from ._held_io import HeldTransactionRefused, refuse_held_transactions
-from ._release_doubles import IndexServingRelease, bound_index
-from ._render_inputs import SITE
-from ._version_record_store import FakeVersionRecordDatasetStore
-from .conftest import FakeDatasetStore
+from tests.datasets_api._app_factories import make_client
+from tests.datasets_api._deps_doubles import closable_ledgers
+from tests.datasets_api._frame_doubles import (
+    FRAME1_PAST_DECODE_CAP,
+    link_frame1_only,
+    spy_on_requests,
+)
+from tests.datasets_api._held_io import HeldTransactionRefused, refuse_held_transactions
+from tests.datasets_api._release_doubles import IndexServingRelease, bound_index
+from tests.datasets_api._render_inputs import SITE
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.datasets_api.conftest import FakeDatasetStore
 
 
 def _aid(provenance: str = "dcid:dc/base/OECD_CRS") -> Any:
