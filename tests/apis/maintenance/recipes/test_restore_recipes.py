@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.datasets.analysis.recipes import normal_form
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import main, run_restore_recipes
 from tests.apis.datasets._analysis_doubles import Stores
@@ -269,7 +270,7 @@ def _swept_chain(
     _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=taker)
     before = rows(stores)
     body = {key: value for key, value in moved.items() if key not in _HASHES}
-    real = maintenance._normalised_recipe
+    real = normal_form._normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         # The mover takes a key of its own, and the taker's rewrite is the mover as stored.
@@ -280,9 +281,9 @@ def _swept_chain(
         )
         return dataclasses.replace(real(recipe, **kwargs), recipe=rewrite, rewritten=True)
 
-    monkeypatch.setattr(maintenance, "_normalised_recipe", scripted)
+    monkeypatch.setattr(normal_form, "_normalised_recipe", scripted)
     assert _run(stores) == 0
-    monkeypatch.setattr(maintenance, "_normalised_recipe", real)
+    monkeypatch.setattr(normal_form, "_normalised_recipe", real)
     swept = _rows(stores)
     assert swept[taker]["replay_key"] == before[mover]["replay_key"]
     assert swept[mover]["replay_key"] != before[mover]["replay_key"]

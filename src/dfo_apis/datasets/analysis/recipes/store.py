@@ -760,7 +760,7 @@ class LiveRecipeStore:
 
     def normalised(self, record: RecipeRecord) -> NormalisedRecipe:
         # `maintenance` imports this module, so its rewrite is imported where it runs.
-        from dfo_apis.maintenance.cli import normalised_record
+        from dfo_apis.datasets.analysis.recipes.normal_form import normalised_record
 
         normalised = normalised_record(
             record,
