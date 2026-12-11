@@ -22,14 +22,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.indexes.origin_catalogue.serving.service as catalogue_service_module
-from artifact_store import Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import serve
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var_collision
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import recompute_identity
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.assembler.mint.provenance import partial_period
 from dfo_data_tools.assembler.testing.frames import build_resolved_frame
@@ -49,8 +51,6 @@ from dfo_data_tools.materialise.vocabulary.trace import (
     StatedFamily,
     recorded_family_json,
 )
-from spec_registry import recompute_identity
-from spec_registry.reader import StoredDefinition
 from tests.data_tools.indexes.code_index.aid_identity import (
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,

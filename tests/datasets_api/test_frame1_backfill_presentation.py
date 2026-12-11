@@ -8,18 +8,18 @@ import json
 from functools import partial
 from typing import Any
 
-from artifact_store import Tier
-from dataset_store.snapshot import FrameLineage, ManifestFacts
 from datasets_api import maintenance
 from datasets_api.doors.publish import PUBLISH_MAX_ROWS
 from datasets_api.maintenance import FrameReferenceDisposition, frame_disposition, gcs_object_held
 from datasets_api.render import CANONICAL_FRAME_RENDERING
 from datasets_api.versions import ArtifactRecord, VersionRecord
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE, write_frame1
 from presentation_store.frame_store import LiveFrameStore
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._analysis_doubles import Stores
 from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 

@@ -21,12 +21,6 @@ import datasets_api.admission as admission_module
 import datasets_api.current as current_module
 import datasets_api.doors.refresh as refresh_module
 import datasets_api.serve as serve_module
-from artifact_store import LiveArtifactInventory, Tier
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    WORKING_TIER_RETENTION,
-    LiveSnapshotReader,
-)
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.definition import DefinitionDeps
 from datasets_api.mint_models import GroupbyOptions
@@ -46,6 +40,15 @@ from datasets_api.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )
+from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    LiveSnapshotReader,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -53,9 +56,6 @@ from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api import test_serve_groupby_collapse as collapse_fixture
 from tests.datasets_api import test_serve_party_totals as party_fixture
 from tests.datasets_api import test_version_file_selector as selector_fixture

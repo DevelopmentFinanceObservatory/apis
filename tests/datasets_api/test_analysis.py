@@ -22,8 +22,6 @@ import rfc8785
 from dfo_client_contract.analysis_summary import check_wire_summary
 from dfo_frame_grammar import Frame
 
-from artifact_store import LiveArtifactStore, Tier
-from dataset_store.snapshot import SnapshotRevoked
 from datasets_api import analysis, analysis_roots, pricing, publish_models, render
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
@@ -69,6 +67,8 @@ from dfo_analysis_engine.run.evaluate import RootFrame, evaluate
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import derived_nodes, pair
+from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
+from dfo_apis.stores.database.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.datasets_api._analysis_doubles import (

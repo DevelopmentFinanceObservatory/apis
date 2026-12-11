@@ -14,11 +14,11 @@ from typing import override
 
 import pytest
 
-from artifact_store import LiveArtifactInventory, Tier
 from datasets_api import current
 from datasets_api.render import current_enrichment_locations
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
+from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.datasets_api import test_serve_party_totals as party_totals
 from tests.datasets_api.conftest import FakeDatasetStore

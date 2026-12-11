@@ -13,8 +13,8 @@ from starlette.types import Message
 
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.principals import Grant, Principals
+from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.wire.problem import Refusal
-from spec_registry import LiveSpecRegistry
 from tests.datasets_api._app_factories import make_app
 from tests.datasets_api.conftest import FakeDatasetStore
 

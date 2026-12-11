@@ -21,10 +21,10 @@ from datasets_api import analysis_roots, version_store, versions
 from datasets_api.move_facts import MOVE_FACTS_FAILED_MARKER
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
 from dfo_data_tools.materialise.output import groupby_codes, reshape
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._description_doubles import _FakeHeadStore
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

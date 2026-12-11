@@ -14,8 +14,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from dataset_store import LiveDatasetStore
-from dataset_store.migrate import MIGRATIONS_DIR
 from datasets_api import maintenance, operation_store
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.operation_store import LiveOperationStore
@@ -33,9 +31,11 @@ from datasets_api.operations.move_facts_sweep import (
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker import BACKGROUND_MARKERS
 from datasets_api.version_store import LiveVersionLister, delete_aged_file_reads
+from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
-from tests.dataset_store.live_database import live_database  # noqa: F401  (a fixture)
-from tests.dataset_store.test_live import _DSN, _pool
+from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
+from tests.apis.stores.database.test_live import _DSN, _pool
 
 pytestmark = [
     pytest.mark.live,

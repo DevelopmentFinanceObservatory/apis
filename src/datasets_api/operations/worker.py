@@ -71,7 +71,6 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import NoReturn
 
-from artifact_store import ArtifactInventoryError, ArtifactWriteError
 from datasets_api.adapter import family_basis, identity_composite
 from datasets_api.admission import (
     refuse_async_over_ceiling,
@@ -127,6 +126,7 @@ from datasets_api.render_ahead import render_ahead
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import collecting, door_call
 from datasets_api.versions import HeadFence, HeadFenceLost
+from dfo_apis.stores.artifacts import ArtifactInventoryError, ArtifactWriteError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress

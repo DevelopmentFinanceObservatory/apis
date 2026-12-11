@@ -11,11 +11,11 @@ from datetime import UTC, datetime
 
 import pytest
 
-from artifact_store import Tier
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors import pin as pin_door
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.wire.caller import address_key
-from spec_registry import LiveSpecRegistry
 from tests.datasets_api._app_factories import make_client, offline_allowances
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell

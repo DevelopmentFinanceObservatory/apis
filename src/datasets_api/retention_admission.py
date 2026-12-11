@@ -71,15 +71,6 @@ from types import MappingProxyType, TracebackType
 from typing import Self, cast
 from uuid import uuid4
 
-from artifact_store import (
-    ArtifactNotFoundError,
-    ArtifactStore,
-    ExistsRead,
-    StoredArtifact,
-    Tier,
-)
-from dataset_store import TransactionBounds
-from dataset_store.clock import Clock
 from datasets_api.allowance import (
     BUDGET_KEY,
     SWEEP_INTERVAL_SECONDS,
@@ -93,6 +84,15 @@ from datasets_api.allowance import (
     utc_day,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts import (
+    ArtifactNotFoundError,
+    ArtifactStore,
+    ExistsRead,
+    StoredArtifact,
+    Tier,
+)
+from dfo_apis.stores.database import TransactionBounds
+from dfo_apis.stores.database.clock import Clock
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.problem import Refusal
 

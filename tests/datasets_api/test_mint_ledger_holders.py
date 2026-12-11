@@ -28,9 +28,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import BaseModel
 
-from artifact_store import LiveArtifactInventory, StoredArtifact, Tier
-from artifact_store.inventory import InventoryBatch
-from dataset_store.snapshot import LiveSnapshotReader
 from datasets_api import analysis, analysis_roots, current, render, serve, version_descriptions
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_record import PublishedFrameFacts
@@ -41,6 +38,9 @@ from datasets_api.ledger import holding
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.recipe import pair
+from dfo_apis.stores.artifacts import LiveArtifactInventory, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.database.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.run.request import ConcatenatedFrameChunks, MaterialisationResult
@@ -480,7 +480,7 @@ _FRAME_HOLDERS = (
 )
 
 
-# Names a dataclass's module imports for type checking alone (`artifact_store.inventory`).
+# Names a dataclass's module imports for type checking alone (`dfo_apis.stores.artifacts.inventory`).
 _TYPE_CHECKING_NAMES = {"Tier": Tier}
 
 

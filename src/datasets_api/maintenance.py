@@ -12,7 +12,7 @@ past `WORKING_TIER_RETENTION` counts as expired. For each non-empty orphaned, mi
 unreferenced leg the line also includes the sorted object names, digests for the unreferenced
 leg, at most `SWEEP_NAMES_PER_LEG` of them, under `<leg>_sample`. The report repairs nothing. It
 reads `DATASETS_ARTIFACT_BUCKET_WORKING`, `DATASETS_ARTIFACT_BUCKET_PINNED` and the runtime
-database settings `dataset_store.provider.shared_pool` reads.
+database settings `dfo_apis.stores.database.provider.shared_pool` reads.
 
 `sweep-export-claims` runs every five minutes from Cloud Scheduler. It settles each claim an
 export or a pin left past its lease by itself (`retention_admission.sweep_copy_claims`), `held`
@@ -111,7 +111,7 @@ exits 1. It reads only the runtime database settings.
 
 `rewrite-warnings` runs on every deploy run whose target image serves, after `settle`. It
 rewrites the stored warnings that name refs in an old format
-(`dataset_store.warning_formats.rewrite_old_formats`), in the column and the body, each from its
+(`dfo_apis.stores.database.warning_formats.rewrite_old_formats`), in the column and the body, each from its
 value. It scans `datasets.version_record` on every run, a page of rows per transaction, so
 a failure keeps the pages committed before it, and the next run, which scans from the start,
 finds only the rows still with an old format. It leaves the member sentences, which
@@ -776,39 +776,6 @@ from google.auth.exceptions import TransportError
 from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from artifact_store import (
-    ArtifactInventoryError,
-    ArtifactNotFoundError,
-    ArtifactStore,
-    ArtifactStoreError,
-    LiveArtifactInventory,
-    LiveArtifactStore,
-    RenewingArtifactStore,
-    Tier,
-)
-from artifact_store.errors import ArtifactIntegrityError
-from dataset_store import DatasetStore, Transaction
-from dataset_store.connection import default_is_broken
-from dataset_store.errors import DatasetStoreError, PoolTimeoutError
-from dataset_store.provider import close_shared_pool, shared_pool
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    WORKING_TIER_RETENTION,
-    FrameLineage,
-    LiveSnapshotReader,
-    ManifestFacts,
-    SnapshotNotFound,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    StoredVersion,
-    VersionFactsMissing,
-    VersionState,
-    read_servable_version,
-    select_servable_locations,
-    working_tier_expired,
-)
-from dataset_store.store import LiveDatasetStore
-from dataset_store.warning_formats import rewrite_old_formats
 from datasets_api import pricing
 from datasets_api.allowance import LiveAllowanceLedger
 from datasets_api.analysis import (
@@ -960,6 +927,42 @@ from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.spec.rolling import rolling_roots
 from dfo_analysis_engine.vocabulary.place_type import type_column
+from dfo_apis.stores.artifacts import (
+    ArtifactInventoryError,
+    ArtifactNotFoundError,
+    ArtifactStore,
+    ArtifactStoreError,
+    LiveArtifactInventory,
+    LiveArtifactStore,
+    RenewingArtifactStore,
+    Tier,
+)
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
+from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.connection import default_is_broken
+from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
+from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    FrameLineage,
+    LiveSnapshotReader,
+    ManifestFacts,
+    SnapshotNotFound,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    StoredVersion,
+    VersionFactsMissing,
+    VersionState,
+    read_servable_version,
+    select_servable_locations,
+    working_tier_expired,
+)
+from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.warning_formats import rewrite_old_formats
+from dfo_apis.stores.specs import LiveSpecReader, recompute_identity
+from dfo_apis.stores.specs.errors import IdentityQuarantined
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
@@ -1007,9 +1010,6 @@ from dfo_data_tools.platform.vocabulary.roles import AXIS_LABELS, ROLE_AXES
 from dfo_data_tools.platform.wire.caller import CALLER_KEY_DIGEST_LENGTH, CALLER_KEY_PREFIXES
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 from dfo_data_tools.release.serving.service import get_release_service
-from spec_registry import LiveSpecReader, recompute_identity
-from spec_registry.errors import IdentityQuarantined
-from spec_registry.reader import SpecReader
 
 if TYPE_CHECKING:
     from dfo_data_tools.assembler.core.ports import (

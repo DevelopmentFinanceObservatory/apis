@@ -105,7 +105,6 @@ from fastapi import APIRouter, Body
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from dataset_store.snapshot import SnapshotNotFound, SnapshotReader
 from datasets_api.backpressure import Backpressure
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps, head_rendering, load_stored
@@ -137,6 +136,7 @@ from datasets_api.recorded_rendering import (
 from datasets_api.refusals import classify_datasets_refusal
 from datasets_api.render import servable_frame_location
 from datasets_api.timings import door_call, phase
+from dfo_apis.stores.database.snapshot import SnapshotNotFound, SnapshotReader
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.output.formats import ParquetSizeBoundError
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError

@@ -89,18 +89,6 @@ from typing import TypeGuard, cast
 
 from dfo_frame_grammar import Frame
 
-from artifact_store import ArtifactSink, ArtifactStore, StoredArtifact, Tier
-from artifact_store.errors import ArtifactIntegrityError, ArtifactNotFoundError
-from artifact_store.inventory import InventoryBatch
-from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import (
-    ManifestFacts,
-    SnapshotReader,
-    StoredArtifactLocation,
-    StoredVersion,
-    select_servable_locations,
-    stamped_reader,
-)
 from datasets_api import pricing
 from datasets_api.adapter import definition_read_scope, family_basis, identity_composite
 from datasets_api.admission import (
@@ -228,6 +216,20 @@ from datasets_api.versions import (
     rendering_stamp,
 )
 from datasets_api.warnings import REPORTER_CODES
+from dfo_apis.stores.artifacts import ArtifactSink, ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.snapshot import (
+    ManifestFacts,
+    SnapshotReader,
+    StoredArtifactLocation,
+    StoredVersion,
+    select_servable_locations,
+    stamped_reader,
+)
+from dfo_apis.stores.specs import SpecRegistry
+from dfo_apis.stores.specs.reader import SpecReader, StoredDefinition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release_or_none, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -277,8 +279,6 @@ from dfo_data_tools.materialise.vocabulary.trace import (
     with_family,
 )
 from dfo_data_tools.platform.wire.problem import Refusal
-from spec_registry import SpecRegistry
-from spec_registry.reader import SpecReader, StoredDefinition
 
 logger = logging.getLogger(__name__)
 

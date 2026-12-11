@@ -3,7 +3,7 @@ version's manifest from its facts at read time.
 
 `assemble_manifest` combines registry records, materialisation results, artefacts, citations,
 warnings, and output options. Matching `record_*_version` functions write version records, whose
-facts `manifest_facts` builds (`dataset_store.snapshot.ManifestFacts`). Every read of a stored
+facts `manifest_facts` builds (`dfo_apis.stores.database.snapshot.ManifestFacts`). Every read of a stored
 version assembles its wire manifest from those facts in `stored_manifest`, so a wire change is a
 read-side change.
 
@@ -50,7 +50,6 @@ import pyarrow as pa
 from dfo_frame_grammar import FRAME_GRAMMAR_VERSION
 from dfo_frame_grammar.rolling import ANCHOR_SHARE
 
-from dataset_store.snapshot import FrameLineage, ManifestFacts, StoredVersion, stored_coverage
 from datasets_api.admission import bound_roles
 from datasets_api.capabilities import build_capabilities
 from datasets_api.config import DatasetsBuildSettings
@@ -98,6 +97,13 @@ from datasets_api.warnings import (
     REPORTER_CODES,
     served_reporter_verdict,
 )
+from dfo_apis.stores.database.snapshot import (
+    FrameLineage,
+    ManifestFacts,
+    StoredVersion,
+    stored_coverage,
+)
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.description.text.citation import citation_line, figures_processed
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, current_catalogue
@@ -165,7 +171,6 @@ from dfo_data_tools.materialise.vocabulary.window import (
     RequestedWindow,
 )
 from dfo_data_tools.platform.vocabulary.roles import FlowFamily, axis_for_role, role_wording
-from spec_registry.reader import StoredDefinition
 
 if TYPE_CHECKING:
     from datasets_api.render import DerivedVersion

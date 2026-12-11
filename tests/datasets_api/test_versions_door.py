@@ -16,14 +16,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    FrameLineage,
-    LiveSnapshotReader,
-    ManifestFacts,
-    VersionFacts,
-)
 from datasets_api import timings
 from datasets_api.delivery import delivering
 from datasets_api.description_store import LiveDescriptionStore
@@ -38,9 +30,17 @@ from datasets_api.versions import (
     VersionRecord,
     VersionsPageKey,
 )
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    FrameLineage,
+    LiveSnapshotReader,
+    ManifestFacts,
+    VersionFacts,
+)
+from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from spec_registry import IdentityQuarantined, LiveSpecRegistry
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._snapshot_doubles import FakeSpecReader
 from tests.datasets_api._version_facts import facts_from_body, golden_cases

@@ -29,7 +29,6 @@ import datasets_api.analysis as analysis
 import datasets_api.doors.analysis as analysis_door
 import datasets_api.render as render
 import presentation_api.newest_frames as newest_frames
-from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
 from datasets_api import pricing, recipe_store
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import DatasetRoot, LocatedRoot, ResolvedRoot, RootExpired, SpecRoot
@@ -52,6 +51,8 @@ from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.run.summary import facts_json
 from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.stores.database.snapshot import SnapshotRevoked, StoredArtifactLocation
+from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -59,7 +60,6 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
-from spec_registry import LiveSpecRegistry
 from tests.datasets_api._analysis_doubles import (
     AID,
     AID_V1,

@@ -32,16 +32,6 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
-from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store import LiveDatasetStore, close_shared_pool, shared_pool
-from dataset_store.clock import Clock, utc_now
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    ArtifactReferenceWriter,
-    LiveSnapshotReader,
-    SnapshotReader,
-    stamped_reader,
-)
 from datasets_api.admission import RebuildFlights
 from datasets_api.allowance import LiveAllowanceLedger, SharedAllowanceLedger, allowance_limits
 from datasets_api.config import DatasetsBuildSettings, DatasetsSettings, check_pool_covers_holders
@@ -69,6 +59,18 @@ from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
+from dfo_apis.stores.artifacts import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database import LiveDatasetStore, close_shared_pool, shared_pool
+from dfo_apis.stores.database.clock import Clock, utc_now
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    ArtifactReferenceWriter,
+    LiveSnapshotReader,
+    SnapshotReader,
+    stamped_reader,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry, SpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader, SpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.binding.release import current_release
@@ -83,8 +85,6 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.release.serving.service import Release, ReleaseService
-from spec_registry import LiveSpecRegistry, SpecRegistry
-from spec_registry.reader import LiveSpecReader, SpecReader
 
 # Raw-fetch floor for mint and definition materialisation. `raw_fetch_guard` scales it to each
 # request's coverage estimate. Requests lacking a coverage row still need a bound. The floor
@@ -155,7 +155,7 @@ class Deps:
     def serving(self) -> Deps:
         """This bundle as the request it is read in serves it: its `snapshot_reader` reads the
         move facts rows of the request's facts stamp alone (`move_facts.serving_facts_stamp`,
-        `dataset_store.snapshot.stamped_reader`), the stamp of the request's code index and
+        `dfo_apis.stores.database.snapshot.stamped_reader`), the stamp of the request's code index and
         bound release. The view is built once per request context and release.
 
         Raises:

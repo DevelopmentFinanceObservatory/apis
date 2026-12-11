@@ -20,8 +20,6 @@ import pytest
 from dfo_frame_grammar import Frame
 
 import search.engine.retrieval.bound_values as bound_values_module
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import render
 from datasets_api.adapter import resolve_definition_members
 from datasets_api.config import DatasetsBuildSettings
@@ -30,6 +28,10 @@ from datasets_api.groupby import SpliceCheck, adds_stat_vars
 from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.render import ReshapeResult, _RenderReads, _reshape
 from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, DAC2A_BILATERAL
@@ -43,8 +45,6 @@ from search.engine.retrieval.bound_values import apply_slot_summability
 from search.models import BaseIdentity, ResolvedStatVars
 from search.scope.composite import _stat_vars, served_components
 from search.scope.tables import ScopeFacts
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests._group_order import reverse_group_by
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,

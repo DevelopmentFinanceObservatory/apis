@@ -8,8 +8,8 @@ import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from dataset_store.errors import PoolTimeoutError
-from tests.spec_registry.conftest import FakeRegistryState, FakeTransaction
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from tests.apis.stores.specs.conftest import FakeRegistryState, FakeTransaction
 
 
 class PoolBoundedFakeDatasetStore:

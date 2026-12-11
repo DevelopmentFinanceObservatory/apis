@@ -18,10 +18,6 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from artifact_store import LiveArtifactInventory
-from artifact_store.errors import ArtifactNotFoundError
-from dataset_store import snapshot
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import (
     analysis,
     analysis_roots,
@@ -63,6 +59,11 @@ from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from dfo_analysis_engine.spec.frame_ref import FrameRef as EngineFrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.database import snapshot
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow
@@ -70,7 +71,6 @@ from dfo_data_tools.indexes.source_facts import method_status
 from dfo_data_tools.materialise.vocabulary.trace import ResolvedStatVar
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
-from spec_registry.identity import recompute_identity
 from tests.datasets_api import test_definition_door as definition_tests
 from tests.datasets_api import test_serve_party_totals as party_totals
 from tests.datasets_api._analysis_doubles import FakeRootSource

@@ -92,7 +92,6 @@ from dfo_frame_grammar.grammar import (
     UnitCell,
 )
 
-from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.frame_layout import frame_from_frame_layout_table, frame_layout_units
 from datasets_api.manifest_models import CoverageModel, FactsKey, MoveFactsModel
 from dfo_analysis_engine.kernel.columnar import distinct
@@ -100,6 +99,7 @@ from dfo_analysis_engine.kernel.common import Units, entity_roles
 from dfo_analysis_engine.run import calls, checked_calls
 from dfo_analysis_engine.run.move_facts import MoveFacts, SummedRead
 from dfo_analysis_engine.vocabulary.place_type import TYPED_ROLES, enrichment_role
+from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes

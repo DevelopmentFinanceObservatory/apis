@@ -6,9 +6,9 @@ recorded WEO nominal GDP fixture (`tests.data_tools.materialise._weo_recorded`).
 
 from __future__ import annotations
 
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from tests.data_tools.materialise._weo_recorded import (
     FRANCE,
     GDP,

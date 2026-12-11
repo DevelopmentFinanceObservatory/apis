@@ -24,7 +24,6 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as release_service_module
-from artifact_store import StoredArtifact, Tier
 from datasets_api import deps as deps_module
 from datasets_api import pricing
 from datasets_api import serve as serve_module
@@ -40,6 +39,9 @@ from datasets_api.ledger import ByteLedger, CallerClass, Reservation
 from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import NullTaskClient
 from datasets_api.versions import NullHeadWriter, SubjectHead
+from dfo_apis.stores.artifacts import StoredArtifact, Tier
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
@@ -54,8 +56,6 @@ from dfo_data_tools.materialise.vocabulary.trace import RecordedFamily
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import Release, ReleaseService, ReleaseViews
 from dfo_data_tools.release.serving.views import ViewBuild
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.release.support import build_test_release, sample_tables
 from tests.datasets_api._app_factories import (
     ledger_sized,

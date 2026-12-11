@@ -6,6 +6,7 @@ from collections.abc import Sequence
 
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.serve import DescribedVersion, ServeDeps, build_version, describe_version
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.facets.candidates import CollectionFacetProbe
@@ -14,7 +15,6 @@ from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.ceiling import DEFAULT_SYNC_CEILING_ROWS
-from spec_registry.reader import StoredDefinition
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
 

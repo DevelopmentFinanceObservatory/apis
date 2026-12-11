@@ -11,8 +11,6 @@ import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.codes import DATASETS_CODE_CATALOGUE
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.deps import build_ledger
@@ -28,9 +26,11 @@ from datasets_api.ledger import CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import NullVersionRecordWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 from dfo_data_tools.platform.wire.problem import Envelope
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell
 from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, make_client_for_door

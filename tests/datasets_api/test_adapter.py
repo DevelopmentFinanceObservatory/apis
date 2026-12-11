@@ -27,6 +27,7 @@ from datasets_api.codes_materialise import (
 from datasets_api.mint_models import FacetRefBinding, Scope, WindowAll, WindowLatest, WindowRange
 from datasets_api.shape import StatVarShape, resolve_shape
 from datasets_api.surgery import apply_scope_surgery
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
@@ -34,7 +35,6 @@ from dfo_data_tools.materialise.facets.candidates import ElectedDataset
 from dfo_data_tools.materialise.rates.recipes import RoleAxisConflictError
 from search.engine.region.observations import fetch
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from spec_registry.identity import recompute_identity
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds

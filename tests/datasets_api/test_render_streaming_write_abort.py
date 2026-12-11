@@ -13,14 +13,14 @@ from collections.abc import Iterator
 import pytest
 from dfo_frame_grammar import Frame
 
-from artifact_store.store import LiveArtifactStore, Tier
 from datasets_api import render as render_module
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import (
     render_and_store,
 )
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
-from tests.artifact_store.conftest import FakeGCSClient, RecordingArtifactInventory
+from tests.apis.stores.artifacts.conftest import FakeGCSClient, RecordingArtifactInventory
 from tests.datasets_api._frame_chunks import frame_of_rows
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._render_inputs import PREPARED_AT, SITE
@@ -40,7 +40,7 @@ def _live_store(
     patched down so every write here crosses it -- see this module's own
     docstring.
     """
-    monkeypatch.setattr("artifact_store.store.SPILL_THRESHOLD_BYTES", 8)
+    monkeypatch.setattr("dfo_apis.stores.artifacts.store.SPILL_THRESHOLD_BYTES", 8)
     client = FakeGCSClient()
     inventory = RecordingArtifactInventory()
     store = LiveArtifactStore(buckets=_BUCKETS, inventory=inventory, client=client)

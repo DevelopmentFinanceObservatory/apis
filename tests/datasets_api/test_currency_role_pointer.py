@@ -7,7 +7,7 @@ StatVar's declared roles.
 
 from __future__ import annotations
 
-from spec_registry.identity import recompute_identity
+from dfo_apis.stores.specs.identity import recompute_identity
 from tests.datasets_api._identity_builders import pinned_identity, register_body
 from tests.datasets_api.conftest import wire_definition_for
 from tests.datasets_api.test_mint_error_classification import _STAT_VAR, _client, _spec_id_body

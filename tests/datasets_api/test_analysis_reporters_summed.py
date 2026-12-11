@@ -23,7 +23,6 @@ from dfo_frame_grammar import Frame, build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 from pydantic import MISSING
 
-from artifact_store import LiveArtifactInventory
 from datasets_api import analysis, recipe_store
 from datasets_api.analysis import (
     AnalysisRequest,
@@ -57,6 +56,7 @@ from datasets_api.recipe_store import (
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
 from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
+from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_data_tools.description.records.facts import CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.data_tools.description._kit import validate_description

@@ -13,9 +13,6 @@ from io import BytesIO
 
 import pytest
 
-from artifact_store import ArtifactNotFoundError, LiveArtifactInventory, Tier
-from dataset_store.clock import utc_now
-from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api import current
 from datasets_api import deps as deps_module
 from datasets_api.config import DatasetsBuildSettings
@@ -36,6 +33,9 @@ from datasets_api.versions import (
     VersionWrite,
     WrittenVersion,
 )
+from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
+from dfo_apis.stores.database.clock import utc_now
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.reads import provenance_doc

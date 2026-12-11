@@ -15,8 +15,6 @@ from io import BytesIO
 
 import pytest
 
-from artifact_store import ArtifactWriteError, LiveArtifactInventory, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, WORKING_TIER_RETENTION, LiveSnapshotReader
 from datasets_api import admission, current, serve
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import ByteLedger, Reservation
@@ -25,12 +23,18 @@ from datasets_api.render import RENDITION_KEY
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import VersionRecord, VersionWrite, WrittenVersion
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.stores.artifacts import ArtifactWriteError, LiveArtifactInventory, Tier
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    LiveSnapshotReader,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.datasets_api import test_serve_groupby_collapse as groupby_fixture
 from tests.datasets_api._app_factories import make_client

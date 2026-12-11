@@ -11,10 +11,10 @@ import pyarrow.parquet as pq
 import pytest
 
 import datasets_api.doors.snapshot as snapshot_module
-from artifact_store import Tier
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import artifact_rendering
+from dfo_apis.stores.artifacts import Tier
 from tests.datasets_api.test_exports import _DATASETS, _Rig
 
 _FRAME = {"format": "parquet", "bundle": False, "layout": "frame"}

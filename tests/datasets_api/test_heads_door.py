@@ -20,7 +20,6 @@ from typing import Any, cast
 import pytest
 
 import datasets_api.doors.heads as heads_door
-from dataset_store.snapshot import StoredVersion, VersionState
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import stored_head_servable, stored_head_version
 from datasets_api.doors.definition import definition_deps
@@ -32,14 +31,16 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
+from dfo_apis.stores.database.snapshot import StoredVersion, VersionState
+from dfo_apis.stores.specs import LiveSpecRegistry, recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.run.dependencies import DONOR_MEMBERSHIP
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
 from dfo_data_tools.platform.telemetry.timings import count
-from spec_registry import LiveSpecRegistry, recompute_identity
-from spec_registry.reader import LiveSpecReader, StoredDefinition
+from tests.apis.stores.specs.conftest import shape_for
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._deps_doubles import fake_deps
@@ -50,7 +51,6 @@ from tests.datasets_api._version_record_store import (
 )
 from tests.datasets_api.conftest import minimal_identity
 from tests.datasets_api.test_mint_canonical_identity import _identity as _aid_identity
-from tests.spec_registry.conftest import shape_for
 
 _PATH = "/api/datasets/heads"
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

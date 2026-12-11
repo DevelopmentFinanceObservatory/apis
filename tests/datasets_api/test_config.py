@@ -14,7 +14,6 @@ from typing import cast
 import pytest
 from pydantic import ValidationError
 
-from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.app import datasets_surface
 from datasets_api.config import (
@@ -46,14 +45,15 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.pricing import class_cap, facts_refill, stored_render_charge
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.stores.database.snapshot import StoredArtifactLocation
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import env_validation_errors
 from dfo_data_tools.release.serving.service import Release
 from presentation_api.app import presentation_surface
-from spec_registry import LiveSpecRegistry
-from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_app, offline_allowances, offline_recipe_stores
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import settings_with

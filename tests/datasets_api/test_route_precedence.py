@@ -16,8 +16,8 @@ from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.meta import build_meta_door
 from datasets_api.doors.register import build_register_door
+from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution, flatten
-from spec_registry import LiveSpecRegistry
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._deps_doubles import fake_deps_cell
 from tests.datasets_api.conftest import FakeDatasetStore

@@ -18,6 +18,8 @@ import pytest
 
 import dfo_data_tools.indexes.code_index.model.composites as composites_module
 from datasets_api.adapter import composite_components
+from dfo_apis.stores.specs import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.model.composites import destination_population
@@ -36,8 +38,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     DestinationUnclassifiedError,
     FacetNotAvailableError,
 )
-from spec_registry import recompute_identity
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._graph_doubles import FakeMintGraphReader

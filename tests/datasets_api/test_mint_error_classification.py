@@ -14,7 +14,13 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import FrameError
 
-from artifact_store import (
+from datasets_api.codes_materialise import (
+    InvalidRoleRef,
+    RoleIncompatible,
+    RoleSignatureIncompatible,
+)
+from datasets_api.doors.mint_errors import classify_mint_exception
+from dfo_apis.stores.artifacts import (
     ARTIFACT_INVENTORY_WRITE_FAILED_MARKER,
     ArtifactInventoryError,
     ArtifactRecordConflictError,
@@ -22,12 +28,9 @@ from artifact_store import (
     ArtifactWriteError,
     Tier,
 )
-from datasets_api.codes_materialise import (
-    InvalidRoleRef,
-    RoleIncompatible,
-    RoleSignatureIncompatible,
-)
-from datasets_api.doors.mint_errors import classify_mint_exception
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import (
@@ -58,9 +61,6 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     MembersNotHeldError,
     UpstreamResponseError,
 )
-from spec_registry import LiveSpecRegistry
-from spec_registry.identity import recompute_identity
-from spec_registry.reader import LiveSpecReader
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

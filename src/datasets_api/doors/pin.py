@@ -83,16 +83,6 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 
-from artifact_store import ArtifactNotFoundError, ArtifactStore, Tier
-from dataset_store.clock import Clock
-from dataset_store.snapshot import (
-    ArtifactNotFound,
-    ArtifactReferenceWriter,
-    SnapshotNotFound,
-    SnapshotReader,
-    SnapshotRevoked,
-    read_servable_version,
-)
 from datasets_api import routing  # noqa: F401 -- registers dfo_spec_id before route construction
 from datasets_api.allowance import AllowanceExhausted, AllowanceKind, SharedAllowanceLedger
 from datasets_api.backpressure import Backpressure
@@ -127,6 +117,18 @@ from datasets_api.retention_admission import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, phase, run_with_timings
+from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactStore, Tier
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.snapshot import (
+    ArtifactNotFound,
+    ArtifactReferenceWriter,
+    SnapshotNotFound,
+    SnapshotReader,
+    SnapshotRevoked,
+    read_servable_version,
+)
+from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.caller import (
     Caller,
@@ -135,8 +137,6 @@ from dfo_data_tools.platform.wire.caller import (
     resolve_caller,
 )
 from dfo_data_tools.platform.wire.problem import ProblemSpec
-from spec_registry import IdentityQuarantined
-from spec_registry.reader import SpecReader
 
 logger = logging.getLogger(__name__)
 

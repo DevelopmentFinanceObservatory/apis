@@ -12,16 +12,6 @@ from typing import cast
 
 import pytest
 
-from artifact_store import Tier
-from artifact_store.errors import ArtifactWriteError
-from dataset_store.snapshot import (
-    WORKING_TIER_RETENTION,
-    ArtifactNotFound,
-    ArtifactReferenceWriter,
-    Revocation,
-    SnapshotNotFound,
-    SnapshotRevoked,
-)
 from datasets_api import door_executor
 from datasets_api.allowance import BUDGET_KEY, AllowanceKind, LiveAllowanceLedger, Spend
 from datasets_api.codes_snapshot import (
@@ -42,10 +32,20 @@ from datasets_api.reference_store import (
 from datasets_api.render import servable_frame_location
 from datasets_api.retention_admission import PinUnitHeld, sweep_copy_claims
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.errors import ArtifactWriteError
+from dfo_apis.stores.database.snapshot import (
+    WORKING_TIER_RETENTION,
+    ArtifactNotFound,
+    ArtifactReferenceWriter,
+    Revocation,
+    SnapshotNotFound,
+    SnapshotRevoked,
+)
+from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.errors import SpecRegistryStoreError
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.platform.wire.caller import Caller, address_key
-from spec_registry import LiveSpecRegistry
-from spec_registry.errors import SpecRegistryStoreError
 from tests.datasets_api._app_factories import make_client, offline_allowances
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell, settings_with

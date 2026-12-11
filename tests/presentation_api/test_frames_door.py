@@ -16,13 +16,18 @@ from fastapi.testclient import TestClient
 import presentation_api.app as presentation_app
 import presentation_api.doors.frames as frames_door
 import presentation_store.frame_store as frame_store_module
-from dataset_store.snapshot import SnapshotRevoked
 from datasets_api.allowance import AllowanceExhausted
 from datasets_api.doors.definition import SpecNotFound
 from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.snapshot import SnapshotRevoked
+from dfo_apis.stores.specs.errors import (
+    IdentityQuarantined,
+    SpecRegistryStoreError,
+    SpecRegistryUnavailable,
+)
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame
 from dfo_data_tools.assembler.intents.bind import selects_per_period
@@ -43,11 +48,6 @@ from presentation_api.app import presentation_surface
 from presentation_api.config import PRESENTATION_FRAMES_TIMEOUT_SECONDS
 from presentation_api.doors.frames import classify_frames_exception
 from presentation_api.newest_frames import NewestPending
-from spec_registry.errors import (
-    IdentityQuarantined,
-    SpecRegistryStoreError,
-    SpecRegistryUnavailable,
-)
 from tests.data_tools.assembler._pipeline_support import computed_record
 from tests.presentation_api.conftest import BARE_SPEC_ID, FakeNewestSpecs, SlowCreates
 from tests.presentation_store.test_frame_store import _posted_frame_fixture, _store

@@ -10,23 +10,27 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from artifact_store import LiveArtifactStore, Tier
-from artifact_store.errors import ArtifactIntegrityError
-from artifact_store.inventory import (
-    ArtifactLocation,
-    InventoryBatch,
-    LiveArtifactInventory,
-    write_entry,
-)
-from artifact_store.store import SPILL_THRESHOLD_BYTES
-from dataset_store.snapshot import EVERY_FACTS_ROW, WORKING_TIER_RETENTION, LiveSnapshotReader
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.pin import build_pin_door
 from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, VersionRecord
-from tests.artifact_store.conftest import FakeGCSClient
+from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
+from dfo_apis.stores.artifacts.inventory import (
+    ArtifactLocation,
+    InventoryBatch,
+    LiveArtifactInventory,
+    write_entry,
+)
+from dfo_apis.stores.artifacts.store import SPILL_THRESHOLD_BYTES
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    WORKING_TIER_RETENTION,
+    LiveSnapshotReader,
+)
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._app_factories import offline_allowances
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps_cell

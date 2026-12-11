@@ -7,13 +7,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dataset_store.snapshot import ArtifactNotFound, SnapshotRevoked
 from datasets_api.reference_store import (
     PIN_REFERENCE_KIND,
     LiveArtifactReferenceWriter,
     list_live_reference_principals,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.stores.database.snapshot import ArtifactNotFound, SnapshotRevoked
 from tests.datasets_api._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
     SqlstateExplodingFakeDatasetStore,

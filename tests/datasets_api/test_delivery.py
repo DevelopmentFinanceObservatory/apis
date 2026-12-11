@@ -10,7 +10,6 @@ from typing import Any
 
 import pytest
 
-from dataset_store.snapshot import ManifestFacts
 from datasets_api.delivery import (
     MEASURES_CAP,
     Delivery,
@@ -23,6 +22,7 @@ from datasets_api.delivery import (
 )
 from datasets_api.doors import snapshot as snapshot_door
 from datasets_api.manifest_models import Manifest
+from dfo_apis.stores.database.snapshot import ManifestFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,

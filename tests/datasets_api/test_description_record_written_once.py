@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from artifact_store import LiveArtifactInventory
+from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_data_tools.description.records.facts import DescriptionRecord
 from tests.datasets_api._description_doubles import (
     DENOMINATOR,

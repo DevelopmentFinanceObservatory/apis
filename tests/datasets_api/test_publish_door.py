@@ -20,15 +20,6 @@ import rfc8785
 from dfo_frame_grammar import frame_sha256
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from artifact_store.inventory import InventoryBatch
-from dataset_store.snapshot import (
-    EVERY_FACTS_ROW,
-    FrameLineage,
-    LiveSnapshotReader,
-    SnapshotRevoked,
-    select_servable_locations,
-)
 from datasets_api import publish_body
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.description_store import LiveDescriptionStore
@@ -60,6 +51,15 @@ from datasets_api.render import (
 from datasets_api.store_errors import StoredFrameUnreadable
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.database.snapshot import (
+    EVERY_FACTS_ROW,
+    FrameLineage,
+    LiveSnapshotReader,
+    SnapshotRevoked,
+    select_servable_locations,
+)
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     CANONICAL_FRAME_MEDIA_TYPE,
@@ -71,7 +71,7 @@ from dfo_data_tools.materialise.output.formats import (
 )
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._deps_doubles import fake_deps_cell
 from tests.datasets_api._frame_doubles import canonical_frame_digest, partial_frame1_document
 from tests.datasets_api._render_inputs import PREPARED_AT, SITE

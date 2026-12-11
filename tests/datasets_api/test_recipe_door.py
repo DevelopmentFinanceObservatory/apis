@@ -15,8 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
 from datasets_api.doors.publish import PublishRecipeStoreMissing, publish_frame
 from datasets_api.openapi_examples import (
     PUBLISH_BODY,
@@ -28,9 +26,11 @@ from datasets_api.publish_models import MAX_RECIPE_BYTES, Recipe
 from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_hashes
 from datasets_api.replay_verdict import Frozen, FrozenReason, Replayable, replay_verdict
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
-from spec_registry import LiveSpecRegistry
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
+from dfo_apis.stores.specs import LiveSpecRegistry
 from tests._json_fields import json_fields
-from tests.artifact_store.conftest import FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._render_inputs import PREPARED_AT, SITE
 from tests.datasets_api._snapshot_doubles import FakeSpecReader

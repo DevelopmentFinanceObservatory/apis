@@ -373,7 +373,7 @@ jobs:
               DATASET_STORE_MIGRATOR_DB_USER=dataset_store_migrator \
               DATASET_STORE_MIGRATOR_DB_PASSWORD=ci-throwaway \
               DATASET_STORE_WORKER_DB_USER=worker-placeholder@ci.dev \
-              uv run python -m dataset_store.migrate up
+              uv run python -m dfo_apis.stores.database.migrate up
           }
           # Head's migrations are the PR's, so their failure fails the run. A
           # base that does not migrate is infrastructure.

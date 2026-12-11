@@ -311,7 +311,7 @@ jobs:
 
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves
-      # them onto each new image. `dataset_store.migrate` and
+      # them onto each new image. `dfo_apis.stores.database.migrate` and
       # `presentation_store.migrate` (the jobs' entrypoints) apply only the
       # migrations not already recorded and exit 0 reporting nothing to do
       # when there are none, so running the job on every deploy is safe
@@ -838,7 +838,7 @@ jobs:
       # name refs in an old shape, until the services move and from requests
       # it still holds afterwards. `datasets-maintenance rewrite-warnings`
       # rewrites them, in the `warnings` column and in `immutable_body`, each
-      # from its own value (`dataset_store.warning_formats`). It scans
+      # from its own value (`dfo_apis.stores.database.warning_formats`). It scans
       # `version_record` on every run, 500 rows by key to a transaction, so a
       # failed run keeps the pages it committed, and the next run, which scans
       # from the start, finds only the rows still in an old shape. A warning it

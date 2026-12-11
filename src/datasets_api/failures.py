@@ -16,7 +16,7 @@ from typing import Any, NamedTuple
 
 from dfo_frame_grammar import FrameError
 
-from artifact_store import (
+from dfo_apis.stores.artifacts import (
     ARTIFACT_INVENTORY_WRITE_FAILED_MARKER,
     ArtifactInventoryError,
     ArtifactRecordConflictError,

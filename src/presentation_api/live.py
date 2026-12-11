@@ -11,15 +11,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from artifact_store import LiveArtifactInventory, LiveArtifactStore, Tier
-from dataset_store import LiveDatasetStore
-from dataset_store import close_shared_pool as close_dataset_pool
-from dataset_store import shared_pool as dataset_shared_pool
-from dataset_store.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
 from datasets_api.allowance import SharedAllowanceLedger
 from datasets_api.description_store import LiveDescriptionStore
 from datasets_api.recipe_store import LiveRecipeStore, RecipeReader
 from datasets_api.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
+from dfo_apis.stores.specs import LiveSpecReader
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
 )
@@ -33,7 +34,6 @@ from presentation_api.config import (
 )
 from presentation_store import LiveFrameStore
 from presentation_store.frame_store import DescriptionReader
-from spec_registry import LiveSpecReader
 
 __all__ = ["LiveFrames", "build_live_frame_store"]
 

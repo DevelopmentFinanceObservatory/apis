@@ -22,11 +22,12 @@ from pydantic import MISSING
 
 import datasets_api.current as current_module
 import datasets_api.serve as serve_module
-from artifact_store import LiveArtifactInventory
 from datasets_api.description_record import served_record
 from datasets_api.description_store import read_description
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.warnings import reporters_combined_message, reporters_summed_message
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -40,7 +41,6 @@ from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from dfo_data_tools.materialise.run import group_generation
-from spec_registry.identity import recompute_identity
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     dev_provenance_nodes,

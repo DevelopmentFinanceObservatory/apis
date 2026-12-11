@@ -100,7 +100,6 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import overload
 
-from dataset_store.snapshot import StoredArtifactLocation
 from datasets_api.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
@@ -112,6 +111,7 @@ from datasets_api.config import (
 )
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, caller_class
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.stores.database.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 
 

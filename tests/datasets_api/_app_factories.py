@@ -7,7 +7,6 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dataset_store.clock import Clock
 from datasets_api.allowance import AllowanceLedger, LiveAllowanceLedger, allowance_limits
 from datasets_api.app import datasets_surface
 from datasets_api.config import DatasetsBuildSettings
@@ -22,11 +21,12 @@ from datasets_api.operations.task_create_pool import TaskCreates
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.specs import SpecRegistry
+from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.web.app import create_app
-from spec_registry import SpecRegistry
-from spec_registry.reader import SpecReader
 from tests.datasets_api._deps_doubles import Unwired, settings_with
 from tests.datasets_api._snapshot_doubles import offline_version_pair
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore

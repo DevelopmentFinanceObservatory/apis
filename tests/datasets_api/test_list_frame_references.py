@@ -30,11 +30,11 @@ from datasets_api.maintenance import (
     run_list_frame_references,
 )
 from datasets_api.recipe_store import RecipeRecord, recipe_hashes
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from presentation_store import provider as presentation_provider
 from presentation_store.frame_store import LiveFrameStore
-from spec_registry.reader import LiveSpecReader
-from tests.artifact_store.conftest import FakeGCSBlob, FakeGCSClient
+from tests.apis.stores.artifacts.conftest import FakeGCSBlob, FakeGCSClient
 from tests.datasets_api._analysis_doubles import Stores, source
 from tests.datasets_api._verdict_cases import CASES, IDS, VerdictCase, hold, routed
 from tests.datasets_api.test_normalise_recipes import (

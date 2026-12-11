@@ -31,8 +31,6 @@ from dfo_frame_grammar import build_frame_from_arrow
 from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN, UnitRequest
 from fastapi.testclient import TestClient
 
-from artifact_store import LiveArtifactInventory
-from dataset_store.snapshot import SnapshotRevoked
 from datasets_api import analysis, analysis_roots, current, ledger, pricing
 from datasets_api.analysis import (
     AnalysisPending,
@@ -75,6 +73,8 @@ from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from datasets_api.warnings import reporters_summed_message
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.database.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.content_version import mint_version
 from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION

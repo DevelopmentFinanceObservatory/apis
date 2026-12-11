@@ -19,12 +19,12 @@ import threading
 
 import pytest
 
-from artifact_store import LiveArtifactInventory
 from datasets_api import render
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.ledger import held_reservation
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
+from dfo_apis.stores.artifacts import LiveArtifactInventory
 from tests.datasets_api._deps_doubles import settings_with
 from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.datasets_api.test_definition_door import _client

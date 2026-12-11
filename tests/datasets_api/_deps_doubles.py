@@ -9,7 +9,6 @@ from typing import override
 
 import pytest
 
-from dataset_store.clock import utc_now
 from datasets_api import deps as deps_module
 from datasets_api.admission import RebuildFlights
 from datasets_api.config import DatasetsBuildSettings
@@ -26,6 +25,7 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.versions import NullHeadWriter
+from dfo_apis.stores.database.clock import utc_now
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

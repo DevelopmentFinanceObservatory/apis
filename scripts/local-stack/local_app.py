@@ -14,7 +14,7 @@ for Cloud Tasks and no worker runs locally. A mint too large to answer in the re
 when it would enqueue.
 
 With `STORAGE_EMULATOR_HOST` set, as `local.env` sets it, the storage client talks to
-fake-gcs-server and `artifact_store.signing.sign_get_url` returns the object's unsigned media
+fake-gcs-server and `dfo_apis.stores.artifacts.signing.sign_get_url` returns the object's unsigned media
 link. `local.env` sets `STORAGE_EMULATOR_LINK_BASE` to this server's origin, so the files
 routes answer 302 on the API's own origin, as clients require, and `download` serves the
 emulator's media path there: it streams the object from the emulator under the content type
@@ -36,10 +36,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from upstream import coverage, graph_nodes, graph_reader, load_fixture, node_reply, sdmx_client
 
-from artifact_store.signing import STORAGE_EMULATOR_ENV, emulator_media_path
 from datasets_api.app import datasets_surface
 from datasets_api.operations.task_client import NullTaskClient
 from dfo_apis.app import build_presentation_surface, datasets_link
+from dfo_apis.stores.artifacts.signing import STORAGE_EMULATOR_ENV, emulator_media_path
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.runtime.config import parse_cors_origins

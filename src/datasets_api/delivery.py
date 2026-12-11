@@ -44,16 +44,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from dataset_store.snapshot import ManifestFacts
+from dfo_apis.stores.database.snapshot import ManifestFacts
 from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from dfo_data_tools.platform.wire.caller import current_delivery_identity
 
 if TYPE_CHECKING:
-    from dataset_store.snapshot import StoredArtifactLocation, StoredVersion
     from datasets_api.derived import DerivedFile
     from datasets_api.manifest_models import Manifest
+    from dfo_apis.stores.database.snapshot import StoredArtifactLocation, StoredVersion
 
 logger = logging.getLogger("datasets_api.delivery")
 

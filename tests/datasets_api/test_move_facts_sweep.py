@@ -21,7 +21,6 @@ import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 from google.auth.exceptions import TransportError
 
-from dataset_store.pool import PoolTimeoutError
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.doors.mint_errors import MintBackgroundDeclined
 from datasets_api.operation_store import LiveOperationStore, Operation
@@ -61,6 +60,7 @@ from datasets_api.operations.worker import (
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionLister
+from dfo_apis.stores.database.pool import PoolTimeoutError
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.datasets_api._operation_store import FakeOperationDatasetStore
 

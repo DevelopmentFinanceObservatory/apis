@@ -120,16 +120,6 @@ from dfo_frame_grammar.grammar import (
     TIME_PERIOD_COLUMN,
 )
 
-from artifact_store import ArtifactStore, Tier
-from artifact_store.errors import ArtifactNotFoundError
-from dataset_store.snapshot import (
-    ManifestFacts,
-    ServableVersion,
-    SnapshotRevoked,
-    StoredArtifactLocation,
-    StoredVersion,
-    read_servable_version,
-)
 from datasets_api import pricing
 from datasets_api.admission import bounded_materialise_slot
 from datasets_api.analysis import (
@@ -245,13 +235,23 @@ from datasets_api.versions import (
 from datasets_api.warnings import REPORTERS_SUMMED
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_apis.stores.artifacts import ArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.database.snapshot import (
+    ManifestFacts,
+    ServableVersion,
+    SnapshotRevoked,
+    StoredArtifactLocation,
+    StoredVersion,
+    read_servable_version,
+)
+from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration, summable_axes
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
-from spec_registry.reader import StoredDefinition
 
 logger = logging.getLogger(__name__)
 

@@ -7,13 +7,13 @@ from dataclasses import replace
 
 import pytest
 
-from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.manifest import (
     stored_manifest,
     version_document,
     warning_model,
 )
 from datasets_api.manifest_models import WarningModel
+from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
 from tests.datasets_api._version_facts import facts_from_body, golden_cases
 

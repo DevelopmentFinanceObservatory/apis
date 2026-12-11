@@ -55,7 +55,6 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
-from dataset_store import DatasetStore
 from datasets_api.current import DefinitionDeps, head_rendering
 from datasets_api.manifest_models import Manifest
 from datasets_api.render import (
@@ -73,6 +72,7 @@ from datasets_api.versions import (
     link_stamp,
     rendering_stamp,
 )
+from dfo_apis.stores.database import DatasetStore
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 

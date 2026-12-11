@@ -8,11 +8,11 @@ import logging
 import httpx
 import pytest
 
-from artifact_store import ArtifactNotFoundError, ArtifactSigningError, Tier
 from datasets_api.codes_snapshot import SnapshotSigningFailed
 from datasets_api.doors.files import build_files_door, classify_files_exception, resolve_link
+from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactSigningError, Tier
+from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
-from spec_registry import LiveSpecRegistry
 from tests.datasets_api._app_factories import make_client
 from tests.datasets_api._artifact_doubles import FakeArtifactStore
 from tests.datasets_api._deps_doubles import fake_deps, fake_deps_cell

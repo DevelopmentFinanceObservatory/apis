@@ -459,4 +459,4 @@ The runtime container uses `debian:bookworm-slim` with installed CA certificates
 
 - Builds, tests, warms ResolveKit SQLite caches, and pushes container images.
 - Updates Cloud Run revisions using `gcloud run services update --image=...` after CI checks pass.
-- Ships migration DDL under `src/dataset_store/migrations/` and `src/presentation_store/migrations/`; the deploy workflow drives both migration jobs on every deploy (documented in [deploy/postgres.md](postgres.md)).
+- Ships migration DDL under `src/dfo_apis/stores/database/migrations/` and `src/presentation_store/migrations/`; the deploy workflow drives both migration jobs on every deploy (documented in [deploy/postgres.md](postgres.md)).

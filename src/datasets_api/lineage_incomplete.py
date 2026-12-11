@@ -5,7 +5,7 @@ part of, and which its catalogue could not judge (`ManifestFacts.incomplete_afte
 `datasets_api.manifest.incomplete_after`, `manifest_models.IncompleteAfter`), keyed by the rows'
 `provenance` and `stat_var` cells. A computed (`ops_`) version keeps or replaces those
 cells, so `derived_incomplete_after` gives it a separate record, keyed the same way, which
-the publish door stores with its lineage (`dataset_store.snapshot.FrameLineage`):
+the publish door stores with its lineage (`dfo_apis.stores.database.snapshot.FrameLineage`):
 
 - an output cell an input's entries name takes those entries' states.
 - an output cell an input's rows include, which no entry names, is unmarked;
@@ -40,8 +40,8 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from dataset_store.snapshot import ManifestFacts, SnapshotReader, StoredVersion
 from datasets_api.manifest import JudgedIncompleteAfter, provenance_refs_of
+from dfo_apis.stores.database.snapshot import ManifestFacts, SnapshotReader, StoredVersion
 from dfo_data_tools.description.records.facts import InputVersion
 from dfo_data_tools.indexes.source_facts.partial_period import start_of
 from dfo_data_tools.materialise.run.served_rows import bare_stat_var_ref

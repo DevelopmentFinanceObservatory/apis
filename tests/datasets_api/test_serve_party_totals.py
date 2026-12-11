@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import httpx
 
-from artifact_store import LiveArtifactInventory
 from datasets_api.recorded_rendering import MintingOptions, recorded_mintings
+from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow, StatVarRow
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-from spec_registry.identity import recompute_identity
 from tests.datasets_api._description_doubles import read_record
 from tests.datasets_api._frame_doubles import link_frame1_only
 from tests.datasets_api._graph_doubles import FakeMintGraphReader

@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import datasets_api.render as render_module
-from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.capabilities import (
     _LIVE_RENDERING_FORMATS,
     ENABLED_ENRICHMENTS,
@@ -15,6 +14,7 @@ from datasets_api.capabilities import (
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_analysis_engine.identity import execution_identity
+from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import (
