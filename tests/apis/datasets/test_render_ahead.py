@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import current, maintenance
+from dfo_apis.datasets import current
 from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.current import DefinitionDeps
 from dfo_apis.datasets.doors import analysis as analysis_door
@@ -29,6 +29,7 @@ from dfo_apis.datasets.operations.worker import OperationTransientFailure, run_o
 from dfo_apis.datasets.render_ahead import heads_read_since, render_ahead
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.maintenance import cli as maintenance
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore

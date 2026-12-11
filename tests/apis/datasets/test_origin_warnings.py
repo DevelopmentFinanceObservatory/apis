@@ -1100,7 +1100,7 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
     from dfo_apis.stores.specs.reader import LiveSpecReader
     from tests.apis.datasets import test_un_doors as doors
     from tests.apis.datasets._app_factories import make_client
-    from tests.apis.datasets.conftest import FakeDatasetStore
+    from tests.apis.datasets.support.fixtures import FakeDatasetStore
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 
     snapshot = restrictive_catalogue(

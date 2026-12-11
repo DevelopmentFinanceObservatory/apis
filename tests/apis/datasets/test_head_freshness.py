@@ -73,7 +73,7 @@ from tests.apis.datasets import test_serve_party_totals as party_totals
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_materialisation_record import _registered
 from tests.apis.datasets.test_mint_statvar_set import (
     _CSV_BODY,

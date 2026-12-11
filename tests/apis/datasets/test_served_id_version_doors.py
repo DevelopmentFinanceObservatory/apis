@@ -56,7 +56,7 @@ from tests.apis.datasets._snapshot_doubles import (
     version_body,
 )
 from tests.apis.datasets._version_facts import facts_from_body
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,

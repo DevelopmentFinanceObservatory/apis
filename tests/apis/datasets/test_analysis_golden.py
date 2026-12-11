@@ -12,9 +12,9 @@ import pytest
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis import AnalysisRequest, run_analysis
 from dfo_apis.datasets.config import frame1_decode_fitting
-from dfo_apis.datasets.maintenance import _job_budget_bytes, run_record_recipe_golden
-from dfo_apis.datasets.recipe_golden import cases, recorded_facts, replay_case
-from dfo_apis.datasets.recipe_replay import StoredRootSource
+from dfo_apis.maintenance.cli import _job_budget_bytes, run_record_recipe_golden
+from dfo_apis.maintenance.recipes.golden import cases, recorded_facts, replay_case
+from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from tests.apis.datasets._analysis_doubles import (
     AID,
     AID_V1,

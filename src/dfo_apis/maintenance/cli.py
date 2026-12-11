@@ -838,12 +838,6 @@ from dfo_apis.datasets.operations.worker_app import _live_deps_factory
 from dfo_apis.datasets.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
 from dfo_apis.datasets.party_totals import PartyTotalsCut, cut_frame
 from dfo_apis.datasets.publish_models import MAX_RECIPE_BYTES, recipe_body_bytes
-from dfo_apis.datasets.recipe_golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
-from dfo_apis.datasets.recipe_replay import (
-    ReplayOutcome,
-    StoredRootSource,
-    replay_recipe,
-)
 from dfo_apis.datasets.recipe_store import (
     FROZEN_MARK,
     LEGACY_KIND_COLUMN,
@@ -864,7 +858,6 @@ from dfo_apis.datasets.recipe_store import (
     side_without_basis,
     states_scope,
 )
-from dfo_apis.datasets.reconciliation import sweep
 from dfo_apis.datasets.recorded_rendering import (
     derived_version_sums,
     own_frame_mode,
@@ -920,13 +913,20 @@ from dfo_apis.datasets.version_store import (
     rendering_key,
 )
 from dfo_apis.datasets.versions import ArtifactRecord
-from dfo_apis.datasets.warning_backfill import (
+from dfo_apis.datasets.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
+from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
+from dfo_apis.maintenance.recipes.replay import (
+    ReplayOutcome,
+    StoredRootSource,
+    replay_recipe,
+)
+from dfo_apis.maintenance.reconciliation import sweep
+from dfo_apis.maintenance.warning_backfill import (
     Readers,
     emit_nothing_backfilled,
     run_backfill_warnings,
     select_rows,
 )
-from dfo_apis.datasets.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
 from dfo_apis.stores.artifacts import (
     ArtifactInventoryError,
     ArtifactNotFoundError,

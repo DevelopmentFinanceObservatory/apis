@@ -16,8 +16,9 @@ from typing import Any, cast
 import pytest
 
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
-from dfo_apis.datasets import maintenance, recipe_store
-from dfo_apis.datasets.maintenance import run_restore_recipes, run_survey_recipes
+from dfo_apis.datasets import recipe_store
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import run_restore_recipes, run_survey_recipes
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
@@ -43,7 +44,12 @@ from tests.apis.datasets.test_normalise_recipes import (
     _store_recipe,
     _store_version,
 )
-from tests.apis.datasets.test_restore_recipes import _LINKED, _cycle, _refusals, _swept_chain
+from tests.apis.maintenance.recipes.test_restore_recipes import (
+    _LINKED,
+    _cycle,
+    _refusals,
+    _swept_chain,
+)
 from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
 from tests.apis.stores.database.test_live import _DSN, _pool
 

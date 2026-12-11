@@ -8,15 +8,15 @@ import json
 from functools import partial
 from typing import Any
 
-from dfo_apis.datasets import maintenance
 from dfo_apis.datasets.doors.publish import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.maintenance import (
+from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import (
     FrameReferenceDisposition,
     frame_disposition,
     gcs_object_held,
 )
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_apis.stores.specs.reader import LiveSpecReader

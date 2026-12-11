@@ -38,13 +38,13 @@ from dfo_apis.datasets.doors.publish import (
     publish_decoded_cap,
 )
 from dfo_apis.datasets.ledger import ByteLedger, CallerClass, admitting_as
-from dfo_apis.datasets.maintenance import _job_budget_bytes
 from dfo_apis.datasets.mint_models import MintOptions
 from dfo_apis.datasets.operation_store import NullOperationStore
 from dfo_apis.datasets.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.operations.worker_app import build_worker_app
 from dfo_apis.datasets.pricing import class_cap, facts_refill, stored_render_charge
 from dfo_apis.datasets.versions import NullHeadWriter, NullVersionRecordWriter
+from dfo_apis.maintenance.cli import _job_budget_bytes
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
@@ -58,7 +58,7 @@ from tests.apis.datasets._app_factories import make_app, offline_allowances, off
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 
 

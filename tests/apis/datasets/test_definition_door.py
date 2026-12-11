@@ -40,7 +40,7 @@ from tests.apis.datasets._identity_builders import (
     register_body,
 )
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.conftest import FakeDatasetStore, wire_definition_for
+from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

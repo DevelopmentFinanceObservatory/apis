@@ -81,7 +81,7 @@ from tests.apis.datasets._snapshot_doubles import (
 )
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets._version_record_store import TEST_BASIS
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_head_freshness import _redeployed
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.test_worker_app import _client as _worker_client
