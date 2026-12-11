@@ -41,7 +41,7 @@ from datasets_api.version_store import (
     rendering_key,
 )
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,

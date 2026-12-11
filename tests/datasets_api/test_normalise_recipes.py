@@ -45,7 +45,7 @@ from dfo_analysis_engine.spec.recipe import (
     root_identity,
 )
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW
 from dfo_apis.stores.specs import recompute_identity
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests._json_fields import json_fields

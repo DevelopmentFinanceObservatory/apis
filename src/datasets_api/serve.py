@@ -154,7 +154,7 @@ from datasets_api.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts import ArtifactStore, ArtifactStoreError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.database.clock import utc_now
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     SnapshotReader,
     StoredArtifactLocation,

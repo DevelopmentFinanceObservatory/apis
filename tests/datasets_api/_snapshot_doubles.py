@@ -27,7 +27,7 @@ from datasets_api.versions import (
 )
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     Revocation,
     StoredArtifactLocation,
     StoredVersion,

@@ -2,7 +2,7 @@
 
 A group mint once named the members its facet election did not count in one sentence,
 `"No observations were served for dcid:a, dcid:b and 3 more, which hold none at the observation
-period the other members serve"` (`dfo_apis.stores.database.warning_formats.MEMBER_SENTENCE`). A mint now
+period the other members serve"` (`dfo_apis.stores.dataset_records.warning_formats.MEMBER_SENTENCE`). A mint now
 classifies them (`group_facets.classify_uncounted`) into those off cadence, those out of the
 requested years and those with no facet of the elected group, gives each category a separate
 count and sentence (`finish.member_sentences`), and names them in `off_cadence_members`,
@@ -13,7 +13,7 @@ that reads bodies (`manifest.version_body`). This image reads the column alone
 (`manifest.stored_manifest`). It selects a row whose column or body has the old sentence and
 rewrites each of the two from its stored value, so a body that differs from its column is
 rewritten as it stands. It rewrites no other format: `datasets-maintenance rewrite-warnings`
-(`dfo_apis.stores.database.warning_formats.rewrite_old_formats`) rewrites the rest.
+(`dfo_apis.stores.dataset_records.warning_formats.rewrite_old_formats`) rewrites the rest.
 
 For one version row, the old sentence names the first five members it left out, in the
 trace's dcid order, and counts K in all. The members with no observation are those the
@@ -121,7 +121,7 @@ from datasets_api.manifest_models import WarningModel
 from datasets_api.operation_store import Clock
 from datasets_api.shape import StatVarShape
 from dfo_apis.stores.database import DatasetStore
-from dfo_apis.stores.database.warning_formats import (
+from dfo_apis.stores.dataset_records.warning_formats import (
     MEMBER_SENTENCE,
     MEMBER_SENTENCE_CODE,
     count_old_format_rows,

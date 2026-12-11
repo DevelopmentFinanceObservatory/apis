@@ -1,4 +1,4 @@
-"""`dfo_apis.stores.database.warning_formats`'s definitions against the messages old and current writers
+"""`dfo_apis.stores.dataset_records.warning_formats`'s definitions against the messages old and current writers
 store. The rewrite `settle` runs and the count are tested against Postgres in
 `test_warning_formats_live.py`."""
 
@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.stores.database.warning_formats import MEMBER_SENTENCE, OLD_FORMATS
+from dfo_apis.stores.dataset_records.warning_formats import MEMBER_SENTENCE, OLD_FORMATS
 from dfo_data_tools.materialise.run.finish import coverage_below_scope_warning
 from tests.apis.stores.database._warning_refs import (
     COVERAGE_DETAIL,

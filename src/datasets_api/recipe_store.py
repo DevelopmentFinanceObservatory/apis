@@ -125,7 +125,7 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_analysis_engine.spec.rolling import anchor_roots_of
 from dfo_apis.stores.database import DatasetStore, Transaction
-from dfo_apis.stores.database.snapshot import NO_FACTS, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal

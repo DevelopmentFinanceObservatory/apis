@@ -79,7 +79,7 @@ from datasets_api.live_refresh import (
     classify_live_refresh_exception,
 )
 from datasets_api.recipe_store import RecipeReader
-from dfo_apis.stores.database.snapshot import SnapshotNotFound, SnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, SnapshotReader
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
 from dfo_data_tools.assembler.pipeline.render import ComponentHoldsNoFrame, render_component

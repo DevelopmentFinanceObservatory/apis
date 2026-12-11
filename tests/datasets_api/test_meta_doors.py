@@ -52,7 +52,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import enriched_rendering_key, rendering_key
 from datasets_api.versions import NullVersionRecordWriter, RenderingName
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database.snapshot import Revocation, StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import Revocation, StoredArtifactLocation
 from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release

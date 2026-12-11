@@ -13,7 +13,7 @@ from datasets_api.manifest import (
     warning_model,
 )
 from datasets_api.manifest_models import WarningModel
-from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_data_tools.assembler.mint.provenance import warned_provenance_refs, warned_refs
 from tests.datasets_api._version_facts import facts_from_body, golden_cases
 

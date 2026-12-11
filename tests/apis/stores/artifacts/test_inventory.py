@@ -22,7 +22,7 @@ from dfo_apis.stores.artifacts.inventory import (
     write_entry,
 )
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, StoredArtifact, Tier
-from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
+from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from tests.apis.stores.artifacts.conftest import FakeArtifactInventoryDatasetStore, FakeGCSClient
 
 _BUCKETS = {

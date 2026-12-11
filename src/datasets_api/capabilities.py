@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from datasets_api.config import DatasetsBuildSettings
 from dfo_analysis_engine.identity.execution_identity import current_execution_identity
-from dfo_apis.stores.database.snapshot import WORKING_TIER_RETENTION
+from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeSystemDeclaration,
     IndexStamp,
