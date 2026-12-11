@@ -67,9 +67,7 @@ from dfo_apis.datasets.wire.records import versions as versions_module
 from dfo_apis.datasets.wire.refusals import (
     store_errors,
 )
-from dfo_apis.maintenance import (
-    cli as maintenance,
-)
+from dfo_apis.maintenance import frame1_backfill
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records import snapshot
@@ -967,7 +965,7 @@ def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_
         assert frame is not None
         artifact_store._objects.pop((frame.artifact_digest, frame.tier))
     backfill = partial(
-        maintenance.run_backfill_frame1,
+        frame1_backfill.run_backfill_frame1,
         store=store,
         artifact_store=artifact_store,
         max_rows=1 if case == "past_decode_bound" else None,

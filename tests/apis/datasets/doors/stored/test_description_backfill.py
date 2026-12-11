@@ -41,7 +41,8 @@ from dfo_apis.datasets.versions.manifests.origin import (
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import run_backfill_descriptions
+from dfo_apis.maintenance import descriptions
+from dfo_apis.maintenance.descriptions import run_backfill_descriptions
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactInventoryError
 from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
@@ -456,7 +457,7 @@ def test_a_record_of_a_later_schema_is_neither_queued_nor_replaced(
         )
     capsys.readouterr()
 
-    assert maintenance._unrecorded_versions(store) == []
+    assert descriptions._unrecorded_versions(store) == []
     assert _backfill(store) == 0
 
     with store.transaction() as tx:
@@ -892,21 +893,21 @@ _OVERWRITTEN = ArtifactIntegrityError(
             id="the-version-read-loses-its-connection",
         ),
         pytest.param(
-            (maintenance, "insert_description"),
+            (descriptions, "insert_description"),
             _CONNECTION_LOST,
             1,
             True,
             id="the-record-insert-loses-its-connection",
         ),
         pytest.param(
-            (maintenance, "insert_description"),
+            (descriptions, "insert_description"),
             pg8000.exceptions.DatabaseError({"C": "40001", "M": "serialization failure"}),
             1,
             True,
             id="the-record-insert-meets-a-transient-sqlstate",
         ),
         pytest.param(
-            (maintenance, "insert_description"),
+            (descriptions, "insert_description"),
             pg8000.exceptions.DatabaseError({"C": "23503", "M": "foreign key violation"}),
             0,
             False,
@@ -1205,7 +1206,7 @@ def test_a_collapse_whose_base_failed_waits_for_a_run_that_backfills_the_base(
             raise ValueError("a defect in the base's body")
         return backfill_record(version, **kwargs)
 
-    monkeypatch.setattr(maintenance, "backfill_record", failing_base)
+    monkeypatch.setattr(descriptions, "backfill_record", failing_base)
     assert _backfill(store) == 0
 
     assert read_record(store, subject_id=spec_id, content_version=content_version) is None
@@ -1221,7 +1222,7 @@ def test_a_collapse_whose_base_failed_waits_for_a_run_that_backfills_the_base(
         if line["event"] == "datasets_descriptions_backfilled"
     ] == [(0, 2)]
 
-    monkeypatch.setattr(maintenance, "backfill_record", backfill_record)
+    monkeypatch.setattr(descriptions, "backfill_record", backfill_record)
     assert _backfill(store) == 0
 
     record = read_record(store, subject_id=spec_id, content_version=content_version)

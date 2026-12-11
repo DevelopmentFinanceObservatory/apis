@@ -29,7 +29,15 @@ from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance import (
+    descriptions,
+    frame1_backfill,
+    frame_facts_backfills,
+    references,
+    upkeep,
+)
+from dfo_apis.maintenance import render_ahead as maintenance_render_ahead
+from dfo_apis.maintenance.recipes import restore, upgrades
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._operation_store import CutInOperationStore, cut_in_task_client, cutting_in
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
@@ -283,7 +291,20 @@ def test_the_maintenance_run_renders_from_each_read_head_within_the_total_cap(
     _, store, spec_id, _, deps, store_new_head = _read_spec_root(two_axes=True)
     head = store_new_head(monkeypatch)
     lines: list[tuple[str, dict[str, Any]]] = []
-    monkeypatch.setattr(maintenance, "emit", lambda event, **fields: lines.append((event, fields)))
+    monkeypatch.setattr(descriptions, "emit", lambda event, **fields: lines.append((event, fields)))
+    monkeypatch.setattr(
+        frame1_backfill, "emit", lambda event, **fields: lines.append((event, fields))
+    )
+    monkeypatch.setattr(
+        frame_facts_backfills, "emit", lambda event, **fields: lines.append((event, fields))
+    )
+    monkeypatch.setattr(restore, "emit", lambda event, **fields: lines.append((event, fields)))
+    monkeypatch.setattr(upgrades, "emit", lambda event, **fields: lines.append((event, fields)))
+    monkeypatch.setattr(references, "emit", lambda event, **fields: lines.append((event, fields)))
+    monkeypatch.setattr(
+        maintenance_render_ahead, "emit", lambda event, **fields: lines.append((event, fields))
+    )
+    monkeypatch.setattr(upkeep, "emit", lambda event, **fields: lines.append((event, fields)))
     # The rig's head store holds no rows here, so the table names the new head itself.
     with store.transaction() as tx:
         tx.execute(
@@ -296,14 +317,16 @@ def test_the_maintenance_run_renders_from_each_read_head_within_the_total_cap(
     )
 
     assert heads_read_since(store, read_since=deps.now() - timedelta(days=1)) == [(spec_id, head)]
-    failed = maintenance.run_render_ahead(
+    failed = maintenance_render_ahead.run_render_ahead(
         store=store, deps=capped, deadline=float("inf"), now=deps.now
     )
-    again = maintenance.run_render_ahead(
+    again = maintenance_render_ahead.run_render_ahead(
         store=store, deps=deps, deadline=float("inf"), now=deps.now
     )
     work = _count_work(monkeypatch)
-    last = maintenance.run_render_ahead(store=store, deps=deps, deadline=float("inf"), now=deps.now)
+    last = maintenance_render_ahead.run_render_ahead(
+        store=store, deps=deps, deadline=float("inf"), now=deps.now
+    )
 
     assert failed == again == last == 0
     counts = [

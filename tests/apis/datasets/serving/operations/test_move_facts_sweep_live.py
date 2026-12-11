@@ -34,7 +34,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     delete_aged_file_reads,
 )
-from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance import upkeep
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
@@ -163,7 +163,7 @@ def test_age_operations_deletes_the_reads_past_the_sweep_s_retention(
     _read(live_store, "spec_aged", "sha256:aged", read_at=cutoff - timedelta(seconds=1))
     _read(live_store, "spec_kept", "sha256:kept", read_at=cutoff)
 
-    code = maintenance.run_age_operations(
+    code = upkeep.run_age_operations(
         store=live_store, deadline=timedelta(hours=10), now=lambda: _NOW
     )
 
