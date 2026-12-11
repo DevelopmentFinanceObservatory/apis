@@ -36,7 +36,7 @@ from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.recipes.store import RecipeFormRefused, ReplayedFrame
-from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -827,7 +827,7 @@ class _NamedRootSource(FakeRootSource):
             move_facts_stamp=None if self.move_facts is None else _STAMP,
             move_facts_judged=_STAMP,
         )
-        named = analysis_roots._root(
+        named = plans._root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,
             options=resolved.record["options"],
@@ -857,7 +857,7 @@ def test_a_saved_analysis_over_a_kind_column_root_answers_after_a_render_format_
     }
     tree = step("aggregate", kinds_root, aggregation="sum")
     first = _run(stores, tree, root_source=_NamedRootSource(**_frames_of(stores)))
-    monkeypatch.setattr(analysis_roots, "RENDER_FORMAT", "another_format")
+    monkeypatch.setattr(plans, "RENDER_FORMAT", "another_format")
     rewritten = _frames_of(stores)
     rewritten["frames"][(AID, AID_V1)] = aid_frame(scale=2.0)
 

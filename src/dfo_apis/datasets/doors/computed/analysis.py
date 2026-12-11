@@ -206,7 +206,8 @@ from dfo_apis.datasets.admission.principals import Grant, Principals, VerifyNotP
 from dfo_apis.datasets.analysis.derived import record_facts
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason
 from dfo_apis.datasets.analysis.recipes.store import RunWarningsRefused
-from dfo_apis.datasets.analysis.roots.source import CarriedReads, LiveRootSource, settle_heads
+from dfo_apis.datasets.analysis.roots.plans import CarriedReads
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource, settle_heads
 from dfo_apis.datasets.analysis.runner.requests import (
     STORED,
     UNPRICED,
