@@ -43,11 +43,14 @@ from dfo_apis.datasets.admission.ledger import (
     held_reservation,
 )
 from dfo_apis.datasets.admission.pricing import Price, PriceKind, stored_frame_compare
+from dfo_apis.datasets.analysis import published
+from dfo_apis.datasets.analysis.published import (
+    PublishResult,
+)
 from dfo_apis.datasets.doors.computed import publish, publish_body
 from dfo_apis.datasets.doors.computed.publish import (
     _INFLATE_STEP_BYTES,
     PublishBodyEncodingInvalid,
-    PublishResult,
     _publish_body_over_cap,
     build_publish_door,
     publish_charge,
@@ -1105,7 +1108,7 @@ def test_a_hashless_republish_reads_the_stored_frame_under_a_reservation_of_its_
     cap = ledger.cap(CallerClass.outside)
     digest = _record_hashless_pair(deps, media=media)
     links = deps.snapshot_reader.read_artifact_locations("ops_abc123", "ocv_abc123")
-    compare = stored_frame_compare(links, rows=publish.PUBLISH_MAX_ROWS, ledger=None).bytes
+    compare = stored_frame_compare(links, rows=published.PUBLISH_MAX_ROWS, ledger=None).bytes
     log = _ReserveLog(monkeypatch)
     held_at: dict[str, int] = {}
     get, read = LiveArtifactStore.get, render.read_stored_frame
@@ -1171,7 +1174,7 @@ _SPARSE_CEILING_PEAK_BYTES = 220 * _MIB
 @functools.cache
 def _sparse_ceiling_body() -> bytes:
     """A publish body at the row ceiling whose rows each start a series, about 27.5 MB."""
-    return _rows_body(publish.PUBLISH_MAX_ROWS)
+    return _rows_body(published.PUBLISH_MAX_ROWS)
 
 
 @pytest.mark.parametrize("caller", [CallerClass.outside, CallerClass.studio])
@@ -1370,7 +1373,7 @@ def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
     def failing_publish(**kwargs: object) -> PublishResult:
         held = _TrackedDict(rows=kwargs["frame"])
         tracked.append(weakref.ref(held))
-        raise publish.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
+        raise published.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
 
     def checking_exit(self: Reservation, exc_type, exc, tb) -> None:
         gc.collect()
@@ -1595,7 +1598,7 @@ def test_a_failed_publish_empties_the_list_that_held_its_body(
     def failing_job(sent: list[bytearray], **_: object) -> PublishResult:
         assert sent
         lists.append(sent)
-        raise publish.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
+        raise published.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
 
     monkeypatch.setattr(publish, "_publish_job", failing_job)
 
