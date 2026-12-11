@@ -13,8 +13,10 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.analysis.recipes import normal_form
-from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import main, run_restore_recipes
+from dfo_apis.maintenance import descriptions, references, render_ahead, upkeep
+from dfo_apis.maintenance.cli import main
+from dfo_apis.maintenance.recipes import restore, upgrades
+from dfo_apis.maintenance.recipes.restore import run_restore_recipes
 from tests.apis.datasets._analysis_doubles import Stores
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _ACCEPTED,
@@ -369,7 +371,7 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(monkeypatch: pytest.Monke
     stores = Stores()
     _seed(stores)
     before = _rows(stores)
-    real = maintenance._write_upgrade
+    real = upgrades._write_upgrade
     calls: list[str] = []
 
     def failing(tx: Any, plan: Any, **kwargs: Any) -> Any:
@@ -378,7 +380,7 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(monkeypatch: pytest.Monke
             raise RuntimeError("the store went away")
         return real(tx, plan, **kwargs)
 
-    monkeypatch.setattr(maintenance, "_write_upgrade", failing)
+    monkeypatch.setattr(upgrades, "_write_upgrade", failing)
 
     with pytest.raises(RuntimeError):
         _run(stores)
@@ -418,9 +420,17 @@ def test_restore_recipes_exits_non_zero_when_it_refuses_a_row(
         ran.append(kwargs)
         return 1
 
-    monkeypatch.setattr(maintenance, "run_restore_recipes", run)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "run_restore_recipes", run)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "shared_pool", lambda: None)
+    monkeypatch.setattr(references, "shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: None)
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
 
     assert main(["restore-recipes", *argv]) == 1
     (kwargs,) = ran

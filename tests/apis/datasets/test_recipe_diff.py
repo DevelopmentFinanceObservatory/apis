@@ -65,16 +65,19 @@ from dfo_apis.datasets.wire.models.publish import Recipe
 from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance import frame1_backfill
 from dfo_apis.maintenance.cli import (
     main,
+)
+from dfo_apis.maintenance.recipes import replay as recipe_replay
+from dfo_apis.maintenance.recipes import upgrades
+from dfo_apis.maintenance.recipes.golden import CASE_FILE, cases
+from dfo_apis.maintenance.recipes.replay import StoredRootSource
+from dfo_apis.maintenance.recipes.upgrades import (
     run_diff_recipes,
     run_record_recipe_golden,
     stored_recipe_pairs,
 )
-from dfo_apis.maintenance.recipes import replay as recipe_replay
-from dfo_apis.maintenance.recipes.golden import CASE_FILE, cases
-from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -309,7 +312,7 @@ def test_a_stored_frame_past_retention_is_unreadable(
     if gone == "past-retention":
         stores.now += timedelta(days=31)
     else:
-        [(spec_id, content_version)] = maintenance.stored_recipe_pairs(stores.store)
+        [(spec_id, content_version)] = upgrades.stored_recipe_pairs(stores.store)
         location = StoredRootSource(
             snapshot_reader=stores.snapshot_reader,
             artifact_store=stores.artifact_store,
@@ -354,10 +357,10 @@ def test_a_frame1_document_is_read_within_the_job_budget(
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
-    budget = maintenance._job_budget_bytes()
+    budget = frame1_backfill._job_budget_bytes()
     bound = frame1_decode_fitting(budget)
     assert bound >= FRAME1_PAST_DECODE_CAP
-    [(spec_id, content_version)] = maintenance.stored_recipe_pairs(stores.store)
+    [(spec_id, content_version)] = upgrades.stored_recipe_pairs(stores.store)
     pair = (AID, AID_V1) if held_as == "root" else (spec_id, content_version)
     digest = link_frame1_only(
         stores.store, stores.artifact_store, subject_id=pair[0], content_version=pair[1]
@@ -562,7 +565,11 @@ def test_the_command_exits_non_zero_when_a_recipe_differs(
         seen["report"] = job.keywords["report"].name
         return 1
 
-    monkeypatch.setattr("dfo_apis.maintenance.cli._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.frame1_backfill._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.frame_facts_backfills._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.upgrades._run_over_artifacts", run)
     report = tmp_path / "diff.jsonl"
 
     assert main(["diff-recipes", "--report", str(report)]) == 1

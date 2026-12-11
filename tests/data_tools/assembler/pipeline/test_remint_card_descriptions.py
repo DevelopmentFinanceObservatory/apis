@@ -25,7 +25,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.maintenance.cli import run_remint_card_descriptions
+from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.pipeline.write import changed_members

@@ -40,9 +40,11 @@ from dfo_apis.datasets.analysis.runner.requests import (
     run_analysis,
     verify_analysis,
 )
-from dfo_apis.maintenance.cli import (
-    run_diff_recipes,
+from dfo_apis.maintenance.recipes.restore import (
     run_normalise_recipes,
+)
+from dfo_apis.maintenance.recipes.upgrades import (
+    run_diff_recipes,
     run_record_recipe_golden,
 )
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, Stores, source, step

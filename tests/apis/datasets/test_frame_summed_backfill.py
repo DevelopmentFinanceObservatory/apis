@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import run_backfill_frame_summed
+from dfo_apis.maintenance import descriptions, frame_facts_backfills
+from dfo_apis.maintenance.frame_facts_backfills import run_backfill_frame_summed
 from tests.apis.datasets.wire.test_version_file_selector import (
     _CUT_FAMILY_IDENTITY,
     _cut_family_code_index,
@@ -160,13 +160,14 @@ def test_a_frame_the_recut_or_its_collapse_reproduces_sets_frame_summed(
     if frame_hash == "unrecorded":
         _clear(version_store, cut, "frame_sha256")
     decoded: list[object] = []
-    stored_frame = maintenance._stored_frame
+    stored_frame = descriptions._stored_frame
 
     def decoding(*args: Any, **kwargs: Any) -> object:
         decoded.append(args)
         return stored_frame(*args, **kwargs)
 
-    monkeypatch.setattr(maintenance, "_stored_frame", decoding)
+    monkeypatch.setattr(descriptions, "_stored_frame", decoding)
+    monkeypatch.setattr(frame_facts_backfills, "_stored_frame", decoding)
 
     frame_summed, counts = _backfilled(
         version_store,
@@ -247,9 +248,9 @@ def test_a_value_set_after_the_row_was_read_is_not_overwritten(
     version_store, artifact_store, cut = _recorded_without_frame_summed(
         ["recipient", "testAxis"], flow_summable=True
     )
-    matched = maintenance._matched_frame_summed
+    matched = frame_facts_backfills._matched_frame_summed
 
-    def written_meanwhile(*args: Any, **kwargs: Any) -> maintenance.FrameSummedOutcome:
+    def written_meanwhile(*args: Any, **kwargs: Any) -> frame_facts_backfills.FrameSummedOutcome:
         with version_store.transaction() as tx:
             tx.execute(
                 "UPDATE datasets.version_record SET frame_summed = %s WHERE content_version = %s",
@@ -257,7 +258,7 @@ def test_a_value_set_after_the_row_was_read_is_not_overwritten(
             )
         return matched(*args, **kwargs)
 
-    monkeypatch.setattr(maintenance, "_matched_frame_summed", written_meanwhile)
+    monkeypatch.setattr(frame_facts_backfills, "_matched_frame_summed", written_meanwhile)
 
     frame_summed, counts = _backfilled(
         version_store, artifact_store, cut, flow_summable=True, capsys=capsys
@@ -286,7 +287,7 @@ def test_a_run_reads_every_page(monkeypatch: pytest.MonkeyPatch, capsys):
     assert second["content_version"] != first["content_version"]
     _clear(version_store, first, "frame_summed")
     _clear(version_store, second, "frame_summed")
-    monkeypatch.setattr(maintenance, "FRAME_SUMMED_PAGE", 1)
+    monkeypatch.setattr(frame_facts_backfills, "FRAME_SUMMED_PAGE", 1)
 
     _, counts = _backfilled(version_store, artifact_store, first, flow_summable=True, capsys=capsys)
 

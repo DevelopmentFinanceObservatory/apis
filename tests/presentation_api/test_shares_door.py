@@ -33,7 +33,7 @@ from dfo_apis.datasets.admission.retention_admission import (
     PinUnitHeld,
     copy_to_pinned,
 )
-from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance import references
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import (
@@ -1342,7 +1342,7 @@ def test_a_deleted_share_answers_not_found_on_every_route_but_its_holders_delete
     if by == "owner":
         assert door.unshare(share_id, token=token).status_code == 204
     else:
-        maintenance.run_take_down_share(share_store=door.share_store, share_id=share_id)
+        references.run_take_down_share(share_store=door.share_store, share_id=share_id)
 
     _assert_refused(door.read(share_id), status=404, code="not_found")
     _assert_refused(door.replace(share_id, ["cmp_b"], token=token), status=404, code="not_found")

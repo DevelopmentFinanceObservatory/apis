@@ -11,8 +11,8 @@ from typing import Any
 from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
-from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.maintenance.cli import (
+from dfo_apis.maintenance import frame1_backfill
+from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
     frame_disposition,
     gcs_object_held,
@@ -135,7 +135,7 @@ def test_a_frame1_the_card_load_reads_keeps_serving_past_the_canonical_row_bound
     )
     assert len(_load(stores).frame["rows"]) == rows
     backfill = partial(
-        maintenance.run_backfill_frame1,
+        frame1_backfill.run_backfill_frame1,
         store=stores.store,
         artifact_store=stores.artifact_store,
         now=lambda: stores.now,

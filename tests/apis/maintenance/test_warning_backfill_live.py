@@ -11,10 +11,12 @@ from uuid import uuid4
 import pytest
 
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
-from dfo_apis.maintenance.cli import (
+from dfo_apis.maintenance.descriptions import (
+    _clears_on_retry,
+)
+from dfo_apis.maintenance.frame_facts_backfills import (
     ReportersCombinedOutcome,
     _backfill_reporters_combined_of,
-    _clears_on_retry,
     _reporter_candidates,
     _Transfer,
 )

@@ -46,6 +46,15 @@ from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWr
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance import (
+    descriptions,
+    frame1_backfill,
+    frame_facts_backfills,
+    render_ahead,
+    upkeep,
+)
+from dfo_apis.maintenance import references as maintenance_references
+from dfo_apis.maintenance.recipes import restore
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -104,7 +113,7 @@ def test_the_daily_run_logs_counts_and_capped_sorted_names_for_each_tier(capsys)
                     (digest, tier, "fake-bucket", digest, stored_at),
                 )
 
-        maintenance.run_sweep(store=store, artifact_store=artifact_store, now=lambda: now)
+        upkeep.run_sweep(store=store, artifact_store=artifact_store, now=lambda: now)
     finally:
         store.close()
 
@@ -126,7 +135,7 @@ def test_the_daily_run_logs_counts_and_capped_sorted_names_for_each_tier(capsys)
     assert lines["working"]["orphaned_objects_sample"] == [orphan.digest]
     assert lines["working"]["missing_objects_sample"] == ["sha256:fresh-gone"]
     assert "unreferenced_pinned_digests_sample" not in lines["working"]
-    first_names = sorted(pinned_missing)[: maintenance.SWEEP_NAMES_PER_LEG]
+    first_names = sorted(pinned_missing)[: upkeep.SWEEP_NAMES_PER_LEG]
     assert lines["pinned"]["missing_objects_sample"] == first_names
     assert lines["pinned"]["unreferenced_pinned_digests_sample"] == first_names
     assert "orphaned_objects_sample" not in lines["pinned"]
@@ -179,7 +188,7 @@ def test_the_sweep_gives_back_the_units_of_a_claim_only_when_no_copy_stands(
         artifact_store._objects[(digest, Tier.pinned.value)] = b"bytes"
 
     for _ in range(3):
-        maintenance.run_copy_claim_sweep(
+        upkeep.run_copy_claim_sweep(
             store=ledger._store, artifact_store=artifact_store, now=lambda: now
         )
 
@@ -204,7 +213,7 @@ def test_a_claim_that_fails_leaves_the_rest_settled_and_the_sweep_counts_it(caps
     )
     _held(ledger, "exp_b")
 
-    failed = maintenance.run_copy_claim_sweep(
+    failed = upkeep.run_copy_claim_sweep(
         store=ledger._store, artifact_store=_BrokenFor(), now=lambda: now
     )
 
@@ -263,7 +272,7 @@ def test_the_sweep_counts_only_the_claims_it_moved(capsys):
     )
     ledger.settle_copy(copying, landed=True, expires_at=_SPENT_AT)
 
-    maintenance.run_copy_claim_sweep(
+    upkeep.run_copy_claim_sweep(
         store=ledger._store, artifact_store=FakeArtifactStore(), now=lambda: now
     )
 
@@ -281,11 +290,9 @@ def test_the_daily_sweep_writes_its_report_whatever_the_claims_did(error, capsys
         def down(**_: object) -> int:
             raise error
 
-        monkeypatch.setattr(maintenance, "run_copy_claim_sweep", down)
+        monkeypatch.setattr(upkeep, "run_copy_claim_sweep", down)
 
-    failed = maintenance.run_sweep(
-        store=ledger._store, artifact_store=_BrokenFor(), now=lambda: now
-    )
+    failed = upkeep.run_sweep(store=ledger._store, artifact_store=_BrokenFor(), now=lambda: now)
 
     assert failed == 1
     events = [json.loads(line)["event"] for line in capsys.readouterr().out.splitlines()]
@@ -297,7 +304,7 @@ def test_the_sweep_leaves_a_claim_with_a_running_lease():
     ledger = _claims()
     ledger.claim("exp_a", now=now, expires_at=now + timedelta(minutes=2))
 
-    maintenance.run_copy_claim_sweep(
+    upkeep.run_copy_claim_sweep(
         store=ledger._store, artifact_store=FakeArtifactStore(), now=lambda: now
     )
 
@@ -364,7 +371,7 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
                 )
         store = LiveOperationStore(store=fake, now=lambda: now)
 
-        maintenance.run_age_operations(store=fake, deadline=deadline, now=lambda: now)
+        upkeep.run_age_operations(store=fake, deadline=deadline, now=lambda: now)
 
         stored = {id: store.get(id) for id, *_ in rows}
         with fake.transaction() as tx:
@@ -434,9 +441,21 @@ def job_env(monkeypatch):
 def test_age_operations_runs_from_the_job_environment_alone(monkeypatch, capsys):
     fake = FakeOperationDatasetStore()
     closed: list[bool] = []
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: fake)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
     try:
         assert maintenance.main(["age-operations"]) == 0
     finally:
@@ -462,10 +481,22 @@ def test_age_operations_counts_the_operations_it_aged_when_the_refusal_delete_fa
     def failing(**_: object) -> int:
         raise DatasetsStoreUnavailable("the delete lost its connection")
 
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: fake)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "delete_aged_sum_refusals", failing)
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: fake)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "delete_aged_sum_refusals", failing)
     try:
         assert maintenance.main(["age-operations"]) == 1
     finally:
@@ -497,10 +528,23 @@ def test_sweep_runs_from_the_job_environment_alone(monkeypatch, capsys):
         opened.append(buckets)
         return FakeArtifactStore()
 
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "LiveArtifactStore", _artifact_store)
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "LiveArtifactStore", _artifact_store)
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", _artifact_store)
     try:
         assert maintenance.main(["sweep"]) == 0
     finally:
@@ -552,14 +596,26 @@ def test_settle_runs_from_the_job_environment_alone_and_fails_on_rows_left_unset
     the deploy step running settle fails on any of them."""
     store = _RecordingStore(count=left)
     closed: list[bool] = []
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
 
     assert maintenance.main(["settle"]) == exit_code
 
     (statements,) = store.transactions
-    assert statements[: len(maintenance.SETTLE_STATEMENTS)] == list(maintenance.SETTLE_STATEMENTS)
+    assert statements[: len(upkeep.SETTLE_STATEMENTS)] == list(upkeep.SETTLE_STATEMENTS)
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert [
         (
@@ -588,13 +644,25 @@ def test_rewrite_warnings_runs_from_the_job_environment_alone(monkeypatch, capsy
         yield committed[1]
 
     closed: list[bool] = []
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: object())
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: object())
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: object())
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: object())
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: object())
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: object())
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: closed.append(True))
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: closed.append(True))
 
-    monkeypatch.setattr(maintenance, "rewrite_old_formats", partial(pages, fail=False))
+    monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=False))
     assert maintenance.main(["rewrite-warnings"]) == 0
-    monkeypatch.setattr(maintenance, "rewrite_old_formats", partial(pages, fail=True))
+    monkeypatch.setattr(upkeep, "rewrite_old_formats", partial(pages, fail=True))
     with pytest.raises(RuntimeError, match="lock timeout"):
         maintenance.main(["rewrite-warnings"])
 
@@ -631,7 +699,7 @@ def test_settle_repeats_the_statements_of_0026_for_raw_secrets_alone():
         )
     ]
 
-    lock, *statements = maintenance.SETTLE_STATEMENTS
+    lock, *statements = upkeep.SETTLE_STATEMENTS
     assert lock == "LOCK TABLE datasets.artifact_reference IN SHARE ROW EXCLUSIVE MODE"
     assert [" ".join(statement.split()) for statement in statements] == expected
 
@@ -641,7 +709,7 @@ def test_settle_labels_cover_every_caller_kind_and_only_its_well_formed_keys():
     for every `CallerKind`, so a pin keyed by a caller of any kind, one added later included, is
     left alone by `settle`, and a raw secret is still rewritten."""
     assert set(CALLER_KEY_PREFIXES) == set(get_args(CallerKind.__value__))
-    labelled = re.compile(maintenance._LABELLED.removeprefix("'").removesuffix("'"))
+    labelled = re.compile(upkeep._LABELLED.removeprefix("'").removesuffix("'"))
     for prefix in CALLER_KEY_PREFIXES.values():
         # Spliced into a SQL literal and a regular expression, so it must need no escaping.
         assert re.fullmatch(r"[a-z]+:", prefix)
@@ -740,8 +808,8 @@ def test_backfill_links_each_frame1_only_version_as_a_canonical_frame_in_its_tie
             store, artifact_store, content_version="cv_working", value=2.0, pinned=False
         )
 
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
 
@@ -843,7 +911,9 @@ def test_backfill_selects_frame1_only_versions_and_skips_those_a_canonical_frame
         _link_canonical_frame(store, artifact_store, content_version="cv_parquet", value=4.0)
         sizes = sorted(len(_frame1_bytes(_frame(value))) for value in (1.0, 2.0))
 
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
+        frame1_backfill.run_backfill_frame1(
+            store=store, artifact_store=artifact_store, dry_run=True
+        )
         dry = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
         reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         unconverted = [
@@ -854,7 +924,7 @@ def test_backfill_selects_frame1_only_versions_and_skips_those_a_canonical_frame
                 for location in reader.read_artifact_locations("spec_backfill", content_version)
             )
         ]
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
     finally:
         store.close()
 
@@ -920,8 +990,10 @@ def test_backfill_pins_a_canonical_frame_for_a_pinned_frame1_beside_a_working_ca
             store, artifact_store, content_version="cv_pinned", value=1.0, beside=frame1
         )
 
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(
+            store=store, artifact_store=artifact_store, dry_run=True
+        )
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         locations = reader.read_artifact_locations("spec_backfill", "cv_pinned")
@@ -968,8 +1040,10 @@ def test_backfill_converts_an_aged_working_frame1_whose_object_survives(capsys):
             if content_version == "cv_gone":
                 _delete_working_objects(client, locations)
 
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(
+            store=store, artifact_store=artifact_store, dry_run=True
+        )
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         now = datetime.now(UTC)
         canonical = {
@@ -1027,12 +1101,12 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
         _record_frame1_version(
             store, artifact_store, content_version="cv_earlier", value=1.0, pinned=True
         )
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
         with store.transaction() as tx:
             tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
         if recorded_rows is not None:
             rows = _flat_charge_rows() + 1
-            assert rows <= maintenance._job_decode_rows(maintenance._job_budget_bytes())
+            assert rows <= frame1_backfill._job_decode_rows(frame1_backfill._job_budget_bytes())
             with store.transaction() as tx:
                 # The facts of a minted version, whose coverage states `rows`.
                 tx.execute(
@@ -1042,17 +1116,19 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
                     ("2026-01-01T00:00:00+00:00", json.dumps({"rows": rows, "dimensions": []})),
                 )
             reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-            assert maintenance._recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
+            assert frame1_backfill._recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
         capsys.readouterr()
 
         def verify() -> int:
-            return maintenance.run_backfill_frame1(
+            return frame1_backfill.run_backfill_frame1(
                 store=store, artifact_store=artifact_store, verify=True
             )
 
         before = verify()
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store, dry_run=True)
-        failed = maintenance.run_backfill_frame1(
+        frame1_backfill.run_backfill_frame1(
+            store=store, artifact_store=artifact_store, dry_run=True
+        )
+        failed = frame1_backfill.run_backfill_frame1(
             store=store, artifact_store=artifact_store, max_rows=max_rows
         )
         after = verify()
@@ -1129,7 +1205,7 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
             pinned=False,
             data=_frame1_bytes(large),
         )
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
         reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         _delete_working_objects(
             client,
@@ -1160,7 +1236,7 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
 
         def listed_once(**options: Any) -> int:
             listings.clear()
-            code = maintenance.run_backfill_frame1(
+            code = frame1_backfill.run_backfill_frame1(
                 store=store, artifact_store=artifact_store, max_rows=2, **options
             )
             assert sorted(listings) == sorted(set(listings))
@@ -1168,7 +1244,7 @@ def test_backfill_verify_reports_apart_the_hashless_versions_no_run_can_hash(cap
 
         before = listed_once(verify=True)
         listed_once(dry_run=True)
-        failed = maintenance.run_backfill_frame1(
+        failed = frame1_backfill.run_backfill_frame1(
             store=store, artifact_store=artifact_store, max_rows=2
         )
         after = listed_once(verify=True)
@@ -1222,10 +1298,23 @@ def test_backfill_verify_fails_while_a_frame1_copy_outlives_its_canonical_copies
         inventory=LiveArtifactInventory(store=store),
         client=client,
     )
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "LiveArtifactStore", lambda **_: artifact_store)
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "LiveArtifactStore", lambda **_: artifact_store)
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", lambda **_: artifact_store)
     try:
         reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         _record_frame1_version(
@@ -1322,7 +1411,7 @@ def test_backfill_gives_each_canonical_frame_the_references_of_the_frame1_it_rep
                     (principal, frame1, kind, created_at, removed_at),
                 )
 
-        maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         (frame,) = {
             location.artifact_digest
@@ -1367,10 +1456,23 @@ def test_backfill_exits_non_zero_when_a_version_cannot_be_converted(monkeypatch,
         inventory=LiveArtifactInventory(store=store),
         client=FakeGCSClient(),
     )
-    monkeypatch.setattr(maintenance, "LiveDatasetStore", lambda connections: store)
-    monkeypatch.setattr(maintenance, "shared_pool", lambda: object())
-    monkeypatch.setattr(maintenance, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(maintenance, "LiveArtifactStore", lambda **_: artifact_store)
+    monkeypatch.setattr(descriptions, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(restore, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(maintenance_references, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(render_ahead, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(upkeep, "LiveDatasetStore", lambda connections: store)
+    monkeypatch.setattr(descriptions, "shared_pool", lambda: object())
+    monkeypatch.setattr(restore, "shared_pool", lambda: object())
+    monkeypatch.setattr(maintenance_references, "shared_pool", lambda: object())
+    monkeypatch.setattr(render_ahead, "shared_pool", lambda: object())
+    monkeypatch.setattr(upkeep, "shared_pool", lambda: object())
+    monkeypatch.setattr(descriptions, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(restore, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(maintenance_references, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
+    monkeypatch.setattr(render_ahead, "LiveArtifactStore", lambda **_: artifact_store)
+    monkeypatch.setattr(upkeep, "LiveArtifactStore", lambda **_: artifact_store)
     try:
         _record_frame1_version(
             store, artifact_store, content_version="cv_pinned", value=1.0, pinned=True
@@ -1381,7 +1483,7 @@ def test_backfill_exits_non_zero_when_a_version_cannot_be_converted(monkeypatch,
             store, artifact_store, content_version="cv_broken", value=2.0, pinned=True
         )
         monkeypatch.setattr(
-            maintenance, "render_and_store_canonical_frame", _rendering_another_frame
+            frame1_backfill, "render_and_store_canonical_frame", _rendering_another_frame
         )
         assert maintenance.main(["backfill-frame1"]) == 1
     finally:
@@ -1414,7 +1516,7 @@ def test_backfill_counts_an_unreadable_frame1_as_failed_and_converts_the_rest(ca
                 data=data,
             )
 
-        failed = maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        failed = frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
         converted = [
@@ -1488,7 +1590,7 @@ def test_backfill_skips_a_frame1_whose_decode_passes_the_job_budget_and_blocks_t
         budget = max(decodes["cv_a"], decodes["cv_c"])
         assert decodes["cv_large"] > budget
         backfill = partial(
-            maintenance.run_backfill_frame1,
+            frame1_backfill.run_backfill_frame1,
             store=store,
             artifact_store=artifact_store,
             budget_bytes=budget,
@@ -1558,7 +1660,7 @@ def test_backfill_converts_a_frame1_past_the_serving_cap_within_the_job_budget(c
         assert location.size_bytes > settings.frame1_decode_max_bytes
         assert pricing.frame1_decode_bytes(location) > settings.materialise_flat_charge_bytes
         backfill = partial(
-            maintenance.run_backfill_frame1, store=store, artifact_store=artifact_store
+            frame1_backfill.run_backfill_frame1, store=store, artifact_store=artifact_store
         )
         before = backfill(verify=True)
         failed = backfill()
@@ -1624,7 +1726,7 @@ def test_backfill_converts_a_frame1_whose_own_frame1_differs(older, capsys):
             store, artifact_store, content_version="cv_older", value=1.0, pinned=True, data=data
         )
 
-        failed = maintenance.run_backfill_frame1(store=store, artifact_store=artifact_store)
+        failed = frame1_backfill.run_backfill_frame1(store=store, artifact_store=artifact_store)
 
         (frame,) = {
             location.artifact_digest
@@ -1650,8 +1752,8 @@ def test_a_share_taken_down_twice_is_logged_once_taken_down_and_once_not_found(c
         kind="card", mode="live", title=None, write_token_sha256=None, cards=[], renderings={}
     )
 
-    maintenance.run_take_down_share(share_store=store, share_id=share.id)
-    maintenance.run_take_down_share(share_store=store, share_id=share.id)
+    maintenance_references.run_take_down_share(share_store=store, share_id=share.id)
+    maintenance_references.run_take_down_share(share_store=store, share_id=share.id)
 
     with pytest.raises(ShareNotFound):
         store.read_share(share_id=share.id)
@@ -1723,7 +1825,7 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     limit.write_text("max\n" if memory_limit is None else f"{memory_limit}\n")
     monkeypatch.setattr(config_module, "CGROUP_MEMORY_LIMITS", (limit,))
     checked: list[Exception] = []
-    check = maintenance._check_one_holder
+    check = frame1_backfill._check_one_holder
 
     def recording(build: DatasetsBuildSettings, *, task: str) -> None:
         try:
@@ -1735,9 +1837,17 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     def unopened(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("opened before the check")
 
-    monkeypatch.setattr(maintenance, "_check_one_holder", recording)
-    monkeypatch.setattr(maintenance, "shared_pool", unopened)
-    monkeypatch.setattr(maintenance, "get_release_service", unopened)
+    monkeypatch.setattr(frame1_backfill, "_check_one_holder", recording)
+    monkeypatch.setattr(frame_facts_backfills, "_check_one_holder", recording)
+    monkeypatch.setattr(render_ahead, "_check_one_holder", recording)
+    monkeypatch.setattr(descriptions, "shared_pool", unopened)
+    monkeypatch.setattr(restore, "shared_pool", unopened)
+    monkeypatch.setattr(maintenance_references, "shared_pool", unopened)
+    monkeypatch.setattr(render_ahead, "shared_pool", unopened)
+    monkeypatch.setattr(upkeep, "shared_pool", unopened)
+    monkeypatch.setattr(descriptions, "get_release_service", unopened)
+    monkeypatch.setattr(frame_facts_backfills, "get_release_service", unopened)
+    monkeypatch.setattr(render_ahead, "get_release_service", unopened)
 
     assert maintenance.main([task]) == 1
 
