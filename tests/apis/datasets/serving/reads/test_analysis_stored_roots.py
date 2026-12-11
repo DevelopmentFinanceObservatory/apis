@@ -32,6 +32,7 @@ import dfo_apis.datasets.wire.models.manifest as manifest_models
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.render.reshape import stored_artifact_entry
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -47,6 +48,7 @@ from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_due,
     refill_move_facts,
 )
+from dfo_apis.datasets.versions.manifests import contributors
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
@@ -602,7 +604,8 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     request under `"stored"` then keys from those records, reading no frame, under the pinned
     request's key and answer."""
     rig = _Rig(monkeypatch)
-    monkeypatch.setattr(analysis_roots, "_counts_recorded", lambda trace: False)
+    monkeypatch.setattr(contributors, "_counts_recorded", lambda trace: False)
+    monkeypatch.setattr(plans, "_counts_recorded", lambda trace: False)
     threads: list[str] = []
     read = analysis_roots.LiveRootSource._stored_stat_vars
 

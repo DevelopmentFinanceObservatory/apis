@@ -819,9 +819,8 @@ from dfo_apis.datasets.analysis.recipes.store import (
     side_without_basis,
     states_scope,
 )
-from dfo_apis.datasets.analysis.roots.source import (
+from dfo_apis.datasets.analysis.roots.plans import (
     frame_stat_vars,
-    recorded_contributors,
     stat_vars_frame,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -881,6 +880,9 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
 from dfo_apis.datasets.serving.reads.serve import refs_from_resolved_stat_vars
+from dfo_apis.datasets.versions.manifests.contributors import (
+    recorded_contributors,
+)
 from dfo_apis.datasets.versions.manifests.description_record import (
     backfill_record,
     computed_inputs,

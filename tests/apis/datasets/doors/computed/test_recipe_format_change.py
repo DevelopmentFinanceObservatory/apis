@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots import plans
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.wire.records import versions
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
@@ -50,7 +50,7 @@ def test_a_recipe_recorded_under_an_earlier_format_replays_in_the_current_one(
     format. One without reads its version's stored frame, which names no format."""
     client, store, root = _rig()
     with monkeypatch.context() as earlier:
-        for module in (versions, version_store, analysis_roots):
+        for module in (versions, version_store, plans):
             earlier.setattr(module, "RENDER_FORMAT", _EARLIER_FORMAT)
         stored = _post(
             client,

@@ -29,7 +29,7 @@ from dfo_analysis_engine.spec.recipe import (
 )
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
-from dfo_apis.datasets.analysis.roots.source import frame_ref_under
+from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,

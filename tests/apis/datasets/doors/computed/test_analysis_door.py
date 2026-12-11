@@ -40,7 +40,7 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import CallerClass, Reservation, holding
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
-from dfo_apis.datasets.analysis.roots.source import CarriedReads
+from dfo_apis.datasets.analysis.roots.plans import CarriedReads
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     LocatedRoot,
