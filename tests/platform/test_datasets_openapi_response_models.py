@@ -11,8 +11,8 @@ import pytest
 from fastapi import FastAPI
 
 import dfo_apis.app as dfo_apis_app
-from datasets_api.schema import build_schema_document
 from dfo_apis.app import create_app
+from dfo_apis.datasets.schema import build_schema_document
 from search.engine.app import search_surface
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM

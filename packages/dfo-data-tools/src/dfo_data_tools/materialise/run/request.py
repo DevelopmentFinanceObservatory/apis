@@ -92,7 +92,7 @@ class MaterialisationRequest:
     # into one frame (`dfo_data_tools.materialise.run.composite.compose_components`).
     component: ComponentRole | None = None
     # The `StatVar`'s `statType` and `measurementDenominator` as the graph read of a pinned
-    # `dcid:` shape states them (`datasets_api.shape.resolve_shape`), passed into the trace's
+    # `dcid:` shape states them (`dfo_apis.datasets.shape.resolve_shape`), passed into the trace's
     # `resolved_stat_vars` entry. None on a request whose arcs the code index or the
     # definition's identity states.
     stat_type: str | None = None

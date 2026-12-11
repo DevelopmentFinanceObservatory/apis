@@ -26,20 +26,20 @@ from dfo_frame_grammar import Frame, canonical_frame_bytes
 from dfo_frame_grammar.grammar import FrameError, derive_columns
 from pydantic import MISSING
 
-from datasets_api.allowance import (
+from dfo_apis.datasets.allowance import (
     BUDGET_KEY,
     AllowanceExhausted,
     AllowanceKind,
     LiveAllowanceLedger,
 )
-from datasets_api.analysis import overlap_policy_key
-from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from datasets_api.description_record import collapse_steps, served_record
-from datasets_api.manifest import version_document
-from datasets_api.recipe_store import RecipeRecord, RunWarnings
-from datasets_api.reference_store import ReferenceWrite
-from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.analysis import overlap_policy_key
+from dfo_apis.datasets.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from dfo_apis.datasets.description_record import collapse_steps, served_record
+from dfo_apis.datasets.manifest import version_document
+from dfo_apis.datasets.recipe_store import RecipeRecord, RunWarnings
+from dfo_apis.datasets.reference_store import ReferenceWrite
+from dfo_apis.datasets.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts import ArtifactLocation, CopyBounds
 from dfo_apis.stores.artifacts.errors import (
     ArtifactIntegrityError,
@@ -131,6 +131,7 @@ from presentation_store.frame_store import (
     _CachedFrame,
     frame_reads_bounded_by,
 )
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.data_tools.indexes.code_index.aid_identity import (
     IMPUTED_PROVENANCE,
@@ -147,7 +148,6 @@ from tests.data_tools.materialise._canonical_frame import (
     stored_canonical_frame_959f8bc,
 )
 from tests.data_tools.release.support import release_at_revision
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
 from tests.fixtures.provenance import arc_targets
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -895,7 +895,7 @@ def test_load_bounds_a_frame1_document_by_its_recorded_size_as_datasets_does(
 ):
     """A frame1 document recorded one byte past the default `frame1_decode_max_bytes` refuses
     `missing_rendering` before its object is fetched, as the Datasets observations door refuses
-    it `over_ceiling` (`tests/datasets_api/test_observations_door.py`). One at the cap loads."""
+    it `over_ceiling` (`tests/apis/datasets/test_observations_door.py`). One at the cap loads."""
     snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
     key = (frame_ref.spec_id, frame_ref.content_version)
     snapshots.locations[key] = [
@@ -1009,7 +1009,7 @@ DECODE_FAILURES = [
     ),
 ]
 """A failure of each kind a reader of stored frame bytes raises for bytes that do not decode,
-which Datasets refuses alike (`tests/datasets_api/test_stored_frame1.py`)."""
+which Datasets refuses alike (`tests/apis/datasets/test_stored_frame1.py`)."""
 
 
 @pytest.mark.parametrize("raised", DECODE_FAILURES)
@@ -6446,7 +6446,7 @@ def test_release_pin_removes_the_reference_row_and_a_repeat_call_is_a_no_op():
 
 def test_release_pin_leaves_the_pinned_copy_in_place():
     """`release_pin` removes only the reference row -- the pinned artifact
-    copy stays, the same shape `datasets_api.reconciliation`'s own
+    copy stays, the same shape `dfo_apis.datasets.reconciliation`'s own
     unreferenced-pinned-digest leg already exists to catch."""
     snapshots, artifacts, frame_ref, digest = _happy_path_fixture()
     store = _store(snapshots=snapshots, artifacts=artifacts)

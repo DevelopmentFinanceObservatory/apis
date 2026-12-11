@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-datasets-maintenance = "datasets_api.maintenance:main"
+datasets-maintenance = "dfo_apis.datasets.maintenance:main"
 
 [project.optional-dependencies]
 eval = [
@@ -45,7 +45,7 @@ eval = [
 # themselves, so the whole repo resolves to one fastapi version. 0.139.2 is the
 # first release that locks the route table an included router builds on its first
 # request (tests/data_tools/platform/web/test_route_table_race.py). The upper bound holds the private
-# `fastapi._compat` API that src/datasets_api/doors/publish.py's publish route imports
+# `fastapi._compat` API that src/dfo_apis/datasets/doors/publish.py's publish route imports
 # (`ModelField`, `get_missing_field_error`); raise it after checking that route on the new minor.
 api = ["fastapi>=0.165.0,<0.166", "starlette", "uvicorn[standard]"]
 # dfo_data_tools.datacommons.sdmx's and materialise's own dependency (httpx, pyarrow), with none of
@@ -110,21 +110,21 @@ datasets = [
     # artifact_store's write-and-sign interface: blob upload with
     # if_generation_match, and V4 signed URLs via the IAM signBlob API.
     "google-cloud-storage>=3.17.2",
-    # datasets_api.operations.task_client.LiveTaskClient enqueues an
+    # dfo_apis.datasets.operations.task_client.LiveTaskClient enqueues an
     # over-budget mint/definition request onto the async worker's own
     # Cloud Tasks queue.
     "google-cloud-tasks>=2.26.0",
-    # datasets_api.operations.oidc.LiveOidcVerifier verifies the worker
+    # dfo_apis.datasets.operations.oidc.LiveOidcVerifier verifies the worker
     # run route's own bearer OIDC token (audience + email + issuer).
     # google-auth already ships transitively via google-cloud-storage;
     # pinned here directly since this surface now imports it by name.
     "google-auth>=2.63.1",
-    # datasets_api.maintenance checks a list-frame-references upload by its
+    # dfo_apis.datasets.maintenance checks a list-frame-references upload by its
     # CRC32C. google-crc32c already ships transitively via
     # google-cloud-storage; pinned here directly since this surface now
     # imports it by name.
     "google-crc32c>=1.9.0",
-    # datasets_api.analysis runs recipe trees through the analysis engine.
+    # dfo_apis.datasets.analysis runs recipe trees through the analysis engine.
     "dfo-analysis-engine",
 ]
 graph = [
@@ -165,7 +165,7 @@ test = [
     # A bare `just test` selects the tests affected by a change; CI never
     # passes --testmon, so it stays inactive there.
     "pytest-testmon>=2.4.1",
-    # tests/contract/test_client_contract.py reads the recorded client scenarios.
+    # tests/apis/contract/test_client_contract.py reads the recorded client scenarios.
     "dfo-spec-kit-client-contract",
     # packages/dfo-analysis-engine/tests import the package.
     "dfo-analysis-engine",
@@ -200,7 +200,7 @@ exclude-newer = "7 days"
 required-version = ">=0.10.0"
 
 [tool.uv.build-backend]
-module-name = ["search", "dfo_apis", "datasets_api", "graph_api", "presentation_store", "presentation_api", "skills_api"]
+module-name = ["search", "dfo_apis", "graph_api", "presentation_store", "presentation_api", "skills_api"]
 
 [tool.uv.workspace]
 members = ["packages/*"]
@@ -220,7 +220,7 @@ dfo-analysis-engine = { workspace = true }
 # `dfo-spec-kit` and these four, this project's `dfo-spec-kit` and
 # `dfo-spec-kit-client-contract`, and dfo-analysis-engine's `dfo-spec-kit`,
 # `dfo-spec-kit-frame-grammar` and `dfo-spec-kit-client-contract`. uv does not force the
-# contract package onto this commit; tests/contract/test_client_contract.py
+# contract package onto this commit; tests/apis/contract/test_client_contract.py
 # checks that its rev equals `dfo-spec-kit`'s. This rev's
 # registry schema has no `spec_resubmit` door: a code with a raise site in
 # this repo maps to `dataset_resubmit` instead. `entity_set_too_large` is
@@ -234,7 +234,7 @@ dfo-analysis-engine = { workspace = true }
 # guard, and the `exact_binding_unsupported` registry entry this repo's own
 # SEARCH_REFUSAL_CODES and SEARCH_CODE_CATALOGUE serve. This rev also
 # registers `operation_failed` on `datasets.operations` (`http_status: 500`),
-# the code `datasets_api.doors.meta`'s operations route emits for a failed
+# the code `dfo_apis.datasets.doors.meta`'s operations route emits for a failed
 # operation, alongside `operation_not_found`. It registers the search.resolve
 # warnings `slot_defaulted` (a declared default fixed a slot the query names),
 # `family_total_absent` (an answer names a member that is not its family's
@@ -258,7 +258,7 @@ dfo-analysis-engine = { workspace = true }
 # `child_places_clamped` and `standard_probe_places_clamped`, which Search does
 # not raise.
 # It also registers `observations_unavailable` (404) on the `datasets.observations`
-# endpoint, which `datasets_api.doors.observations` serves, and maps the snapshot
+# endpoint, which `dfo_apis.datasets.doors.observations` serves, and maps the snapshot
 # refusals and `service_unavailable` onto it.
 # It releases the catalogue as `2026.10.0`: the intent schema takes a relative
 # period (`{"anchor": "latest", "offset": n}`) in a window bound or a change

@@ -18,9 +18,9 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from pydantic import BaseModel
 
-from datasets_api.manifest_models import Manifest, OptionsEnvelope
-from datasets_api.schema import OperationResource
 from dfo_apis.app import all_surfaces
+from dfo_apis.datasets.manifest_models import Manifest, OptionsEnvelope
+from dfo_apis.datasets.schema import OperationResource
 from dfo_data_tools.platform.web.app import Surface, create_app
 from search.models.observations import SpecObservations
 

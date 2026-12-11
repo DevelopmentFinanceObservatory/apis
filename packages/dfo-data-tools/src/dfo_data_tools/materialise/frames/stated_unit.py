@@ -3,7 +3,7 @@
 takes).
 
 The `statType` is the one the graph states for the `StatVar` (`stated_unit_of`'s argument): a
-mint reads it with the shape (`datasets_api.adapter`) and a Search preview with the member's
+mint reads it with the shape (`dfo_apis.datasets.adapter`) and a Search preview with the member's
 facts. The code index states none but `measuredValue`. The stated unit is part of what every
 reader sees as the facet's and the row's unit: a facet stating none takes it as it is read
 (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`, and a mint's probe in `served_rows.admitted`), and so
@@ -12,7 +12,7 @@ bound unit, a filter and the frame all see it, while the read still names the up
 id. Only empty cells are filled: a `growthRate` indicator that states another unit, such as
 the index points of BLS price-index indicators, keeps it. A mint records each `StatVar` whose
 rows it filled in the trace (`StatedUnit.as_trace_entry`), and the version's description
-states it as a `state_unit` step (`datasets_api.description_record.mint_steps`).
+states it as a `state_unit` step (`dfo_apis.datasets.description_record.mint_steps`).
 """
 
 from __future__ import annotations

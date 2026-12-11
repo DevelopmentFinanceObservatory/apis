@@ -68,7 +68,7 @@ def frame_continuation(*, manifest: Mapping[str, object]) -> Continuation | None
     scoped to the selections its `trace.facets` name
     (`dfo_data_tools.materialise.vocabulary.continued_series.continued_series_of_trace`). A computed version's manifest
     has the continuations it inherited from the versions it was computed from, stored when
-    it was published (`continuations`, `datasets_api.lineage_continuations`). Later description
+    it was published (`continuations`, `dfo_apis.datasets.lineage_continuations`). Later description
     records do not affect what the frame loads."""
     trace = manifest.get("trace")
     series = (

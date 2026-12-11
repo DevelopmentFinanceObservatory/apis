@@ -12,10 +12,10 @@ import pyarrow as pa
 from dfo_frame_grammar import Frame, canonical_frame_bytes, canonical_frame_schema, unit_cell_array
 from fastapi.testclient import TestClient
 
-from datasets_api.reference_store import ReferenceWrite
-from datasets_api.render import render_and_store_canonical_frame
-from datasets_api.version_store import LiveVersionRecordWriter
-from datasets_api.versions import VersionRecord
+from dfo_apis.datasets.reference_store import ReferenceWrite
+from dfo_apis.datasets.render import render_and_store_canonical_frame
+from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.versions import VersionRecord
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
@@ -29,14 +29,14 @@ from dfo_data_tools.materialise.output.formats import (
     read_canonical_frame,
 )
 from presentation_store.frame_store import LiveFrameStore
-from tests.datasets_api._app_factories import make_client
-from tests.datasets_api._artifact_doubles import FakeArtifactStore as _MintFakeArtifactStore
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._snapshot_doubles import FakeSnapshotReader, version_body
-from tests.datasets_api._version_facts import facts_from_body
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.datasets_api.conftest import FakeDatasetStore
-from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore as _MintFakeArtifactStore
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, version_body
+from tests.apis.datasets._version_facts import facts_from_body
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)

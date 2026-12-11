@@ -21,13 +21,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
-from datasets_api import generation as generation_module
-from datasets_api.app import datasets_surface
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.operation_store import LiveOperationStore
-from datasets_api.operations import worker_app as worker_module
-from datasets_api.operations.oidc import FakeOidcVerifier
-from datasets_api.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
+from dfo_apis.datasets import generation as generation_module
+from dfo_apis.datasets.app import datasets_surface
+from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.operation_store import LiveOperationStore
+from dfo_apis.datasets.operations import worker_app as worker_module
+from dfo_apis.datasets.operations.oidc import FakeOidcVerifier
+from dfo_apis.datasets.operations.worker_app import RUN_ROUTE_PATH, build_worker_app
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration
@@ -37,11 +37,11 @@ from graph_api.app import graph_surface
 from presentation_api.app import presentation_surface
 from search.engine.app import search_surface
 from skills_api.app import skills_surface
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._operation_store import FakeOperationDatasetStore
+from tests.apis.datasets.test_worker_app import _complete_run, _submit, _task_body
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 from tests.data_tools.release.support import build_view_release
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._operation_store import FakeOperationDatasetStore
-from tests.datasets_api.test_worker_app import _complete_run, _submit, _task_body
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

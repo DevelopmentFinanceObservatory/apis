@@ -54,7 +54,7 @@ def election_window(
 
     Each door applies it once, where it turns a requested window into the window it reads:
     the datasets adapter when it builds a request from an identity
-    (`datasets_api.adapter.to_materialisation_request`), and Search when it builds a read
+    (`dfo_apis.datasets.adapter.to_materialisation_request`), and Search when it builds a read
     plan's years (`search.engine.retrieval.read_plan.read_range`). An answer and a dataset
     minted from its Spec therefore elect and read under the same years. An identity keeps
     the open end it was given, and the returned window marks its end as unstated.

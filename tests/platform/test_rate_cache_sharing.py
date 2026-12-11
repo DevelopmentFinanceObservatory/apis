@@ -6,8 +6,8 @@ from typing import ClassVar
 
 import pytest
 
-import datasets_api.app as datasets_api_app
 import dfo_apis.app as dfo_apis_app
+import dfo_apis.datasets.app as datasets_api_app
 from dfo_apis.app import all_surfaces, deployed_surfaces
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.app import search_surface
