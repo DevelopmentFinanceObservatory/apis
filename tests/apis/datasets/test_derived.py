@@ -84,7 +84,7 @@ from tests.apis.datasets._held_io import HeldTransactionRefused, refuse_held_tra
 from tests.apis.datasets._release_doubles import IndexServingRelease, bound_index
 from tests.apis.datasets._render_inputs import SITE
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.data_tools.materialise._ledger import LEDGER, MEMBERS, SOLO, ledger_index
 
 

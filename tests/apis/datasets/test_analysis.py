@@ -60,13 +60,13 @@ from dfo_apis.datasets.ledger import ByteLedger, CallerClass, CapacityOverCeilin
 from dfo_apis.datasets.manifest_models import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.datasets.output_digest import output_digest
 from dfo_apis.datasets.pricing import Price, PriceKind
-from dfo_apis.datasets.recipe_replay import StoredRootSource
 from dfo_apis.datasets.recipe_store import RecipeFormRefused, ReplayedFrame
 from dfo_apis.datasets.render import (
     CANONICAL_FRAME_RENDERING,
     Frame1PastDecodeBound,
 )
 from dfo_apis.datasets.replay_verdict import Frozen, FrozenReason, replay_verdict
+from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.frame_build import build_frame

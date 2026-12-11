@@ -20,7 +20,7 @@ from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution, flatten
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._deps_doubles import fake_deps_cell
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_door import _client, _graph, _mint_one_spec
 from tests.apis.datasets.test_output_options_doors import _body as _options_body
 from tests.apis.datasets.test_output_options_doors import _mint_and_snapshot_client

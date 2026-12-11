@@ -38,7 +38,7 @@ from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE
 from tests.apis.datasets._snapshot_doubles import FakeSpecReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 

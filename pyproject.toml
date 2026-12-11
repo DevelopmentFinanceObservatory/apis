@@ -21,7 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
-datasets-maintenance = "dfo_apis.datasets.maintenance:main"
+datasets-maintenance = "dfo_apis.maintenance.cli:main"
 
 [project.optional-dependencies]
 eval = [
@@ -119,7 +119,7 @@ datasets = [
     # google-auth already ships transitively via google-cloud-storage;
     # pinned here directly since this surface now imports it by name.
     "google-auth>=2.63.1",
-    # dfo_apis.datasets.maintenance checks a list-frame-references upload by its
+    # dfo_apis.maintenance.cli checks a list-frame-references upload by its
     # CRC32C. google-crc32c already ships transitively via
     # google-cloud-storage; pinned here directly since this surface now
     # imports it by name.

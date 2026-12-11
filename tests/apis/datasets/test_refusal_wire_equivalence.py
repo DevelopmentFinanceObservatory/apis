@@ -148,7 +148,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 )
 from dfo_data_tools.platform.web.refusal import classify_default
 from dfo_data_tools.platform.wire.problem import Alternative, ProblemIssue, Refusal
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 
 def _definition_refusal(exc: Refusal) -> Refusal:

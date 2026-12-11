@@ -11,8 +11,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-from dfo_apis.datasets.maintenance import run_backfill_descriptions
 from dfo_apis.datasets.manifest import version_document
+from dfo_apis.maintenance.cli import run_backfill_descriptions
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

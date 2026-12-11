@@ -30,7 +30,7 @@ from tests.apis.datasets._app_factories import RunningClient, make_client
 from tests.apis.datasets._frame_doubles import link_frame1_only
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_door_currency import (
     _FakeHeadStore,
     _RenderableArtifactStore,

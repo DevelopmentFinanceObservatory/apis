@@ -35,7 +35,7 @@ from tests.apis.datasets._store_fault_doubles import (
     DriverExplodingFakeDatasetStore,
     PoolTimeoutFakeDatasetStore,
 )
-from tests.apis.datasets.conftest import (
+from tests.apis.datasets.support.fixtures import (
     FakeDatasetStore,
     identity_of_encoded_size,
     wire_definition_for,

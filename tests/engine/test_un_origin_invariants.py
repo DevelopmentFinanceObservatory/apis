@@ -43,7 +43,7 @@ from search.models import ResubmitIdentityPayload, Spec
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_mint_unbound_entities import _coverage
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.test_un_doors import _sidecar

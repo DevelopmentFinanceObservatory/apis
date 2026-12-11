@@ -17,6 +17,7 @@ from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOG
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 _DATASETS_SRC = _REPO_ROOT / "src" / "dfo_apis" / "datasets"
+_MAINTENANCE_SRC = _REPO_ROOT / "src" / "dfo_apis" / "maintenance"
 _DATA_TOOLS_SRC = _REPO_ROOT / "packages" / "dfo-data-tools" / "src" / "dfo_data_tools"
 _MATERIALISE_SRC = _DATA_TOOLS_SRC / "materialise"
 # The declared roles and source facts materialise reads, swept with it.
@@ -189,7 +190,9 @@ def _sweep_dir(
 
 
 # Computed at collection time from both source trees.
-_MINTED_DATASETS_CODES, _DATASETS_FAILURES = _sweep_dir(_DATASETS_SRC)
+_MINTED_DATASETS_CODES, _DATASETS_FAILURES = _sweep_dir(
+    _DATASETS_SRC, tuple(sorted(_MAINTENANCE_SRC.rglob("*.py")))
+)
 _MINTED_MATERIALISE_CODES, _MATERIALISE_FAILURES = _sweep_dir(
     _MATERIALISE_SRC, _MATERIALISE_DEPENDENCIES
 )
@@ -206,7 +209,7 @@ def test_sweep_found_a_plausible_number_of_mint_sites():
     """At least 40 codes must be found so a mispointed source path cannot pass vacuously."""
     assert len(_MINTED_CODES) >= 40, (
         f"only found {len(_MINTED_CODES)} minted code(s) -- far fewer than expected; "
-        "check that _DATASETS_SRC/_MATERIALISE_SRC resolve to the real source directories"
+        "check that _DATASETS_SRC/_MAINTENANCE_SRC/_MATERIALISE_SRC resolve to the real source directories"
     )
 
 

@@ -77,7 +77,7 @@ from tests.apis.datasets._analysis_doubles import (
 )
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._deps_doubles import settings_with
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 _PATH = "/api/datasets/analysis"
 _TREE = step(

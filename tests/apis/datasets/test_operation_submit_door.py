@@ -40,7 +40,7 @@ from tests.apis.datasets._operation_store import (
 )
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._version_record_store import TEST_BASIS
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_mint_statvar_set import (
     _CSV_BODY,
     _HAPPY_PATH_BODY,

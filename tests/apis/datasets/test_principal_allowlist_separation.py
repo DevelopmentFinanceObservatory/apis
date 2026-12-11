@@ -26,7 +26,7 @@ from tests.apis.datasets._snapshot_doubles import (
     _version,
     make_client_for_door,
 )
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 
 _NOW = datetime(2026, 6, 1, tzinfo=UTC)

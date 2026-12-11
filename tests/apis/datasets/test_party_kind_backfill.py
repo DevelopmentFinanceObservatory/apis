@@ -10,8 +10,8 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from typing import Any
 
-from dfo_apis.datasets import maintenance
-from dfo_apis.datasets.maintenance import run_backfill_party_kind_coverage
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import run_backfill_party_kind_coverage
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets import test_serve_party_totals as party_totals
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

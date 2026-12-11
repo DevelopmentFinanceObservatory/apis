@@ -26,11 +26,6 @@ from dfo_apis.datasets.analysis import (
     run_analysis,
     verify_analysis,
 )
-from dfo_apis.datasets.maintenance import (
-    run_diff_recipes,
-    run_normalise_recipes,
-    run_record_recipe_golden,
-)
 from dfo_apis.datasets.replay_verdict import (
     Frozen,
     FrozenReason,
@@ -44,6 +39,11 @@ from dfo_apis.datasets.root_options import (
     DatasetRoot,
     RootRendering,
     record_rendering,
+)
+from dfo_apis.maintenance.cli import (
+    run_diff_recipes,
+    run_normalise_recipes,
+    run_record_recipe_golden,
 )
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, Stores, source, step
 from tests.apis.datasets._verdict_cases import (

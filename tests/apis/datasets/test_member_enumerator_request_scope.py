@@ -23,7 +23,7 @@ from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._identity_builders import register_body
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
-from tests.apis.datasets.conftest import FakeDatasetStore, wire_definition_for
+from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

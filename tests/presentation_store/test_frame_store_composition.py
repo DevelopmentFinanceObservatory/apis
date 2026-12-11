@@ -35,7 +35,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader, version_body
 from tests.apis.datasets._version_facts import facts_from_body
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 

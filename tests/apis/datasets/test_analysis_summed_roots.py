@@ -25,7 +25,6 @@ from dfo_apis.datasets import (
     analysis_roots,
     current,
     ledger,
-    maintenance,
     pricing,
     store_errors,
 )
@@ -59,6 +58,9 @@ from dfo_apis.datasets.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.pricing import Price, PriceKind
 from dfo_apis.datasets.recipe_store import LiveRecipeStore
 from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.maintenance import (
+    cli as maintenance,
+)
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.dataset_records import snapshot

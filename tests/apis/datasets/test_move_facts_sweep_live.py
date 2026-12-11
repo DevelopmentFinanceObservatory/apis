@@ -14,7 +14,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.datasets import maintenance, operation_store
+from dfo_apis.datasets import operation_store
 from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.operation_store import LiveOperationStore
 from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
@@ -31,6 +31,7 @@ from dfo_apis.datasets.operations.move_facts_sweep import (
 from dfo_apis.datasets.operations.task_client import FakeTaskClient
 from dfo_apis.datasets.operations.worker import BACKGROUND_MARKERS
 from dfo_apis.datasets.version_store import LiveVersionLister, delete_aged_file_reads
+from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

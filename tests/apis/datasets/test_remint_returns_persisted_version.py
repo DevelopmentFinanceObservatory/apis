@@ -38,7 +38,7 @@ from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from tests.apis.datasets import test_serve_groupby_collapse as groupby_fixture
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_door import _client as definition_door_client
 from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
 from tests.apis.datasets.test_serve_bounds import (

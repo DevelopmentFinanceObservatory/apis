@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from dfo_apis.datasets.reconciliation import sweep, sweep_tier
+from dfo_apis.maintenance.reconciliation import sweep, sweep_tier
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

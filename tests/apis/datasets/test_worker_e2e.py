@@ -39,7 +39,7 @@ from dfo_data_tools.release.serving.service import ReleaseService
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._deps_doubles import ledger_of
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_materialise_semaphore import (
     _PermitLog,
     _SwapBeforePermit,

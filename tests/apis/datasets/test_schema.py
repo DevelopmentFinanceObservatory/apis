@@ -12,7 +12,7 @@ from dfo_apis.datasets.schema import build_schema_document
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from tests.apis.datasets._app_factories import make_client
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 _STATVAR_INPUT = {"kind": "statvar_set", "statvars": ["dcid:X"]}
 

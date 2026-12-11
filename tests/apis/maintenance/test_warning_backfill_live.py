@@ -10,19 +10,19 @@ from uuid import uuid4
 
 import pytest
 
-from dfo_apis.datasets.maintenance import (
+from dfo_apis.datasets.reporter_counts import overlap_policy_key
+from dfo_apis.maintenance.cli import (
     ReportersCombinedOutcome,
     _backfill_reporters_combined_of,
     _clears_on_retry,
     _reporter_candidates,
     _Transfer,
 )
-from dfo_apis.datasets.reporter_counts import overlap_policy_key
-from dfo_apis.datasets.warning_backfill import Readers, run_backfill_warnings, select_rows
+from dfo_apis.maintenance.warning_backfill import Readers, run_backfill_warnings, select_rows
 from dfo_apis.stores.artifacts import ArtifactStore
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from tests.apis.datasets.test_warning_backfill import (
+from tests.apis.maintenance.test_warning_backfill import (
     _FACETS,
     _IN,
     _NOW,

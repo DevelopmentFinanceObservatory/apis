@@ -21,7 +21,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets import analysis, ledger, maintenance, recipe_replay
+from dfo_apis.datasets import analysis, ledger
 from dfo_apis.datasets.analysis import (
     AnalysisBounds,
     AnalysisRequest,
@@ -43,16 +43,8 @@ from dfo_apis.datasets.doors.publish import (
     write_frame_recipe,
 )
 from dfo_apis.datasets.ledger import CapacityOverCeiling, Reservation
-from dfo_apis.datasets.maintenance import (
-    main,
-    run_diff_recipes,
-    run_record_recipe_golden,
-    stored_recipe_pairs,
-)
 from dfo_apis.datasets.mint_models import MintOptions
 from dfo_apis.datasets.publish_models import Recipe
-from dfo_apis.datasets.recipe_golden import CASE_FILE, cases
-from dfo_apis.datasets.recipe_replay import StoredRootSource
 from dfo_apis.datasets.recipe_store import form_faults, recipe_hashes
 from dfo_apis.datasets.render import STATISTICS_MEDIA_TYPE, artifact_rendering, linked_stored_frame
 from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
@@ -62,6 +54,16 @@ from dfo_apis.datasets.version_store import (
     rendering_key_under,
 )
 from dfo_apis.datasets.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import (
+    main,
+    run_diff_recipes,
+    run_record_recipe_golden,
+    stored_recipe_pairs,
+)
+from dfo_apis.maintenance.recipes import replay as recipe_replay
+from dfo_apis.maintenance.recipes.golden import CASE_FILE, cases
+from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.frames.frame_build import build_frame
@@ -549,7 +551,7 @@ def test_the_command_exits_non_zero_when_a_recipe_differs(
         seen["report"] = job.keywords["report"].name
         return 1
 
-    monkeypatch.setattr("dfo_apis.datasets.maintenance._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.cli._run_over_artifacts", run)
     report = tmp_path / "diff.jsonl"
 
     assert main(["diff-recipes", "--report", str(report)]) == 1

@@ -45,7 +45,7 @@ from dfo_data_tools.platform.vocabulary import roles
 from tests.apis.datasets import test_mint_single_role as subject_only
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_mint_party_kind import (
     _DONOR,
     _FACET,

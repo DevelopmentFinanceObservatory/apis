@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import maintenance
-from dfo_apis.datasets.maintenance import run_backfill_frame_summed
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import run_backfill_frame_summed
 from tests.apis.datasets.test_version_file_selector import (
     _CUT_FAMILY_IDENTITY,
     _cut_family_code_index,

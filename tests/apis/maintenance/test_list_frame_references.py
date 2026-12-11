@@ -17,9 +17,10 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 
-from dfo_apis.datasets import maintenance
 from dfo_apis.datasets.doors.publish import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.maintenance import (
+from dfo_apis.datasets.recipe_store import RecipeRecord, recipe_hashes
+from dfo_apis.maintenance import cli as maintenance
+from dfo_apis.maintenance.cli import (
     REFERENCE_GATE_ACCEPTS,
     REFERENCE_GATE_ACCEPTS_URI,
     FrameReferenceDisposition,
@@ -29,7 +30,6 @@ from dfo_apis.datasets.maintenance import (
     reference_gate_accepts,
     run_list_frame_references,
 )
-from dfo_apis.datasets.recipe_store import RecipeRecord, recipe_hashes
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from presentation_store import provider as presentation_provider

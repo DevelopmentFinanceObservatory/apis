@@ -21,15 +21,15 @@ import pytest
 
 from dfo_apis.datasets.analysis import overlap_policy_key
 from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.maintenance import (
+from dfo_apis.datasets.render import stored_frame_location
+from dfo_apis.datasets.reporter_counts import overlapping_reporters
+from dfo_apis.datasets.warnings import reporters_combined_message
+from dfo_apis.maintenance.cli import (
     ReportersCombinedOutcome,
     _frame_reporters,
     _Transfer,
     run_backfill_reporters_combined,
 )
-from dfo_apis.datasets.render import stored_frame_location
-from dfo_apis.datasets.reporter_counts import overlapping_reporters
-from dfo_apis.datasets.warnings import reporters_combined_message
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader

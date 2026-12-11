@@ -408,7 +408,7 @@ def absent_zero_members(
     the dataset among the member's candidates in `member_provenances`, or for no provenance
     when none is. A window open at either end reads one year not known. Without
     `absent_reads_zero` every dataset reads unknown. The mint (`pipeline.materialise_group`)
-    and the stored-warning backfill (`dfo_apis.datasets.warning_backfill`) both ask this."""
+    and the stored-warning backfill (`dfo_apis.maintenance.warning_backfill`) both ask this."""
     served = dispatched_provenances(selections)
     if absent_reads_zero is None or len(served) != 1:
         return frozenset()

@@ -42,7 +42,7 @@ from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     materialisation_record,
 )
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_mint_statvar_set import (
     _CSV_BODY,
     _FACET,

@@ -29,7 +29,7 @@ from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._identity_builders import register_body
 from tests.apis.datasets._snapshot_doubles import FakeSnapshotReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore, wire_definition_for
+from tests.apis.datasets.support.fixtures import FakeDatasetStore, wire_definition_for
 from tests.apis.datasets.test_definition_door import _coverage_service as _currency_coverage_service
 from tests.apis.datasets.test_definition_door import (
     _currency_graph,

@@ -25,7 +25,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, FirstPageWithholdingGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 
 _STAT_VAR_REF = "dcid:MalariaGrantDisbursements"
 

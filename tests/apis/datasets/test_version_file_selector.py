@@ -64,7 +64,7 @@ from tests.apis.datasets._snapshot_doubles import (
     make_client_for_door,
 )
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
-from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.support.fixtures import FakeDatasetStore
 from tests.apis.datasets.test_definition_door import _client
 from tests.apis.datasets.test_definition_door_currency import _FakeHeadStore
 from tests.apis.datasets.test_definition_door_groupby_collapse import (
