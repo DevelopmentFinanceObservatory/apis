@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.config import DatasetsConfigError
-from dfo_apis.datasets.operations.task_client import TaskClientSettings
-from dfo_apis.datasets.operations.worker_app import WorkerSettings
+from dfo_apis.datasets.doors.worker.app import WorkerSettings
+from dfo_apis.datasets.runtime.config import DatasetsConfigError
+from dfo_apis.datasets.serving.operations.task_client import TaskClientSettings
 
 _TASK_CLIENT_ENV = {
     "DFO_WORKER_URL": "https://worker.example.org",

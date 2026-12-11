@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.codes_materialise import MemberNotResolvable
-from dfo_apis.datasets.shape import resolve_shape
+from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
 from dfo_data_tools.datacommons.graph.wire.arcs import parse_arcs
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.materialise._dup_arcs_fixtures import (

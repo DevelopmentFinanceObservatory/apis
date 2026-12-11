@@ -14,12 +14,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from dfo_apis.datasets import operation_store
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.move_facts_refill import REFILL_MARKER
-from dfo_apis.datasets.operations.move_facts_sweep import (
+from dfo_apis.datasets.doors.worker.runner import BACKGROUND_MARKERS
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations import store as operation_store
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.move_facts_sweep import (
     FILE_READ_RETENTION,
     SWEEP_RESET_INTERVAL_SECONDS,
     LiveSweptFiles,
@@ -28,9 +27,13 @@ from dfo_apis.datasets.operations.move_facts_sweep import (
     ensure_sweep,
     sweep_operation_id,
 )
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker import BACKGROUND_MARKERS
-from dfo_apis.datasets.version_store import LiveVersionLister, delete_aged_file_reads
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.move_facts_refill import REFILL_MARKER
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionLister,
+    delete_aged_file_reads,
+)
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR

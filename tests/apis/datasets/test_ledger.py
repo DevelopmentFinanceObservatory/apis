@@ -1,5 +1,5 @@
-"""Tests the byte ledger (`dfo_apis.datasets.ledger`) and the work seats by caller class
-(`dfo_apis.datasets.door_executor.ClassSeats`): the caps every grant keeps, arrival order, the
+"""Tests the byte ledger (`dfo_apis.datasets.admission.ledger`) and the work seats by caller class
+(`dfo_apis.datasets.admission.door_executor.ClassSeats`): the caps every grant keeps, arrival order, the
 refused ask above a class cap, the slot refused inside a held reservation, and a default-sized
 service that keeps a Studio build free while outside mints fill their share.
 """
@@ -18,18 +18,14 @@ from collections.abc import Callable, Coroutine, Generator
 import httpx
 import pytest
 
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.admission import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.admission import (
     LEDGER_LIFT_KEPT,
     RebuildFlights,
     bounded_materialise_slot,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell, build_ledger
-from dfo_apis.datasets.door_executor import ClassSeats
-from dfo_apis.datasets.doors.mint_errors import MintBackpressure
-from dfo_apis.datasets.doors.publish import publish_charge, publish_decoded_cap
-from dfo_apis.datasets.ledger import (
+from dfo_apis.datasets.admission.door_executor import ClassSeats
+from dfo_apis.datasets.admission.ledger import (
     LEDGER_RELEASED_TWICE,
     LEDGER_RETURN_FAILED,
     AskAboveCap,
@@ -42,9 +38,13 @@ from dfo_apis.datasets.ledger import (
     caller_class,
     hand_over_held,
 )
-from dfo_apis.datasets.operation_store import NullOperationStore
-from dfo_apis.datasets.pricing import Price, PriceKind
-from dfo_apis.datasets.version_store import LiveHeadStore
+from dfo_apis.datasets.admission.pricing import Price, PriceKind
+from dfo_apis.datasets.doors.computed.publish import publish_charge, publish_decoded_cap
+from dfo_apis.datasets.doors.deps import DepsCell, build_ledger
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -340,7 +340,7 @@ def test_a_reservation_given_back_twice_is_skipped_and_logged(
     reservation.release()
     other = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
     assert other is not None
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.ledger"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.admission.ledger"):
         reservation.release()
     assert ledger.held_by_class() == {**dict.fromkeys(CallerClass, 0), _OUTSIDE: _UNIT}
     assert [
@@ -890,7 +890,7 @@ def test_a_failing_give_back_queued_before_a_good_one_stalls_nothing(
             raised.append(exc)
 
     ledger.hooks.append(queue_both)
-    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.ledger"):
+    with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.admission.ledger"):
         ledger.queued()
     waiter.join(5)
 
@@ -1678,7 +1678,7 @@ def test_a_rebuild_granted_as_studio_returns_to_its_class_when_its_studio_caller
     )
     try:
         assert entered.wait(timeout=5)
-        with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.admission"):
+        with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.admission.admission"):
             joiner.start()
             assert _within(lambda: flights._running[_SUBJECT].is_lifted())
             go.set()

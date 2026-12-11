@@ -19,8 +19,8 @@ from typing import get_args
 import pytest
 from dfo_spec_kit.registry import WARNING_REASONS, load_registry
 
-import dfo_apis.datasets.codes as datasets_codes
-import dfo_apis.datasets.warnings as datasets_warnings
+import dfo_apis.datasets.wire.codes.catalogue as datasets_codes
+import dfo_apis.datasets.wire.warnings as datasets_warnings
 import dfo_data_tools.materialise.download.bundle as materialise_bundle
 import dfo_data_tools.materialise.output.reshape as materialise_reshape
 import dfo_data_tools.materialise.vocabulary.codes as materialise_codes
@@ -29,11 +29,11 @@ import presentation_api.codes as presentation_codes
 import search.engine.codes as search_codes
 import search.observations as search_observations
 import skills_api.codes as skills_codes
-from dfo_apis.datasets.app import classify_datasets_exception, datasets_doors
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.door_executor import build_door_executor
-from dfo_apis.datasets.doors.definition import ROUTE_EXCEPTION_TYPES
+from dfo_apis.datasets.admission.door_executor import build_door_executor
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.doors.minting.definition import ROUTE_EXCEPTION_TYPES
+from dfo_apis.datasets.doors.surface import classify_datasets_exception, datasets_doors
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint

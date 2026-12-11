@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import httpx
 
-from dfo_apis.datasets.doors.mint_errors import classify_mint_exception
+from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError

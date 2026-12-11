@@ -21,19 +21,18 @@ import pytest
 from google.api_core.exceptions import Forbidden, ServiceUnavailable
 from google.auth.exceptions import TransportError
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.mint_errors import MintBackgroundDeclined
-from dfo_apis.datasets.operation_store import LiveOperationStore, Operation
-from dfo_apis.datasets.operations import move_facts_sweep, worker
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.move_facts_refill import (
-    REFILL_MARKER,
-    FactsNamesUnread,
-    FactsPastBudget,
-    FactsUnreadable,
-    RefillOutcome,
+from dfo_apis.datasets.doors.worker import runner as worker
+from dfo_apis.datasets.doors.worker.runner import (
+    OperationRequeued,
+    OperationSuperseded,
+    SweptFileClass,
+    run_operation,
+    swept_file_class,
 )
-from dfo_apis.datasets.operations.move_facts_sweep import (
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations import move_facts_sweep
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.move_facts_sweep import (
     SWEEP_DEFERRED_MAX,
     SWEEP_HELD_TRIES,
     SWEEP_INDEX_WAIT,
@@ -50,16 +49,18 @@ from dfo_apis.datasets.operations.move_facts_sweep import (
     recover_sweep,
     sweep_operation_id,
 )
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker import (
-    OperationRequeued,
-    OperationSuperseded,
-    SweptFileClass,
-    run_operation,
-    swept_file_class,
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.move_facts_refill import (
+    REFILL_MARKER,
+    FactsNamesUnread,
+    FactsPastBudget,
+    FactsUnreadable,
+    RefillOutcome,
 )
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database.pool import PoolTimeoutError
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore

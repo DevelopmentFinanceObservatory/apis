@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable, classify_store_exception
+from dfo_apis.datasets.wire.refusals.store_errors import (
+    DatasetsStoreUnavailable,
+    classify_store_exception,
+)
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_failure_is_permanent
 
 

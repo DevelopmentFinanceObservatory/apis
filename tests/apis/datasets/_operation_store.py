@@ -17,8 +17,8 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from typing import override
 
-from dfo_apis.datasets.operation_store import LiveOperationStore, Operation
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
 from dfo_apis.stores.database.clock import utc_now
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY

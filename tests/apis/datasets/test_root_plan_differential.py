@@ -27,12 +27,12 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import analysis_roots
-from dfo_apis.datasets.analysis import DatasetRoot
-from dfo_apis.datasets.analysis_roots import LiveRootSource, Needs
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.doors.analysis import RunningAnalyses
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource, Needs
+from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
+from dfo_apis.datasets.doors.deps import DepsCell
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_api.newest_frames import DatasetsNewestFrames
 from tests.apis.datasets import test_definition_door as definition_tests

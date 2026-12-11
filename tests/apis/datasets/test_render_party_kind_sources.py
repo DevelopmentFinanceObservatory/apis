@@ -13,10 +13,10 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.verbs.rank import run_rank
-from dfo_apis.datasets.analysis_roots import frame_from_frame_layout
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render import render_and_store
+from dfo_apis.datasets.analysis.roots.source import frame_from_frame_layout
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DAC2A, DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, PartyRow

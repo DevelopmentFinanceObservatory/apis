@@ -488,7 +488,7 @@ basis of the roots feeding that parameter: `left_unit` and `numerator_unit` the 
 `denominator_frame_ref`, each of the last two the roots under `frame_ref` when its slot is
 unset, and `unit` every root under the op-spec. Each side of a composed unit takes that basis. A
 root's basis is the one its mint deflated each observation group on, from the recipe and declared roles its
-version stores per observation group (`dfo_apis.datasets.manifest.stored_series_conversions`,
+version stores per observation group (`dfo_apis.datasets.versions.manifests.manifest.stored_series_conversions`,
 `dfo_data_tools.materialise.rates.recipes.deflation_basis`). Such a pin equals no rebuilt root's cell, so without the
 basis the recipe refuses `unit_not_present` and its frame stops refreshing. The run reads every
 root feeding a pin. Where the readable roots give several bases, or none, or a root's version
@@ -782,63 +782,24 @@ from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import check_rolling_entries, derived_nodes
 from dfo_analysis_engine.spec.rolling import rolling_roots
 from dfo_analysis_engine.vocabulary.place_type import type_column
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.allowance import LiveAllowanceLedger
-from dfo_apis.datasets.analysis import (
-    AnalysisTooLarge,
-    FrameUnavailable,
-    RecipeFrozen,
-    RecipeNotMigrated,
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.allowance import LiveAllowanceLedger
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, Reservation
+from dfo_apis.datasets.admission.retention_admission import sweep_copy_claims
+from dfo_apis.datasets.analysis.recipes.replay_verdict import (
+    Frozen,
+    Replayable,
+    Settleable,
+    replay_verdict,
+    walks_tree,
 )
-from dfo_apis.datasets.analysis_roots import (
-    frame_stat_vars,
-    recorded_contributors,
-    stat_vars_frame,
+from dfo_apis.datasets.analysis.recipes.root_options import (
+    READ_OPTIONS,
+    UNREADABLE_BODY,
+    canonical_options,
+    sorted_options,
 )
-from dfo_apis.datasets.codes_snapshot import SpecNotFound
-from dfo_apis.datasets.config import (
-    DEFAULT_OPERATION_DEADLINE_SECONDS,
-    DatasetsBuildSettings,
-    DatasetsConfigError,
-    DatasetsSettings,
-    Frame1DecodeSettings,
-    check_pool_covers_holders,
-    frame1_decode_fitting,
-    refuse_ledger_past_memory,
-    stored_render_rows_fitting,
-)
-from dfo_apis.datasets.current import DefinitionDeps
-from dfo_apis.datasets.default_enrichment import KIND_COLUMNS, coverage_roles
-from dfo_apis.datasets.description_record import (
-    backfill_record,
-    computed_inputs,
-    stored_unit_request,
-    unrecorded_sets,
-)
-from dfo_apis.datasets.description_store import (
-    fill_late_fields,
-    insert_description,
-    read_description,
-    validated_record,
-)
-from dfo_apis.datasets.frame_name import frame_version_for
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass, Reservation
-from dfo_apis.datasets.lineage_continuations import derived_continuations, lineage_inputs
-from dfo_apis.datasets.manifest import provenance_refs_of, stored_series_conversions
-from dfo_apis.datasets.manifest_models import CoverageModel
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions, Scope
-from dfo_apis.datasets.operation_store import (
-    Clock,
-    delete_terminal_operations,
-    fail_abandoned_operations,
-    utc_now,
-)
-from dfo_apis.datasets.operations.move_facts_sweep import FILE_READ_RETENTION
-from dfo_apis.datasets.operations.worker_app import _live_deps_factory
-from dfo_apis.datasets.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
-from dfo_apis.datasets.party_totals import PartyTotalsCut, cut_frame
-from dfo_apis.datasets.publish_models import MAX_RECIPE_BYTES, recipe_body_bytes
-from dfo_apis.datasets.recipe_store import (
+from dfo_apis.datasets.analysis.recipes.store import (
     FROZEN_MARK,
     LEGACY_KIND_COLUMN,
     MINT_RECORD_KEY,
@@ -858,12 +819,30 @@ from dfo_apis.datasets.recipe_store import (
     side_without_basis,
     states_scope,
 )
-from dfo_apis.datasets.recorded_rendering import (
+from dfo_apis.datasets.analysis.roots.source import (
+    frame_stat_vars,
+    recorded_contributors,
+    stat_vars_frame,
+)
+from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisTooLarge,
+    FrameUnavailable,
+    RecipeFrozen,
+    RecipeNotMigrated,
+)
+from dfo_apis.datasets.doors.worker.app import _live_deps_factory
+from dfo_apis.datasets.frames.default_enrichment import KIND_COLUMNS, coverage_roles
+from dfo_apis.datasets.frames.frame_name import frame_version_for
+from dfo_apis.datasets.frames.party_totals import TRACE_KEY as PARTY_TOTALS_TRACE_KEY
+from dfo_apis.datasets.frames.party_totals import PartyTotalsCut, cut_frame
+from dfo_apis.datasets.identities.surgery import apply_scope_surgery
+from dfo_apis.datasets.render.recorded_rendering import (
     derived_version_sums,
     own_frame_mode,
     recorded_mintings,
 )
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.render.reporter_counts import overlap_policy_key, overlapping_reporters
+from dfo_apis.datasets.render.reshape import (
     CANONICAL_FRAME_RENDERING,
     FoldPastCeiling,
     FrameMode,
@@ -877,34 +856,49 @@ from dfo_apis.datasets.render import (
     reporter_warnings,
     stored_frame_location,
 )
-from dfo_apis.datasets.render_ahead import RenderedAhead, heads_read_since, render_ahead
-from dfo_apis.datasets.replay_verdict import (
-    Frozen,
-    Replayable,
-    Settleable,
-    replay_verdict,
-    walks_tree,
+from dfo_apis.datasets.runtime.config import (
+    DEFAULT_OPERATION_DEADLINE_SECONDS,
+    DatasetsBuildSettings,
+    DatasetsConfigError,
+    DatasetsSettings,
+    Frame1DecodeSettings,
+    check_pool_covers_holders,
+    frame1_decode_fitting,
+    refuse_ledger_past_memory,
+    stored_render_rows_fitting,
 )
-from dfo_apis.datasets.reporter_counts import overlap_policy_key, overlapping_reporters
-from dfo_apis.datasets.retention_admission import sweep_copy_claims
-from dfo_apis.datasets.root_options import (
-    READ_OPTIONS,
-    UNREADABLE_BODY,
-    canonical_options,
-    sorted_options,
+from dfo_apis.datasets.serving.heads.render_ahead import (
+    RenderedAhead,
+    heads_read_since,
+    render_ahead,
 )
-from dfo_apis.datasets.serve import refs_from_resolved_stat_vars
-from dfo_apis.datasets.store_errors import (
-    DatasetsStoreUnavailable,
-    StoredFrameUnreadable,
-    read_stored_frame,
-    stored_frame_distinct,
-    stored_frame_row_count,
+from dfo_apis.datasets.serving.operations.move_facts_sweep import FILE_READ_RETENTION
+from dfo_apis.datasets.serving.operations.store import (
+    Clock,
+    delete_terminal_operations,
+    fail_abandoned_operations,
+    utc_now,
 )
-from dfo_apis.datasets.subject_ids import served_subject_ids
-from dfo_apis.datasets.surgery import apply_scope_surgery
-from dfo_apis.datasets.version_descriptions import mint_title
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.serving.reads.serve import refs_from_resolved_stat_vars
+from dfo_apis.datasets.versions.manifests.description_record import (
+    backfill_record,
+    computed_inputs,
+    stored_unit_request,
+    unrecorded_sets,
+)
+from dfo_apis.datasets.versions.manifests.manifest import (
+    provenance_refs_of,
+    stored_series_conversions,
+)
+from dfo_apis.datasets.versions.manifests.version_descriptions import mint_title
+from dfo_apis.datasets.versions.storage.description_store import (
+    fill_late_fields,
+    insert_description,
+    read_description,
+    validated_record,
+)
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
     delete_aged_file_reads,
@@ -912,8 +906,24 @@ from dfo_apis.datasets.version_store import (
     lock_version_links,
     rendering_key,
 )
-from dfo_apis.datasets.versions import ArtifactRecord
-from dfo_apis.datasets.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
+from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
+from dfo_apis.datasets.wire.models.manifest import CoverageModel
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions, Scope
+from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, recipe_body_bytes
+from dfo_apis.datasets.wire.records.lineage_continuations import (
+    derived_continuations,
+    lineage_inputs,
+)
+from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
+from dfo_apis.datasets.wire.refusals.store_errors import (
+    DatasetsStoreUnavailable,
+    StoredFrameUnreadable,
+    read_stored_frame,
+    stored_frame_distinct,
+    stored_frame_row_count,
+)
+from dfo_apis.datasets.wire.warnings import REPORTER_CODES, REPORTERS_SUMMED, with_verdict_in_place
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES, CaseOutcome, record_case
 from dfo_apis.maintenance.recipes.replay import (
     ReplayOutcome,
@@ -3162,7 +3172,7 @@ def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
 
 def _remint_card_descriptions(apply: bool, every: bool) -> int:
     # Presentation is another surface's store, so its modules load for this task alone.
-    from dfo_apis.datasets.description_store import LiveDescriptionStore
+    from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
     from presentation_api.config import PresentationSettings
     from presentation_api.live import build_live_frame_store

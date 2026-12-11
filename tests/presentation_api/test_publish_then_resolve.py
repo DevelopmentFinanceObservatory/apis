@@ -15,12 +15,12 @@ import pytest
 import rfc8785
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.doors.publish import build_publish_door
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.doors.computed.publish import build_publish_door
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.assembler.catalogue import CatalogueRelease

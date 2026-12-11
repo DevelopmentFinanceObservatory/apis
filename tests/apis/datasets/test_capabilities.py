@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-import dfo_apis.datasets.render as render_module
+import dfo_apis.datasets.render.reshape as render_module
 from dfo_analysis_engine.identity import execution_identity
-from dfo_apis.datasets.capabilities import (
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire.capabilities import (
     _LIVE_RENDERING_FORMATS,
     ENABLED_ENRICHMENTS,
     DatasetsCapabilities,
     build_capabilities,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -114,7 +114,7 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
 
     def test_enrichment_fields_derives_from_the_constant_not_a_hardcoded_literal(self, monkeypatch):
         # Changing the constant proves the published list derives from it.
-        import dfo_apis.datasets.capabilities as capabilities_module
+        import dfo_apis.datasets.wire.capabilities as capabilities_module
 
         monkeypatch.setattr(capabilities_module, "ENABLED_ENRICHMENTS", frozenset({"iso3"}))
         caps = _capabilities()

@@ -13,8 +13,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from dfo_apis.datasets import kinds
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads import kinds
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

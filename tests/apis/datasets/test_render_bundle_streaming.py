@@ -7,9 +7,9 @@ import zipfile
 from collections.abc import Mapping, Sequence
 from io import BytesIO
 
-from dfo_apis.datasets.manifest_models import CitationSource
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.render import render_and_store
+from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.wire.models.manifest import CitationSource
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_of_rows

@@ -12,9 +12,9 @@ import pytest
 from dfo_client_contract import analysis_summary
 from dfo_client_contract.analysis_summary import check_wire_summary, summary_bytes
 
-from dfo_apis.datasets import analysis
-from dfo_apis.datasets.analysis import StepNode, resolved_breakdown_values
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.requests import StepNode, resolved_breakdown_values
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _count_work, _post, _rig

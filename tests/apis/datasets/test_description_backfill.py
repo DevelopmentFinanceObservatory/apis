@@ -32,11 +32,14 @@ import pg8000.exceptions
 import pytest
 from google.api_core.exceptions import ServiceUnavailable
 
-from dfo_apis.datasets.description_record import backfill_record, served_record
-from dfo_apis.datasets.origin import un_unavailable_warnings, withheld_by_registry_warning
-from dfo_apis.datasets.render import STATISTICS_MEDIA_TYPE
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.render.reshape import STATISTICS_MEDIA_TYPE
+from dfo_apis.datasets.versions.manifests.description_record import backfill_record, served_record
+from dfo_apis.datasets.versions.manifests.origin import (
+    un_unavailable_warnings,
+    withheld_by_registry_warning,
+)
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import run_backfill_descriptions
 from dfo_apis.stores.artifacts import (

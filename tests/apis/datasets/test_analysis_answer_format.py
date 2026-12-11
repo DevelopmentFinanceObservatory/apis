@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import analysis
+from dfo_apis.datasets.analysis.runner import requests as analysis
 from tests.apis.datasets.test_analysis_root_pins import _PLAIN, _Rig
 
 _GOLDEN = Path(__file__).with_name("root_plan_golden.json")

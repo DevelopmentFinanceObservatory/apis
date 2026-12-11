@@ -20,14 +20,14 @@ import pytest
 from dfo_frame_grammar import Frame
 
 import search.engine.retrieval.bound_values as bound_values_module
-from dfo_apis.datasets import render
-from dfo_apis.datasets.adapter import resolve_definition_members
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.groupby import SpliceCheck, adds_stat_vars
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.render import ReshapeResult, _RenderReads, _reshape
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.frames.groupby import SpliceCheck, adds_stat_vars
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render.reshape import ReshapeResult, _RenderReads, _reshape
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry

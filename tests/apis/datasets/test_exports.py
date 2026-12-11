@@ -34,13 +34,13 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-import dfo_apis.datasets.analysis_roots as analysis_roots
-import dfo_apis.datasets.current as current_module
-import dfo_apis.datasets.doors.analysis as analysis_door
-import dfo_apis.datasets.doors.derived as derived_door
-import dfo_apis.datasets.doors.exports as exports_door
-import dfo_apis.datasets.exports as exports_module
-from dfo_apis.datasets.allowance import (
+import dfo_apis.datasets.analysis.roots.source as analysis_roots
+import dfo_apis.datasets.doors.computed.analysis as analysis_door
+import dfo_apis.datasets.doors.computed.derived as derived_door
+import dfo_apis.datasets.doors.computed.export_files as exports_module
+import dfo_apis.datasets.doors.computed.exports as exports_door
+import dfo_apis.datasets.serving.reads.frame_rendering as current_module
+from dfo_apis.datasets.admission.allowance import (
     BUDGET_KEY,
     SWEEP_INTERVAL_SECONDS,
     AllowanceExhausted,
@@ -49,26 +49,29 @@ from dfo_apis.datasets.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
-from dfo_apis.datasets.analysis import AnalysisPending
-from dfo_apis.datasets.codes_exports import (
+from dfo_apis.datasets.admission.ledger import CallerClass
+from dfo_apis.datasets.admission.retention_admission import PinUnitHeld, PreparingCopy
+from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
+from dfo_apis.datasets.doors.computed.export_files import BareExportFrame
+from dfo_apis.datasets.doors.computed.recipe import RecipeNotFound
+from dfo_apis.datasets.doors.minting.definition import SpecNotFound
+from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads.frame_rendering import StoredTraceMissingResolvedStatVars
+from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
+from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionLister,
+    LiveVersionRecordWriter,
+)
+from dfo_apis.datasets.wire.codes.exports import (
     ExportOverCeiling,
     LicenceNotRedistributable,
 )
-from dfo_apis.datasets.codes_materialise import SpecNotExportable
-from dfo_apis.datasets.codes_snapshot import ArtifactExpired
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.current import StoredTraceMissingResolvedStatVars
-from dfo_apis.datasets.doors.definition import SpecNotFound
-from dfo_apis.datasets.doors.mint_errors import MintBackpressure
-from dfo_apis.datasets.doors.recipe import RecipeNotFound
-from dfo_apis.datasets.doors.refresh import RefreshRebuildFailed
-from dfo_apis.datasets.export_store import LiveExportStore
-from dfo_apis.datasets.exports import BareExportFrame
-from dfo_apis.datasets.ledger import CallerClass
-from dfo_apis.datasets.reference_store import LiveArtifactReferenceWriter
-from dfo_apis.datasets.retention_admission import PinUnitHeld, PreparingCopy
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_apis.datasets.wire.codes.materialise import SpecNotExportable
+from dfo_apis.datasets.wire.codes.snapshot import ArtifactExpired
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, LiveArtifactInventory, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError

@@ -1,4 +1,4 @@
-"""A frame-layout file's move facts (`dfo_apis.datasets.move_facts`): the wire model mirrors the
+"""A frame-layout file's move facts (`dfo_apis.datasets.frames.move_facts`): the wire model mirrors the
 engine's facts, `summed_read` states the refusal the summed read itself then makes, the
 manifest states the facts of the file it lists, and a later serve of the linked file states
 them again from its link."""
@@ -23,14 +23,18 @@ from dfo_analysis_engine.refusal import AnalysisRefused
 from dfo_analysis_engine.run import move_facts as engine
 from dfo_analysis_engine.run.calls import admit, build_op_spec
 from dfo_analysis_engine.run.checked_calls import call_verb
-from dfo_apis.datasets import current, manifest_models, move_facts, render, version_store
-from dfo_apis.datasets.frame_layout import frame_from_frame_layout
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.render import FRAME_LAYOUT, RenderedDefinition, render_and_store
-from dfo_apis.datasets.version_store import LiveVersionLister
-from dfo_apis.datasets.versions import ArtifactRecord
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.frames import move_facts
+from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import reshape as render
+from dfo_apis.datasets.render.reshape import FRAME_LAYOUT, RenderedDefinition, render_and_store
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.versions.storage import version_store
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.wire.models import manifest as manifest_models
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -2092,9 +2096,13 @@ def _rendered_by(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     ("first", "renderer"),
     [
         # The mint renders the frame file from the frame it stored.
-        pytest.param(_FRAME, "dfo_apis.datasets.current", id="mint"),
+        pytest.param(_FRAME, "dfo_apis.datasets.serving.reads.frame_rendering", id="mint"),
         # The mint renders a CSV, so the frame file renders later from the stored version.
-        pytest.param(test_exports._BARE_FILE, "dfo_apis.datasets.current", id="head_hit"),
+        pytest.param(
+            test_exports._BARE_FILE,
+            "dfo_apis.datasets.serving.reads.frame_rendering",
+            id="head_hit",
+        ),
     ],
 )
 def test_a_pinned_stat_var_off_the_index_states_whether_its_values_add(

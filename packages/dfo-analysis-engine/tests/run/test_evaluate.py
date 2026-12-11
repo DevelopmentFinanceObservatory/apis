@@ -292,7 +292,7 @@ def test_an_inner_sum_over_overlapping_members_keeps_its_count_on_its_step(
     top `growth` adds nothing. Each step keeps its count. The count grows with the policy:
     a policy naming one more reporter, whose rows the frame lacks, counts what the smaller
     policy counts, which the Datasets read of a stored run warning relies on
-    (`dfo_apis.datasets.derived.frame_warnings`)."""
+    (`dfo_apis.datasets.analysis.derived.frame_warnings`)."""
     frame = _overlap_frame()
     tree = _node(
         "growth",
@@ -634,7 +634,7 @@ def test_a_filter_on_the_member_reads_a_subtotal_as_it_shows(
 
 def test_a_top_sum_over_overlapping_members_states_its_count_on_its_step() -> None:
     """The count reaches a reader through the step and the Datasets `reporters_summed`
-    warning built from it (`dfo_apis.datasets.analysis.analysis_warnings`); the summary, bounded by
+    warning built from it (`dfo_apis.datasets.analysis.runner.requests.analysis_warnings`); the summary, bounded by
     the client contract's table, states none."""
     tree = _node("aggregate", {"frame_ref": _root(0)}, aggregation="sum", group_by=["time_period"])
 

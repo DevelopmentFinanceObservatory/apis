@@ -13,28 +13,28 @@ from typing import cast, override
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.admission.ledger import ByteLedger
 from dfo_apis.datasets.doors.meta import _resolve_operation
-from dfo_apis.datasets.ledger import ByteLedger
-from dfo_apis.datasets.operation_store import LiveOperationStore, Operation, OperationStore
-from dfo_apis.datasets.operations import worker_app
-from dfo_apis.datasets.operations.lease import LEASE_SECONDS
-from dfo_apis.datasets.operations.oidc import FakeOidcVerifier, OidcVerifier
-from dfo_apis.datasets.operations.task_client import FakeTaskClient, RetryTaskClient
-from dfo_apis.datasets.operations.worker import (
+from dfo_apis.datasets.doors.worker import app as worker_app
+from dfo_apis.datasets.doors.worker.app import (
+    RUN_ROUTE_PATH,
+    _live_deps_factory,
+    build_worker_app,
+)
+from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier, OidcVerifier
+from dfo_apis.datasets.doors.worker.runner import (
     RUN_DEADLINE_SECONDS,
     OperationRequeued,
     OperationSuperseded,
     OperationTransientFailure,
 )
-from dfo_apis.datasets.operations.worker_app import (
-    RUN_ROUTE_PATH,
-    _live_deps_factory,
-    build_worker_app,
-)
-from dfo_apis.datasets.publish_models import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.datasets.versions import NullVersionRecordWriter
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, Operation, OperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, RetryTaskClient
+from dfo_apis.datasets.wire.models.publish import MAX_ROWS as _MATERIALISE_RAW_FETCH_GUARD_ROWS
+from dfo_apis.datasets.wire.records.versions import NullVersionRecordWriter
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import ArtifactStore
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
@@ -920,7 +920,7 @@ class TestTransientRetry:
             operation_store=operation_store, run_in_thread=_transient_run, retry_client=retries
         )
 
-        with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.operations.worker_app"):
+        with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.doors.worker.app"):
             resp = _deliver(client, operation_id)
 
         assert resp.status_code == 503
@@ -974,7 +974,7 @@ class TestTransientRetry:
         operation_id = _submit(operation_store)
         client = _client(operation_store=operation_store)
 
-        with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.operations.worker_app"):
+        with caplog.at_level(logging.INFO, logger="dfo_apis.datasets.doors.worker.app"):
             _deliver(client, operation_id)
 
         claim_lines = [r.args for r in caplog.records if "claimed operation" in r.msg]
@@ -1257,7 +1257,7 @@ class TestLiveDefinitionDepsConstruction:
         return self._factory()(code_index=get_index())
 
     def test_ceiling_is_the_configured_raw_fetch_guard(self):
-        """The same `dfo_apis.datasets.publish_models.MAX_ROWS` the mint/
+        """The same `dfo_apis.datasets.wire.models.publish.MAX_ROWS` the mint/
         definition doors build their own `DefinitionDeps` from, not the
         worker's own hardcoded `1_000_000`."""
         assert self._deps().ceiling == _MATERIALISE_RAW_FETCH_GUARD_ROWS

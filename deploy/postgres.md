@@ -49,7 +49,7 @@ The mint door's own lifespan additionally requires `DATASETS_GRAPH_BASE_URL`,
 `DATASETS_SDMX_BASE_URL`, `DATASETS_ARTIFACT_BUCKET_WORKING`, and
 `DATASETS_ARTIFACT_BUCKET_PINNED` to be set. It builds its own
 `GraphClient`/`SdmxClient`/`LiveArtifactStore` from them, with no safe
-default for any of the four (see `dfo_apis.datasets.config.DatasetsSettings`).
+default for any of the four (see `dfo_apis.datasets.runtime.config.DatasetsSettings`).
 `DATASETS_GRAPH_TOKEN` is optional, sent as `x-graph-token` to the graph and
 SDMX endpoints (same WAF rationale as Search's own `SEARCH_GRAPH_TOKEN`).
 
