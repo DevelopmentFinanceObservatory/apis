@@ -26,10 +26,10 @@ from typing import Annotated, cast
 from fastapi import APIRouter, FastAPI, Path, Query
 from fastapi.responses import JSONResponse
 
-from datasets_api.door_executor import DoorExecutor, build_door_executor
-from datasets_api.operations.task_create_pool import joining_creates
-from datasets_api.shutdown import ShutdownBudget
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.operations.task_create_pool import joining_creates
+from dfo_apis.datasets.shutdown import ShutdownBudget
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.core.errors import BindingInvalid

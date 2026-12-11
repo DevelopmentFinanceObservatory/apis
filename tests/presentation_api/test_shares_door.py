@@ -21,10 +21,10 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from datasets_api import maintenance
-from datasets_api.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
-from datasets_api.principals import Grant, Principals
-from datasets_api.retention_admission import (
+from dfo_apis.datasets import maintenance
+from dfo_apis.datasets.allowance import AllowanceExhausted, AllowanceKind, LiveAllowanceLedger
+from dfo_apis.datasets.principals import Grant, Principals
+from dfo_apis.datasets.retention_admission import (
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
@@ -56,8 +56,8 @@ from presentation_api.doors.shares import MAX_SHARE_PAYLOAD_BYTES, build_shares_
 from presentation_api.live import LiveFrames
 from presentation_store import LiveShareStore, ShareCard, ShareRecord
 from presentation_store.ids import mint_share_id
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.presentation_store.conftest import FakePresentationStore
 
 _SITE = "https://site.example"

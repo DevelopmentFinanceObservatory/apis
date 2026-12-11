@@ -30,11 +30,11 @@ from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
 
-from datasets_api.allowance import SharedAllowanceLedger
-from datasets_api.door_executor import build_door_executor
-from datasets_api.live_refresh import LiveRefreshPrincipal
-from datasets_api.principals import Principals
-from datasets_api.recipe_store import RecipeReader
+from dfo_apis.datasets.allowance import SharedAllowanceLedger
+from dfo_apis.datasets.door_executor import build_door_executor
+from dfo_apis.datasets.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.principals import Principals
+from dfo_apis.datasets.recipe_store import RecipeReader
 from dfo_apis.stores.dataset_records.snapshot import SnapshotReader
 from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 from dfo_data_tools.assembler.core.ports import (

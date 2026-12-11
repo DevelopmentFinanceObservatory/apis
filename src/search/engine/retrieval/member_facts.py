@@ -127,7 +127,7 @@ class IndexMemberFacts:
 
     def read_dataset(self) -> ElectedDataset | None:
         """The elected dataset as a mint of the member includes it
-        (`datasets_api.adapter.resolve_definition_members`), each dataset's member
+        (`dfo_apis.datasets.adapter.resolve_definition_members`), each dataset's member
         provenances read from the bound code index (`dfo_data_tools.indexes.code_index.model.shared.get_index`)."""
         if self.dataset is None:
             return None

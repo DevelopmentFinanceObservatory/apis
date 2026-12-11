@@ -13,7 +13,7 @@ options, and on a dataset_resubmit it goes through the part memo under its key a
 those years. A component previewing no year of the composite
 (`ServedComponent.preview_years`) is not read. It reads through the request's catalogue narrowed to
 its pin alone (`ComponentReads.catalogue`), as the mint reads a component
-(`datasets_api.serve`), whatever source scope the part's reads ran under. The previews are
+(`dfo_apis.datasets.serve`), whatever source scope the part's reads ran under. The previews are
 composed under the composite's rules (`scope.composite.compose_observations`).
 
 Before any preview is read, the answer states the excluded runs its components' read

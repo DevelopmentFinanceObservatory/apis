@@ -6,7 +6,7 @@ estimate against the published `dfo_data_tools.indexes.series_coverage` artefact
 
 ## Admission
 
-`datasets_api.admission.sync_estimate(requests, index=..., member_concurrency=...)` groups a
+`dfo_apis.datasets.admission.sync_estimate(requests, index=..., member_concurrency=...)` groups a
 request's `MaterialisationRequest`s by dispatch key (`dfo_data_tools.materialise.run.generation.request_batch_key`) and
 window years, splits each group into the indicator chunks that materialisation dispatches
 (`dispatch_lanes`, `stat_var_chunk_positions`), and calls
@@ -21,26 +21,26 @@ than resolving with a graph read). When coverage has no row for an indicator, it
 nothing. Those members count in `uncovered_requests`, and more than `UNCOVERED_MEMBER_CAP` (700) of
 them refuse `over_ceiling` (`ceiling_kind` `member_cardinality`, 422) before any cost is computed.
 
-`datasets_api.admission.within_sync_budget(estimate, sync_budget_rows=..., sync_budget_requests=...)`
+`dfo_apis.datasets.admission.within_sync_budget(estimate, sync_budget_rows=..., sync_budget_requests=...)`
 returns `True` when both `estimate.rows` and `estimate.requests` stay at or under
 `DATASETS_SYNC_BUDGET_ROWS` (default 100,000) and `DATASETS_SYNC_BUDGET_REQUESTS` (default 40),
 which the caller reads from `DatasetsBuildSettings`. Only covered costs enter the test. A request
 within budget runs inline.
 
-`datasets_api.admission.refuse_excel_over_estimate(estimate, format=...)` raises `ExcelLimitError`
+`dfo_apis.datasets.admission.refuse_excel_over_estimate(estimate, format=...)` raises `ExcelLimitError`
 (problem code `excel_limit`, 422) before any fetch when the format is `xlsx` and `estimate.rows`
 plus the header row exceeds `EXCEL_MAX_ROWS` (1,048,576, Excel's row ceiling,
 `dfo_data_tools.materialise.output.formats.EXCEL_MAX_ROWS`). `write_excel`'s post-fetch column and cell-character
 checks still run for what an estimate can't predict.
-`datasets_api.admission.refuse_inline_over_ceiling(estimate, ceiling=...)` raises `OverCeilingError`
+`dfo_apis.datasets.admission.refuse_inline_over_ceiling(estimate, ceiling=...)` raises `OverCeilingError`
 (`over_ceiling`, `ceiling_kind` `rows`, 422) before any fetch when the estimate exceeds the row
 ceiling an inline run works under. The options route, which cannot submit an operation, calls it.
 
 ## The async operation
 
-A request over budget reaches `datasets_api.operations.submit.submit_over_budget`, called from the
-mint path in `datasets_api.kinds.spec_id` and from the definition door's admission in
-`datasets_api.current` once `within_sync_budget` says no. An estimate over `DATASETS_ASYNC_MAX_ROWS`
+A request over budget reaches `dfo_apis.datasets.operations.submit.submit_over_budget`, called from the
+mint path in `dfo_apis.datasets.kinds.spec_id` and from the definition door's admission in
+`dfo_apis.datasets.current` once `within_sync_budget` says no. An estimate over `DATASETS_ASYNC_MAX_ROWS`
 (2,000,000) or `DATASETS_ASYNC_MAX_REQUESTS` (800) refuses `over_ceiling` (`ceiling_kind`
 `operation_rows` or `operation_requests`) before any row is written. Otherwise the call computes the
 operation id from the request's  `subject_id` (a `spec_` identifier a registry write or read has
@@ -82,7 +82,7 @@ both. A done poll includes neither.
 
 `create_or_join` commits a new row `pending` with `dispatched_at` NULL, or resets a recorded one
 to a new submission, and tells only the submit whose statement wrote the row that it did. That
-submit creates the Cloud Tasks task through `datasets_api.operations.dispatch.dispatch_if_due`,
+submit creates the Cloud Tasks task through `dfo_apis.datasets.operations.dispatch.dispatch_if_due`,
 outside any transaction or lock, and records `dispatched_at` with `mark_dispatched` once the
 create returns or reports that the task already exists. A submit that joins the row does not create any
 task. The task name is
@@ -177,7 +177,7 @@ deletes aged terminal rows, so an abandoned row nobody polls leaves `pending` or
 
 Setting `DFO_WORKER_SURFACE` (truthy: `1`/`true`) swaps the whole app composition for a standalone
 ASGI app including exactly one route, `POST /internal/datasets/operations/{operation_id}/run`
-(`datasets_api.operations.worker_app.build_worker_app`), with no Search or public Datasets routes.
+(`dfo_apis.datasets.operations.worker_app.build_worker_app`), with no Search or public Datasets routes.
 The worker's Cloud Run service takes internal-only ingress. The deployed worker runs at Cloud Run
 concurrency 1 on 2 vCPU and 6 GiB, with up to four instances (the `infra` repository's
 `infra/stacks/apis/datasets_worker.tf`), so the app builds one `DefinitionDeps` at startup and runs
@@ -185,7 +185,7 @@ each dispatch's materialisation on a worker thread.
 
 Two authorisation layers gate the run route. Cloud Run IAM (`run.invoker`, granted only to the
 invoker service account, ingress internal) is the one that keeps an unauthenticated
-caller out. `datasets_api.operations.oidc.LiveOidcVerifier` is the second, backup layer. It verifies
+caller out. `dfo_apis.datasets.operations.oidc.LiveOidcVerifier` is the second, backup layer. It verifies
 the bearer token's signature, expiry, issuer, and audience (`DFO_WORKER_URL`) through
 `google.oauth2.id_token.verify_oauth2_token`, and checks that the token's `email` claim matches
 `DFO_WORKER_INVOKER_SERVICE_ACCOUNT` and that `email_verified` is set.
@@ -232,7 +232,7 @@ whose frame grows past the fold ceiling still refuses `over_ceiling` (`rows`) at
 its fetch.
 
 Each finished chunk adds to the running total in memory
-(`datasets_api.operations.worker._FencedProgress`), so a build with a ledger reservation writes
+(`dfo_apis.datasets.operations.worker._FencedProgress`), so a build with a ledger reservation writes
 no record. A writer thread, started before the build and stopped after it, writes `rows_written`
 at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
 interval), and writes the final total after the build. A write the fence refuses cancels the run's
@@ -273,11 +273,11 @@ to verify, and `DFO_TASKS_QUEUE` to schedule its retries, with the queue's enque
 
 The worker, and every synchronous door, passes an explicit `ceiling` to each
 `materialise_group` call, sized to the request's estimate rather than
-a fixed number. `datasets_api.serve.raw_fetch_guard(estimate, floor=...)` returns
+a fixed number. `dfo_apis.datasets.serve.raw_fetch_guard(estimate, floor=...)` returns
 `max(floor, ceil(estimate.rows * 1.5))`, 50% headroom over the estimate to absorb drift between
 the coverage snapshot and the live SDMX read, and not a second admission decision. `floor` covers
 cases where the coverage index has no row for an indicator and where a caller has no estimate.
-It is `datasets_api.publish_models.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
+It is `dfo_apis.datasets.publish_models.MAX_ROWS` (1,000,000). This value feeds the mid-fetch raw-row
 budget in `generation.py` and the post-fetch `OverCeilingError` from
 `dfo_data_tools.materialise.vocabulary.ceiling.check_ceiling` (problem code `over_ceiling`, 422), as a final backstop when
 the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabulary.ceiling.DEFAULT_SYNC_CEILING_ROWS`
@@ -288,7 +288,7 @@ the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabu
 
 `POST /frames/publish` has no coverage view to estimate against, so it keeps its fixed,
 non-env-tunable row ceiling, `PUBLISH_MAX_ROWS = 250_000`
-(`datasets_api.doors.publish.PUBLISH_MAX_ROWS`), enforced by the same `OverCeilingError` the
+(`dfo_apis.datasets.doors.publish.PUBLISH_MAX_ROWS`), enforced by the same `OverCeilingError` the
 mid-fetch backstop raises. The door builds the whole frame in memory before it stores the canonical
 frame, so the ceiling bounds that build. Mints store the canonical frame at every size.
 
@@ -296,9 +296,9 @@ The door accepts a request body with `Content-Encoding: gzip`, `identity`, or no
 other encoding with `request_invalid` (400) before reading the body. Every body must declare its
 `Content-Length`. A publish may decode to `MAX_PUBLISH_BODY_BYTES` (129,065,536 bytes: 512 bytes a
 row at the row ceiling plus the recipe and steps limits), or fewer where its caller class's
-ledger cap cannot contain the charge of that many (`datasets_api.doors.publish.publish_decoded_cap`).
+ledger cap cannot contain the charge of that many (`dfo_apis.datasets.doors.publish.publish_decoded_cap`).
 The door decodes, validates and builds the rows a slice of about 4 MiB of JSON at a time
-(`datasets_api.publish_body`) and takes `series` statistics a run of `series` at a time, so its peak
+(`dfo_apis.datasets.publish_body`) and takes `series` statistics a run of `series` at a time, so its peak
 grows with the body's bytes whatever its rows contain. It reserves 128 MiB and six times the decoded
 size (`publish_charge`). On Linux with the image's allocator settings a publish peaked at up to 26.9
 MiB above the idle process at 10,000 rows, 194.9 MiB at 250,000 rows of 73 bytes, and 721.5 MiB at
@@ -313,7 +313,7 @@ The door admits each publish in this order: principal, work seat, body read, the
 seat's thread that measures, reserves, decodes and builds. It checks the principal from the headers,
 so an unauthorized caller gets `publish_not_permitted` (403) without taking a seat or having its
 body read. The seat is one of the work executor's for the request's caller class
-(`datasets_api.door_executor.ClassSeats`), taken without waiting: with none free the door answers
+(`dfo_apis.datasets.door_executor.ClassSeats`), taken without waiting: with none free the door answers
 `service_unavailable` (503). A body still arriving 30 seconds after the seat was taken answers the
 same retryable 503, so a slow sender can occupy a seat for at most 30 seconds. On the thread the job
 inflates a gzip body in 1 MiB steps keeping nothing, which gives its true size, reserves

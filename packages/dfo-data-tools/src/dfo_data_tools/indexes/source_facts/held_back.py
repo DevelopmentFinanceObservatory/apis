@@ -16,7 +16,7 @@ A row is judged by its source, its `measurementMethod` and its `time_period` cel
 A row's source is its `provenance` cell, and in a composite's frame the component serving its
 variable (`source_of`), since every row of a composite includes the composite's provenance. The
 mint cuts excluded rows (`columnar.held_back_mask`) and records what an opted-in frame has
-(`datasets_api.manifest.incomplete_after`) by the one `judge`, so the cut and the record agree.
+(`dfo_apis.datasets.manifest.incomplete_after`) by the one `judge`, so the cut and the record agree.
 """
 
 from __future__ import annotations

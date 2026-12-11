@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 import presentation_api.live as live
-from datasets_api.config import DatasetsSettings
+from dfo_apis.datasets.config import DatasetsSettings
 from presentation_api.config import PresentationSettings
 
 

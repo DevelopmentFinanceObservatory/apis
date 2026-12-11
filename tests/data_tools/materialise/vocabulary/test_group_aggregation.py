@@ -9,8 +9,8 @@ from dataclasses import replace
 
 import pytest
 
-from datasets_api.adapter import to_materialisation_request
-from datasets_api.shape import StatVarShape
+from dfo_apis.datasets.adapter import to_materialisation_request
+from dfo_apis.datasets.shape import StatVarShape
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.facets.candidates import FacetBinding

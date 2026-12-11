@@ -35,8 +35,8 @@ import httpx
 import pytest
 
 import search.observations
-from datasets_api.doors.observations import observations_body
-from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.doors.observations import observations_body
+from dfo_apis.datasets.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
@@ -55,6 +55,12 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.models import Spec
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSettings
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     fake_catalogue_service,
     provenance_row,
@@ -66,12 +72,6 @@ from tests.data_tools.materialise._rate_table_support import (
     recipe_table_bodies,
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
-from tests.datasets_api._app_factories import make_client
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.datasets_api.conftest import FakeDatasetStore
-from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
-from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -3,7 +3,7 @@ Datasets collapse of the same frame sums it.
 
 Search judges the filers of the read plan's StatVars under its bound roles
 (`bound_values.apply_slot_summability`, `CoverageIndex.filers`), and the collapse judges the
-filers of the series a short total lacks (`datasets_api.groupby.ReporterCheck`). Each case
+filers of the series a short total lacks (`dfo_apis.datasets.groupby.ReporterCheck`). Each case
 builds the Ledger coverage and a frame of Kenya's rows, computes Search's flag for a plan
 bound to Kenya, and runs the real collapse.
 """
@@ -18,8 +18,7 @@ from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from search.engine.retrieval.bound_values import apply_slot_summability
-from tests.data_tools.release.support import serving_index
-from tests.datasets_api.test_render_groupby_declaration import (
+from tests.apis.datasets.test_render_groupby_declaration import (
     _LEDGER_IDENTITY,
     _NORTH,
     _SOUTH,
@@ -27,6 +26,7 @@ from tests.datasets_api.test_render_groupby_declaration import (
     _reported,
     _sum_ledger,
 )
+from tests.data_tools.release.support import serving_index
 from tests.engine._builders import unbound_slot
 from tests.engine._fake_coverage import build_coverage_index
 

@@ -19,7 +19,7 @@ on a flow role only where `role_takes` says the role takes it, the same rule, so
 a node its resubmit refuses (`place_roles.set_choices`).
 
 The membership policy is built from resolvekit's stores, so the `datasets` extra installs
-dfo-data-tools's `resolve` extra (`tests/datasets_api/test_independence.py`). `dfo_data_tools.indexes.entity_resolution`
+dfo-data-tools's `resolve` extra (`tests/apis/datasets/test_independence.py`). `dfo_data_tools.indexes.entity_resolution`
 is imported where it is used, so importing `datasets_api` loads no resolvekit.
 """
 

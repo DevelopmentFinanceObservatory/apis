@@ -90,7 +90,7 @@ class ArtifactNotFound(Refusal):
 @dataclass(frozen=True)
 class ManifestFacts:
     """The facts a dataset version stores, from which a read assembles its manifest
-    (`datasets_api.manifest.stored_manifest`).
+    (`dfo_apis.datasets.manifest.stored_manifest`).
 
     `definition`, `coverage`, `citation`, `trace` and each entry of `warnings` have the
     manifest member of that name as the wire model dumps it. `series_count` and
@@ -103,14 +103,14 @@ class ManifestFacts:
     `default_scope_plural` says whether the mint's default place scope had more than one place,
     `None` on a collapse and on a version minted before versions stored it.
     `incomplete_after` has how complete the version's rows are, judged per source at its mint
-    (`datasets_api.manifest.incomplete_after`): one `datasets_api.manifest_models.IncompleteAfter`
+    (`dfo_apis.datasets.manifest.incomplete_after`): one `dfo_apis.datasets.manifest_models.IncompleteAfter`
     per group of partial or unjudged cells, empty when every cell is complete, and `None` when
     the mint had no catalogue or the version was recorded before versions stored it.
     `incomplete_after_built_at` is the `built_at` of the origin catalogue build that judged
     `incomplete_after`, a collapse's that of its base's, and `None` with it or on a version
     recorded before versions stored it.
     `labels_incomplete` says why `output_profile`'s graph fields were not read
-    (`datasets_api.serve.LabelsIncomplete`): `deadline` when the label read ran out of time,
+    (`dfo_apis.datasets.serve.LabelsIncomplete`): `deadline` when the label read ran out of time,
     `graph_error` when the graph failed it. Every ref then counts as missing each graph field
     (`dfo_data_tools.materialise.output.profile.MeasuredProfile.unlabelled`). `None` when the labels were read, and
     on a version recorded before versions stored it or by an image that does not write it,
@@ -138,17 +138,17 @@ class FrameLineage:
     """The facts a published derived frame stores: the versions it was derived from, the
     composed statistical variables its stored body described, `None` when it described none, and the
     continuations of its observation groups. The publish door stores no composed statistical variables. The description
-    record reads the stored entries (`datasets_api.description_record.composed_variables`).
+    record reads the stored entries (`dfo_apis.datasets.description_record.composed_variables`).
 
     `continuations` has the entries the publish door derived from the versions the frame was
-    computed from (`datasets_api.lineage_continuations`), each a
+    computed from (`dfo_apis.datasets.lineage_continuations`), each a
     `dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
     continued groups, and `None` on a version recorded before versions stored them, until the
     `backfill-descriptions` task fills it.
 
     `incomplete_after` has the entries the publish door derived from the same versions for
-    the frame's rows (`datasets_api.lineage_incomplete`), each a
-    `datasets_api.manifest_models.IncompleteAfter`, every cell listed, the complete ones as
+    the frame's rows (`dfo_apis.datasets.lineage_incomplete`), each a
+    `dfo_apis.datasets.manifest_models.IncompleteAfter`, every cell listed, the complete ones as
     `unmarked`. `None` when an input's record is unknown and on a version recorded before
     versions stored it, which reads as unknown. `incomplete_after_built_at` is the newest
     `built_at` among the catalogue builds that judged the input records it was derived from,
@@ -339,7 +339,7 @@ class StoredArtifactLocation:
     first sighting. Promotion leaves it unchanged. `stored_at` starts this tier's retention clock.
     `move_facts` has the rows stored of the move facts of the file of `artifact_digest` in
     the version (`datasets.move_facts`), one per key the file was read under, each the JSON
-    `datasets_api.manifest_models.facts_row` writes: the rows its reader's `facts_stamp` names
+    `dfo_apis.datasets.manifest_models.facts_row` writes: the rows its reader's `facts_stamp` names
     (`LiveSnapshotReader`).
     """
 
@@ -439,7 +439,7 @@ _MOVE_FACTS_SQL = (
     "ORDER BY artifact_digest, stamp, judged"
 )
 # Narrows `_MOVE_FACTS_SQL` to the rows of one facts stamp and of the derived stamps built on it,
-# which extend it after a `+` (`datasets_api.analysis.derived_facts_stamp`).
+# which extend it after a `+` (`dfo_apis.datasets.analysis.derived_facts_stamp`).
 _SERVING_STAMP_SQL = " AND (stamp = %s OR substr(stamp, 1, %s) = %s)"
 
 
@@ -574,7 +574,7 @@ class LiveSnapshotReader:
     """`SnapshotReader` backed by one read-only store transaction per public call.
 
     `facts_stamp` names the move facts rows a location includes, and every construction states
-    it: a facts stamp its caller serves (`datasets_api.move_facts.facts_stamp`), whose rows and
+    it: a facts stamp its caller serves (`dfo_apis.datasets.move_facts.facts_stamp`), whose rows and
     those of the derived stamps built on it are the rows a serve can state; `EVERY_FACTS_ROW`,
     for `datasets-maintenance` tasks, the reference gate, and the surface's and the worker's
     bundles before they are stamped for a request or a run (`stamped_reader`); or `NO_FACTS`,

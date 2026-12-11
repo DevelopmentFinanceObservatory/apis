@@ -223,7 +223,7 @@ def unstamped_donor_membership(encoded: Mapping[str, object] | None) -> bool:
     provider membership deployed now (`DONOR_MEMBERSHIP`). Such a run read private providers' rows
     where the provider side now lists official providers alone, so its head does not serve: the
     stored-read, recheck-window and freshness-check head rules each refuse it
-    (`datasets_api.current`). A head with no fingerprint records no sources and is not
+    (`dfo_apis.datasets.current`). A head with no fingerprint records no sources and is not
     refused here. The freshness check rebuilds it on `schema`."""
     if encoded is None or encoded.get("donor_membership") == DONOR_MEMBERSHIP:
         return False
@@ -606,7 +606,7 @@ def refreshed_dependencies(
     `build_dependencies` takes it, so a head minted under another unit rule rebuilds.
     `imported_data`
     keeps `stored`'s. The head rule compares it with the bound release's
-    (`datasets_api.current`), and `dependency_changes` never does.
+    (`dfo_apis.datasets.current`), and `dependency_changes` never does.
     """
     refs = sorted(
         {ref for ref, _ in stored.sources} | {ref for ref, _ in stored.conversion_sources}

@@ -38,8 +38,8 @@ from search.models import (
     ResubmitIdentityPayload,
     Warning,
 )
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_coverage import empty_coverage_snapshot

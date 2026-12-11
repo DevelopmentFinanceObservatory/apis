@@ -94,8 +94,8 @@ import pyarrow.parquet as pq
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.arrow import build_frame_from_arrow
 
-from datasets_api import pricing, render
-from datasets_api.config import (
+from dfo_apis.datasets import pricing, render
+from dfo_apis.datasets.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     DEFAULT_BUDGET_BYTES,
@@ -104,10 +104,10 @@ from datasets_api.config import (
     STORED_RENDER_BASE_BYTES,
     STORED_RENDER_BYTES_PER_ROW,
 )
-from datasets_api.ledger import ByteLedger, CallerClass, rss_bytes
-from datasets_api.mint_models import GroupbyOptions, MintOptions
-from datasets_api.move_facts import facts_stamp
-from datasets_api.store_errors import read_stored_frame
+from dfo_apis.datasets.ledger import ByteLedger, CallerClass, rss_bytes
+from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
+from dfo_apis.datasets.move_facts import facts_stamp
+from dfo_apis.datasets.store_errors import read_stored_frame
 from dfo_apis.stores.artifacts import ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.binding.release import bind_release

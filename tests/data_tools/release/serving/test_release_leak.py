@@ -24,7 +24,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
-from datasets_api.app import datasets_surface
+from dfo_apis.datasets.app import datasets_surface
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.web.app import Surface, create_app
@@ -32,8 +32,8 @@ from dfo_data_tools.release.serving.service import ReleaseService
 from graph_api.app import graph_surface
 from presentation_api.app import presentation_surface
 from search.engine.app import search_surface
+from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.data_tools.release.support import build_view_release
-from tests.datasets_api._artifact_doubles import FakeArtifactStore
 
 _RECHECK = 60.0
 

@@ -15,11 +15,11 @@ bounded executor the frames door's bare route uses, and component routes keep th
 refused intent or write token then refuses after the resolve.
 
 A create or a revise spends one unit of its caller's daily `card` limit
-(`datasets_api.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
+(`dfo_apis.datasets.allowance`, `DATASETS_CARD_DAILY_ALLOWANCE`, default 500), the caller named by
 `dfo_data_tools.platform.wire.caller.resolve_caller` as the share create names it, and refuses 429
 `allowance_exhausted` with `Retry-After` once it is spent. A write that fails gives its unit back
-(`datasets_api.allowance.spending`), so a refused intent costs nothing. A caller whose
-`x-dfo-principal` has the `publish` grant (`datasets_api.principals`), `ai` writing cards for
+(`dfo_apis.datasets.allowance.spending`), so a refused intent costs nothing. A caller whose
+`x-dfo-principal` has the `publish` grant (`dfo_apis.datasets.principals`), `ai` writing cards for
 its conversations, spends none. The door spends when it is given an limit ledger or builds
 its stores live.
 
@@ -53,7 +53,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from datasets_api.allowance import (
+from dfo_apis.datasets.allowance import (
     AllowanceExhausted,
     AllowanceKind,
     AllowanceLedger,
@@ -61,14 +61,14 @@ from datasets_api.allowance import (
     allowance_limits,
     spending,
 )
-from datasets_api.config import DatasetsBuildSettings
-from datasets_api.door_executor import DoorExecutor, build_door_executor
-from datasets_api.live_refresh import LiveRefreshPrincipal
-from datasets_api.operations.task_create_pool import joining_creates
-from datasets_api.principals import Grant, Principals
-from datasets_api.recipe_store import RecipeReader
-from datasets_api.shutdown import ShutdownBudget
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.door_executor import DoorExecutor, build_door_executor
+from dfo_apis.datasets.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.operations.task_create_pool import joining_creates
+from dfo_apis.datasets.principals import Grant, Principals
+from dfo_apis.datasets.recipe_store import RecipeReader
+from dfo_apis.datasets.shutdown import ShutdownBudget
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database import shared_pool as dataset_shared_pool

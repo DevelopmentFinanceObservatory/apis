@@ -28,8 +28,8 @@ from search.engine.region import promote_shape, resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import served_members
 from search.models import BaseIdentity, ResubmitIdentityPayload
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
-from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.engine._axis_doubles import AxisConfirmingGraphReader, axis_confirming_reader
 from tests.engine._base_identity import PERSON_COUNT_SHAPE, make_identity, subject_entity
 from tests.engine._builders import unbound_slot

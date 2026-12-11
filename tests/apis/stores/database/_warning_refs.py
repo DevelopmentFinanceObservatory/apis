@@ -2,7 +2,7 @@
 definitions and of its rewrite (`warning_formats.rewrite_old_formats`).
 
 Each old format is the message a writer stored before warnings counted their refs. The new
-shapes come from the current writers in `dfo_data_tools.materialise.run.finish` and `datasets_api.origin`.
+shapes come from the current writers in `dfo_data_tools.materialise.run.finish` and `dfo_apis.datasets.origin`.
 """
 
 from __future__ import annotations
@@ -10,8 +10,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import cast
 
-from datasets_api.origin import un_system_unavailable_warning, withheld_by_registry_warning
-from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.origin import un_system_unavailable_warning, withheld_by_registry_warning
+from dfo_apis.datasets.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.materialise.run import finish as finish_module
 from dfo_data_tools.materialise.run.finish import (
     currency_unmapped_omitted_warning,
@@ -70,7 +70,7 @@ def _old(new: StoredWarning, message: str) -> StoredWarning:
 
 def old_withheld(variable: str, withheld: dict[str, tuple[str, ...]]) -> str:
     """A `withheld_by_registry` message naming the variable, the places and every withheld
-    provenance (`datasets_api.origin` before it counted)."""
+    provenance (`dfo_apis.datasets.origin` before it counted)."""
     provenances = dict.fromkeys(provenance for held in withheld.values() for provenance in held)
     return (
         f"{WITHHELD_DETAIL} {variable} served no observations for {_old_names(list(withheld))}; "

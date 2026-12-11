@@ -49,7 +49,7 @@ The mint door's own lifespan additionally requires `DATASETS_GRAPH_BASE_URL`,
 `DATASETS_SDMX_BASE_URL`, `DATASETS_ARTIFACT_BUCKET_WORKING`, and
 `DATASETS_ARTIFACT_BUCKET_PINNED` to be set. It builds its own
 `GraphClient`/`SdmxClient`/`LiveArtifactStore` from them, with no safe
-default for any of the four (see `datasets_api.config.DatasetsSettings`).
+default for any of the four (see `dfo_apis.datasets.config.DatasetsSettings`).
 `DATASETS_GRAPH_TOKEN` is optional, sent as `x-graph-token` to the graph and
 SDMX endpoints (same WAF rationale as Search's own `SEARCH_GRAPH_TOKEN`).
 
@@ -92,7 +92,7 @@ proxies in front of this service append after the client's.
 `DATASETS_PIN_DAILY_ALLOWANCE` (default `100`), `DATASETS_PIN_OPEN_DAILY_MAX`
 (default `2000`), `DATASETS_SHARE_DAILY_ALLOWANCE` (default `250`) and
 `DATASETS_CARD_DAILY_ALLOWANCE` (default `500`) bound what such callers write
-(`src/datasets_api/README.md`).
+(`src/dfo_apis/datasets/README.md`).
 
 Caller allowances live in `datasets.caller_allowance`, which migration
 `0039_caller_allowance.sql` creates. The pin door writes it as the datasets

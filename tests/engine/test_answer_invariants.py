@@ -52,8 +52,8 @@ from typing import Any
 
 import pytest
 
-from datasets_api.adapter import to_materialisation_request
-from datasets_api.shape import StatVarShape
+from dfo_apis.datasets.adapter import to_materialisation_request
+from dfo_apis.datasets.shape import StatVarShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.run.pipeline import materialise_preview
@@ -896,7 +896,7 @@ def _datasets_read(
     it raises.
 
     The read builds its request from the identity alone
-    (`datasets_api.adapter.to_materialisation_request`) and previews it as a mint elects
+    (`dfo_apis.datasets.adapter.to_materialisation_request`) and previews it as a mint elects
     (`dfo_data_tools.materialise.run.pipeline.materialise_preview`). For an identity with no facet binding the request
     equals the one a mint makes (`_mint_request`)."""
     identity = spec.definition.identity.model_dump(mode="json", exclude_none=True)

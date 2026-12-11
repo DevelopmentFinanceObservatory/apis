@@ -16,12 +16,12 @@ from fastapi.testclient import TestClient
 import presentation_api.app as presentation_app
 import presentation_api.doors.frames as frames_door
 import presentation_store.frame_store as frame_store_module
-from datasets_api.allowance import AllowanceExhausted
-from datasets_api.doors.definition import SpecNotFound
-from datasets_api.doors.mint_errors import MintBackpressure
-from datasets_api.doors.refresh import RefreshRebuildFailed
-from datasets_api.operation_store import OperationBacklogFull
-from datasets_api.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.allowance import AllowanceExhausted
+from dfo_apis.datasets.doors.definition import SpecNotFound
+from dfo_apis.datasets.doors.mint_errors import MintBackpressure
+from dfo_apis.datasets.doors.refresh import RefreshRebuildFailed
+from dfo_apis.datasets.operation_store import OperationBacklogFull
+from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,

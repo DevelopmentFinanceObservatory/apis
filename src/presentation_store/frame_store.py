@@ -3,13 +3,13 @@ It resolves best-effort labels for frames.
 
 A published `ops_` frame's version stores only its lineage, so `load()` adds a citation as
 `manifest["citation"]`. A frame whose recipe names roots that cite sources is cited as the
-derived manifest cites it, its roots' citations merged (`datasets_api.derived.recipe_citation`),
+derived manifest cites it, its roots' citations merged (`dfo_apis.datasets.derived.recipe_citation`),
 and those are filled as a dataset version's stored citation is. A frame with no recipe, or
 whose roots cite nothing, is cited with the sources its `provenance` column names, read from
 the graph. That read covers the first 300 distinct refs in row order. Later refs are cited by
 their ref alone. A dataset version's stored citation is served with its empty documentation and licence fields
 filled from a live read of the sources with an empty field
-(`datasets_api.manifest.citation_healed_from`), as a Datasets bundle cites it; a stored
+(`dfo_apis.datasets.manifest.citation_healed_from`), as a Datasets bundle cites it; a stored
 citation with every field set reads nothing. A frame that has a description record reads
 every cited source, since its card words what each source's document says. Either citation
 read documents each source it reads, one read per load, and the frame includes what each
@@ -56,14 +56,14 @@ error, and its frame loads and is cached with none.
 A computed version's record identifies the versions it was computed from. The load that reads the
 record reads theirs too, in one batched read (`DescriptionReader.read_descriptions`), and
 attaches them as `ResolvedFrame.input_records`, so a card identifies each input by its title. The
-refs each input's title names (`datasets_api.description_record.title_named`) join the frame's
+refs each input's title names (`dfo_apis.datasets.description_record.title_named`) join the frame's
 label read under their bare dcids, within the label read's cap. An input with no record yet
 is left out, and an input record with `steps: null` is stored, and either leaves the frame's
 record not final, so a later load reads the inputs again. A
 failed input read raises as a failed record read does.
 
 The other refs a card's description of the version labels, such as the variables a step summed
-or chose between (`datasets_api.description_record.graph_named_refs`, without dimension
+or chose between (`dfo_apis.datasets.description_record.graph_named_refs`, without dimension
 values), are read in a separate label read, beside the frame's, in step order and under
 their cap (`_DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
 (`_DESCRIPTION_READ_SHARE`) of the time left when the read starts, so the reads after them keep
@@ -84,7 +84,7 @@ its refs. A provenance is named as a source citation names it (`read_source_cita
 use its catalogue row, its parent Dataset's name or the provenance's name, in that order. A card names them all by
 label.
 
-A decoded `stat_var_<code_system>` column has code dcids (`datasets_api.decode`). Each is
+A decoded `stat_var_<code_system>` column has code dcids (`dfo_apis.datasets.decode`). Each is
 labelled from the code index (`_code_labels`), with no graph read and outside the label read's
 caps, so an observation group split by a breakdown is named by the code's label.
 
@@ -121,7 +121,7 @@ sides and the word between them within `LABEL_MAX` characters
 (`dfo_data_tools.assembler.catalogue.limits.joined_label`), and each name is capitalised and cut to `LABEL_MAX`
 characters.
 
-`load()` reads a version's stored frame (`datasets_api.render.servable_frame_location`): its
+`load()` reads a version's stored frame (`dfo_apis.datasets.render.servable_frame_location`): its
 canonical frame, Parquet, built into the parsed frame1 document the assembler reads
 (`dfo_data_tools.materialise.output.formats.canonical_frame_document`), or for a version with only a frame1
 document, that document. Distinct cells of the built document are shared objects, so a
@@ -151,7 +151,7 @@ call, cache hit or not, so a later takedown refuses the next load.
 
 `load()` states the frame's rendering as `ResolvedFrame.rendering`. A dataset frame's is read
 on every load from the version record and the files linked under it, the read the revocation
-check makes (`datasets_api.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
+check makes (`dfo_apis.datasets.recorded_rendering.rendering_of`, as `StoredRendering.to_record`), since
 a later fetch can link a file of another rendering under the same version. A version whose
 records do not say has none. A derived frame has none: its recipe row in the recipe store has
 its identity, which the render routes read there (`presentation_api.doors.render`).
@@ -162,7 +162,7 @@ frame pins with the root versions its recipe names, and theirs in turn, by the r
 derived frame with no recipe that a reference already names pins alone, and once a recipe
 is written for it a pin names the roots again (`LiveFrameStore._recipe_roots`).
 Each new pinned copy, the frame's or a root's, is admitted by
-`datasets_api.retention_admission.copy_to_pinned` against the store's limit ledger, and a
+`dfo_apis.datasets.retention_admission.copy_to_pinned` against the store's limit ledger, and a
 copy skipped because its frame is pinned already spends nothing.
 """
 
@@ -190,37 +190,37 @@ from dfo_frame_grammar.grammar import (
 )
 from pydantic import MISSING, ValidationError
 
-from datasets_api.allowance import AllowanceExhausted, SharedAllowanceLedger
-from datasets_api.codes_snapshot import SpecNotFound
-from datasets_api.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
-from datasets_api.derived import recipe_citation, served_run_warnings
-from datasets_api.description_record import (
+from dfo_apis.datasets.allowance import AllowanceExhausted, SharedAllowanceLedger
+from dfo_apis.datasets.codes_snapshot import SpecNotFound
+from dfo_apis.datasets.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
+from dfo_apis.datasets.derived import recipe_citation, served_run_warnings
+from dfo_apis.datasets.description_record import (
     composed_variables,
     graph_named_refs,
     served_record,
     step_named_refs,
     title_named,
 )
-from datasets_api.doors.publish import PUBLISH_MAX_ROWS
-from datasets_api.manifest import (
+from dfo_apis.datasets.doors.publish import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.manifest import (
     HEALED_FIELDS,
     build_citation,
     citation_healed_from,
     version_document,
 )
-from datasets_api.manifest_models import CitationModel
-from datasets_api.recipe_store import RecipeReader, RecipeRecord
-from datasets_api.recorded_rendering import RenderingNotRecorded, rendering_of
-from datasets_api.render import servable_frame_location
-from datasets_api.reporter_counts import overlapping_reporters
-from datasets_api.retention_admission import (
+from dfo_apis.datasets.manifest_models import CitationModel
+from dfo_apis.datasets.recipe_store import RecipeReader, RecipeRecord
+from dfo_apis.datasets.recorded_rendering import RenderingNotRecorded, rendering_of
+from dfo_apis.datasets.render import servable_frame_location
+from dfo_apis.datasets.reporter_counts import overlapping_reporters
+from dfo_apis.datasets.retention_admission import (
     CopyClaimUnsettled,
     OpenPinBudgetExhausted,
     PinBudgetExhausted,
     PinUnitHeld,
     copy_to_pinned,
 )
-from datasets_api.subject_ids import served_subject_ids
+from dfo_apis.datasets.subject_ids import served_subject_ids
 from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.database.clock import Clock, utc_now
@@ -487,7 +487,7 @@ def input_versions(record: DescriptionRecord) -> list[tuple[str, str]]:
 
 
 class DescriptionReader(Protocol):
-    """Reads versions' description records (`datasets_api.description_store`)."""
+    """Reads versions' description records (`dfo_apis.datasets.description_store`)."""
 
     def read_description(self, *, id: str, content_version: str) -> DescriptionRecord | None:
         """Return the version's record, or `None` when it has none.
@@ -530,7 +530,7 @@ def frame_reads_bounded_by(*, timeout_seconds: float) -> Generator[None]:
 
 def drawable_frame(stored: ServableVersion, *, now: datetime.datetime) -> StoredArtifactLocation:
     """The servable stored frame of the version `stored` at `now`
-    (`datasets_api.render.servable_frame_location`), the one `LiveFrameStore.load` reads, for
+    (`dfo_apis.datasets.render.servable_frame_location`), the one `LiveFrameStore.load` reads, for
     a dataset and an `ops_` version alike. The version is read already, so its revocation is
     settled.
 
@@ -651,7 +651,7 @@ def _decode_frame(
     row is decoded, then read by `read_canonical_frame_table`, the check Datasets reads one by,
     and a frame1 document through `dfo_data_tools.materialise.output.formats.read_frame1`, the one reader Datasets
     reads it by, which checks every cell. A frame1 document is not row-bounded: it predates
-    canonical frames, and `datasets_api.maintenance.run_backfill_frame1` gives such a version a
+    canonical frames, and `dfo_apis.datasets.maintenance.run_backfill_frame1` gives such a version a
     canonical frame when this load reads that frame. `_decoding` refuses what does not
     decode."""
     with _decoding(location):
@@ -698,7 +698,7 @@ def frame_refusal(
     frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
 ) -> FrameRefusal | None:
     """Why `LiveFrameStore.load` refuses a stored frame of `media_type`, or `None` when it reads
-    it: the one admission check the load, `datasets_api.maintenance`'s `backfill-frame1` and its
+    it: the one admission check the load, `dfo_apis.datasets.maintenance`'s `backfill-frame1` and its
     reference gate share. The defaults are the bounds the load runs with in production.
 
     A frame1 document is refused when `size_bytes`, its recorded size, passes
@@ -898,7 +898,7 @@ def _code_labels(
     index: Callable[[], CodeIndex],
 ) -> dict[str, str]:
     """The code index's label of each code dcid a decoded `stat_var_<code_system>` column of
-    `rows` has (`datasets_api.decode`), the label the long layout's `<code_system>_label`
+    `rows` has (`dfo_apis.datasets.decode`), the label the long layout's `<code_system>_label`
     writes. A breakdown cell is named so with no graph read and outside the label read's caps.
     `index` is called only when some such column has a code cell."""
     axes = _axis_positions(columns=columns, rows=rows)
@@ -969,7 +969,7 @@ def _composed(
 ) -> Sequence[ComposedVariable]:
     """The composed variables of a computed version: its record's `computed.composed` entries,
     or for a version with no record, those in the stored lineage under `composed_stat_vars`
-    (`datasets_api.description_record.composed_variables`), which a record is built from. A
+    (`dfo_apis.datasets.description_record.composed_variables`), which a record is built from. A
     stored list that does not read as composed variables is logged and names none, so no
     stored lineage fails a load."""
     if record is not None:
@@ -991,7 +991,7 @@ def _composed(
 def _settled(record: DescriptionRecord) -> bool:
     """Whether `record` has every member Datasets fills after the write. A computed record
     with `steps: null` does not, since a later publish fills its steps
-    (`datasets_api.version_descriptions.PublishDescriber.settle`)."""
+    (`dfo_apis.datasets.version_descriptions.PublishDescriber.settle`)."""
     return record.computed is None or record.steps is not None
 
 
@@ -1155,7 +1155,7 @@ class LiveFrameStore:
     rows of a canonical frame `load()` decodes, since the whole frame is built in memory. A
     larger frame refuses `missing_rendering`, before its object is fetched when the version's
     facts record its row count. `frame1_max_bytes` is Datasets' `frame1_decode_max_bytes`
-    (`datasets_api.config.Frame1DecodeSettings`), which bounds a frame1 document by its
+    (`dfo_apis.datasets.config.Frame1DecodeSettings`), which bounds a frame1 document by its
     recorded size as a Datasets read bounds it. A larger document refuses
     `missing_rendering` before its object is fetched, so one stored document is served or
     refused by both surfaces alike.
@@ -1262,7 +1262,7 @@ class LiveFrameStore:
         """`frame` with the `incomplete_after` its version stores, read with the version every
         load reads, and on the way out the reporter verdict its manifest serves
         (`_served_record`). A later mint of a dataset version replaces the first
-        (`datasets_api.version_store`), so a cached frame takes it on its next load, as it takes
+        (`dfo_apis.datasets.version_store`), so a cached frame takes it on its next load, as it takes
         a version's changed continuations, and the cache keeps the frame that has it. The
         cache keeps the stored description record, so a recheck compares stored with stored,
         and every load states the verdict afresh: a backfill rewrites a dataset version's
@@ -1701,7 +1701,7 @@ class LiveFrameStore:
         """The records of the versions a computed version was computed from, in the order its
         record lists them, read in one batch, and whether that answer is final. An input
         without an id is left out, finally. An input with no record yet is left out, not final,
-        since the backfill (`datasets_api.maintenance.run_backfill_descriptions`) can write one
+        since the backfill (`dfo_apis.datasets.maintenance.run_backfill_descriptions`) can write one
         later. An input record that is not settled (`_settled`) is kept for now, since a
         later publish fills its steps. A stored input record that fails validation is logged as an error and leaves
         none, finally. A failed read raises `DatasetsStoreUnavailable`."""
@@ -1783,7 +1783,7 @@ class LiveFrameStore:
         (`_roots_citation`) is cited with them, filled as a root frame's stored citation is.
         Any other derived frame cites its provenance refs from the graph. A root frame's stored
         citation has its empty fields filled
-        (`datasets_api.manifest.citation_healed_from`) from a read of its distinct sources with
+        (`dfo_apis.datasets.manifest.citation_healed_from`) from a read of its distinct sources with
         an empty `HEALED_FIELDS` member, or of all its distinct sources when the frame has a
         description record, whose card words what each source's document says. The read
         covers the first `_CITATION_READ_CAP` of those. A source beyond the cap stands as
@@ -1830,7 +1830,7 @@ class LiveFrameStore:
 
     def _roots_citation(self, frame_ref: FrameRef) -> CitationModel | None:
         """A derived frame's citation as the derived manifest gives it, its recipe roots'
-        citations merged (`datasets_api.derived.recipe_citation`), or `None` when the store
+        citations merged (`dfo_apis.datasets.derived.recipe_citation`), or `None` when the store
         reads no recipes, the frame has no recipe yet, or its roots cite no source."""
         if self._recipe_reader is None:
             return None
@@ -1916,7 +1916,7 @@ class LiveFrameStore:
         ids alone, so only a pin made before recipes were stored references a derived frame
         with no recipe. A share of it draws the frame's stored rows. The recipe is read again
         after the reference is found, so a recipe written between the two reads names the
-        roots, and one written later (the recipe write route, `datasets_api.doors.recipe`)
+        roots, and one written later (the recipe write route, `dfo_apis.datasets.doors.recipe`)
         makes the next pin name them.
 
         Raises:
@@ -2065,7 +2065,7 @@ class LiveFrameStore:
         """The ids whose revocation withdraws a frame ref naming `spec_id`, as for a Datasets
         request: a ref naming a served id honours revocations under it, and a ref naming a
         posted id honours revocations under the posted id and every served id the registry
-        binds to it (`datasets_api.subject_ids.served_subject_ids`). An id no definition
+        binds to it (`dfo_apis.datasets.subject_ids.served_subject_ids`). An id no definition
         registers, such as an `ops_` op-spec, has no served id, nor does any id when the store
         has no spec reader.
 
@@ -2249,7 +2249,7 @@ class LiveFrameStore:
         members and observation groups counted in its version's warnings (`warned`, `dfo_data_tools.assembler.mint.provenance.warned_refs`)
         under their `dcid:` refs, since what served nothing, was left out or was withheld has no
         row, the provenances they count (`warned_provenances`), and the refs
-        each of `inputs` names in its title (`datasets_api.description_record.title_named`) and the
+        each of `inputs` names in its title (`dfo_apis.datasets.description_record.title_named`) and the
         entities `record`'s steps record on their sides (`bound_entities`) under their bare dcids,
         and in a label read of their the other refs a card's description of `record`
         labels (`graph_named_refs` without dimension values), in step order

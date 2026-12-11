@@ -1429,7 +1429,7 @@ def test_card_and_version_steps_serve_under_distinct_ids(first: str, second: str
 def test_a_computation_at_the_publish_ceiling_serves_a_card_within_the_kits_bound() -> None:
     """The longest step list the publish door accepts, drawn on by a stat card, serves a step
     list the kit's structure rules accept."""
-    from datasets_api.publish_models import MAX_STEPS
+    from dfo_apis.datasets.publish_models import MAX_STEPS
     from dfo_data_tools.description.text.compose import change_step
 
     steps = [retrieve("s1", ODA)] + [
@@ -1462,11 +1462,11 @@ def test_a_card_on_a_combined_computed_version_states_its_own_count_on_its_last_
     drawn_reporters: int | None, with_change: bool, stated: int | None
 ) -> None:
     """A computed version whose frame sets three reporters side by side states the count on its
-    own last step (`datasets_api.description_record.served_record`). A card drawn from it
+    own last step (`dfo_apis.datasets.description_record.served_record`). A card drawn from it
     serves its own steps after the version's, so the count moves to the card's last step,
     narrowed to the reporters the card draws as its caveat is, and no version step keeps it:
     the kit allows the member on the last step alone."""
-    from datasets_api.description_record import served_record
+    from dfo_apis.datasets.description_record import served_record
     from dfo_data_tools.description.text.compose import change_step
 
     record = served_record(

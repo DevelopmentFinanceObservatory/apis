@@ -21,7 +21,7 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 
-from datasets_api.adapter import resolve_definition_members
+from dfo_apis.datasets.adapter import resolve_definition_members
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
@@ -62,13 +62,13 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.models import BaseIdentity, EntityGroup, ResubmitIdentityPayload
+from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
+from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
 )
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
-from tests.datasets_api._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
-from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._builders import bound_place_context, materialise_alternates, subject_place_roles
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -1,7 +1,7 @@
 """Maps a version's stored citation of one source to the bundle's `SourceProvenance`.
 
 Both bundle producers cite sources from the same stored shape: a Datasets version body's
-`citation.sources[]` entry, as `datasets_api.manifest_models.CitationSource` writes it in JSON
+`citation.sources[]` entry, as `dfo_apis.datasets.manifest_models.CitationSource` writes it in JSON
 mode. `render` dumps its parsed citation to that form, and a card export reads it from the
 frame manifest, where derived frames include the same shape. A composite provenance's rows are
 cited by its component tables, and `composite_notes` names the composite itself from its

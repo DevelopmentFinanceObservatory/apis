@@ -15,18 +15,18 @@ from pathlib import Path
 
 import pytest
 
-from datasets_api.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from tests.apis.datasets._app_factories import make_client
+from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.datasets.conftest import FakeDatasetStore
+from tests.apis.datasets.test_pin_door import FakeArtifactReferenceWriter
+from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
-from tests.datasets_api._app_factories import make_client
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.datasets_api.conftest import FakeDatasetStore
-from tests.datasets_api.test_pin_door import FakeArtifactReferenceWriter
-from tests.datasets_api.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 
 _LOCAL_STACK = Path(__file__).parents[2] / "scripts" / "local-stack"
 

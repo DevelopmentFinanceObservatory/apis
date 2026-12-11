@@ -69,9 +69,9 @@ from typing import TYPE_CHECKING, Literal
 
 import pyarrow.parquet as pq
 
-from datasets_api.app import classify_datasets_exception
-from datasets_api.exports import resolve_endpoint
-from datasets_api.retention import RetentionUnreadable
+from dfo_apis.datasets.app import classify_datasets_exception
+from dfo_apis.datasets.exports import resolve_endpoint
+from dfo_apis.datasets.retention import RetentionUnreadable
 from dfo_data_tools.assembler.core.ports import (
     FRAME_UNAVAILABLE_OUTCOME,
     FrameRef,
@@ -717,7 +717,7 @@ def _drawing_refusal(exc: Exception) -> ProblemSpec | None:
 
 def _newest_refusal_fields(exc: Exception) -> dict[str, str]:
     """The log fields naming the refusal `exc` a newer-data check raised, as the Datasets route
-    that raises it classifies it (`datasets_api.exports.resolve_endpoint`): `code`, the
+    that raises it classifies it (`dfo_apis.datasets.exports.resolve_endpoint`): `code`, the
     analysis refusal's code for a derived frame's run, such as `unit_not_present` or
     `cross_frame_unit_mismatch`. Empty for a failure no Datasets route names, and for one
     the classifier itself fails on, which is logged, so the slot still serves its last
