@@ -26,7 +26,7 @@ from dfo_data_tools.platform.wire.response_model import ResponseModel, optional_
 from graph_api import routing
 from graph_api.availability import Availability
 from graph_api.card_definition import VariableDefinition
-from graph_api.origin_models import DataCommonsRef
+from graph_api.origin_models import GraphDataCommonsRef
 from graph_api.refs import NodeRef
 
 NODES_MAX_DCIDS = 50
@@ -277,7 +277,7 @@ class SourceBlock(ResponseModel):
         ),
     )
     freshness: Freshness
-    data_commons: DataCommonsRef | None = Field(
+    data_commons: GraphDataCommonsRef | None = Field(
         description=(
             "the Data Commons serving this provenance, from the origin catalogue; null for a "
             "provenance the catalogue does not admit, a Dataset, or a Source"

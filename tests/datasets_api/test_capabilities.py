@@ -9,7 +9,7 @@ from dataset_store.snapshot import WORKING_TIER_RETENTION
 from datasets_api.capabilities import (
     _LIVE_RENDERING_FORMATS,
     ENABLED_ENRICHMENTS,
-    Capabilities,
+    DatasetsCapabilities,
     build_capabilities,
 )
 from datasets_api.config import DatasetsBuildSettings
@@ -32,7 +32,7 @@ from dfo_data_tools.platform.runtime.build import build_commit
 _SETTINGS = DatasetsBuildSettings()
 
 
-def _capabilities() -> Capabilities:
+def _capabilities() -> DatasetsCapabilities:
     return build_capabilities(
         capability_version=DATASETS_CAPABILITY_VERSION,
         build=build_commit(),

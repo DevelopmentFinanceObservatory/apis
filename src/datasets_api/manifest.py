@@ -66,16 +66,16 @@ from datasets_api.manifest_models import (
     CitedSourceNode,
     CoverageDimension,
     CoverageModel,
+    DatasetsHeldBack,
+    DatasetsReportedShare,
     DefinitionModel,
     DiagnosticModel,
     DimensionNoun,
-    HeldBack,
     IncompleteAfter,
     Manifest,
     MissingYearCoverage,
     OutputOptionsModel,
     ReleaseModel,
-    ReportedShare,
     TransformationStepModel,
     WarningModel,
     YearCoverage,
@@ -670,14 +670,14 @@ def _stated_run(
         if run.kind == "partial"
         else None
     )
-    return HeldBack(
+    return DatasetsHeldBack(
         kind=run.kind,
         served=served,
         source=run.source,
         source_name=dataset_name(run.source, catalogue=catalogue),
         start_year=run.start_year,
         end_year=run.end_year,
-        reported_share=None if share is None else ReportedShare.model_validate(share),
+        reported_share=None if share is None else DatasetsReportedShare.model_validate(share),
     ).model_dump(mode="json")
 
 

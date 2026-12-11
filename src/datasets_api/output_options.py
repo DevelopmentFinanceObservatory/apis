@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 
-from datasets_api.capabilities import Capabilities
+from datasets_api.capabilities import DatasetsCapabilities
 from datasets_api.manifest_models import (
     BundleOptionModel,
     ColumnOptionModel,
@@ -56,7 +56,7 @@ def derive_output_options(
     profile: OutputProfile,
     *,
     identity: Mapping[str, object],
-    capabilities: Capabilities,
+    capabilities: DatasetsCapabilities,
     parties: Mapping[str, PartyRow],
     datasets: Collection[str],
     code_systems: Collection[str] | None,
@@ -176,7 +176,7 @@ def _party_field_coverages(coverage: EnrichmentCoverage) -> tuple[EnrichmentCove
 def _enrichment_option(
     coverage: EnrichmentCoverage,
     *,
-    capabilities: Capabilities,
+    capabilities: DatasetsCapabilities,
     long_layout_tokens: Collection[str],
 ) -> EnrichmentOptionModel | None:
     # Disabled fields appear in the capability document, not frame-specific options. A stored
@@ -203,7 +203,9 @@ def _enrichment_option(
     )
 
 
-def _pivot_option(analysis: PivotFeasibility, *, capabilities: Capabilities) -> PivotOptionModel:
+def _pivot_option(
+    analysis: PivotFeasibility, *, capabilities: DatasetsCapabilities
+) -> PivotOptionModel:
     """Duplicate keys precede homogeneity checks, which precede a stringification collision.
 
     A collision, where distinct `columns` values share an output column name, is unavailable as
@@ -254,7 +256,7 @@ def _pivot_option(analysis: PivotFeasibility, *, capabilities: Capabilities) -> 
 
 
 def _pivot_format_refusal(
-    analysis: PivotFeasibility, format_name: str, *, capabilities: Capabilities
+    analysis: PivotFeasibility, format_name: str, *, capabilities: DatasetsCapabilities
 ) -> str | None:
     """Returns the first refusal code, checking the format column cap before the shared cell cap.
 
@@ -269,7 +271,7 @@ def _pivot_format_refusal(
 
 
 def _groupby_options(
-    *, capabilities: Capabilities, code_systems: Collection[str] | None
+    *, capabilities: DatasetsCapabilities, code_systems: Collection[str] | None
 ) -> GroupbyOptionsModel:
     if capabilities.summability_declarations_live:
         axes = [

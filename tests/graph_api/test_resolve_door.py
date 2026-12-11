@@ -23,7 +23,7 @@ from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.kinds import KINDS
-from graph_api.resolve_models import ResolveRequest
+from graph_api.resolve_models import GraphResolveRequest
 
 from .conftest import (
     FakeGraphNodeReader,
@@ -831,7 +831,7 @@ def test_run_resolve_refreshes_the_generation_once():
     )
 
     response = asyncio.run(
-        resolve_door.run_resolve(deps, ResolveRequest(texts=["Kenya"]), policy=None)
+        resolve_door.run_resolve(deps, GraphResolveRequest(texts=["Kenya"]), policy=None)
     )
 
     assert calls == [None]

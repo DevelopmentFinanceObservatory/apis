@@ -601,7 +601,7 @@ class TestSchemaAndCapabilitiesOpenAPIResponseModels:
         spec = client.get("/openapi.json").json()
         op = spec["paths"]["/api/search/capabilities"]["get"]
         body_schema = op["responses"]["200"]["content"]["application/json"]["schema"]
-        assert body_schema == {"$ref": "#/components/schemas/Capabilities"}
+        assert body_schema == {"$ref": "#/components/schemas/SearchCapabilities"}
 
 
 def _parse_sse(body: str) -> list[tuple[str, dict]]:

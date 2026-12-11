@@ -120,7 +120,7 @@ from search.catalogue.response import (
     place_catalogue_response,
 )
 from search.catalogue.service import search_catalogue_service
-from search.engine.capabilities import Capabilities, build_capabilities
+from search.engine.capabilities import SearchCapabilities, build_capabilities
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.llm import LLM, SupportsLLM, build_memo
@@ -1476,7 +1476,7 @@ def search_surface(
             200: {"content": {"application/json": {"schema": _schema_payload_response_schema()}}}
         },
     )(get_json_schema)
-    router.get("/api/search/capabilities", response_model=Capabilities)(get_capabilities)
+    router.get("/api/search/capabilities", response_model=SearchCapabilities)(get_capabilities)
     router.get("/api/search/catalogue", response_model=CatalogueResponse)(get_catalogue)
 
     return Surface(

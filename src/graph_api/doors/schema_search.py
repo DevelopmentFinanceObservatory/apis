@@ -96,7 +96,7 @@ from graph_api.doors.resolve import run_resolve
 from graph_api.doors.schema import GRAPH_RATE_LIMITED_RETRY_AFTER_SECONDS
 from graph_api.node_view import CENTRE_MAX_BYTES, NodeViewReader
 from graph_api.openapi_examples import SCHEMA_SEARCH_BASE, SCHEMA_SEARCH_Q, SCHEMA_SEARCH_UN
-from graph_api.resolve_models import RESOLVE_TEXT_MAX_LENGTH, ResolveRequest
+from graph_api.resolve_models import RESOLVE_TEXT_MAX_LENGTH, GraphResolveRequest
 from graph_api.routing import DcidConvertor
 from graph_api.schema_document import declared_by, resolved_entry
 from graph_api.schema_models import (
@@ -534,7 +534,7 @@ async def _search(
         async with search.names:
             response = await run_resolve(
                 deps,
-                ResolveRequest(texts=[query]),
+                GraphResolveRequest(texts=[query]),
                 policy=published_membership(request),
                 deadline=leg_deadline,
                 near_matches=False,

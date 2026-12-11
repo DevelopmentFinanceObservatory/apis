@@ -61,7 +61,7 @@ ENABLED_ENRICHMENTS: frozenset[str] = frozenset(
 SUMMABILITY_DECLARATIONS_LIVE: bool = True
 
 
-class CapabilityCaps(BaseModel):
+class DatasetsCapabilityCaps(BaseModel):
     """Published input limits and response caps, one field per enforced
     constant."""
 
@@ -143,7 +143,7 @@ class CapabilityFormat(BaseModel):
     live: bool = Field(description="whether this deployment can render this format")
 
 
-class CodeIndexStamp(BaseModel):
+class DatasetsCodeIndexStamp(BaseModel):
     """Provenance for the packaged code index this deployment reads: which export, and how many codes it carries per code
     system. Published so a caller can compare `content_hash` across two
     responses (two mints, say) and tell whether they
@@ -172,7 +172,7 @@ class DeploymentFacetPolicy(BaseModel):
     version: str = Field(description="the policy id's own version")
 
 
-class Capabilities(BaseModel):
+class DatasetsCapabilities(BaseModel):
     """The full `GET /api/datasets/capabilities` document."""
 
     capability_version: str = Field(
@@ -280,8 +280,8 @@ class Capabilities(BaseModel):
             "result's content_version"
         )
     )
-    caps: CapabilityCaps = Field(description="published input limits and response caps")
-    code_index: CodeIndexStamp = Field(description="provenance for the packaged code index")
+    caps: DatasetsCapabilityCaps = Field(description="published input limits and response caps")
+    code_index: DatasetsCodeIndexStamp = Field(description="provenance for the packaged code index")
 
 
 def build_capabilities(
@@ -292,7 +292,7 @@ def build_capabilities(
     exported_at: str,
     declarations: Mapping[str, CodeSystemDeclaration],
     settings: DatasetsBuildSettings,
-) -> Capabilities:
+) -> DatasetsCapabilities:
     """Assemble capabilities from caller-supplied settings and code-index data.
 
     The exported `code_counts` keys equal the declared code systems, including zero-count
@@ -300,7 +300,7 @@ def build_capabilities(
     `groupby_level_axes` use `declarations`, since counts encode neither summability nor
     hierarchy.
     """
-    return Capabilities(
+    return DatasetsCapabilities(
         capability_version=capability_version,
         build=build,
         schema_versions=[1],
@@ -326,7 +326,7 @@ def build_capabilities(
         summable_axes=sorted(summable_axes(declarations)),
         groupby_level_axes=sorted(level_axes(declarations)),
         analysis_execution_identity=dataclasses.asdict(current_execution_identity()),
-        caps=CapabilityCaps(
+        caps=DatasetsCapabilityCaps(
             definition_candidate_cap=CANDIDATE_CAP,
             definition_subject_ceiling=settings.member_subject_ceiling,
             sync_budget_rows=settings.sync_budget_rows,
@@ -337,7 +337,7 @@ def build_capabilities(
             groupby_fold_max_rows=settings.groupby_fold_max_rows,
             operation_retention_days=WORKING_TIER_RETENTION.days,
         ),
-        code_index=CodeIndexStamp(
+        code_index=DatasetsCodeIndexStamp(
             content_hash=code_index_stamp.content_hash,
             exported_at=exported_at,
             code_counts=dict(code_index_stamp.code_counts),

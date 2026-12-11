@@ -37,7 +37,7 @@ from search.scope_window import scope_window_settings
 _RESOLVE_DOORS: tuple[str, ...] = SEARCH_RESOLVE_DOORS
 
 
-class CapabilityCaps(BaseModel):
+class SearchCapabilityCaps(BaseModel):
     """Published caps and input limits, one field per enforced constant."""
 
     model_config = ConfigDict(title="SearchCapabilityCaps")
@@ -160,7 +160,7 @@ class CapabilityCaps(BaseModel):
     )
 
 
-class CodeIndexStamp(BaseModel):
+class SearchCodeIndexStamp(BaseModel):
     """Provenance for the packaged code index this deployment's constraint
     resolution reads: which export, and how many codes it carries per code
     system. Not one of `capability_version`'s hash inputs (see
@@ -183,7 +183,7 @@ class CodeIndexStamp(BaseModel):
     )
 
 
-class CapabilityDoor(BaseModel):
+class SearchCapabilityDoor(BaseModel):
     """One door's liveness in this deployment."""
 
     model_config = ConfigDict(title="SearchCapabilityDoor")
@@ -205,7 +205,7 @@ class CapabilityDefaultPolicy(BaseModel):
     )
 
 
-class Capabilities(BaseModel):
+class SearchCapabilities(BaseModel):
     """The full GET /api/search/capabilities document."""
 
     model_config = ConfigDict(title="SearchCapabilities")
@@ -246,15 +246,15 @@ class Capabilities(BaseModel):
             "recipes cannot drift apart"
         )
     )
-    doors: list[CapabilityDoor] = Field(description="per-door liveness")
+    doors: list[SearchCapabilityDoor] = Field(description="per-door liveness")
     default_policies: list[CapabilityDefaultPolicy] = Field(
         description="declared default policies and whether each is live"
     )
-    caps: CapabilityCaps = Field(description="published caps and input limits")
-    code_index: CodeIndexStamp = Field(description="provenance for the packaged code index")
+    caps: SearchCapabilityCaps = Field(description="published caps and input limits")
+    code_index: SearchCodeIndexStamp = Field(description="provenance for the packaged code index")
 
 
-def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
+def build_capabilities(index: CodeIndex | None = None) -> SearchCapabilities:
     """Build capabilities from enforced config values and the stamp of `index`, by default the
     one `get_index()` returns. `code_index.exported_at` is the bound release's read time
     (`dfo_data_tools.release.serving.service.Release.exported_at`), the index's lineage.
@@ -263,14 +263,14 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
     """
     index_stamp = (index if index is not None else get_index()).stamp
     doors = [
-        CapabilityDoor(name=door, live=door not in SEARCH_UNIMPLEMENTED_DOORS)
+        SearchCapabilityDoor(name=door, live=door not in SEARCH_UNIMPLEMENTED_DOORS)
         for door in _RESOLVE_DOORS
     ]
     # The options door is mounted and served in this deployment.
-    doors.append(CapabilityDoor(name="options", live=True))
-    doors.append(CapabilityDoor(name="stated_scope", live=True))
+    doors.append(SearchCapabilityDoor(name="options", live=True))
+    doors.append(SearchCapabilityDoor(name="stated_scope", live=True))
 
-    return Capabilities(
+    return SearchCapabilities(
         capability_version=settings().capability_version,
         build=build_commit(),
         axes=sorted(get_args(Axis)),
@@ -287,7 +287,7 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
             CapabilityDefaultPolicy(name="unit_prices", live=True),
             CapabilityDefaultPolicy(name="unit_base_year", live=True),
         ],
-        caps=CapabilityCaps(
+        caps=SearchCapabilityCaps(
             max_query_chars=settings().max_query_chars,
             max_candidates=settings().max_candidates,
             max_variables=settings().max_variables,
@@ -312,7 +312,7 @@ def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
             scope_min_year=scope_window_settings().scope_min_year,
             scope_max_window_years=scope_window_settings().scope_max_window_years,
         ),
-        code_index=CodeIndexStamp(
+        code_index=SearchCodeIndexStamp(
             content_hash=index_stamp.content_hash,
             exported_at=current_release().exported_at,
             code_counts=dict(index_stamp.code_counts),
