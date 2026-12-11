@@ -54,9 +54,9 @@ from dfo_apis.datasets.admission.retention_admission import PinUnitHeld, Prepari
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
 from dfo_apis.datasets.doors.computed.export_files import BareExportFrame
 from dfo_apis.datasets.doors.computed.recipe import RecipeNotFound
-from dfo_apis.datasets.doors.minting.definition import SpecNotFound
 from dfo_apis.datasets.doors.minting.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.heads import SpecNotFound
 from dfo_apis.datasets.serving.reads.frame_rendering import StoredTraceMissingResolvedStatVars
 from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
