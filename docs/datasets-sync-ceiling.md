@@ -288,7 +288,7 @@ the response exceeds the coverage prediction. `dfo_data_tools.materialise.vocabu
 
 `POST /frames/publish` has no coverage view to estimate against, so it keeps its fixed,
 non-env-tunable row ceiling, `PUBLISH_MAX_ROWS = 250_000`
-(`dfo_apis.datasets.doors.computed.publish.PUBLISH_MAX_ROWS`), enforced by the same `OverCeilingError` the
+(`dfo_apis.datasets.analysis.published.PUBLISH_MAX_ROWS`), enforced by the same `OverCeilingError` the
 mid-fetch backstop raises. The door builds the whole frame in memory before it stores the canonical
 frame, so the ceiling bounds that build. Mints store the canonical frame at every size.
 

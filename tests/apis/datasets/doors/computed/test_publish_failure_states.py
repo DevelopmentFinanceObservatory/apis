@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from dfo_apis.datasets.analysis import published
 from dfo_apis.datasets.doors.computed import publish as publish_door
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
@@ -62,7 +63,7 @@ _FAILURES = {
     # The frame file's store fails after the canonical frame's bytes were stored: the bytes
     # stay, owed an inventory row no one writes.
     "store-phase": _Failure(
-        publish_door, "render_and_store_frame_file", _unavailable, 503, False, False, False
+        published, "render_and_store_frame_file", _unavailable, 503, False, False, False
     ),
     "inventory-write": _Failure(
         LiveVersionRecordWriter, "write_inventory", _unavailable, 503, False, False, False

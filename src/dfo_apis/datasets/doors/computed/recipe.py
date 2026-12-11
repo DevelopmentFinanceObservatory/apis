@@ -48,6 +48,7 @@ from dfo_apis.datasets.admission.principals import (
     PublishNotPermitted,
     granted_route_class,
 )
+from dfo_apis.datasets.analysis.published import write_frame_recipe
 from dfo_apis.datasets.analysis.recipes.forms import (
     FormFault,
     RecipeFormRefused,
@@ -58,7 +59,7 @@ from dfo_apis.datasets.analysis.recipes.store import (
     RecipeStore,
     ReplayKeyHeld,
 )
-from dfo_apis.datasets.doors.computed.publish import classify_publish_exception, write_frame_recipe
+from dfo_apis.datasets.doors.computed.publish import classify_publish_exception
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import (
     DERIVED_CONTENT_VERSION,

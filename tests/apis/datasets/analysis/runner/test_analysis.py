@@ -33,6 +33,7 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass, CapacityOverCeiling
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
+from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.forms import RecipeFormRefused
 from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
@@ -61,7 +62,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     stored_answer,
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady, classify_analysis_exception
-from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.doors.deps import build_ledger
 from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.reshape import (
