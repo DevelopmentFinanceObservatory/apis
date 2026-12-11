@@ -92,7 +92,7 @@ from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
@@ -105,7 +105,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     read_servable_version,
     select_servable_locations,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

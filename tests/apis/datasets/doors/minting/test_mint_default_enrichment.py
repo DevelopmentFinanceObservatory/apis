@@ -14,7 +14,7 @@ import dfo_apis.datasets.serving.reads.snapshots as snapshot_module
 from dfo_apis.datasets.render.reshape import artifact_rendering
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from tests.apis.datasets.doors.computed.test_exports import _DATASETS, _Rig
 
 _FRAME = {"format": "parquet", "bundle": False, "layout": "frame"}

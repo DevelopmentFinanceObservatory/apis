@@ -29,9 +29,13 @@ from dfo_apis.datasets.runtime.config import stored_render_bytes
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter, rendering_key
 from dfo_apis.datasets.wire.records.versions import SubjectHead
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
+)
+from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
+)
+from dfo_apis.stores.artifacts.store import (
     StoredArtifact,
     Tier,
 )

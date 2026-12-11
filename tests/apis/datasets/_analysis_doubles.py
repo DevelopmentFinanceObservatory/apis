@@ -35,7 +35,8 @@ from dfo_apis.datasets.doors.computed.publish import (
 )
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
-from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -28,10 +28,10 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES, DAC2A_BILATERAL

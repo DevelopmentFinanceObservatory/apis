@@ -18,7 +18,8 @@ from dfo_apis.datasets.render.reshape import current_enrichment_locations
 from dfo_apis.datasets.serving.reads import frame_rendering as current
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord
-from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets.doors.minting.test_definition_door import _client
 from tests.apis.datasets.serving.reads import test_serve_party_totals as party_totals

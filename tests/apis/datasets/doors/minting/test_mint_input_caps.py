@@ -11,8 +11,8 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.models.mint import StatVarSetInput
 from dfo_apis.datasets.wire.schema import build_schema_document
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from tests.apis.datasets._app_factories import make_client

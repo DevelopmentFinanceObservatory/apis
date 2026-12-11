@@ -126,7 +126,7 @@ from dfo_apis.datasets.serving.operations.store import (
 )
 from dfo_apis.datasets.serving.operations.task_client import TaskClient
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import DatasetStore
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.indexes.binding.release import bound_served_release
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics

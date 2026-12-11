@@ -24,8 +24,8 @@ from dfo_apis.datasets.serving.operations.task_client import ENQUEUE_TIMEOUT_SEC
 from dfo_apis.datasets.serving.reads import frame_rendering as current_module
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

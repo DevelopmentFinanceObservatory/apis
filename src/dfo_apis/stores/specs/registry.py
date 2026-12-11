@@ -15,7 +15,8 @@ import logging
 from dataclasses import dataclass
 from typing import Protocol, cast
 
-from dfo_apis.stores.database import DatasetStore, PoolTimeoutError, Transaction
+from dfo_apis.stores.database.errors import PoolTimeoutError
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.specs.errors import (
     IdentityCollision,
     IdentityQuarantined,

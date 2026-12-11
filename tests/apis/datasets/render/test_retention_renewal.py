@@ -16,7 +16,6 @@ from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
-from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
 from dfo_apis.stores.artifacts.inventory import (
     ArtifactLocation,
@@ -24,7 +23,7 @@ from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
     write_entry,
 )
-from dfo_apis.stores.artifacts.store import SPILL_THRESHOLD_BYTES
+from dfo_apis.stores.artifacts.store import SPILL_THRESHOLD_BYTES, LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,

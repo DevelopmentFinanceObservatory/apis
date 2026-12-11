@@ -126,16 +126,16 @@ from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure, classify_mint_exception
-from dfo_apis.stores.artifacts import (
-    ArtifactSigningError,
-    ArtifactStore,
-    RenewingArtifactStore,
-    Tier,
-)
 from dfo_apis.stores.artifacts.errors import (
     ArtifactCopyMismatchError,
     ArtifactIntegrityError,
     ArtifactNotFoundError,
+    ArtifactSigningError,
+)
+from dfo_apis.stores.artifacts.store import (
+    ArtifactStore,
+    RenewingArtifactStore,
+    Tier,
 )
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
@@ -145,7 +145,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     read_servable_version,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.materialise.output.formats import (
     ExcelIllegalCharacterError,
     ExcelLimitError,

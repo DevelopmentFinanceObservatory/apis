@@ -9,7 +9,7 @@ import pytest
 from dfo_apis.datasets.wire.models.mint import MintRequest as RuntimeMintRequest
 from dfo_apis.datasets.wire.schema import MintRequest as PublishedMintRequest
 from dfo_apis.datasets.wire.schema import build_schema_document
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets.support.fixtures import FakeDatasetStore

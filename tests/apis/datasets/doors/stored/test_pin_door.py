@@ -37,8 +37,8 @@ from dfo_apis.datasets.wire.codes.snapshot import (
     SpecNotFound,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     ArtifactNotFound,
@@ -47,8 +47,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     SnapshotRevoked,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
 from dfo_data_tools.platform.wire.caller import Caller, address_key
 from tests.apis.datasets._app_factories import make_client, offline_allowances

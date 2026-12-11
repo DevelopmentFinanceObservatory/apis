@@ -23,8 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import cast
 
-from dfo_apis.stores.artifacts import ArtifactStore, Tier
-from dfo_apis.stores.database import DatasetStore
+from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
+from dfo_apis.stores.database.store import DatasetStore
 from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
 
 

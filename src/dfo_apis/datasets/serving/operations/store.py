@@ -142,7 +142,7 @@ from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.materialise.vocabulary.trace import (
     RecordedFamily,

@@ -101,7 +101,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     StoredArtifactLocation,
     select_servable_locations,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import Refusal

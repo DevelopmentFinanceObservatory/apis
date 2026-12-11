@@ -19,7 +19,8 @@ from dfo_apis.datasets.versions.storage.version_store import (
     _refresh_reporter_verdict,
 )
 from dfo_apis.maintenance.cli import run_rewrite_warnings
-from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
+from dfo_apis.stores.database.pool import ConnectionPool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records import warning_formats
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_apis.stores.dataset_records.warning_formats import OLD_FORMATS, count_old_format_rows

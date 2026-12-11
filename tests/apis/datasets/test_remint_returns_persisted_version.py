@@ -25,14 +25,16 @@ from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, Live
 from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite, WrittenVersion
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
-from dfo_apis.stores.artifacts import ArtifactWriteError, LiveArtifactInventory, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactWriteError
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.text.citation import citation_line
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service

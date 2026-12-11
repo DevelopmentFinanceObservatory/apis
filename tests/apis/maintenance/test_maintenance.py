@@ -47,8 +47,9 @@ from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecor
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.reconciliation import sweep_tier
-from dfo_apis.stores.artifacts import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import ExistsRead, LiveArtifactStore, Tier
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

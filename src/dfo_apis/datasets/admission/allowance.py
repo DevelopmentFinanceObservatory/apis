@@ -82,13 +82,17 @@ from uuid import uuid4
 
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database import (
-    DatasetStore,
-    Transaction,
+from dfo_apis.stores.database.bounds import (
     TransactionBounds,
-    default_is_broken,
 )
 from dfo_apis.stores.database.clock import Clock
+from dfo_apis.stores.database.connection import (
+    default_is_broken,
+)
+from dfo_apis.stores.database.store import (
+    DatasetStore,
+    Transaction,
+)
 from dfo_data_tools.platform.wire.caller import Caller
 from dfo_data_tools.platform.wire.problem import Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics

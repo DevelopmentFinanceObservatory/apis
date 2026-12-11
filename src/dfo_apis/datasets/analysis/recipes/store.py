@@ -124,9 +124,9 @@ from dfo_apis.datasets.versions.storage.version_store import Clock, utc_now
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES
-from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader
-from dfo_apis.stores.specs import LiveSpecReader
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics

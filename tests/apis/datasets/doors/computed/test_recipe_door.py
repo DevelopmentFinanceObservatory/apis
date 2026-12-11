@@ -34,13 +34,14 @@ from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
 from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES, Recipe
-from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from tests._json_fields import json_fields
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._render_inputs import PREPARED_AT, SITE

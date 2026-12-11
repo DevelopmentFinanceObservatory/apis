@@ -23,7 +23,7 @@ import logging
 from dfo_apis.datasets.render.reshape import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.render.retention import RetentionUnreadable
 from dfo_apis.datasets.wire.models.manifest import RetentionModel
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,

@@ -53,7 +53,7 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR

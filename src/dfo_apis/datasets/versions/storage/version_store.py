@@ -137,7 +137,7 @@ from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailabl
 from dfo_apis.datasets.wire.warnings import REPORTER_CODES, with_verdict_in_place
 from dfo_apis.stores.artifacts.errors import ArtifactRecordConflictError
 from dfo_apis.stores.artifacts.inventory import InventoryEntry, write_entry
-from dfo_apis.stores.database import DatasetStore, Transaction
+from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
     NO_FACTS,
     VERSION_FACT_COLUMNS,

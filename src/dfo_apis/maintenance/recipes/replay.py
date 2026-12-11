@@ -128,8 +128,8 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, read_stored_frame
-from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,

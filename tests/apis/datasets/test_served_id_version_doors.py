@@ -30,19 +30,25 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_served_definition
 from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.wire.codes.snapshot import ObservationsUnavailable
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     Revocation,
     SnapshotRevoked,
     StoredVersion,
 )
-from dfo_apis.stores.specs import (
+from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
-    LiveSpecReader,
-    LiveSpecRegistry,
-    SpecReader,
+)
+from dfo_apis.stores.specs.identity import (
     recompute_identity,
+)
+from dfo_apis.stores.specs.reader import (
+    LiveSpecReader,
+    SpecReader,
+)
+from dfo_apis.stores.specs.registry import (
+    LiveSpecRegistry,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

@@ -42,7 +42,7 @@ from dfo_apis.datasets.render.reshape import (
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.wire.models.manifest import Manifest, RetentionModel
 from dfo_apis.datasets.wire.records.artifact_delivery import LISTABLE_MEDIA_TYPES
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,

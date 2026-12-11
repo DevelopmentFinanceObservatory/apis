@@ -30,7 +30,8 @@ from dfo_apis.maintenance.cli import (
     _Transfer,
     run_backfill_reporters_combined,
 )
-from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef

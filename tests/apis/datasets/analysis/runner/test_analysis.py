@@ -71,7 +71,7 @@ from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, Da
 from dfo_apis.datasets.wire.models import publish as publish_models
 from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, MoveFactsModel
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
-from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError

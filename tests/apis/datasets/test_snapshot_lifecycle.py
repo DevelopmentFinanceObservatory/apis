@@ -22,24 +22,27 @@ from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance.reconciliation import sweep_tier
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import (
     ArtifactLocation,
+    InventoryBatch,
+    InventoryEntry,
+    LiveArtifactInventory,
+)
+from dfo_apis.stores.artifacts.store import (
     ArtifactSink,
     ArtifactStore,
-    LiveArtifactInventory,
     StoredArtifact,
     Tier,
 )
-from dfo_apis.stores.artifacts.errors import ArtifactCopyMismatchError, ArtifactNotFoundError
-from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
 from dfo_apis.stores.database.clock import utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
     working_tier_expired,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

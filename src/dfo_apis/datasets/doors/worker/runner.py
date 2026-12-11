@@ -140,7 +140,7 @@ from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import HeadFence, HeadFenceLost
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import ArtifactInventoryError, ArtifactWriteError
+from dfo_apis.stores.artifacts.errors import ArtifactInventoryError, ArtifactWriteError
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamVersionChangedError
 from dfo_data_tools.materialise.vocabulary.progress import MaterialisationCancelled, RowProgress

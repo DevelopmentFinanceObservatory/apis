@@ -58,17 +58,13 @@ def test_package_source_never_references_logging():
         )
 
 
-def test_inventory_write_failed_marker_is_stable_and_exported():
+def test_inventory_write_failed_marker_is_stable():
     # A caller surfacing ArtifactInventoryError keys its own reconciliation
     # event on this exact string -- pinning it here catches an accidental
     # rename that would silently break an alert policy keyed on it.
-    import dfo_apis.stores.artifacts
     from dfo_apis.stores.artifacts.errors import ARTIFACT_INVENTORY_WRITE_FAILED_MARKER
 
     assert ARTIFACT_INVENTORY_WRITE_FAILED_MARKER == "artifact_inventory_write_failed"
-    assert dfo_apis.stores.artifacts.ARTIFACT_INVENTORY_WRITE_FAILED_MARKER is (
-        ARTIFACT_INVENTORY_WRITE_FAILED_MARKER
-    )
 
 
 @pytest.fixture

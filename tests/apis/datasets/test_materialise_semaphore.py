@@ -39,9 +39,9 @@ from dfo_apis.datasets.serving.operations.task_client import NullTaskClient
 from dfo_apis.datasets.serving.reads import serve as serve_module
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, SubjectHead
 from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
-from dfo_apis.stores.artifacts import StoredArtifact, Tier
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.artifacts.store import StoredArtifact, Tier
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release

@@ -59,7 +59,7 @@ from dfo_apis.datasets.render.reshape import Frame1PastDecodeBound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
-from dfo_apis.stores.specs import LiveSpecRegistry
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.indexes.binding.release import bound_release_or_none
 from dfo_data_tools.materialise.frames.frame_build import build_frame

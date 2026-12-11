@@ -26,7 +26,7 @@ from dfo_apis.datasets.versions.manifests.description_record import served_recor
 from dfo_apis.datasets.versions.storage.description_store import read_description
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
 from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message
-from dfo_apis.stores.artifacts import LiveArtifactInventory
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

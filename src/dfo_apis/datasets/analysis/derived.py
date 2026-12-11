@@ -102,9 +102,9 @@ from dfo_apis.datasets.wire.warnings import (
     REPORTERS_SUMMED,
     reporters_combined_message,
 )
-from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
+from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,

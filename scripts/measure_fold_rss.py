@@ -109,7 +109,7 @@ from dfo_apis.datasets.runtime.config import (
 )
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.refusals.store_errors import read_stored_frame
-from dfo_apis.stores.artifacts import ArtifactStore, StoredArtifact, Tier
+from dfo_apis.stores.artifacts.store import ArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.binding.release import bind_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

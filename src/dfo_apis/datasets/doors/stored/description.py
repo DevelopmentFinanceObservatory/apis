@@ -99,7 +99,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     read_servable_version,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
 from dfo_data_tools.description.records.facts import DescriptionRecord, DimensionValue
 from dfo_data_tools.description.text.blocks import Words, input_evidence

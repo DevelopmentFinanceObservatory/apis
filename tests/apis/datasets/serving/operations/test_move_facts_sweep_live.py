@@ -35,8 +35,8 @@ from dfo_apis.datasets.versions.storage.version_store import (
     delete_aged_file_reads,
 )
 from dfo_apis.maintenance import cli as maintenance
-from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
 from tests.apis.stores.database.test_live import _DSN, _pool

@@ -22,8 +22,8 @@ from uuid import uuid4
 import pg8000.legacy
 import pytest
 
-from dfo_apis.stores.database import connect
 from dfo_apis.stores.database.bounds import CONNECT_TIMEOUT_SECONDS
+from dfo_apis.stores.database.connection import connect
 
 SERVER_DSN = os.environ.get("DFO_DATASET_STORE_LIVE_DSN")
 

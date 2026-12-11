@@ -13,7 +13,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.render.reshape import render_and_store, render_and_store_canonical_frame
 from dfo_apis.datasets.wire.models.mint import MintOptions
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output import formats
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, read_stored_frame

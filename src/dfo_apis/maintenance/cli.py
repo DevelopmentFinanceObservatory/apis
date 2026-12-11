@@ -937,22 +937,25 @@ from dfo_apis.maintenance.warning_backfill import (
     run_backfill_warnings,
     select_rows,
 )
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
+    ArtifactIntegrityError,
     ArtifactInventoryError,
     ArtifactNotFoundError,
-    ArtifactStore,
     ArtifactStoreError,
+)
+from dfo_apis.stores.artifacts.inventory import (
     LiveArtifactInventory,
+)
+from dfo_apis.stores.artifacts.store import (
+    ArtifactStore,
     LiveArtifactStore,
     RenewingArtifactStore,
     Tier,
 )
-from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
-from dfo_apis.stores.database import DatasetStore, Transaction
 from dfo_apis.stores.database.connection import default_is_broken
 from dfo_apis.stores.database.errors import DatasetStoreError, PoolTimeoutError
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
-from dfo_apis.stores.database.store import LiveDatasetStore
+from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
@@ -970,9 +973,9 @@ from dfo_apis.stores.dataset_records.snapshot import (
     working_tier_expired,
 )
 from dfo_apis.stores.dataset_records.warning_formats import rewrite_old_formats
-from dfo_apis.stores.specs import LiveSpecReader, recompute_identity
 from dfo_apis.stores.specs.errors import IdentityQuarantined
-from dfo_apis.stores.specs.reader import SpecReader
+from dfo_apis.stores.specs.identity import recompute_identity
+from dfo_apis.stores.specs.reader import LiveSpecReader, SpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,

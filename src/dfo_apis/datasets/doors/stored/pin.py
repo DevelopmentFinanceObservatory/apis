@@ -121,7 +121,8 @@ from dfo_apis.datasets.wire.models.pin import PinnedCoordinates, PinRequest, Pin
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactStore, Tier
+from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
@@ -131,7 +132,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
     read_servable_version,
 )
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_apis.stores.specs.reader import SpecReader
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.caller import (

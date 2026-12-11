@@ -221,8 +221,8 @@ from dfo_apis.datasets.versions.manifests.manifest import (
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.models.manifest import CitationModel
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
+from dfo_apis.stores.artifacts.store import ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock, utc_now
 from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,

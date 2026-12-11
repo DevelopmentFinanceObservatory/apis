@@ -18,7 +18,8 @@ import pytest
 
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
-from dfo_apis.stores.database import LiveDatasetStore, shared_pool
+from dfo_apis.stores.database.provider import shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
 
 _WORKING_BUCKET = os.environ.get("DFO_ARTIFACT_STORE_LIVE_BUCKET_WORKING")
 _PINNED_BUCKET = os.environ.get("DFO_ARTIFACT_STORE_LIVE_BUCKET_PINNED")

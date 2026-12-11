@@ -15,12 +15,13 @@ from dfo_apis.datasets.admission.allowance import SharedAllowanceLedger
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore, RecipeReader
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.reference_store import LiveArtifactReferenceWriter
-from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.database import LiveDatasetStore
-from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
-from dfo_apis.stores.database import shared_pool as dataset_shared_pool
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
+from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
+from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool
+from dfo_apis.stores.database.provider import shared_pool as dataset_shared_pool
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
-from dfo_apis.stores.specs import LiveSpecReader
+from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,
 )

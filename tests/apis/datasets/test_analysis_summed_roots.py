@@ -69,8 +69,8 @@ from dfo_apis.datasets.wire.refusals import (
 from dfo_apis.maintenance import (
     cli as maintenance,
 )
-from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
+from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.dataset_records import snapshot
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity

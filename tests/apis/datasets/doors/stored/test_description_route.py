@@ -203,7 +203,7 @@ class _Described:
         graph_reader: FakeMintGraphReader | None = None,
         catalogue: CatalogueService | None = None,
     ) -> None:
-        from dfo_apis.stores.artifacts import LiveArtifactInventory
+        from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 
         self.store = FakeVersionRecordDatasetStore()
         self.artifact_store = _RenderableArtifactStore(

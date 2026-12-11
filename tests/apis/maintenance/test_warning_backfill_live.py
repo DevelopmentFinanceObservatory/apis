@@ -19,8 +19,8 @@ from dfo_apis.maintenance.cli import (
     _Transfer,
 )
 from dfo_apis.maintenance.warning_backfill import Readers, run_backfill_warnings, select_rows
-from dfo_apis.stores.artifacts import ArtifactStore
-from dfo_apis.stores.database import LiveDatasetStore
+from dfo_apis.stores.artifacts.store import ArtifactStore
+from dfo_apis.stores.database.store import LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from tests.apis.maintenance.test_warning_backfill import (
     _FACETS,

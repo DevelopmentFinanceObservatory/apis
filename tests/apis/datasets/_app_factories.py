@@ -26,8 +26,8 @@ from dfo_apis.datasets.versions.storage.export_store import LiveExportStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.specs import SpecRegistry
 from dfo_apis.stores.specs.reader import SpecReader
+from dfo_apis.stores.specs.registry import SpecRegistry
 from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.platform.web.app import create_app

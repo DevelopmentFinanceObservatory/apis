@@ -51,9 +51,10 @@ from dfo_apis.datasets.wire.schema import (
     build_schema_document,
 )
 from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
-from dfo_apis.stores.artifacts import Tier
+from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import Revocation, StoredArtifactLocation
-from dfo_apis.stores.specs import IdentityQuarantined, LiveSpecRegistry
+from dfo_apis.stores.specs.errors import IdentityQuarantined
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index

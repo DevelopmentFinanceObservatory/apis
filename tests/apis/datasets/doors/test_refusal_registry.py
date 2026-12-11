@@ -39,7 +39,7 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import classify_operation_store_exception
 from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
 from dfo_apis.datasets.wire.refusals.store_errors import classify_store_exception
-from dfo_apis.stores.specs import IdentityQuarantined
+from dfo_apis.stores.specs.errors import IdentityQuarantined
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     combine_classifiers,

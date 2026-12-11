@@ -22,12 +22,14 @@ from dfo_apis.datasets.render.reshape import (
 )
 from dfo_apis.datasets.serving.reads.serve import CANONICAL_FRAME_STORE_FAILED_MARKER
 from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_apis.stores.artifacts import (
+from dfo_apis.stores.artifacts.errors import (
     ArtifactWriteError,
+)
+from dfo_apis.stores.artifacts.store import (
     Tier,
 )
-from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
+from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
