@@ -1,5 +1,5 @@
 [project]
-name = "search"
+name = "dfo-apis"
 version = "1.0.0"
 description = "ONE/DFO Search API: natural-language data requests resolved against a Data Commons graph"
 readme = "README.md"
@@ -73,7 +73,7 @@ engine = [
     # verified here, as dfo-ai caps it. Brings opentelemetry-sdk, whose TracerProvider
     # keeps the client's spans off the global provider.
     "langfuse>=5.2,<6.0",
-    "search[api]",
+    "dfo-apis[api]",
     "pydantic>=2.14.4",
     # `resolve` pulls in entity_resolution's resolvekit dependency -- the
     # engine builds the shared resolver alongside its other clients.
@@ -92,7 +92,7 @@ engine = [
 datasets = [
     # datasets_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
-    "search[api]",
+    "dfo-apis[api]",
     # dfo_data_tools.materialise.output.formats's spreadsheet/Parquet writers, and the coverage
     # artifact datasets_surface() loads at construction, used by
     # datasets_api. `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency
@@ -130,7 +130,7 @@ datasets = [
 graph = [
     # graph_api mounts a FastAPI door and imports dfo_data_tools.platform.web.app
     # unconditionally at module top level.
-    "search[api]",
+    "dfo-apis[api]",
     # graph_api's resolve door: offline, deterministic entity matching, via
     # entity_resolution's resolvekit dependency. The exact pin lives on
     # dfo-data-tools's `resolve` extra, the one source of truth for it.

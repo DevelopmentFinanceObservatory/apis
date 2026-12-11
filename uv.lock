@@ -15,8 +15,8 @@ exclude-newer-span = "P7D"
 [manifest]
 members = [
     "dfo-analysis-engine",
+    "dfo-apis",
     "dfo-data-tools",
-    "search",
 ]
 
 [[package]]
@@ -708,6 +708,155 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "rfc8785", specifier = ">=0.1.4" },
+]
+
+[[package]]
+name = "dfo-apis"
+version = "1.0.0"
+source = { editable = "." }
+default-groups = ["lint", "test", "typecheck"]
+dependencies = [
+    { name = "cachetools" },
+    { name = "dfo-data-tools" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "typing-extensions" },
+]
+
+[package.optional-dependencies]
+api = [
+    { name = "fastapi" },
+    { name = "starlette" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+coverage = [
+    { name = "dfo-data-tools", extra = ["coverage"] },
+]
+datasets = [
+    { name = "cloud-sql-python-connector", extra = ["pg8000"] },
+    { name = "dfo-analysis-engine" },
+    { name = "dfo-data-tools", extra = ["coverage", "formats", "graph-release", "resolve", "sdmx"] },
+    { name = "fastapi" },
+    { name = "google-auth" },
+    { name = "google-cloud-storage" },
+    { name = "google-cloud-tasks" },
+    { name = "google-crc32c" },
+    { name = "pg8000" },
+    { name = "starlette" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+engine = [
+    { name = "dfo-data-tools", extra = ["coverage", "resolve", "sdmx", "surface"] },
+    { name = "dfo-spec-kit" },
+    { name = "fastapi" },
+    { name = "google-genai", extra = ["httpx"] },
+    { name = "httpx" },
+    { name = "langfuse" },
+    { name = "pydantic" },
+    { name = "starlette" },
+    { name = "typesafe-sdk", extra = ["zstd"] },
+    { name = "uvicorn", extra = ["standard"] },
+]
+eval = [
+    { name = "dfo-evals", extra = ["langfuse"] },
+    { name = "google-auth", extra = ["requests"] },
+    { name = "httpx" },
+    { name = "jsonschema" },
+    { name = "langfuse" },
+    { name = "pydantic-evals" },
+    { name = "pyyaml" },
+]
+graph = [
+    { name = "dfo-data-tools", extra = ["coverage", "resolve", "sdmx"] },
+    { name = "fastapi" },
+    { name = "starlette" },
+    { name = "uvicorn", extra = ["standard"] },
+]
+sdmx = [
+    { name = "dfo-data-tools", extra = ["sdmx"] },
+]
+
+[package.dev-dependencies]
+lint = [
+    { name = "import-linter" },
+    { name = "pre-commit" },
+    { name = "ruff" },
+]
+test = [
+    { name = "dfo-analysis-engine" },
+    { name = "dfo-spec-kit-client-contract" },
+    { name = "frictionless" },
+    { name = "pytest" },
+    { name = "pytest-split" },
+    { name = "pytest-testmon" },
+    { name = "pytest-xdist" },
+]
+typecheck = [
+    { name = "dfo-analysis-engine" },
+    { name = "pyarrow-stubs" },
+    { name = "ty" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "cachetools", specifier = ">=8.0.4" },
+    { name = "cloud-sql-python-connector", extras = ["pg8000"], marker = "extra == 'datasets'", specifier = ">=1.24.1" },
+    { name = "dfo-analysis-engine", marker = "extra == 'datasets'", editable = "packages/dfo-analysis-engine" },
+    { name = "dfo-apis", extras = ["api"], marker = "extra == 'datasets'" },
+    { name = "dfo-apis", extras = ["api"], marker = "extra == 'engine'" },
+    { name = "dfo-apis", extras = ["api"], marker = "extra == 'graph'" },
+    { name = "dfo-data-tools", editable = "packages/dfo-data-tools" },
+    { name = "dfo-data-tools", extras = ["coverage"], marker = "extra == 'coverage'", editable = "packages/dfo-data-tools" },
+    { name = "dfo-data-tools", extras = ["formats", "coverage", "sdmx", "graph-release", "resolve"], marker = "extra == 'datasets'", editable = "packages/dfo-data-tools" },
+    { name = "dfo-data-tools", extras = ["resolve", "sdmx", "coverage"], marker = "extra == 'graph'", editable = "packages/dfo-data-tools" },
+    { name = "dfo-data-tools", extras = ["sdmx"], marker = "extra == 'sdmx'", editable = "packages/dfo-data-tools" },
+    { name = "dfo-data-tools", extras = ["surface", "resolve", "coverage", "sdmx"], marker = "extra == 'engine'", editable = "packages/dfo-data-tools" },
+    { name = "dfo-evals", extras = ["langfuse"], marker = "extra == 'eval'", git = "https://github.com/DevelopmentFinanceObservatory/evals.git?tag=v0.1.0" },
+    { name = "dfo-spec-kit", marker = "extra == 'engine'", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8" },
+    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.165.0,<0.166" },
+    { name = "google-auth", marker = "extra == 'datasets'", specifier = ">=2.63.1" },
+    { name = "google-auth", extras = ["requests"], marker = "extra == 'eval'", specifier = ">=2.63.1" },
+    { name = "google-cloud-storage", marker = "extra == 'datasets'", specifier = ">=3.17.2" },
+    { name = "google-cloud-tasks", marker = "extra == 'datasets'", specifier = ">=2.26.0" },
+    { name = "google-crc32c", marker = "extra == 'datasets'", specifier = ">=1.9.0" },
+    { name = "google-genai", extras = ["httpx"], marker = "extra == 'engine'", specifier = ">=3.6.1" },
+    { name = "httpx", marker = "extra == 'engine'", specifier = ">=0.29.0" },
+    { name = "httpx", marker = "extra == 'eval'" },
+    { name = "jsonschema", marker = "extra == 'eval'" },
+    { name = "langfuse", marker = "extra == 'engine'", specifier = ">=5.2,<6.0" },
+    { name = "langfuse", marker = "extra == 'eval'", specifier = ">=5.2,<6.0" },
+    { name = "pg8000", marker = "extra == 'datasets'", specifier = ">=1.31.7" },
+    { name = "pydantic", specifier = ">=2.14.4" },
+    { name = "pydantic", marker = "extra == 'engine'", specifier = ">=2.14.4" },
+    { name = "pydantic-evals", marker = "extra == 'eval'", specifier = ">=2.77.0" },
+    { name = "pydantic-settings", specifier = ">=2.16.3" },
+    { name = "pyyaml", marker = "extra == 'eval'" },
+    { name = "starlette", marker = "extra == 'api'" },
+    { name = "typesafe-sdk", extras = ["zstd"], marker = "extra == 'engine'", specifier = "==0.7.6" },
+    { name = "typing-extensions", specifier = ">=4.13" },
+    { name = "uvicorn", extras = ["standard"], marker = "extra == 'api'" },
+]
+provides-extras = ["eval", "api", "sdmx", "coverage", "engine", "datasets", "graph"]
+
+[package.metadata.requires-dev]
+lint = [
+    { name = "import-linter", specifier = ">=2.17" },
+    { name = "pre-commit", specifier = ">=4.7.0" },
+    { name = "ruff", specifier = ">=0.17.6" },
+]
+test = [
+    { name = "dfo-analysis-engine", editable = "packages/dfo-analysis-engine" },
+    { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8" },
+    { name = "frictionless", specifier = ">=5.21.0" },
+    { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pytest-split", specifier = ">=0.10.0" },
+    { name = "pytest-testmon", specifier = ">=2.4.1" },
+    { name = "pytest-xdist", specifier = ">=3.8.0" },
+]
+typecheck = [
+    { name = "dfo-analysis-engine", editable = "packages/dfo-analysis-engine" },
+    { name = "pyarrow-stubs", specifier = ">=20" },
+    { name = "ty", specifier = ">=1.0.0" },
 ]
 
 [[package]]
@@ -3244,155 +3393,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/1f/10/a32f434a66d8c0b3c09a9e314213591017d2a96ec3bd2568717669e582c9/scramp-1.5.0.tar.gz", hash = "sha256:21b88a54bc4b656f57de9f0f6be531ca99f7efe49220bbd083b84cf88748e395", size = 34402, upload-time = "2026-10-25T17:43:19.122Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/ff/62/231ee179d8995d28981414432bf79492f0b909f5820452b77f422fdce259/scramp-1.5.0-py3-none-any.whl", hash = "sha256:8280608f568e81da9e9c9d69cac1331b836622d9b48bf5c5e400e16129c6d1fa", size = 20233, upload-time = "2026-10-25T17:43:17.87Z" },
-]
-
-[[package]]
-name = "search"
-version = "1.0.0"
-source = { editable = "." }
-default-groups = ["lint", "test", "typecheck"]
-dependencies = [
-    { name = "cachetools" },
-    { name = "dfo-data-tools" },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "typing-extensions" },
-]
-
-[package.optional-dependencies]
-api = [
-    { name = "fastapi" },
-    { name = "starlette" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-coverage = [
-    { name = "dfo-data-tools", extra = ["coverage"] },
-]
-datasets = [
-    { name = "cloud-sql-python-connector", extra = ["pg8000"] },
-    { name = "dfo-analysis-engine" },
-    { name = "dfo-data-tools", extra = ["coverage", "formats", "graph-release", "resolve", "sdmx"] },
-    { name = "fastapi" },
-    { name = "google-auth" },
-    { name = "google-cloud-storage" },
-    { name = "google-cloud-tasks" },
-    { name = "google-crc32c" },
-    { name = "pg8000" },
-    { name = "starlette" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-engine = [
-    { name = "dfo-data-tools", extra = ["coverage", "resolve", "sdmx", "surface"] },
-    { name = "dfo-spec-kit" },
-    { name = "fastapi" },
-    { name = "google-genai", extra = ["httpx"] },
-    { name = "httpx" },
-    { name = "langfuse" },
-    { name = "pydantic" },
-    { name = "starlette" },
-    { name = "typesafe-sdk", extra = ["zstd"] },
-    { name = "uvicorn", extra = ["standard"] },
-]
-eval = [
-    { name = "dfo-evals", extra = ["langfuse"] },
-    { name = "google-auth", extra = ["requests"] },
-    { name = "httpx" },
-    { name = "jsonschema" },
-    { name = "langfuse" },
-    { name = "pydantic-evals" },
-    { name = "pyyaml" },
-]
-graph = [
-    { name = "dfo-data-tools", extra = ["coverage", "resolve", "sdmx"] },
-    { name = "fastapi" },
-    { name = "starlette" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-sdmx = [
-    { name = "dfo-data-tools", extra = ["sdmx"] },
-]
-
-[package.dev-dependencies]
-lint = [
-    { name = "import-linter" },
-    { name = "pre-commit" },
-    { name = "ruff" },
-]
-test = [
-    { name = "dfo-analysis-engine" },
-    { name = "dfo-spec-kit-client-contract" },
-    { name = "frictionless" },
-    { name = "pytest" },
-    { name = "pytest-split" },
-    { name = "pytest-testmon" },
-    { name = "pytest-xdist" },
-]
-typecheck = [
-    { name = "dfo-analysis-engine" },
-    { name = "pyarrow-stubs" },
-    { name = "ty" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "cachetools", specifier = ">=8.0.4" },
-    { name = "cloud-sql-python-connector", extras = ["pg8000"], marker = "extra == 'datasets'", specifier = ">=1.24.1" },
-    { name = "dfo-analysis-engine", marker = "extra == 'datasets'", editable = "packages/dfo-analysis-engine" },
-    { name = "dfo-data-tools", editable = "packages/dfo-data-tools" },
-    { name = "dfo-data-tools", extras = ["coverage"], marker = "extra == 'coverage'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-data-tools", extras = ["formats", "coverage", "sdmx", "graph-release", "resolve"], marker = "extra == 'datasets'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-data-tools", extras = ["resolve", "sdmx", "coverage"], marker = "extra == 'graph'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-data-tools", extras = ["sdmx"], marker = "extra == 'sdmx'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-data-tools", extras = ["surface", "resolve", "coverage", "sdmx"], marker = "extra == 'engine'", editable = "packages/dfo-data-tools" },
-    { name = "dfo-evals", extras = ["langfuse"], marker = "extra == 'eval'", git = "https://github.com/DevelopmentFinanceObservatory/evals.git?tag=v0.1.0" },
-    { name = "dfo-spec-kit", marker = "extra == 'engine'", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fspec-kit&rev=d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8" },
-    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.165.0,<0.166" },
-    { name = "google-auth", marker = "extra == 'datasets'", specifier = ">=2.63.1" },
-    { name = "google-auth", extras = ["requests"], marker = "extra == 'eval'", specifier = ">=2.63.1" },
-    { name = "google-cloud-storage", marker = "extra == 'datasets'", specifier = ">=3.17.2" },
-    { name = "google-cloud-tasks", marker = "extra == 'datasets'", specifier = ">=2.26.0" },
-    { name = "google-crc32c", marker = "extra == 'datasets'", specifier = ">=1.9.0" },
-    { name = "google-genai", extras = ["httpx"], marker = "extra == 'engine'", specifier = ">=3.6.1" },
-    { name = "httpx", marker = "extra == 'engine'", specifier = ">=0.29.0" },
-    { name = "httpx", marker = "extra == 'eval'" },
-    { name = "jsonschema", marker = "extra == 'eval'" },
-    { name = "langfuse", marker = "extra == 'engine'", specifier = ">=5.2,<6.0" },
-    { name = "langfuse", marker = "extra == 'eval'", specifier = ">=5.2,<6.0" },
-    { name = "pg8000", marker = "extra == 'datasets'", specifier = ">=1.31.7" },
-    { name = "pydantic", specifier = ">=2.14.4" },
-    { name = "pydantic", marker = "extra == 'engine'", specifier = ">=2.14.4" },
-    { name = "pydantic-evals", marker = "extra == 'eval'", specifier = ">=2.77.0" },
-    { name = "pydantic-settings", specifier = ">=2.16.3" },
-    { name = "pyyaml", marker = "extra == 'eval'" },
-    { name = "search", extras = ["api"], marker = "extra == 'datasets'" },
-    { name = "search", extras = ["api"], marker = "extra == 'engine'" },
-    { name = "search", extras = ["api"], marker = "extra == 'graph'" },
-    { name = "starlette", marker = "extra == 'api'" },
-    { name = "typesafe-sdk", extras = ["zstd"], marker = "extra == 'engine'", specifier = "==0.7.6" },
-    { name = "typing-extensions", specifier = ">=4.13" },
-    { name = "uvicorn", extras = ["standard"], marker = "extra == 'api'" },
-]
-provides-extras = ["eval", "api", "sdmx", "coverage", "engine", "datasets", "graph"]
-
-[package.metadata.requires-dev]
-lint = [
-    { name = "import-linter", specifier = ">=2.17" },
-    { name = "pre-commit", specifier = ">=4.7.0" },
-    { name = "ruff", specifier = ">=0.17.6" },
-]
-test = [
-    { name = "dfo-analysis-engine", editable = "packages/dfo-analysis-engine" },
-    { name = "dfo-spec-kit-client-contract", git = "https://github.com/DevelopmentFinanceObservatory/spec-kit.git?subdirectory=python%2Fclient-contract&rev=d8ffbc5b5a15afa349a2b832b81fe7ff09fe51a8" },
-    { name = "frictionless", specifier = ">=5.21.0" },
-    { name = "pytest", specifier = ">=9.2.0" },
-    { name = "pytest-split", specifier = ">=0.10.0" },
-    { name = "pytest-testmon", specifier = ">=2.4.1" },
-    { name = "pytest-xdist", specifier = ">=3.8.0" },
-]
-typecheck = [
-    { name = "dfo-analysis-engine", editable = "packages/dfo-analysis-engine" },
-    { name = "pyarrow-stubs", specifier = ">=20" },
-    { name = "ty", specifier = ">=1.0.0" },
 ]
 
 [[package]]
