@@ -401,8 +401,8 @@ def test_openapi_titles_the_graph_resolve_request_schema_distinctly_from_search(
     spec = app.openapi()
 
     schemas = spec["components"]["schemas"]
-    graph_schema = schemas["graph_api__resolve_models__ResolveRequest"]
-    search_schema = schemas["search__models__request__ResolveRequest"]
+    graph_schema = schemas["GraphResolveRequest"]
+    search_schema = schemas["ResolveRequest"]
     assert graph_schema["title"] == "GraphResolveRequest"
     assert search_schema["title"] != graph_schema["title"]
 
@@ -525,7 +525,7 @@ class TestOpenAPIResponseModels:
         spec = client.app.openapi()
         op = spec["paths"]["/api/graph/capabilities"]["get"]
         body_schema = op["responses"]["200"]["content"]["application/json"]["schema"]
-        assert body_schema == {"$ref": "#/components/schemas/Capabilities"}
+        assert body_schema == {"$ref": "#/components/schemas/GraphCapabilities"}
 
     def test_capabilities_wire_bytes_match_a_fresh_build_capabilities(self):
         client = make_client()

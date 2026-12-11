@@ -57,7 +57,7 @@ DEFAULT_RESOLVE_KINDS: tuple[EntityKind, ...] = tuple(
 Status = Literal["resolved", "ambiguous", "not_found", "not_held"]
 
 
-class ResolveRequest(BaseModel):
+class GraphResolveRequest(BaseModel):
     """`texts`: 1 to 25 strings resolved as one batch. Each is stripped of surrounding
     whitespace and must then be 1 to 200 characters.
 

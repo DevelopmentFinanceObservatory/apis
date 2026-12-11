@@ -55,8 +55,8 @@ from graph_api.refs import NodeRef
 from graph_api.resolve_models import (
     MAX_INLINE_MEMBERS,
     EntityRef,
+    GraphResolveRequest,
     Matched,
-    ResolveRequest,
     ResolveResponse,
     ResolveResult,
 )
@@ -176,7 +176,7 @@ def _assemble(
 
 async def run_resolve(
     deps: GraphDeps,
-    body: ResolveRequest,
+    body: GraphResolveRequest,
     *,
     policy: MembershipPolicy | None,
     deadline: float | None = None,
@@ -238,7 +238,7 @@ def classify_resolve_exception(exc: BaseException) -> ProblemSpec | None:
 
 
 async def resolve(
-    body: Annotated[ResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
+    body: Annotated[GraphResolveRequest, Body(openapi_examples=RESOLVE_BODY)],
     deps: GraphDepsDep,
     request: Request,
 ) -> JSONResponse:

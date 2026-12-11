@@ -57,7 +57,7 @@ _DOORS: tuple[str, ...] = (
 )
 
 
-class CapabilityCaps(BaseModel):
+class GraphCapabilityCaps(BaseModel):
     """Published input limits, one field per enforced constant."""
 
     model_config = ConfigDict(title="GraphCapabilityCaps")
@@ -91,7 +91,7 @@ class CapabilityCaps(BaseModel):
     )
 
 
-class CapabilityDoor(BaseModel):
+class GraphCapabilityDoor(BaseModel):
     """One door's liveness in this deployment."""
 
     name: str = Field(
@@ -127,7 +127,7 @@ class DataBuilds(BaseModel):
     )
 
 
-class Capabilities(BaseModel):
+class GraphCapabilities(BaseModel):
     """The full `GET /api/graph/capabilities` document."""
 
     model_config = ConfigDict(title="GraphCapabilities")
@@ -145,7 +145,7 @@ class Capabilities(BaseModel):
             "capability_version unchanged"
         )
     )
-    doors: list[CapabilityDoor] = Field(description="per-door liveness")
+    doors: list[GraphCapabilityDoor] = Field(description="per-door liveness")
     kinds: list[Kind] = Field(
         description="the closed kind list resolve and the node route classify entities by"
     )
@@ -173,30 +173,30 @@ class Capabilities(BaseModel):
             "rather than a sample standing in for one"
         )
     )
-    caps: CapabilityCaps = Field(description="published input limits")
+    caps: GraphCapabilityCaps = Field(description="published input limits")
 
 
 def build_capabilities(
     *, capability_version: str, build: str, data_builds: DataBuilds | None = None
-) -> Capabilities:
+) -> GraphCapabilities:
     """Assemble the capabilities document. `capability_version` and `build`
     are always caller-supplied (never read from `graph_api.version`/
     `graph_api.config` directly here) -- see this module's docstring
     for why. The served document passes `data_builds`. The token's exemplar
     omits it, so every build serves null there.
     """
-    return Capabilities(
+    return GraphCapabilities(
         capability_version=capability_version,
         build=build,
         data_builds=data_builds if data_builds is not None else DataBuilds(),
-        doors=[CapabilityDoor(name=door, live=True) for door in _DOORS],
+        doors=[GraphCapabilityDoor(name=door, live=True) for door in _DOORS],
         kinds=list(KINDS),
         resolve_kinds=list(RESOLVE_KINDS),
         recipe_classes=[],
         node_shape_gaps=[MEASURE_DEFINITION_GAP],
         source_document_gaps=list(UNCONDITIONAL_GAPS),
         source_catalogue_curated=True,
-        caps=CapabilityCaps(
+        caps=GraphCapabilityCaps(
             node_pool_size=GRAPH_NODE_POOL_SIZE,
             resolve_timeout_seconds=GRAPH_RESOLVE_TIMEOUT_SECONDS,
             node_timeout_seconds=GRAPH_NODE_TIMEOUT_SECONDS,

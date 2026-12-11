@@ -15,7 +15,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DataCommons
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 
-class DataCommonsRef(ResponseModel):
+class GraphDataCommonsRef(ResponseModel):
     """The Data Commons that serves a fact. `id` is the wire enum; `label` its display name."""
 
     model_config = ConfigDict(title="GraphDataCommonsRef")
@@ -24,7 +24,7 @@ class DataCommonsRef(ResponseModel):
     label: str
 
     @classmethod
-    def of(cls, origin: DataCommons) -> DataCommonsRef:
+    def of(cls, origin: DataCommons) -> GraphDataCommonsRef:
         return cls(id=origin.id, label=origin.label)
 
 
