@@ -26,7 +26,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

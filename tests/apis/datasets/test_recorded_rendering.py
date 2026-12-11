@@ -1,4 +1,4 @@
-"""`dfo_apis.datasets.recorded_rendering` reads the options that minted a version from the renderings
+"""`dfo_apis.datasets.render.recorded_rendering` reads the options that minted a version from the renderings
 of the files linked under it, and the stored frames that serve a version."""
 
 from __future__ import annotations
@@ -7,8 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.mint_models import GroupbyOptions
-from dfo_apis.datasets.recorded_rendering import (
+from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     RenderingNotRecorded,
     ServingFrame,
@@ -19,7 +18,8 @@ from dfo_apis.datasets.recorded_rendering import (
     rendering_of,
     serving_frames,
 )
-from dfo_apis.datasets.render import FrameMode
+from dfo_apis.datasets.render.reshape import FrameMode
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from tests.apis.datasets._snapshot_doubles import _version
 
 _SUMMED = {"format": "csv", "bundle": False, "groupby": {"by": ["recipient"], "op": "sum"}}

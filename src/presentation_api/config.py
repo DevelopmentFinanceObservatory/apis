@@ -12,7 +12,7 @@ import os
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from dfo_apis.datasets.config import (
+from dfo_apis.datasets.runtime.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,
     DatasetsSettings,
     Frame1DecodeSettings,
@@ -34,7 +34,7 @@ class _PresentationDefaults(BaseSettings):
     pydantic. An unparseable or below-minimum value raises
     `pydantic.ValidationError`, translated below into a `ValueError` naming
     the offending `PRESENTATION_*` variable (`dfo_data_tools.platform.runtime.config
-    .env_validation_error_message`, shared with `dfo_apis.datasets.config`,
+    .env_validation_error_message`, shared with `dfo_apis.datasets.runtime.config`,
     `graph_api.config`, and `dfo_data_tools.platform.generation.config`).
     """
 
@@ -77,10 +77,10 @@ class PresentationSettings(BaseModel):
     own connection fields.
 
     `graph_token` is the exception: it is read here, under the same
-    `DATASETS_GRAPH_TOKEN` env var `dfo_apis.datasets.config.DatasetsBuildSettings`
+    `DATASETS_GRAPH_TOKEN` env var `dfo_apis.datasets.runtime.config.DatasetsBuildSettings`
     reads, so this surface's `OriginGraphClient` construction reads it
     from `PresentationSettings` alone. `frame1_decode_max_bytes` is the frame1
-    decode ceiling Datasets reads (`dfo_apis.datasets.config.Frame1DecodeSettings`), so
+    decode ceiling Datasets reads (`dfo_apis.datasets.runtime.config.Frame1DecodeSettings`), so
     the frame store bounds a frame1 document as Datasets does. Nothing below the presentation
     lifespan reads the environment directly.
     """

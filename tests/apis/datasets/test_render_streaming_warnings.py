@@ -14,9 +14,9 @@ from collections.abc import Callable, Iterator
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets import render as render_module
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.render import render_and_store
+from dfo_apis.datasets.render import reshape as render_module
+from dfo_apis.datasets.render.reshape import render_and_store
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._frame_chunks import frame_chunks_of

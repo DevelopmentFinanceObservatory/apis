@@ -1,4 +1,4 @@
-"""Render ahead (`dfo_apis.datasets.render_ahead`): a new head of a dataset renders the groupby sums and
+"""Render ahead (`dfo_apis.datasets.serving.heads.render_ahead`): a new head of a dataset renders the groupby sums and
 party-totals cuts analysis roots read from an earlier head, latest read first and capped, so
 the first reader of the new head renders nothing; renderings nobody read in the window are not
 rendered, and a second run renders nothing."""
@@ -14,21 +14,21 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import current
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.current import DefinitionDeps
-from dfo_apis.datasets.doors import analysis as analysis_door
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations import worker as worker_module
-from dfo_apis.datasets.operations.render_ahead_queue import (
+from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.worker import runner as worker_module
+from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since, render_ahead
+from dfo_apis.datasets.serving.operations.render_ahead_queue import (
     queue_render_ahead,
     render_ahead_identity,
 )
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker import OperationTransientFailure, run_operation
-from dfo_apis.datasets.render_ahead import heads_read_since, render_ahead
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli as maintenance
 from tests.apis.datasets._deps_doubles import settings_with
 from tests.apis.datasets._operation_store import CutInOperationStore, cut_in_task_client, cutting_in

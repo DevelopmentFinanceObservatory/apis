@@ -17,9 +17,10 @@ from dataclasses import asdict, replace
 
 import pytest
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.publish import frame_lineage
-from dfo_apis.datasets.manifest import (
+from dfo_apis.datasets.doors.computed.publish import frame_lineage
+from dfo_apis.datasets.render.reshape import DerivedVersion
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     collapsed_head_manifest,
     definition_version_record,
@@ -32,9 +33,8 @@ from dfo_apis.datasets.manifest import (
     version_body,
     version_document,
 )
-from dfo_apis.datasets.manifest_models import ArtifactEntryModel, Manifest, WarningModel
-from dfo_apis.datasets.render import DerivedVersion
-from dfo_apis.datasets.versions import VersionRecord
+from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel, Manifest, WarningModel
+from dfo_apis.datasets.wire.records.versions import VersionRecord
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts, StoredVersion
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

@@ -109,17 +109,17 @@ from typing import Literal, cast
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
-from dfo_apis.datasets.adapter import (
+from dfo_apis.datasets.identities.adapter import (
     composite_components,
     definition_read_scope,
     identity_requested_window,
     to_materialisation_request,
 )
-from dfo_apis.datasets.codes_materialise import CompositeUnservable, CurrencyRoleUndeclared
-from dfo_apis.datasets.manifest import warning_model
-from dfo_apis.datasets.manifest_models import WarningModel
-from dfo_apis.datasets.operation_store import Clock
-from dfo_apis.datasets.shape import StatVarShape
+from dfo_apis.datasets.identities.shape import StatVarShape
+from dfo_apis.datasets.serving.operations.store import Clock
+from dfo_apis.datasets.versions.manifests.manifest import warning_model
+from dfo_apis.datasets.wire.codes.materialise import CompositeUnservable, CurrencyRoleUndeclared
+from dfo_apis.datasets.wire.models.manifest import WarningModel
 from dfo_apis.stores.database import DatasetStore
 from dfo_apis.stores.dataset_records.warning_formats import (
     MEMBER_SENTENCE,

@@ -14,9 +14,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from dfo_apis.datasets.doors import publish as publish_door
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.doors.computed import publish as publish_door
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup

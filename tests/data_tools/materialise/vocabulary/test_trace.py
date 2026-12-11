@@ -102,7 +102,7 @@ def test_to_dict_omits_code_index_stamp_when_none():
     # `_build_trace` leaves `code_index_stamp` at its default -- this
     # package's own construction site (`finish.py`) never has a
     # `CodeIndex` in scope, so this is the shape every trace it builds
-    # carries; `dfo_apis.datasets.manifest.assemble_manifest` is the one caller
+    # carries; `dfo_apis.datasets.versions.manifests.manifest.assemble_manifest` is the one caller
     # that sets it.
     trace = _build_trace(applied_window=None)
 

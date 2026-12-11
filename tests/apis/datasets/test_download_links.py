@@ -16,19 +16,19 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets import current as current_module
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors import files as files_module
-from dfo_apis.datasets.doors.files import build_files_door
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.doors.stored import files as files_module
+from dfo_apis.datasets.doors.stored.files import build_files_door
+from dfo_apis.datasets.render.reshape import (
     DATA_LAYOUT_VERSION,
     artifact_rendering,
     incomplete_rendering,
     rendering_options,
     rendition_token,
 )
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import frame_rendering as current_module
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, StoredArtifact, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
 from dfo_apis.stores.dataset_records.snapshot import (

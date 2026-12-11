@@ -17,29 +17,29 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-import dfo_apis.datasets.admission as admission_module
-import dfo_apis.datasets.current as current_module
-import dfo_apis.datasets.doors.refresh as refresh_module
-import dfo_apis.datasets.serve as serve_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.definition import DefinitionDeps
-from dfo_apis.datasets.mint_models import GroupbyOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore, OperationBacklogFull
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker import run_operation
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.recorded_rendering import (
+import dfo_apis.datasets.admission.admission as admission_module
+import dfo_apis.datasets.doors.minting.refresh as refresh_module
+import dfo_apis.datasets.serving.reads.frame_rendering as current_module
+import dfo_apis.datasets.serving.reads.serve as serve_module
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
+from dfo_apis.datasets.doors.worker.runner import run_operation
+from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     RenderingNotRecorded,
     StoredRendering,
     recorded_mintings,
 )
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING, servable_frame_location
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING, servable_frame_location
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore, OperationBacklogFull
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
     rendering_key,
 )
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

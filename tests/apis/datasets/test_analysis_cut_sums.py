@@ -12,8 +12,8 @@ from typing import Any
 import httpx
 import pytest
 
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity

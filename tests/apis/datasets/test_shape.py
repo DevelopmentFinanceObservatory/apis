@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.codes_materialise import MemberNotResolvable
-from dfo_apis.datasets.shape import resolve_shape
+from dfo_apis.datasets.identities.shape import resolve_shape
+from dfo_apis.datasets.wire.codes.materialise import MemberNotResolvable
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 
 # A StatVar declaring two roles via `observationProperties`, plus one bound

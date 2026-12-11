@@ -11,9 +11,9 @@ from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 
 import pytest
 
-from dfo_apis.datasets.door_executor import ClassSeats, build_door_executor
-from dfo_apis.datasets.ledger import CallerClass
-from dfo_apis.datasets.shutdown import ShutdownBudget
+from dfo_apis.datasets.admission.door_executor import ClassSeats, build_door_executor
+from dfo_apis.datasets.admission.ledger import CallerClass
+from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 
 
 def test_build_door_executor_sizes_both_to_pool_size() -> None:
@@ -55,7 +55,7 @@ def test_drain_logs_the_permits_still_held_when_the_budget_expires(caplog) -> No
     door_executor = build_door_executor(2, "exemplar")
     door_executor.semaphore.acquire()
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.door_executor"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.admission.door_executor"):
         door_executor.drain(ShutdownBudget(total_seconds=0.05))
 
     assert "datasets-exemplar executor's shutdown drain timed out with 1/2" in caplog.text
@@ -214,7 +214,7 @@ def test_run_logs_a_broken_executor_and_reraises(monkeypatch, caplog) -> None:
     monkeypatch.setattr(door_executor.executor, "submit", broken)
 
     with (
-        caplog.at_level(logging.ERROR, logger="dfo_apis.datasets.door_executor"),
+        caplog.at_level(logging.ERROR, logger="dfo_apis.datasets.admission.door_executor"),
         pytest.raises(BrokenExecutor),
     ):
         asyncio.run(door_executor.run(lambda: "unreached", refuse=_Refused))

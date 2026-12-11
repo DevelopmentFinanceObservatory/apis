@@ -41,9 +41,9 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.ledger import rss_bytes
-from dfo_apis.datasets.operation_store import NullOperationStore
+from dfo_apis.datasets.admission.ledger import rss_bytes
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.stores.artifacts import StoredArtifact, Tier
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.datasets.app import RegistryBackpressure, classify_datasets_exception
+from dfo_apis.datasets.doors.surface import RegistryBackpressure, classify_datasets_exception
 from dfo_apis.stores.specs import (
     IdentityCollision,
     IdentityQuarantined,

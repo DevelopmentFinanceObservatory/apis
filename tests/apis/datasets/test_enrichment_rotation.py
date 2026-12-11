@@ -17,9 +17,9 @@ from types import MappingProxyType
 import httpx
 import pytest
 
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.render import current_enrichment_locations
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.render.reshape import current_enrichment_locations
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveHeadStore,
     LiveVersionLister,
     LiveVersionRecordWriter,
@@ -27,7 +27,11 @@ from dfo_apis.datasets.version_store import (
     enriched_rendering_key,
     rendering_key,
 )
-from dfo_apis.datasets.versions import carries_party_kind, enrichment_stamp, link_digest
+from dfo_apis.datasets.wire.records.versions import (
+    carries_party_kind,
+    enrichment_stamp,
+    link_digest,
+)
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

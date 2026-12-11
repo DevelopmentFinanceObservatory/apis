@@ -13,7 +13,7 @@ import json
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from dfo_apis.datasets.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

@@ -15,12 +15,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets import door_executor
-from dfo_apis.datasets import serve as serve_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.snapshot import build_snapshot_door
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.admission import door_executor
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import serve as serve_module
+from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts import (
     ArtifactLocation,

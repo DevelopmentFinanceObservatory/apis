@@ -15,7 +15,21 @@ from typing import Any
 import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.analysis.recipes.replay_verdict import (
+    Frozen,
+    FrozenReason,
+    Replayable,
+    Settleable,
+    recorded_roots,
+    replay_verdict,
+)
+from dfo_apis.datasets.analysis.recipes.root_options import (
+    BASE_OPTIONS,
+    DatasetRoot,
+    RootRendering,
+    record_rendering,
+)
+from dfo_apis.datasets.analysis.runner.requests import (
     RECIPE_SETTLE_RETRY_AFTER_S,
     AnalysisBounds,
     AnalysisRequest,
@@ -25,20 +39,6 @@ from dfo_apis.datasets.analysis import (
     compute_analysis,
     run_analysis,
     verify_analysis,
-)
-from dfo_apis.datasets.replay_verdict import (
-    Frozen,
-    FrozenReason,
-    Replayable,
-    Settleable,
-    recorded_roots,
-    replay_verdict,
-)
-from dfo_apis.datasets.root_options import (
-    BASE_OPTIONS,
-    DatasetRoot,
-    RootRendering,
-    record_rendering,
 )
 from dfo_apis.maintenance.cli import (
     run_diff_recipes,

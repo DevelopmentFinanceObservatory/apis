@@ -19,8 +19,11 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets import analysis_roots
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
+from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     HeadFrameUnreadable,
     HeadsUnsettled,
@@ -32,15 +35,12 @@ from dfo_apis.datasets.analysis import (
     RootPin,
     SpecRoot,
 )
-from dfo_apis.datasets.analysis_roots import LiveRootSource
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors import analysis as analysis_door
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.task_create_pool import TaskCreatePool
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.root_options import RootRendering
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked

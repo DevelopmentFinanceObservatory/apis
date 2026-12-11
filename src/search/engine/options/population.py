@@ -99,7 +99,7 @@ class OptionsPopulation:
 def _absent_readings() -> Mapping[str, AbsentReading]:
     """Every declared code system's `absent_reading`, keyed by `code_system`: the
     registry-backed mapping `retrieval.read_plan._absent_readings` and
-    `dfo_apis.datasets.adapter._absent_readings` also build, and the one every production
+    `dfo_apis.datasets.identities.adapter._absent_readings` also build, and the one every production
     `enumerate_members` call site must pass
     (`tests/conformance/test_absent_reading_call_sites.py`).
     """

@@ -7,8 +7,8 @@ from __future__ import annotations
 import pyarrow as pa
 import pytest
 
-import dfo_apis.datasets.groupby as groupby_module
-from dfo_apis.datasets.groupby import (
+import dfo_apis.datasets.frames.groupby as groupby_module
+from dfo_apis.datasets.frames.groupby import (
     MemberCoverage,
     ReporterCheck,
     collapse_axes,

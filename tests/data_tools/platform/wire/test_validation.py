@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from dfo_apis.datasets.mint_models import MintRequest
+from dfo_apis.datasets.wire.models.mint import MintRequest
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from dfo_data_tools.platform.wire.validation import (

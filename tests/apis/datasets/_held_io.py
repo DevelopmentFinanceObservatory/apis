@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 from starlette.types import Send
 
-from dfo_apis.datasets.doors.derived import _HeldFileResponse
-from dfo_apis.datasets.ledger import HandedBytes, Reservation, holding
+from dfo_apis.datasets.admission.ledger import HandedBytes, Reservation, holding
+from dfo_apis.datasets.doors.computed.derived import _HeldFileResponse
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     _VersionRecordFakeTransaction,

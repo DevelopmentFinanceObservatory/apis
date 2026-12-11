@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pyarrow as pa
 import pytest
 
-from dfo_apis.datasets.reporter_counts import FramedReporters
-from dfo_apis.datasets.warnings import reporters_combined_message
+from dfo_apis.datasets.render.reporter_counts import FramedReporters
+from dfo_apis.datasets.wire.warnings import reporters_combined_message
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 
 _REPORTERS = [f"provenance/Publisher{n:03d}" for n in range(4)]

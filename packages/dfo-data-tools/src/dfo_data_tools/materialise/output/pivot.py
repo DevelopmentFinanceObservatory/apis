@@ -715,7 +715,7 @@ def pivot_chunks(
 
     A caller not needing to interleave an external, higher-precedence
     check between reading `chunks` and this function's violation
-    always gets this direct, raising contract; `dfo_apis.datasets.render
+    always gets this direct, raising contract; `dfo_apis.datasets.render.reshape
     ._stream_bare_pivot` is the one caller that does, and calls
     `fold_pivot_chunks` directly instead.
     """

@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from dfo_apis.datasets.allowance import (
+from dfo_apis.datasets.admission.allowance import (
     BUDGET_KEY,
     RUNNING_CLAIM_RETRY_SECONDS,
     SWEEP_INTERVAL_SECONDS,
@@ -22,13 +22,13 @@ from dfo_apis.datasets.allowance import (
     Spend,
     spending,
 )
-from dfo_apis.datasets.retention_admission import (
+from dfo_apis.datasets.admission.retention_admission import (
     CopyClaimUnsettled,
     PinBudgetExhausted,
     PreparingCopy,
     copy_to_pinned,
 )
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_data_tools.platform.wire.caller import Caller

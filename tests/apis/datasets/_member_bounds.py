@@ -3,8 +3,8 @@ directly: the default subject ceiling and member-read deadline, counted from the
 
 from __future__ import annotations
 
-from dfo_apis.datasets.adapter import MemberReadBounds, member_read_bounds
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.identities.adapter import MemberReadBounds, member_read_bounds
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 
 
 def mint_bounds() -> MemberReadBounds:

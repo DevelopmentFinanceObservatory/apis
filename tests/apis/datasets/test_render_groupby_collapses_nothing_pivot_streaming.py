@@ -8,10 +8,15 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets import render as render_module
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions, PivotOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.render import _RenderReads, _reshape, _stream_bare_pivot, render_and_store
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import reshape as render_module
+from dfo_apis.datasets.render.reshape import (
+    _RenderReads,
+    _reshape,
+    _stream_bare_pivot,
+    render_and_store,
+)
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
 from dfo_data_tools.materialise.output.profile import OutputProfile, PivotFeasibility

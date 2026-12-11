@@ -19,9 +19,8 @@ from typing import Any, get_args
 import pytest
 from dfo_frame_grammar import frame_sha256
 
-from dfo_apis.datasets import config as config_module
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.allowance import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.allowance import (
     BUDGET_KEY,
     AllowanceKind,
     ClaimState,
@@ -29,22 +28,23 @@ from dfo_apis.datasets.allowance import (
     LiveAllowanceLedger,
     Spend,
 )
-from dfo_apis.datasets.config import (
+from dfo_apis.datasets.admission.retention_admission import sweep_budget, sweep_copy_claims
+from dfo_apis.datasets.render.reshape import (
+    CANONICAL_FRAME_RENDERING,
+    linked_stored_frame,
+    render_and_store_canonical_frame,
+)
+from dfo_apis.datasets.runtime import config as config_module
+from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     LedgerPastMemory,
     WorkerFoldBelowAsyncRows,
     stored_render_rows_fitting,
 )
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.render import (
-    CANONICAL_FRAME_RENDERING,
-    linked_stored_frame,
-    render_and_store_canonical_frame,
-)
-from dfo_apis.datasets.retention_admission import sweep_budget, sweep_copy_claims
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.reconciliation import sweep_tier
 from dfo_apis.stores.artifacts import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier

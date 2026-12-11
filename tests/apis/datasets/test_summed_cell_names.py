@@ -17,10 +17,12 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from dfo_apis.datasets import analysis_roots, version_store, versions
-from dfo_apis.datasets.move_facts import MOVE_FACTS_FAILED_MARKER
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.version_store import LiveVersionLister
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.frames.move_facts import MOVE_FACTS_FAILED_MARKER
+from dfo_apis.datasets.versions.storage import version_store
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.wire.records import versions
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow

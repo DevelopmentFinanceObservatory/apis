@@ -8,7 +8,7 @@ import dataclasses
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from dfo_apis.datasets.groupby import collapse_axes
+from dfo_apis.datasets.frames.groupby import collapse_axes
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import StatVarRow

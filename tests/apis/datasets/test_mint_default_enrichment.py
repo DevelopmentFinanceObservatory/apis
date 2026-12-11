@@ -1,5 +1,5 @@
 """`options.enrichment = "default"` mints the version's default enrichment columns, chosen from
-the roles its frame holds once it is built (`dfo_apis.datasets.default_enrichment`), and answers as a
+the roles its frame holds once it is built (`dfo_apis.datasets.frames.default_enrichment`), and answers as a
 mint naming those columns does. The rigs are the export tests' fetched datasets."""
 
 from __future__ import annotations
@@ -10,10 +10,10 @@ from typing import Any
 import pyarrow.parquet as pq
 import pytest
 
-import dfo_apis.datasets.doors.snapshot as snapshot_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.render import artifact_rendering
+import dfo_apis.datasets.serving.reads.snapshots as snapshot_module
+from dfo_apis.datasets.render.reshape import artifact_rendering
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts import Tier
 from tests.apis.datasets.test_exports import _DATASETS, _Rig
 

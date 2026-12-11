@@ -20,11 +20,9 @@ import rfc8785
 from dfo_frame_grammar import frame_sha256
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from dfo_apis.datasets import publish_body
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.description_store import LiveDescriptionStore
-from dfo_apis.datasets.doors import publish as publish_door_module
-from dfo_apis.datasets.doors.publish import (
+from dfo_apis.datasets.doors.computed import publish as publish_door_module
+from dfo_apis.datasets.doors.computed import publish_body
+from dfo_apis.datasets.doors.computed.publish import (
     PublishBytesDiverge,
     PublishFrameInvalid,
     PublishLineageDiverge,
@@ -32,7 +30,16 @@ from dfo_apis.datasets.doors.publish import (
     build_publish_door,
     publish_frame,
 )
-from dfo_apis.datasets.publish_models import (
+from dfo_apis.datasets.render.reshape import (
+    CANONICAL_FRAME_RENDERING,
+    STORED_FRAME_COPY_PASSED_OVER,
+    frame_file_rendering,
+    render_and_store_canonical_frame,
+)
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.publish import (
     MAX_CELL_CHARS,
     MAX_INPUT_CONTENT_VERSIONS,
     MAX_ROLE_KEYS,
@@ -42,15 +49,12 @@ from dfo_apis.datasets.publish_models import (
     MAX_UNIT_STAT_VAR_CHARS,
     PublishFrameRequest,
 )
-from dfo_apis.datasets.render import (
-    CANONICAL_FRAME_RENDERING,
-    STORED_FRAME_COPY_PASSED_OVER,
-    frame_file_rendering,
-    render_and_store_canonical_frame,
+from dfo_apis.datasets.wire.records.versions import (
+    ArtifactRecord,
+    NullVersionRecordWriter,
+    VersionRecord,
 )
-from dfo_apis.datasets.store_errors import StoredFrameUnreadable
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
+from dfo_apis.datasets.wire.refusals.store_errors import StoredFrameUnreadable
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -409,7 +413,7 @@ def test_a_hashless_pair_passes_over_an_unreadable_copy_to_one_that_reads(
             ),
         )
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.reshape"):
         repeat = deps.publish(rows=_rows(1.0))
 
     assert repeat.created is False
@@ -448,7 +452,7 @@ def test_a_hashless_pair_whose_only_frame_copy_does_not_decode_refuses_unreadabl
     )
     client = _build_client(deps)
 
-    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render"):
+    with caplog.at_level(logging.WARNING, logger="dfo_apis.datasets.render.reshape"):
         with pytest.raises(StoredFrameUnreadable):
             deps.publish(rows=_rows(1.0))
         response = client.post(

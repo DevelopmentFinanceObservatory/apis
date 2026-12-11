@@ -17,7 +17,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_apis.datasets.analysis import AnalysisRequest, compute_analysis
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, compute_analysis
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.apis.datasets._analysis_doubles import (
     AID,

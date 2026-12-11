@@ -16,9 +16,53 @@ import pytest
 from dfo_frame_grammar import FrameError
 from dfo_spec_kit.identity import IdentityError
 
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.backpressure import Backpressure
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.admission.principals import PublishNotPermitted, RefreshNotPermitted
+from dfo_apis.datasets.analysis.recipes.store import (
+    RecipeDiverges,
+    RecipeFrameNotStored,
+    ReplayKeyHeld,
+)
+from dfo_apis.datasets.doors.computed.publish import (
+    PublishBackpressure,
+    PublishBodyEncodingInvalid,
+    PublishBytesDiverge,
+    PublishContentLengthRequired,
+    PublishFrameInvalid,
+    PublishLineageDiverge,
+    PublishRecipeStoreMissing,
+    PublishRecordMissing,
+)
+from dfo_apis.datasets.doors.computed.recipe import (
+    RecipeBackpressure,
+    RecipeNotFound,
+    ReplayNotFound,
+)
+from dfo_apis.datasets.doors.meta import OperationFailed, OperationNotFound
+from dfo_apis.datasets.doors.minting.definition import (
+    DefinitionBackpressure,
+    DefinitionMemberNotResolvable,
+    StoredTraceMissingResolvedStatVars,
+)
+from dfo_apis.datasets.doors.minting.definition import (
+    SpecNotFound as DefinitionSpecNotFound,
+)
+from dfo_apis.datasets.doors.minting.refresh import (
+    FrameNotRefreshable,
+    RefreshBackpressure,
+    RefreshRebuildFailed,
+    RenderingNotRecorded,
+)
+from dfo_apis.datasets.doors.minting.register import RegistryBackpressure
+from dfo_apis.datasets.doors.stored.observations import (
+    ObservationsBackpressure,
+    ObservationsGraphUnavailable,
+    StoredFrameCorrupt,
+)
+from dfo_apis.datasets.doors.stored.pin import PinBackpressure, PinBudgetExhausted
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.serving.reads.snapshots import SnapshotBackpressure
+from dfo_apis.datasets.wire.codes.materialise import (
     CapabilityUnavailable,
     CurrencyRoleUndeclared,
     DefinitionNotReproducible,
@@ -31,56 +75,20 @@ from dfo_apis.datasets.codes_materialise import (
     SpecNotExportable,
     UnSystemUnavailable,
 )
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.wire.codes.materialise import (
     SpecNotFound as MaterialiseSpecNotFound,
 )
-from dfo_apis.datasets.codes_snapshot import (
+from dfo_apis.datasets.wire.codes.snapshot import (
     ArtifactExpired,
     ObservationsUnavailable,
     SnapshotSigningFailed,
 )
-from dfo_apis.datasets.codes_snapshot import (
+from dfo_apis.datasets.wire.codes.snapshot import (
     SpecNotFound as SnapshotSpecNotFound,
 )
-from dfo_apis.datasets.doors.definition import (
-    DefinitionBackpressure,
-    DefinitionMemberNotResolvable,
-    StoredTraceMissingResolvedStatVars,
-)
-from dfo_apis.datasets.doors.definition import (
-    SpecNotFound as DefinitionSpecNotFound,
-)
-from dfo_apis.datasets.doors.meta import OperationFailed, OperationNotFound
-from dfo_apis.datasets.doors.mint_errors import MintBackpressure
-from dfo_apis.datasets.doors.observations import (
-    ObservationsBackpressure,
-    ObservationsGraphUnavailable,
-    StoredFrameCorrupt,
-)
-from dfo_apis.datasets.doors.pin import PinBackpressure, PinBudgetExhausted
-from dfo_apis.datasets.doors.publish import (
-    PublishBackpressure,
-    PublishBodyEncodingInvalid,
-    PublishBytesDiverge,
-    PublishContentLengthRequired,
-    PublishFrameInvalid,
-    PublishLineageDiverge,
-    PublishRecipeStoreMissing,
-    PublishRecordMissing,
-)
-from dfo_apis.datasets.doors.recipe import RecipeBackpressure, RecipeNotFound, ReplayNotFound
-from dfo_apis.datasets.doors.refresh import (
-    FrameNotRefreshable,
-    RefreshBackpressure,
-    RefreshRebuildFailed,
-    RenderingNotRecorded,
-)
-from dfo_apis.datasets.doors.register import RegistryBackpressure
-from dfo_apis.datasets.doors.snapshot import SnapshotBackpressure
-from dfo_apis.datasets.principals import PublishNotPermitted, RefreshNotPermitted
-from dfo_apis.datasets.query_options import QueryOptionsInvalid
-from dfo_apis.datasets.recipe_store import RecipeDiverges, RecipeFrameNotStored, ReplayKeyHeld
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts import (
     ArtifactInventoryError,
     ArtifactRecordConflictError,

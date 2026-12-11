@@ -31,19 +31,19 @@ from typing import cast, override
 import httpx
 import pytest
 
-from dfo_apis.datasets.current import (
+from dfo_apis.datasets.doors.minting.definition import _resolve_spec_requests
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.reads.frame_rendering import (
     DefinitionDeps,
     StoredHeadAnswer,
     serve_current,
     serve_stored_head,
 )
-from dfo_apis.datasets.doors.definition import _resolve_spec_requests
-from dfo_apis.datasets.doors.snapshot import read_snapshot_manifest
-from dfo_apis.datasets.manifest_models import Manifest
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_manifest
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry

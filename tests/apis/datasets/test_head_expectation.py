@@ -17,9 +17,9 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import HeadFence, SubjectHead
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.records.versions import HeadFence, SubjectHead
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry

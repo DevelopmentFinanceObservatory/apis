@@ -6,10 +6,10 @@ import functools
 
 import pytest
 
-from dfo_apis.datasets.capabilities import CapabilityFormat, build_capabilities
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.manifest import frame_code_systems
-from dfo_apis.datasets.output_options import derive_output_options
+from dfo_apis.datasets.frames.output_options import derive_output_options
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.manifest import frame_code_systems
+from dfo_apis.datasets.wire.capabilities import CapabilityFormat, build_capabilities
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.output.profile import (

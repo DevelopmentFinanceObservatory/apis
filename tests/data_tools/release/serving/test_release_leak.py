@@ -24,7 +24,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import dfo_data_tools.release.serving.service as service_module
-from dfo_apis.datasets.app import datasets_surface
+from dfo_apis.datasets.doors.surface import datasets_surface
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.web.app import Surface, create_app

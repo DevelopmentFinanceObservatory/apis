@@ -15,18 +15,18 @@ import httpx
 import pytest
 from dfo_frame_grammar import UNIT_COLUMN, frame_sha256
 
-import dfo_apis.datasets.current as current_module
-import dfo_apis.datasets.render as render_module
-from dfo_apis.datasets.background_admission import BACKGROUND_HEADER
-from dfo_apis.datasets.config import (
+import dfo_apis.datasets.render.reshape as render_module
+import dfo_apis.datasets.serving.reads.frame_rendering as current_module
+from dfo_apis.datasets.admission.background_admission import BACKGROUND_HEADER
+from dfo_apis.datasets.admission.ledger import ByteLedger
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.runtime.config import (
     DEFAULT_FRAME1_DECODE_MAX_BYTES,
     DatasetsBuildSettings,
     stored_render_bytes,
     stored_render_rows_fitting,
 )
-from dfo_apis.datasets.ledger import ByteLedger
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.version_store import rendering_key
+from dfo_apis.datasets.versions.storage.version_store import rendering_key
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

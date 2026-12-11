@@ -15,7 +15,11 @@ from pathlib import Path
 import dfo_apis.datasets
 
 _SOURCE = Path(dfo_apis.datasets.__file__).parent
-_ALLOWED = {"ledger.py", "door_executor.py", "operations/task_create_pool.py"}
+_ALLOWED = {
+    "admission/ledger.py",
+    "admission/door_executor.py",
+    "serving/operations/task_create_pool.py",
+}
 _PRIMITIVES = {"Semaphore", "BoundedSemaphore", "Condition"}
 
 
@@ -80,6 +84,6 @@ def test_only_the_ledger_and_the_work_seats_build_a_semaphore_or_condition() -> 
     assert outside == []
     # The scan finds the constructions it allows, so it reads the package it guards.
     assert {site.rpartition(":")[0] for site in built} >= {
-        "door_executor.py",
-        "operations/task_create_pool.py",
+        "admission/door_executor.py",
+        "serving/operations/task_create_pool.py",
     }

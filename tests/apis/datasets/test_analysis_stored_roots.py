@@ -23,33 +23,36 @@ import httpx
 import pytest
 from dfo_client_contract.analysis_summary import envelope_kind
 
-import dfo_apis.datasets.analysis as analysis
-import dfo_apis.datasets.analysis_roots as analysis_roots
-import dfo_apis.datasets.current as current
-import dfo_apis.datasets.doors.analysis as analysis_door
-import dfo_apis.datasets.doors.derived as derived_door
-import dfo_apis.datasets.manifest_models as manifest_models
+import dfo_apis.datasets.analysis.roots.source as analysis_roots
+import dfo_apis.datasets.analysis.runner.requests as analysis
+import dfo_apis.datasets.doors.computed.analysis as analysis_door
+import dfo_apis.datasets.doors.computed.derived as derived_door
+import dfo_apis.datasets.serving.reads.frame_rendering as current
+import dfo_apis.datasets.wire.models.manifest as manifest_models
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.manifest_models import DERIVED_JUDGED, FactsKey, facts_row
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.move_facts_refill import (
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render.reshape import stored_artifact_entry
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.renewal import RENEW_MARKER
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_create_pool import TaskCreatePool
+from dfo_apis.datasets.serving.reads.move_facts_refill import (
     RefillOutcome,
     RefillTarget,
     queue_served_refills,
     refill_due,
     refill_move_facts,
 )
-from dfo_apis.datasets.operations.renewal import RENEW_MARKER
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.task_create_pool import TaskCreatePool
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.render import stored_artifact_entry
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import LiveVersionLister, LiveVersionRecordWriter
+from dfo_apis.datasets.versions.storage.version_store import (
+    LiveVersionLister,
+    LiveVersionRecordWriter,
+)
+from dfo_apis.datasets.wire.models.manifest import DERIVED_JUDGED, FactsKey, facts_row
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -1239,7 +1242,7 @@ def test_each_record_write_logs_whether_a_root_may_yet_be_read(
             return write(self, **{**kwargs, "artifact_digest": "sha256:no-such-file"})
 
         monkeypatch.setattr(LiveVersionRecordWriter, "store_derived_facts", unlinked)
-    caplog.set_level(logging.INFO, logger="dfo_apis.datasets.analysis")
+    caplog.set_level(logging.INFO, logger="dfo_apis.datasets.analysis.runner.requests")
 
     assert _post(rig).status_code == 200
 
@@ -1331,7 +1334,7 @@ def test_a_record_the_run_read_back_unreadable_stands_while_its_roots_do(
     _unreadable_derived_records(monkeypatch)
     rig = _Rig(monkeypatch)
     root = _unread_root_link(rig)
-    caplog.set_level(logging.DEBUG, logger="dfo_apis.datasets.manifest_models")
+    caplog.set_level(logging.DEBUG, logger="dfo_apis.datasets.wire.models.manifest")
 
     first = _post(rig)
     assert first.status_code == 200, first.text
@@ -1347,7 +1350,7 @@ def test_a_record_the_run_read_back_unreadable_stands_while_its_roots_do(
         if record.levelno == logging.WARNING and "subject_id=ops_" in record.getMessage()
     ]
     assert len(warnings) == 1
-    caplog.set_level(logging.INFO, logger="dfo_apis.datasets.analysis")
+    caplog.set_level(logging.INFO, logger="dfo_apis.datasets.analysis.runner.requests")
     _store_link(rig, root, root["move_facts"])
     _post(rig)
     assert len(evaluations) == 1
@@ -1378,7 +1381,7 @@ def test_a_record_damaged_after_its_run_is_recomputed_once_and_then_stands(
     truncated = {k: v for k, v in record["facts"].items() if k != "sum_all"}
     _store_link(rig, link, {**record, "facts": truncated})
     evaluations = _evaluations(monkeypatch)
-    caplog.set_level(logging.INFO, logger="dfo_apis.datasets.analysis")
+    caplog.set_level(logging.INFO, logger="dfo_apis.datasets.analysis.runner.requests")
 
     again = _post(rig)
     assert len(evaluations) == 1

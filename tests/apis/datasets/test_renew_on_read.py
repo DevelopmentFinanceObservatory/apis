@@ -1,4 +1,4 @@
-"""Renewal on read (`dfo_apis.datasets.operations.renewal`): a read of a working-tier file whose
+"""Renewal on read (`dfo_apis.datasets.serving.operations.renewal`): a read of a working-tier file whose
 retention ends within the renewal margin queues one renewal for the worker and answers as
 before; the worker uploads the bytes again under a renewal name, which restarts the location's
 `stored_at` and the object's age. A file further from the end of retention, a pinned one, and a
@@ -14,14 +14,14 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors import analysis as analysis_door
-from dfo_apis.datasets.doors import files
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.renewal import RENEW_MARKER, renew_if_expiring
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.worker import OperationTransientFailure, run_operation
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.doors.computed import analysis as analysis_door
+from dfo_apis.datasets.doors.stored import files
+from dfo_apis.datasets.doors.worker.runner import OperationTransientFailure, run_operation
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.renewal import RENEW_MARKER, renew_if_expiring
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION, StoredArtifactLocation
 from tests.apis.datasets._deps_doubles import settings_with

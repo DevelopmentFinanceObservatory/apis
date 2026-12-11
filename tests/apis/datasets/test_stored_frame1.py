@@ -12,8 +12,8 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import Frame, canonical_frame_bytes
 
-from dfo_apis.datasets.app import classify_datasets_exception
-from dfo_apis.datasets.store_errors import (
+from dfo_apis.datasets.doors.surface import classify_datasets_exception
+from dfo_apis.datasets.wire.refusals.store_errors import (
     StoredFrameUnreadable,
     read_stored_frame,
     stored_frame_rows,

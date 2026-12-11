@@ -14,12 +14,12 @@ import pyarrow.parquet as pq
 import pytest
 from dfo_frame_grammar import FrameError
 
-from dfo_apis.datasets.codes_materialise import (
+from dfo_apis.datasets.wire.codes.materialise import (
     InvalidRoleRef,
     RoleIncompatible,
     RoleSignatureIncompatible,
 )
-from dfo_apis.datasets.doors.mint_errors import classify_mint_exception
+from dfo_apis.datasets.wire.refusals.mint import classify_mint_exception
 from dfo_apis.stores.artifacts import (
     ARTIFACT_INVENTORY_WRITE_FAILED_MARKER,
     ArtifactInventoryError,

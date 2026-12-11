@@ -9,12 +9,12 @@ from urllib.parse import parse_qsl
 import pytest
 from pydantic import ValidationError
 
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.query_options import (
+from dfo_apis.datasets.frames.query_options import (
     QueryOptionsInvalid,
     encode_query_options,
     parse_query_options,
 )
+from dfo_apis.datasets.wire.models.mint import MintOptions
 
 
 def _items(query: str) -> list[tuple[str, str]]:

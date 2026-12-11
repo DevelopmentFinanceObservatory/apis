@@ -20,12 +20,12 @@ import pytest
 from dfo_frame_grammar import Frame
 from pydantic import MISSING
 
-import dfo_apis.datasets.current as current_module
-import dfo_apis.datasets.serve as serve_module
-from dfo_apis.datasets.description_record import served_record
-from dfo_apis.datasets.description_store import read_description
-from dfo_apis.datasets.version_store import LiveHeadStore
-from dfo_apis.datasets.warnings import reporters_combined_message, reporters_summed_message
+import dfo_apis.datasets.serving.reads.frame_rendering as current_module
+import dfo_apis.datasets.serving.reads.serve as serve_module
+from dfo_apis.datasets.versions.manifests.description_record import served_record
+from dfo_apis.datasets.versions.storage.description_store import read_description
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore
+from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, CaveatFact
@@ -160,7 +160,7 @@ def _code_index() -> CodeIndex:
             ),
         ),
         # `dfo_data_tools.indexes.code_index.views.members`'s index-backed described-arm enumeration
-        # (`dfo_apis.datasets.adapter._resolve_index_members`) matches a posted
+        # (`dfo_apis.datasets.identities.adapter._resolve_index_members`) matches a posted
         # identity's own slot refs -- always bare dcids, `dfo_spec_kit`'s
         # own identity grammar refuses a `dcid:`-prefixed one outright --
         # directly against `StatVarRow.constraint_properties` values, with
@@ -567,7 +567,7 @@ def test_a_sole_contributor_full_collapse_mints_the_identical_raw_content_versio
     full collapse produces a frame byte-identical to the raw one, so the
     collapsed `content_version` equals the raw one and only one version
     record is written under this `spec_id` -- exercised end to end through
-    `dfo_apis.datasets.serve` (`POST /api/datasets`), not a synthetic `_reshape`
+    `dfo_apis.datasets.serving.reads.serve` (`POST /api/datasets`), not a synthetic `_reshape`
     fixture.
     """
     version_store = FakeVersionRecordDatasetStore()

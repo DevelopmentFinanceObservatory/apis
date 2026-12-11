@@ -11,7 +11,7 @@ import httpx
 import pydantic
 import pytest
 
-from dfo_apis.datasets.mint_models import Scope
+from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

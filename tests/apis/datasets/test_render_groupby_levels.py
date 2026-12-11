@@ -10,15 +10,15 @@ from __future__ import annotations
 import dfo_frame_grammar
 import pytest
 
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.query_options import QueryOptionsInvalid
-from dfo_apis.datasets.render import (
+from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
+from dfo_apis.datasets.render.reshape import (
     ReshapeResult,
     _RenderReads,
     _reshape,
     _reslice_chunks,
     check_options_supported,
 )
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

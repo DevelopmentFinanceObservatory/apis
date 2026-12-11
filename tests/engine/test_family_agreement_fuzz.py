@@ -5,7 +5,7 @@ the opt-in dataset's five-tuple, name a dataset, bind values no row holds togeth
 slots than any row carries. A slot binds a value, a set, or a set of one ref. The provenance
 facet binds a value, a set of one ref, a set of two, or a provenance the index does not hold.
 Some identities pin one StatVar. For each, every Search reader of a family agrees with
-`dfo_apis.datasets.adapter.resolve_definition_members`, or both refuse. An identity that leaves
+`dfo_apis.datasets.identities.adapter.resolve_definition_members`, or both refuse. An identity that leaves
 unbound an invariant its canonical form binds (`dfo_data_tools.indexes.code_index.views.members.invariant_bindings`)
 resolves the family of its canonical form at the mint, and Search states that family for
 both, and the resubmit answers with a canonical identity.
@@ -35,8 +35,8 @@ from typing import override
 
 import pytest
 
-from dfo_apis.datasets.adapter import resolve_definition_members
-from dfo_apis.datasets.codes_materialise import RoleSignatureIncompatible, SpecNotExportable
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
+from dfo_apis.datasets.wire.codes.materialise import RoleSignatureIncompatible, SpecNotExportable
 from dfo_data_tools.indexes.code_index.model import shared as shared_module
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index

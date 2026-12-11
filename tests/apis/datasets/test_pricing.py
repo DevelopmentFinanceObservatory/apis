@@ -1,4 +1,4 @@
-"""Every ledger ask comes from `dfo_apis.datasets.pricing`: each price computed from its constants,
+"""Every ledger ask comes from `dfo_apis.datasets.admission.pricing`: each price computed from its constants,
 each verb classed, each refusal past a cap, and an AST check that no reservation in the
 service takes an ask from anywhere else."""
 
@@ -16,8 +16,19 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_analysis_engine.verbs.join import JoinAmbiguousKeyError, run_join
-from dfo_apis.datasets import analysis, exports, pricing
-from dfo_apis.datasets.config import (
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import (
+    ByteLedger,
+    CallerClass,
+    CapacityOverCeiling,
+    admitting_as,
+)
+from dfo_apis.datasets.admission.pricing import OperatorClass, PriceKind, RootRead, Step
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.doors.computed import export_files as exports
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.doors.stored import files as files_door
+from dfo_apis.datasets.runtime.config import (
     ARROW_FOLD_BYTES_PER_GROUP,
     ARROW_FOLD_BYTES_PER_ROW,
     FRAME1_DECODE_BYTES_PER_BYTE,
@@ -25,10 +36,6 @@ from dfo_apis.datasets.config import (
     STORED_RENDER_BYTES_PER_ROW,
     DatasetsBuildSettings,
 )
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.doors import files as files_door
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass, CapacityOverCeiling, admitting_as
-from dfo_apis.datasets.pricing import OperatorClass, PriceKind, RootRead, Step
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
@@ -829,12 +836,13 @@ def test_every_ledger_ask_takes_its_bytes_from_a_price() -> None:
     fields = _price_fields(modules)
     unpriced: list[str] = []
     for path, module in modules:
-        if path == _SRC / "ledger.py":
+        if path == _SRC / "admission" / "ledger.py":
             continue
         pricing_names = {
             alias.asname or alias.name
             for node in ast.walk(module)
-            if isinstance(node, ast.ImportFrom) and node.module == "dfo_apis.datasets.pricing"
+            if isinstance(node, ast.ImportFrom)
+            and node.module == "dfo_apis.datasets.admission.pricing"
             for alias in node.names
         }
         visitor = _Asks(path, pricing_names, returning, fields)
@@ -858,7 +866,7 @@ def test_only_pricing_builds_a_price() -> None:
 
 # Where bytes may be handed over to a send (`pricing`, rule 7): the derived file door, whose
 # response body outlives its render, and the ledger, which defines the hand-over.
-_HANDS_OVER = {"doors/derived.py": "hand_over_held", "ledger.py": "hand_over"}
+_HANDS_OVER = {"doors/computed/derived.py": "hand_over_held", "admission/ledger.py": "hand_over"}
 
 
 def _hand_overs(modules: list[tuple[Path, ast.Module]]) -> list[str]:
@@ -884,9 +892,13 @@ def test_only_the_derived_door_hands_bytes_over_to_a_send() -> None:
 @pytest.mark.parametrize(
     ("where", "call"),
     [
-        pytest.param("doors/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"),
-        pytest.param("doors/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"),
-        pytest.param("ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
+        pytest.param(
+            "doors/computed/publish.py", "hand_over_held(body, keep=0)", id="held-elsewhere"
+        ),
+        pytest.param(
+            "doors/computed/derived.py", "held.hand_over(body, keep=0)", id="method-in-door"
+        ),
+        pytest.param("admission/ledger.py", "hand_over_held(body, keep=0)", id="held-in-ledger"),
     ],
 )
 def test_the_hand_over_check_catches_a_call_outside_its_module(where: str, call: str) -> None:

@@ -11,11 +11,11 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets import version
-from dfo_apis.datasets.capabilities import build_capabilities
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire import version
+from dfo_apis.datasets.wire.capabilities import build_capabilities
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
+from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration
 
 
@@ -361,7 +361,7 @@ def test_datasets_capability_version_is_dset_prefixed_and_deterministic():
 
 def test_datasets_capability_version_is_stable_across_process_runs():
     """The token stays stable across fresh processes with different Python hash seeds."""
-    code = "from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION as v\nprint(v)\n"
+    code = "from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION as v\nprint(v)\n"
     first = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,
@@ -386,7 +386,7 @@ def test_datasets_capability_version_imports_without_the_public_site_url(
     must not require `DFO_PUBLIC_SITE_URL`."""
     monkeypatch.delenv("DFO_PUBLIC_SITE_URL", raising=False)
     result = subprocess.run(
-        [sys.executable, "-c", "import dfo_apis.datasets.version"],
+        [sys.executable, "-c", "import dfo_apis.datasets.wire.version"],
         capture_output=True,
         text=True,
         env=os.environ.copy(),

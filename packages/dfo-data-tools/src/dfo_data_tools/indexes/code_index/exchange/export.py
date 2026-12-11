@@ -968,7 +968,7 @@ def verify_complete_systems(
 def verify_one_overlapping_dataset(datasets: Sequence[DatasetDeclaration]) -> None:
     """Require at most one of `datasets` to declare `members_report_overlapping_accounts`. A second
     raises `ExportRefused` naming both, since the Analysis engine counts the reporting organisations
-    of every declaring dataset as one set (`dfo_apis.datasets.analysis.overlapping_reporters`), so a
+    of every declaring dataset as one set (`dfo_apis.datasets.analysis.runner.requests.overlapping_reporters`), so a
     value adding one member of each would count two reporters where a groupby counts one."""
     declaring = [dataset.id for dataset in datasets if dataset.members_report_overlapping_accounts]
     if len(declaring) > 1:

@@ -21,13 +21,13 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from dfo_apis.datasets import render as render_module
-from dfo_apis.datasets.default_enrichment import with_default_enrichment
-from dfo_apis.datasets.manifest_models import CitationSource
-from dfo_apis.datasets.mint_models import GroupbyOptions, MintOptions
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.output_options import movable_totals_roles
-from dfo_apis.datasets.render import RenderedDefinition, reads_graph_names, render_and_store
+from dfo_apis.datasets.frames.default_enrichment import with_default_enrichment
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.frames.output_options import movable_totals_roles
+from dfo_apis.datasets.render import reshape as render_module
+from dfo_apis.datasets.render.reshape import RenderedDefinition, reads_graph_names, render_and_store
+from dfo_apis.datasets.wire.models.manifest import CitationSource
+from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

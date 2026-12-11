@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.render import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
@@ -53,7 +53,7 @@ def _index() -> CodeIndex:
                 # Bare, matching `StatVarRow.dcid`'s real convention -- the
                 # table's own `stat_var` cell below stays `dcid:`-prefixed,
                 # exercising the same boundary `build_decode_plan` bridges
-                # in production (`dfo_apis.datasets.decode`'s own module
+                # in production (`dfo_apis.datasets.frames.decode`'s own module
                 # docstring).
                 dcid="SV_A",
                 population_type="Amount",

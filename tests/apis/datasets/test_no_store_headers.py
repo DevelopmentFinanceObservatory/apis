@@ -6,7 +6,7 @@ use the shared `version_store` fixture.
 
 from __future__ import annotations
 
-from dfo_apis.datasets.headers import NO_STORE_HEADERS
+from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
 from tests.apis.datasets.test_definition_door import _SCOPE, _STAT_VAR_REF, _client, _graph
 
 

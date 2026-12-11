@@ -18,15 +18,15 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-from dfo_apis.datasets import current
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors import files as files_module
-from dfo_apis.datasets.doors.files import build_files_door
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.render import FrameMode, artifact_rendering
-from dfo_apis.datasets.retention import version_retention
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord
+from dfo_apis.datasets.doors.stored import files as files_module
+from dfo_apis.datasets.doors.stored.files import build_files_door
+from dfo_apis.datasets.render.reshape import FrameMode, artifact_rendering
+from dfo_apis.datasets.render.retention import version_retention
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
 from dfo_apis.stores.specs import IdentityQuarantined

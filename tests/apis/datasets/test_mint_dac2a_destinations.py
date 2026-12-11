@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 import dfo_data_tools.indexes.code_index.model.composites as composites_module
-from dfo_apis.datasets.adapter import composite_components
+from dfo_apis.datasets.identities.adapter import composite_components
 from dfo_apis.stores.specs import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

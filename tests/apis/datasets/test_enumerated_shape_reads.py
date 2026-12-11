@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dfo_spec_kit.identity import spec_id_from_value
 
-from dfo_apis.datasets.adapter import resolve_definition_members
+from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader

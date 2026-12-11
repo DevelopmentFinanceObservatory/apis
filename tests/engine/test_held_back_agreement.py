@@ -1,5 +1,5 @@
 """Search's answer and the mint of the same request state the same held-back runs
-(`search.engine.retrieval.held_back`, `dfo_apis.datasets.manifest.held_back_coverage`), whatever
+(`search.engine.retrieval.held_back`, `dfo_apis.datasets.versions.manifests.manifest.held_back_coverage`), whatever
 the window.
 
 The per-series rows read the sources of `tests.data_tools.indexes.source_facts.test_held_back`: a CRS-like source
@@ -24,9 +24,9 @@ import httpx
 import pytest
 from pydantic import TypeAdapter
 
-from dfo_apis.datasets.adapter import identity_requested_window
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.manifest import _window_holds, held_back_coverage
+from dfo_apis.datasets.identities.adapter import identity_requested_window
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.manifest import _window_holds, held_back_coverage
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index

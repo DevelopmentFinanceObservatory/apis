@@ -4,8 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.serve import DescribedVersion, ServeDeps, build_version, describe_version
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads.serve import (
+    DescribedVersion,
+    ServeDeps,
+    build_version,
+    describe_version,
+)
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from dfo_data_tools.indexes.code_index.model.shared import get_index

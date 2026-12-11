@@ -6,7 +6,10 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from dfo_apis.datasets.artifact_delivery import artifact_content_disposition, artifact_file_name
+from dfo_apis.datasets.wire.records.artifact_delivery import (
+    artifact_content_disposition,
+    artifact_file_name,
+)
 
 _CRS = "OECD Creditor Reporting System (CRS)"
 _CRS_CV = "cv_5c9dfd37e657d3a3c7000cc6acf49c43"

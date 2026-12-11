@@ -15,14 +15,16 @@ from io import BytesIO
 
 import pytest
 
-from dfo_apis.datasets import admission, current, serve
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.ledger import ByteLedger, Reservation
-from dfo_apis.datasets.manifest_models import WarningModel
-from dfo_apis.datasets.render import RENDITION_KEY
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
-from dfo_apis.datasets.versions import VersionRecord, VersionWrite, WrittenVersion
-from dfo_apis.datasets.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.datasets.admission import admission
+from dfo_apis.datasets.admission.ledger import ByteLedger, Reservation
+from dfo_apis.datasets.render.reshape import RENDITION_KEY
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads import serve
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.manifest import WarningModel
+from dfo_apis.datasets.wire.records.versions import VersionRecord, VersionWrite, WrittenVersion
+from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_apis.stores.artifacts import ArtifactWriteError, LiveArtifactInventory, Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,

@@ -1,4 +1,4 @@
-"""`dfo_apis.datasets.party_totals`: which party roles are open, and which rows a cut leaves out."""
+"""`dfo_apis.datasets.frames.party_totals`: which party roles are open, and which rows a cut leaves out."""
 
 from __future__ import annotations
 
@@ -10,15 +10,15 @@ import pytest
 from dfo_frame_grammar import Frame, frame_sha256
 from pydantic import TypeAdapter
 
-from dfo_apis.datasets import party_totals
-from dfo_apis.datasets.manifest_models import Trace, TraceModel
-from dfo_apis.datasets.party_totals import (
+from dfo_apis.datasets.frames import party_totals
+from dfo_apis.datasets.frames.party_totals import (
     TRACE_KEY,
     PartyTotalsCut,
     cut_frame,
     cut_party_totals,
     open_party_roles,
 )
+from dfo_apis.datasets.wire.models.manifest import Trace, TraceModel
 from dfo_data_tools.indexes.code_index.model.types import PartyRow, WholeMarker
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 

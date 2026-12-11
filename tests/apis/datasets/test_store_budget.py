@@ -1,7 +1,7 @@
 """I14: the store budget of a request, counted on fake stores.
 
 A head-hit GET under a canonical id makes at most four transactions: the definition read, the
-head read, the version read and the retention read (`dfo_apis.datasets.retention`), which every
+head read, the version read and the retention read (`dfo_apis.datasets.render.retention`), which every
 Manifest response makes once. A GET under a non-canonical posted id, which resolves to its
 canonical served id, makes one more, the transaction that reads the served definition and
 binds it to the posted id (`kinds.spec_id.resolve_served_definition`).
@@ -25,10 +25,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets.operation_store import LiveOperationStore
-from dfo_apis.datasets.operations.task_client import FakeTaskClient
-from dfo_apis.datasets.operations.task_create_pool import InlineTaskCreates
-from dfo_apis.datasets.version_store import LiveHeadStore, LiveVersionRecordWriter
+from dfo_apis.datasets.serving.operations.store import LiveOperationStore
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient
+from dfo_apis.datasets.serving.operations.task_create_pool import InlineTaskCreates
+from dfo_apis.datasets.versions.storage.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.database.store import DatasetStore, Transaction
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader

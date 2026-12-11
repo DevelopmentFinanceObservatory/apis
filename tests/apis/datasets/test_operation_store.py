@@ -12,9 +12,12 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets import operation_store
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.operation_store import (
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations import store as operation_store
+from dfo_apis.datasets.serving.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
+from dfo_apis.datasets.serving.operations.head_check import head_check_state
+from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
+from dfo_apis.datasets.serving.operations.store import (
     LiveOperationStore,
     OperationBacklogFull,
     _lease_ended_at,
@@ -23,11 +26,11 @@ from dfo_apis.datasets.operation_store import (
     compute_operation_id,
     delete_terminal_operations,
 )
-from dfo_apis.datasets.operations.dispatch import ENQUEUE_RECOVERY_SECONDS
-from dfo_apis.datasets.operations.head_check import head_check_state
-from dfo_apis.datasets.operations.lease import LEASE_SECONDS
-from dfo_apis.datasets.operations.task_client import DISPATCH_DEADLINE_SECONDS, FakeTaskClient
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+from dfo_apis.datasets.serving.operations.task_client import (
+    DISPATCH_DEADLINE_SECONDS,
+    FakeTaskClient,
+)
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
@@ -904,7 +907,7 @@ def test_an_unparseable_stored_refusal_reads_as_none_and_keeps_the_code(
                 ({**_REFUSAL.to_canonical_data(), **corruption}, op.id),
             )
 
-        with caplog.at_level("WARNING", logger="dfo_apis.datasets.operation_store"):
+        with caplog.at_level("WARNING", logger="dfo_apis.datasets.serving.operations.store"):
             stored = store.get(op.id)
     finally:
         fake.close()

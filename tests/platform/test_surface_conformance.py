@@ -17,7 +17,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
 
 from dfo_apis.app import all_surfaces
-from dfo_apis.datasets.codes import SHARED_PLATFORM_CODES as _DATASETS_SHARED_PLATFORM_CODES
+from dfo_apis.datasets.wire.codes.catalogue import (
+    SHARED_PLATFORM_CODES as _DATASETS_SHARED_PLATFORM_CODES,
+)
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.codes import (
     PLATFORM_CODE_CATALOGUE,

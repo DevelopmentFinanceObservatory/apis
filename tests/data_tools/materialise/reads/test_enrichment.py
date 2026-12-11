@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import dfo_data_tools.materialise.reads.enrichment as enrichment_module
-from dfo_apis.datasets.render import _RenderReads
+from dfo_apis.datasets.render.reshape import _RenderReads
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets

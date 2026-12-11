@@ -9,8 +9,8 @@ from collections.abc import Mapping, Sequence
 
 import httpx
 
-import dfo_apis.datasets.doors.definition as definition_module
-from dfo_apis.datasets.doors.definition import DefinitionDeps
+import dfo_apis.datasets.doors.minting.definition as definition_module
+from dfo_apis.datasets.doors.minting.definition import DefinitionDeps
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader

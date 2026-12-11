@@ -7,7 +7,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from dfo_apis.datasets.analysis import AnalysisBounds, AnalysisRequest, DatasetRoot, plan_roots
+from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisBounds,
+    AnalysisRequest,
+    DatasetRoot,
+    plan_roots,
+)
 from tests.apis.datasets._analysis_doubles import FakeRootSource
 from tests.apis.datasets.test_analysis_summed_roots import _aggregate, _post, _rig
 

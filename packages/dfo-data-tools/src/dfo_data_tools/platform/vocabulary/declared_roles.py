@@ -3,7 +3,7 @@
 The graph owns the open set of role names. An absent or empty arc defaults
 to `observationAbout`. The engine maps known role names to its fixed
 `origin` and `destination` axes (`dfo_data_tools.platform.vocabulary.roles`). This dependency-free module serves both
-`dfo_apis.datasets.shape.resolve_shape` and `graph_api`.
+`dfo_apis.datasets.identities.shape.resolve_shape` and `graph_api`.
 """
 
 from __future__ import annotations

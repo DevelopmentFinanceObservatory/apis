@@ -13,8 +13,8 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from dfo_apis.datasets import render
-from dfo_apis.datasets.move_facts import serving_facts_stamp
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.render import reshape as render
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration
 from dfo_data_tools.materialise.output.formats import ArrowRows, Rendering, write_csv, write_parquet

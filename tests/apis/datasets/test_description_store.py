@@ -13,7 +13,7 @@ from typing import Any, cast, get_args
 import pytest
 from jsonschema import Draft202012Validator
 
-from dfo_apis.datasets.description_store import (
+from dfo_apis.datasets.versions.storage.description_store import (
     DESCRIPTION_RECORD_INVALID_MARKER,
     DescriptionNotStored,
     LiveDescriptionStore,

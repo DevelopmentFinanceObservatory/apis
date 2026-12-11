@@ -13,7 +13,9 @@ from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
+from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.runner.requests import (
     STORED,
     AnalysisPending,
     AnalysisStores,
@@ -26,15 +28,13 @@ from dfo_apis.datasets.analysis import (
     StoredHead,
     derived_facts_stamp,
 )
-from dfo_apis.datasets.doors.publish import (
+from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
     record_published_frame,
     store_published_frame,
 )
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.recipe_store import LiveRecipeStore
-from dfo_apis.datasets.root_options import RootRendering, mint_options
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

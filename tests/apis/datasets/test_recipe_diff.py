@@ -21,8 +21,16 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets import analysis, ledger
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.admission import ledger
+from dfo_apis.datasets.admission.ledger import CapacityOverCeiling, Reservation
+from dfo_apis.datasets.analysis.recipes.store import form_faults, recipe_hashes
+from dfo_apis.datasets.analysis.roots.source import (
+    frame_from_frame_layout,
+    frame_ref_for,
+    frame_ref_under,
+)
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
     AnalysisResult,
@@ -33,27 +41,28 @@ from dfo_apis.datasets.analysis import (
     compute_analysis,
     run_analysis,
 )
-from dfo_apis.datasets.analysis_roots import frame_from_frame_layout, frame_ref_for, frame_ref_under
-from dfo_apis.datasets.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
-from dfo_apis.datasets.doors.mint_errors import MintBackpressure
-from dfo_apis.datasets.doors.publish import (
+from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
     record_published_frame,
     store_published_frame,
     write_frame_recipe,
 )
-from dfo_apis.datasets.ledger import CapacityOverCeiling, Reservation
-from dfo_apis.datasets.mint_models import MintOptions
-from dfo_apis.datasets.publish_models import Recipe
-from dfo_apis.datasets.recipe_store import form_faults, recipe_hashes
-from dfo_apis.datasets.render import STATISTICS_MEDIA_TYPE, artifact_rendering, linked_stored_frame
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
-from dfo_apis.datasets.version_store import (
+from dfo_apis.datasets.render.reshape import (
+    STATISTICS_MEDIA_TYPE,
+    artifact_rendering,
+    linked_stored_frame,
+)
+from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, frame1_decode_fitting
+from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
     rendering_key_under,
 )
-from dfo_apis.datasets.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
+from dfo_apis.datasets.wire.models.mint import MintOptions
+from dfo_apis.datasets.wire.models.publish import Recipe
+from dfo_apis.datasets.wire.records.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
+from dfo_apis.datasets.wire.refusals.mint import MintBackpressure
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import (
     main,

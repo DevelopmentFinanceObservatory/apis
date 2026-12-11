@@ -9,13 +9,16 @@ from __future__ import annotations
 import hashlib
 from datetime import UTC, datetime
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.doors.snapshot import build_snapshot_door, read_snapshot_manifest
-from dfo_apis.datasets.manifest import assemble_manifest, definition_version_record
-from dfo_apis.datasets.manifest_models import ArtifactEntryModel
-from dfo_apis.datasets.render import render_and_store_series_statistics
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
-from dfo_apis.datasets.versions import ArtifactRecord
+from dfo_apis.datasets.render.reshape import render_and_store_series_statistics
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door, read_snapshot_manifest
+from dfo_apis.datasets.versions.manifests.manifest import (
+    assemble_manifest,
+    definition_version_record,
+)
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.wire.models.manifest import ArtifactEntryModel
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import StoredDefinition

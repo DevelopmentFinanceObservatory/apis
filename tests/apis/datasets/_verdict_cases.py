@@ -19,9 +19,14 @@ from typing import Any, Literal
 import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets import recipe_store
-from dfo_apis.datasets.analysis import AnalysisRequest, run_analysis
-from dfo_apis.datasets.replay_verdict import Frozen, Replayable, Settleable, Verdict
+from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.recipes.replay_verdict import (
+    Frozen,
+    Replayable,
+    Settleable,
+    Verdict,
+)
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, run_analysis
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
 
 TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")

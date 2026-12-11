@@ -10,8 +10,8 @@ from typing import Any, cast
 import pytest
 from jsonschema import Draft202012Validator, ValidationError
 
-from dfo_apis.datasets import manifest_models
-from dfo_apis.datasets import schema as published_schema
+from dfo_apis.datasets.wire import schema as published_schema
+from dfo_apis.datasets.wire.models import manifest as manifest_models
 
 _PREPARED_AT = datetime(2026, 10, 4, 12, 0, tzinfo=UTC)
 

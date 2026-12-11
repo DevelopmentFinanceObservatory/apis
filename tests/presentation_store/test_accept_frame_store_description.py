@@ -2,7 +2,7 @@
 
 `LiveFrameStore` takes a `description_reader`, injected as `recipe_reader` is. Its type is
 `presentation_store.frame_store.DescriptionReader`, a protocol over
-`read_description(*, id, content_version)` and `read_descriptions(*, versions)` that `dfo_apis.datasets.description_store`'s
+`read_description(*, id, content_version)` and `read_descriptions(*, versions)` that `dfo_apis.datasets.versions.storage.description_store`'s
 `LiveDescriptionStore` satisfies. When it loads a frame it reads that version's record once and caches it
 with the frame, as `ResolvedFrame.description_record`. A version whose record is absent loads
 with none and is read again on a load past the recheck wait, without fetching the frame's

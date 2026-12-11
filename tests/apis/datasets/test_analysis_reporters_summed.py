@@ -24,8 +24,22 @@ from dfo_frame_grammar.grammar import REPORTING_ORGANISATION_COLUMN
 from pydantic import MISSING
 
 from dfo_analysis_engine.kernel.columnar import REPORTER_SEPARATOR
-from dfo_apis.datasets import analysis, recipe_store
-from dfo_apis.datasets.analysis import (
+from dfo_apis.datasets.analysis.derived import (
+    DerivedReads,
+    frame_warnings,
+    manifest_body,
+    read_derived_manifest,
+)
+from dfo_apis.datasets.analysis.recipes import store as recipe_store
+from dfo_apis.datasets.analysis.recipes.store import (
+    LiveRecipeStore,
+    RunWarnings,
+    RunWarningsRefused,
+    stored_summed_reporters,
+)
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource, root_reporters_summed
+from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     ResolvedRoot,
     derived_facts_stamp,
@@ -34,28 +48,18 @@ from dfo_apis.datasets.analysis import (
     prepare_analysis,
     run_analysis,
 )
-from dfo_apis.datasets.analysis_roots import LiveRootSource, root_reporters_summed
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.derived import (
-    DerivedReads,
-    frame_warnings,
-    manifest_body,
-    read_derived_manifest,
+from dfo_apis.datasets.doors.computed.analysis import AnalysisReady
+from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.description_record import served_record
+from dfo_apis.datasets.versions.storage.description_store import (
+    LiveDescriptionStore,
+    read_description,
 )
-from dfo_apis.datasets.description_record import served_record
-from dfo_apis.datasets.description_store import LiveDescriptionStore, read_description
-from dfo_apis.datasets.doors.analysis import AnalysisReady
-from dfo_apis.datasets.manifest_models import WarningModel
-from dfo_apis.datasets.move_facts import serving_facts_stamp
-from dfo_apis.datasets.publish_models import MAX_RECIPE_BYTES
-from dfo_apis.datasets.recipe_store import (
-    LiveRecipeStore,
-    RunWarnings,
-    RunWarningsRefused,
-    stored_summed_reporters,
-)
-from dfo_apis.datasets.version_store import LiveVersionLister
-from dfo_apis.datasets.warnings import reporters_combined_message, reporters_summed_message
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
+from dfo_apis.datasets.wire.models.manifest import WarningModel
+from dfo_apis.datasets.wire.models.publish import MAX_RECIPE_BYTES
+from dfo_apis.datasets.wire.warnings import reporters_combined_message, reporters_summed_message
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_data_tools.description.records.facts import CaveatFact
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

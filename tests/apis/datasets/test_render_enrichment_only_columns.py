@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.mint_models import MintOptions, PivotOptions
-from dfo_apis.datasets.render import _RenderReads, _reshape, _stream_bare_pivot
+from dfo_apis.datasets.render.reshape import _RenderReads, _reshape, _stream_bare_pivot
+from dfo_apis.datasets.wire.models.mint import MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,

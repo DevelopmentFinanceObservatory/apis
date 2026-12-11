@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from dfo_apis.datasets.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     current_catalogue,

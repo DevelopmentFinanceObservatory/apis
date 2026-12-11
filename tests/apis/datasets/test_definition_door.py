@@ -13,9 +13,9 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-import dfo_apis.datasets.doors.definition as definition_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.store_errors import DatasetsStoreUnavailable
+import dfo_apis.datasets.doors.minting.definition as definition_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
@@ -237,7 +237,7 @@ def _client(
     `release`, `description_store` and `now` are `make_client`'s."""
     store = store if store is not None else FakeDatasetStore()
     if version_store is not None:
-        from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+        from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
         from dfo_apis.stores.artifacts import LiveArtifactInventory
         from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
 

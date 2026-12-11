@@ -12,18 +12,18 @@ from typing import cast
 import pytest
 from fastapi.testclient import TestClient
 
-import dfo_apis.datasets.doors.observations as observations_door
+import dfo_apis.datasets.doors.stored.observations as observations_door
 import search.engine.region.observations.bulk_role_series
 import search.observations
 import tests.fixtures
-from dfo_apis.datasets import pricing
-from dfo_apis.datasets.codes import DATASETS_CODE_CATALOGUE
-from dfo_apis.datasets.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
-from dfo_apis.datasets.deps import build_ledger
-from dfo_apis.datasets.doors.observations import build_observations_door, observations_body
-from dfo_apis.datasets.doors.pin import pin_artifact
-from dfo_apis.datasets.ledger import ByteLedger, CallerClass
-from dfo_apis.datasets.version import DATASETS_CAPABILITY_VERSION
+from dfo_apis.datasets.admission import pricing
+from dfo_apis.datasets.admission.ledger import ByteLedger, CallerClass
+from dfo_apis.datasets.doors.deps import build_ledger
+from dfo_apis.datasets.doors.stored.observations import build_observations_door, observations_body
+from dfo_apis.datasets.doors.stored.pin import pin_artifact
+from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES, DatasetsBuildSettings
+from dfo_apis.datasets.wire.codes.catalogue import DATASETS_CODE_CATALOGUE
+from dfo_apis.datasets.wire.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,

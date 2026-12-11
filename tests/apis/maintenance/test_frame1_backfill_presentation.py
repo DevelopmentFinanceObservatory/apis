@@ -8,9 +8,9 @@ import json
 from functools import partial
 from typing import Any
 
-from dfo_apis.datasets.doors.publish import PUBLISH_MAX_ROWS
-from dfo_apis.datasets.render import CANONICAL_FRAME_RENDERING
-from dfo_apis.datasets.versions import ArtifactRecord, VersionRecord
+from dfo_apis.datasets.doors.computed.publish import PUBLISH_MAX_ROWS
+from dfo_apis.datasets.render.reshape import CANONICAL_FRAME_RENDERING
+from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
 from dfo_apis.maintenance import cli as maintenance
 from dfo_apis.maintenance.cli import (
     FrameReferenceDisposition,

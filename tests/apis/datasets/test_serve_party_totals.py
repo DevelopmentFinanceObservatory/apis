@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import httpx
 
-from dfo_apis.datasets.recorded_rendering import MintingOptions, recorded_mintings
+from dfo_apis.datasets.render.recorded_rendering import MintingOptions, recorded_mintings
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex

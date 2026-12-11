@@ -1,5 +1,5 @@
 """Each door that serves data logs one `datasets.delivery` line naming who it served and what
-(`dfo_apis.datasets.delivery`), and a vouched Studio caller reaches the allowance doors."""
+(`dfo_apis.datasets.runtime.delivery`), and a vouched Studio caller reaches the allowance doors."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from dfo_apis.datasets.delivery import (
+from dfo_apis.datasets.runtime.delivery import (
     MEASURES_CAP,
     Delivery,
     delivering,
@@ -20,8 +20,8 @@ from dfo_apis.datasets.delivery import (
     record_manifest,
     record_rows_served,
 )
-from dfo_apis.datasets.doors import snapshot as snapshot_door
-from dfo_apis.datasets.manifest_models import Manifest
+from dfo_apis.datasets.serving.reads import snapshots as snapshot_door
+from dfo_apis.datasets.wire.models.manifest import Manifest
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.wire.caller import (
@@ -37,7 +37,7 @@ from tests.apis.datasets.test_exports import (
     caller_key,  # noqa: F401 -- autouse: configures the caller digest key
 )
 
-_LOGGER = "dfo_apis.datasets.delivery"
+_LOGGER = "dfo_apis.datasets.runtime.delivery"
 _PRINCIPAL = "website-secret"
 _CONVERSATION = "conversation:" + "cd" * 16
 _ACCOUNT = "user:" + "ef" * 16

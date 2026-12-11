@@ -15,7 +15,7 @@ the response is not cacheable, since the frame a caller names changes with the d
 
 Both routes belong to the components door, which registers them and lends its executor,
 timeout, and stores. They are the only Presentation routes that take a caller: the route class
-of `dfo_apis.datasets.live_refresh.LiveRefreshPrincipal` admits the live-refresh principal alone,
+of `dfo_apis.datasets.admission.live_refresh.LiveRefreshPrincipal` admits the live-refresh principal alone,
 before FastAPI validates the path or reads the body, and refuses every other caller
 `refresh_not_permitted` (403). A door built with no principal refuses every caller.
 
@@ -24,7 +24,7 @@ The door accepts the target frame before it renders, in `_accept_target`:
 - the frame the revision is stored on is always accepted.
 - a dataset frame (`spec_`) is accepted for a revision stored on a frame of the same `spec_id`
   when it is a frame the refresh of the stored frame answers with
-  (`dfo_apis.datasets.doors.refresh.refresh_can_answer`). The stored frame's rendering is the one
+  (`dfo_apis.datasets.doors.minting.refresh.refresh_can_answer`). The stored frame's rendering is the one
   the revision recorded when the card was made (`RevisionRecord.frame_rendering`), so a file of
   another rendering linked later under the stored version changes nothing. A revision stored
   before renderings were recorded is read from the stored frame's records. A plain card accepts any raw version of
@@ -66,19 +66,19 @@ from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 
-from dfo_apis.datasets.artifact_delivery import artifact_content_disposition
-from dfo_apis.datasets.doors.refresh import (
+from dfo_apis.datasets.admission.live_refresh import (
+    LiveRefreshPrincipal,
+    RefreshNotPermitted,
+    classify_live_refresh_exception,
+)
+from dfo_apis.datasets.analysis.recipes.store import RecipeReader
+from dfo_apis.datasets.doors.minting.refresh import (
     RenderingNotRecorded,
     StoredRendering,
     refresh_can_answer,
     stored_rendering,
 )
-from dfo_apis.datasets.live_refresh import (
-    LiveRefreshPrincipal,
-    RefreshNotPermitted,
-    classify_live_refresh_exception,
-)
-from dfo_apis.datasets.recipe_store import RecipeReader
+from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, SnapshotReader
 from dfo_data_tools.assembler.core.ports import FrameRef, RevisionRecord
 from dfo_data_tools.assembler.pipeline.export_component import export_component_data
@@ -204,7 +204,7 @@ def _same_dataset_rendering(
     snapshot_reader: SnapshotReader | None,
 ) -> bool:
     """Whether `target` is a frame the refresh of `stored`, of the `recorded` rendering, answers
-    with: one dataset, and the rendering `dfo_apis.datasets.doors.refresh.refresh_can_answer`
+    with: one dataset, and the rendering `dfo_apis.datasets.doors.minting.refresh.refresh_can_answer`
     accepts. With no `recorded` rendering the stored frame's records give it."""
     if snapshot_reader is None or stored.spec_id != target.spec_id:
         return False

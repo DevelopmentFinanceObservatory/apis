@@ -11,13 +11,13 @@ from typing import ClassVar
 
 import pytest
 
-from dfo_apis.datasets import deps as deps_module
-from dfo_apis.datasets import generation as generation_module
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import Deps, DepsOverrides, open_deps
-from dfo_apis.datasets.door_executor import DoorExecutor
-from dfo_apis.datasets.operations.task_client import FakeTaskClient, LiveTaskClient
-from dfo_apis.datasets.shutdown import ShutdownBudget
+from dfo_apis.datasets.admission.door_executor import DoorExecutor
+from dfo_apis.datasets.doors import deps as deps_module
+from dfo_apis.datasets.doors.deps import Deps, DepsOverrides, open_deps
+from dfo_apis.datasets.runtime import generation as generation_module
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
+from dfo_apis.datasets.serving.operations.task_client import FakeTaskClient, LiveTaskClient
 from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index

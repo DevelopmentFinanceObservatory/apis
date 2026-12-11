@@ -9,7 +9,7 @@ from typing import cast
 
 import pytest
 
-from dfo_apis.datasets.admission import (
+from dfo_apis.datasets.admission.admission import (
     UNCOVERED_MEMBER_CAP,
     elected_provenances,
     identity_role_keys,
@@ -20,10 +20,10 @@ from dfo_apis.datasets.admission import (
     within_sync_budget,
     xlsx_splits_totals,
 )
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.current import DefinitionDeps, plan_stored_render
-from dfo_apis.datasets.manifest_models import Manifest
-from dfo_apis.datasets.mint_models import MintOptions
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps, plan_stored_render
+from dfo_apis.datasets.wire.models.manifest import Manifest
+from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate

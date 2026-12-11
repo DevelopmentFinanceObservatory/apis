@@ -8,9 +8,9 @@ import hmac
 import pytest
 from fastapi import Request
 
-import dfo_apis.datasets.principals as principals_module
-from dfo_apis.datasets.live_refresh import LiveRefreshPrincipal
-from dfo_apis.datasets.principals import (
+import dfo_apis.datasets.admission.principals as principals_module
+from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
+from dfo_apis.datasets.admission.principals import (
     Grant,
     Principals,
     PublishNotPermitted,

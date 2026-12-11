@@ -35,8 +35,8 @@ import httpx
 import pytest
 
 import search.observations
-from dfo_apis.datasets.doors.observations import observations_body
-from dfo_apis.datasets.version_store import LiveVersionRecordWriter
+from dfo_apis.datasets.doors.stored.observations import observations_body
+from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry

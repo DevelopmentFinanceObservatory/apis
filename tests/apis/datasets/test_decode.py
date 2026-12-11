@@ -11,8 +11,8 @@ import pyarrow as pa
 import pytest
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.decode import build_decode_plan
-from dfo_apis.datasets.render import _enrichment_refs
+from dfo_apis.datasets.frames.decode import build_decode_plan
+from dfo_apis.datasets.render.reshape import _enrichment_refs
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     AbsentReading,

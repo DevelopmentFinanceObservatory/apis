@@ -16,29 +16,29 @@ from collections.abc import Mapping
 import pytest
 from dfo_spec_kit.registry import REGISTRY
 
-import dfo_apis.datasets.app  # noqa: F401 -- imports every door module, so every refusal class loads
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import DatasetsBuildSettings
-from dfo_apis.datasets.deps import DepsCell
-from dfo_apis.datasets.doors.analysis import RunningAnalyses, build_analysis_door
-from dfo_apis.datasets.doors.definition import ROUTE_EXCEPTION_TYPES, build_definition_door
-from dfo_apis.datasets.doors.derived import build_derived_door, build_derived_files_door
-from dfo_apis.datasets.doors.description import build_description_door
-from dfo_apis.datasets.doors.exports import build_export_link_door, build_exports_door
-from dfo_apis.datasets.doors.files import build_files_door
-from dfo_apis.datasets.doors.heads import build_heads_door
+import dfo_apis.datasets.doors.surface  # noqa: F401 -- imports every door module, so every refusal class loads
+from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses, build_analysis_door
+from dfo_apis.datasets.doors.computed.derived import build_derived_door, build_derived_files_door
+from dfo_apis.datasets.doors.computed.exports import build_export_link_door, build_exports_door
+from dfo_apis.datasets.doors.computed.publish import build_publish_door
+from dfo_apis.datasets.doors.computed.recipe import build_recipe_door
+from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.meta import build_meta_door
-from dfo_apis.datasets.doors.mint import build_mint_door
-from dfo_apis.datasets.doors.observations import build_observations_door
-from dfo_apis.datasets.doors.pin import build_pin_door
-from dfo_apis.datasets.doors.publish import build_publish_door
-from dfo_apis.datasets.doors.recipe import build_recipe_door
-from dfo_apis.datasets.doors.refresh import build_refresh_door
-from dfo_apis.datasets.doors.register import build_register_door
-from dfo_apis.datasets.doors.snapshot import build_snapshot_door
-from dfo_apis.datasets.doors.versions import build_versions_door
-from dfo_apis.datasets.operation_store import classify_operation_store_exception
-from dfo_apis.datasets.store_errors import classify_store_exception
+from dfo_apis.datasets.doors.minting.definition import ROUTE_EXCEPTION_TYPES, build_definition_door
+from dfo_apis.datasets.doors.minting.heads import build_heads_door
+from dfo_apis.datasets.doors.minting.mint import build_mint_door
+from dfo_apis.datasets.doors.minting.refresh import build_refresh_door
+from dfo_apis.datasets.doors.minting.register import build_register_door
+from dfo_apis.datasets.doors.stored.description import build_description_door
+from dfo_apis.datasets.doors.stored.files import build_files_door
+from dfo_apis.datasets.doors.stored.observations import build_observations_door
+from dfo_apis.datasets.doors.stored.pin import build_pin_door
+from dfo_apis.datasets.doors.stored.versions import build_versions_door
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.operations.store import classify_operation_store_exception
+from dfo_apis.datasets.serving.reads.snapshots import build_snapshot_door
+from dfo_apis.datasets.wire.refusals.store_errors import classify_store_exception
 from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_data_tools.platform.web.doors import (
     DoorContribution,
@@ -236,7 +236,7 @@ def test_every_refusal_exemplar_goes_out_at_its_registered_status(doors):
 
 
 def _surface_classifier(doors: dict[str, DoorContribution]):
-    """The classifier `dfo_apis.datasets.app.datasets_surface` composes, in its door order."""
+    """The classifier `dfo_apis.datasets.doors.surface.datasets_surface` composes, in its door order."""
     return combine_classifiers(
         *(door.classify for door in doors.values()),
         classify_store_exception,

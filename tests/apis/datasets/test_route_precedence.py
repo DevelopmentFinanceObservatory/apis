@@ -12,10 +12,10 @@ from fastapi import APIRouter, FastAPI
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 
-from dfo_apis.datasets.app import datasets_surface
-from dfo_apis.datasets.config import DatasetsBuildSettings
 from dfo_apis.datasets.doors.meta import build_meta_door
-from dfo_apis.datasets.doors.register import build_register_door
+from dfo_apis.datasets.doors.minting.register import build_register_door
+from dfo_apis.datasets.doors.surface import datasets_surface
+from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_data_tools.platform.web.doors import DoorContribution, flatten
 from tests.apis.datasets._app_factories import make_client
