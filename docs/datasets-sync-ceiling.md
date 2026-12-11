@@ -128,7 +128,7 @@ migrated table.
 The body's `retryable` is the stored row's flag: a failed operation stays
 failed on every poll, and resubmitting the mint resets a retryable row. Terminal
 operations stay pollable for `operation_retention_days` (30,
-`dfo_apis.stores.database.snapshot.WORKING_TIER_RETENTION`, the same working-tier artefact clock every other
+`dfo_apis.stores.dataset_records.snapshot.WORKING_TIER_RETENTION`, the same working-tier artefact clock every other
 mint/definition response is bound by), published on `GET /api/datasets/capabilities` alongside
 `operation_envelope_active` (`true`), `sync_budget_rows`, and `sync_budget_requests`. The daily
 `datasets-maintenance age-operations` job then deletes `done` and `failed` rows last updated longer

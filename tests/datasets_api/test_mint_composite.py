@@ -29,7 +29,7 @@ from datasets_api.groupby import refuse_provenance_disagreement, refuse_stat_var
 from datasets_api.manifest import version_document
 from datasets_api.version_store import LiveHeadStore
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import recompute_identity
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.assembler.core.ports import FrameRef

@@ -47,7 +47,7 @@ from dfo_apis.stores.artifacts.errors import (
 from dfo_apis.stores.artifacts.inventory import ArtifactLocation, InventoryBatch, InventoryEntry
 from dfo_apis.stores.artifacts.signing import SIGNED_URL_REUSE_WINDOW, emulator_host, sign_get_url
 from dfo_apis.stores.database.clock import Clock, utc_now
-from dfo_apis.stores.database.snapshot import working_tier_expired
+from dfo_apis.stores.dataset_records.snapshot import working_tier_expired
 from dfo_data_tools.platform.telemetry.timings import count
 
 if TYPE_CHECKING:

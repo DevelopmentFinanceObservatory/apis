@@ -100,7 +100,7 @@ from dfo_apis.stores.artifacts import (
     LiveArtifactStore,
     Tier,
 )
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader

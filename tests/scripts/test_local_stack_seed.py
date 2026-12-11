@@ -17,7 +17,7 @@ import pytest
 
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache

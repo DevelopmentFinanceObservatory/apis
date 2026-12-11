@@ -15,7 +15,7 @@ import pytest
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (

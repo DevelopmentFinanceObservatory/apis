@@ -24,7 +24,7 @@ from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from datasets_api.versions import VersionRecord, VersionWrite, WrittenVersion
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
 from dfo_apis.stores.artifacts import ArtifactWriteError, LiveArtifactInventory, Tier
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,

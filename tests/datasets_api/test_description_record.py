@@ -47,7 +47,7 @@ from datasets_api.versions import VersionRecord
 from dfo_analysis_engine.run.calls import admit, build_op_spec, derive_frame_content_version
 from dfo_analysis_engine.run.checked_calls import call_verb
 from dfo_analysis_engine.spec.steps import TotalMembers
-from dfo_apis.stores.database.snapshot import FrameLineage, ManifestFacts
+from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_data_tools.description.records.facts import (
     CaveatFact,
     CodeIndexStamp,

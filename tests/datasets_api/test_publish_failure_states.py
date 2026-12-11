@@ -18,7 +18,7 @@ from datasets_api.doors import publish as publish_door
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
-from dfo_apis.stores.database.snapshot import LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import LiveSnapshotReader
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from tests.datasets_api._description_doubles import (
     OCV,

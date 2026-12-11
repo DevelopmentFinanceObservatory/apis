@@ -51,7 +51,7 @@ from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWrite
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.stores.artifacts import LiveArtifactInventory
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.identity import recompute_identity
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.platform.telemetry.timings import count

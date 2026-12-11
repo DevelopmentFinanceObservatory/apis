@@ -59,7 +59,7 @@ from datasets_api.version_store import LiveVersionRecordWriter, rendering_key, r
 from datasets_api.versions import RENDER_FORMAT, SUM_RULE, ArtifactRecord
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database.snapshot import StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import (
     FRAME1_MEDIA_TYPE,

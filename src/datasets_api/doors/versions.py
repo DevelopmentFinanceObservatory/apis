@@ -94,7 +94,7 @@ from datasets_api.versions import (
     VersionLister,
     VersionsPageKey,
 )
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     SnapshotReader,
     SnapshotRevoked,

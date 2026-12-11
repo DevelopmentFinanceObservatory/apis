@@ -25,7 +25,7 @@ from datasets_api.doors.pin import pin_artifact
 from datasets_api.ledger import ByteLedger, CallerClass
 from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     ManifestFacts,
     Revocation,

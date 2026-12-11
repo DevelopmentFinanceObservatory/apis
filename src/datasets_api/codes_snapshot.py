@@ -1,6 +1,6 @@
 """Snapshot, observations, pin and download refusal codes. The doors reuse `codes_core`'s
 `spec_not_found`. `snapshot_not_found`, `snapshot_revoked` and `artifact_not_found` raise from
-`dfo_apis.stores.database.snapshot.read_servable_version`, so their classes live there."""
+`dfo_apis.stores.dataset_records.snapshot.read_servable_version`, so their classes live there."""
 
 from __future__ import annotations
 

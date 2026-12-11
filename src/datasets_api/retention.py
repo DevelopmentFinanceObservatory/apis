@@ -44,7 +44,7 @@ from datasets_api.render import (
 from datasets_api.timings import phase
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     WORKING_TIER_RETENTION,
     SnapshotReader,
     StoredArtifactLocation,

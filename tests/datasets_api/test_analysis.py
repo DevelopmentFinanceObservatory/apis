@@ -68,7 +68,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_analysis_engine.spec.op_spec import ParameterInvalid
 from dfo_analysis_engine.spec.recipe import derived_nodes, pair
 from dfo_apis.stores.artifacts import LiveArtifactStore, Tier
-from dfo_apis.stores.database.snapshot import SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from tests.datasets_api._analysis_doubles import (

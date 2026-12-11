@@ -1,6 +1,6 @@
 """Version-record and subject-head interfaces used by the Datasets API.
 
-`VersionRecordWriter` stores a version's immutable facts (`dfo_apis.stores.database.snapshot.VersionFacts`),
+`VersionRecordWriter` stores a version's immutable facts (`dfo_apis.stores.dataset_records.snapshot.VersionFacts`),
 and `write_version` stores everything one
 serve writes (`VersionWrite`) in one transaction. A record's `VersionDescriber` writes its
 description record in the transaction that writes its row. `VersionLister` lists a
@@ -22,7 +22,7 @@ from typing import Literal, Protocol
 from pydantic import JsonValue
 
 from dfo_apis.stores.artifacts.inventory import InventoryEntry
-from dfo_apis.stores.database.snapshot import StoredVersion, VersionFacts, VersionState
+from dfo_apis.stores.dataset_records.snapshot import StoredVersion, VersionFacts, VersionState
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.description.records.facts import Basis, DescriptionRecord
 from dfo_data_tools.description.records.stored import FieldPath
@@ -280,7 +280,7 @@ class LateFields:
     `derived` members follow the fill: the write that fills a `values` member sets them too,
     replacing what they had, and a write that fills nothing leaves them as they are.
     `continuations` follows the fill the same way on the version row: a published frame's
-    continuations (`dfo_apis.stores.database.snapshot.FrameLineage.continuations`) derived from the steps
+    continuations (`dfo_apis.stores.dataset_records.snapshot.FrameLineage.continuations`) derived from the steps
     the fill brings, replacing those its publish stored; `None` leaves them.
     """
 

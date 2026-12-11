@@ -25,7 +25,7 @@ from dfo_apis.stores.artifacts.inventory import (
     write_entry,
 )
 from dfo_apis.stores.artifacts.store import SPILL_THRESHOLD_BYTES
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     LiveSnapshotReader,

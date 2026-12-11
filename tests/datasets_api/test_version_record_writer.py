@@ -19,7 +19,7 @@ from datasets_api.versions import (
     VersionWrite,
     WrittenVersion,
 )
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,

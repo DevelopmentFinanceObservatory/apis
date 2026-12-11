@@ -19,7 +19,7 @@ from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, 
 from dfo_apis.stores.database import LiveDatasetStore
 from dfo_apis.stores.database import close_shared_pool as close_dataset_pool
 from dfo_apis.stores.database import shared_pool as dataset_shared_pool
-from dfo_apis.stores.database.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import NO_FACTS, LiveSnapshotReader, SnapshotReader
 from dfo_apis.stores.specs import LiveSpecReader
 from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
     OriginGraphClient,

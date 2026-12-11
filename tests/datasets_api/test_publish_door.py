@@ -53,7 +53,7 @@ from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.inventory import InventoryBatch
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     FrameLineage,
     LiveSnapshotReader,

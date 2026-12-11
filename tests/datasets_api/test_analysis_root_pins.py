@@ -43,7 +43,7 @@ from datasets_api.root_options import RootRendering
 from datasets_api.version_store import LiveVersionLister
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
-from dfo_apis.stores.database.snapshot import SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.identity import recompute_identity
 from tests.datasets_api import test_analysis_cut_sums as cut_sums
 from tests.datasets_api._deps_doubles import settings_with

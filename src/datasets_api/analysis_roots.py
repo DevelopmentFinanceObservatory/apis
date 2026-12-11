@@ -237,7 +237,7 @@ from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     ServableVersion,
     SnapshotRevoked,

@@ -36,7 +36,7 @@ from datasets_api.version_store import LiveVersionRecordWriter
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.materialise.frames.frame_build import build_frame

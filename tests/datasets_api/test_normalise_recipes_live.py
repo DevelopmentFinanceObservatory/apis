@@ -19,7 +19,7 @@ from datasets_api import maintenance, recipe_store
 from datasets_api.maintenance import run_restore_recipes, run_survey_recipes
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_apis.stores.database import LiveDatasetStore
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
 from tests.apis.stores.database.test_live import _DSN, _pool

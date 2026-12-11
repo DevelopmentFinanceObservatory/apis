@@ -119,7 +119,7 @@ from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, phase, run_with_timings
 from dfo_apis.stores.artifacts import ArtifactNotFoundError, ArtifactStore, Tier
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     ArtifactReferenceWriter,
     SnapshotNotFound,

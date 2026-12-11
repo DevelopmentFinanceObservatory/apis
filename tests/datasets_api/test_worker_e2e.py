@@ -25,7 +25,7 @@ from datasets_api.operations.worker_app import build_worker_app
 from datasets_api.version_store import LiveHeadStore, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory
 from dfo_apis.stores.database.clock import Clock, utc_now
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient

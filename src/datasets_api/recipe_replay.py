@@ -123,7 +123,7 @@ from dfo_analysis_engine.spec.recipe import derived_nodes
 from dfo_apis.stores.artifacts import ArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     SnapshotReader,
     StoredArtifactLocation,

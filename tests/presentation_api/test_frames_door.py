@@ -22,7 +22,7 @@ from datasets_api.doors.mint_errors import MintBackpressure
 from datasets_api.doors.refresh import RefreshRebuildFailed
 from datasets_api.operation_store import OperationBacklogFull
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_apis.stores.database.snapshot import SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked
 from dfo_apis.stores.specs.errors import (
     IdentityQuarantined,
     SpecRegistryStoreError,

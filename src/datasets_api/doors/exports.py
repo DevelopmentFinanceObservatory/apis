@@ -85,7 +85,7 @@ from datasets_api.retention_admission import (
 from datasets_api.store_errors import DatasetsStoreUnavailable
 from datasets_api.timings import door_call, run_with_timings
 from dfo_apis.stores.artifacts import ArtifactSigningError
-from dfo_apis.stores.database.snapshot import SnapshotNotFound, SnapshotRevoked
+from dfo_apis.stores.dataset_records.snapshot import SnapshotNotFound, SnapshotRevoked
 from dfo_apis.stores.specs import IdentityQuarantined
 from dfo_apis.stores.specs.errors import IdentityCollision
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings

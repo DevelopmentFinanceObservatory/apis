@@ -27,7 +27,7 @@ from datasets_api.version import DATASETS_CAPABILITY_VERSION
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import NullVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_data_tools.platform.wire.codes import PLATFORM_CODE_CATALOGUE, merge_catalogues
 from dfo_data_tools.platform.wire.problem import Envelope
 from tests.apis.stores.artifacts.conftest import FakeGCSClient

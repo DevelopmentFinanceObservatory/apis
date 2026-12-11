@@ -28,7 +28,7 @@ from datasets_api.doors.refresh import build_refresh_door
 from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.kinds.spec_id import resolve_served_definition
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ArtifactNotFound,
     Revocation,
     SnapshotRevoked,

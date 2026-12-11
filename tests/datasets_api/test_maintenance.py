@@ -49,7 +49,7 @@ from datasets_api.versions import ArtifactRecord, VersionRecord
 from dfo_apis.stores.artifacts import ExistsRead, LiveArtifactInventory, LiveArtifactStore, Tier
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.database.migrate import MIGRATIONS_DIR
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
     FrameLineage,

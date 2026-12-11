@@ -31,7 +31,7 @@ from datasets_api.render import stored_frame_location
 from datasets_api.reporter_counts import overlapping_reporters
 from datasets_api.warnings import reporters_combined_message
 from dfo_apis.stores.artifacts import LiveArtifactInventory, Tier
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
 from presentation_store.frame_store import LiveFrameStore

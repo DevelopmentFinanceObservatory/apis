@@ -17,7 +17,7 @@ The `datasets.publish` registry maps `publish_conflict` (409),
 but have distinct `constraint_id` values.
 
 The version stores `input_content_versions` as the derivation trace
-(`dfo_apis.stores.database.snapshot.FrameLineage`). Derived frames use their
+(`dfo_apis.stores.dataset_records.snapshot.FrameLineage`). Derived frames use their
 reference as the sole provenance input. Beside it the version stores the
 continuations of its observation groups, derived before the write from the stored facts
 of the versions its `retrieve` steps name, or without steps the versions its
@@ -279,7 +279,7 @@ from dfo_apis.stores.artifacts import (
     Tier,
 )
 from dfo_apis.stores.artifacts.inventory import InventoryBatch, InventoryEntry
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     FrameLineage,
     SnapshotReader,
     SnapshotRevoked,

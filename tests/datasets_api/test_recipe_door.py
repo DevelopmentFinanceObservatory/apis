@@ -27,7 +27,11 @@ from datasets_api.recipe_store import LiveRecipeStore, ReplayedFrame, recipe_has
 from datasets_api.replay_verdict import Frozen, FrozenReason, Replayable, replay_verdict
 from datasets_api.version_store import LiveVersionLister, LiveVersionRecordWriter
 from dfo_apis.stores.artifacts import LiveArtifactInventory, LiveArtifactStore, Tier
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, FrameLineage, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import (
+    EVERY_FACTS_ROW,
+    FrameLineage,
+    LiveSnapshotReader,
+)
 from dfo_apis.stores.specs import LiveSpecRegistry
 from tests._json_fields import json_fields
 from tests.apis.stores.artifacts.conftest import FakeGCSClient

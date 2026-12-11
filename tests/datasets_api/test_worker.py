@@ -34,7 +34,7 @@ from datasets_api.render import artifact_rendering
 from datasets_api.serve import WorkDeadlinePassed
 from datasets_api.version_store import enriched_rendering_key
 from datasets_api.versions import HeadFence, HeadFenceLost, SubjectHead
-from dfo_apis.stores.database.snapshot import SnapshotRevoked, StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 from dfo_data_tools.indexes.statvar_members.digest import MemberFamily

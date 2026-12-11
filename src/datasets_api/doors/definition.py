@@ -156,7 +156,7 @@ from dfo_apis.stores.artifacts import (
     ArtifactRecordConflictError,
     ArtifactWriteError,
 )
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotRevoked,
 )
 from dfo_apis.stores.specs import SpecIdMismatch, SpecRegistryUnavailable

@@ -21,7 +21,7 @@ from datasets_api.reporter_counts import overlap_policy_key
 from datasets_api.warning_backfill import Readers, run_backfill_warnings, select_rows
 from dfo_apis.stores.artifacts import ArtifactStore
 from dfo_apis.stores.database import LiveDatasetStore
-from dfo_apis.stores.database.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
+from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from tests.apis.stores.database.live_database import live_database  # noqa: F401  (a fixture)
 from tests.apis.stores.database.test_live import _DSN, _delete_versions, _pool
 from tests.data_tools.materialise._scope_availability import ScopeAvailability

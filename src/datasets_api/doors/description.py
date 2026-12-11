@@ -93,7 +93,7 @@ from datasets_api.schema import (
     DescriptionValuesPage,
 )
 from datasets_api.timings import door_call, run_with_timings
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     SnapshotNotFound,
     SnapshotRevoked,
@@ -176,7 +176,7 @@ def read_record(*, id: str, content_version: str, deps: Deps) -> DescriptionReco
 @dataclass(frozen=True, slots=True)
 class Described:
     """A servable version's description record, and the `incomplete_after` its version row
-    stores (`dfo_apis.stores.database.snapshot.ManifestFacts.incomplete_after`), `None` when it stores
+    stores (`dfo_apis.stores.dataset_records.snapshot.ManifestFacts.incomplete_after`), `None` when it stores
     none."""
 
     record: DescriptionRecord

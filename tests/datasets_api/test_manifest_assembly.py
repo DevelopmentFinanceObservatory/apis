@@ -43,7 +43,7 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
-from dfo_apis.stores.database.snapshot import ManifestFacts, StoredVersion
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, StoredVersion
 from dfo_apis.stores.specs import LiveSpecRegistry
 from dfo_apis.stores.specs.reader import LiveSpecReader, StoredDefinition
 from dfo_data_tools.datacommons.graph.wire.facets import Facet

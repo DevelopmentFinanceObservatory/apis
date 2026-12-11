@@ -361,7 +361,7 @@ from dfo_analysis_engine.spec.rolling import (
 from dfo_analysis_engine.spec.steps import TotalMembers
 from dfo_apis.stores.artifacts import ArtifactStore
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records.snapshot import (
     SnapshotNotFound,
     SnapshotReader,
     SnapshotRevoked,

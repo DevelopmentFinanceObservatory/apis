@@ -144,7 +144,7 @@ from datasets_api.versions import ArtifactRecord, VersionLister
 from dfo_apis.stores.artifacts import Tier
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError, ArtifactNotFoundError
 from dfo_apis.stores.database.clock import Clock
-from dfo_apis.stores.database.snapshot import ManifestFacts, select_servable_locations
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts, select_servable_locations
 from dfo_data_tools.indexes.binding.catalogue import (
     CatalogueNotBound,
     bound_catalogue,
@@ -160,7 +160,7 @@ if TYPE_CHECKING:
     from datasets_api.current import DefinitionDeps
     from datasets_api.deps import Deps
     from datasets_api.manifest_models import Manifest
-    from dfo_apis.stores.database.snapshot import (
+    from dfo_apis.stores.dataset_records.snapshot import (
         SnapshotReader,
         StoredArtifactLocation,
         StoredVersion,

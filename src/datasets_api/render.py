@@ -204,7 +204,10 @@ from dfo_apis.stores.artifacts import (
     Tier,
 )
 from dfo_apis.stores.artifacts.errors import ArtifactIntegrityError
-from dfo_apis.stores.database.snapshot import StoredArtifactLocation, select_servable_locations
+from dfo_apis.stores.dataset_records.snapshot import (
+    StoredArtifactLocation,
+    select_servable_locations,
+)
 from dfo_data_tools.datacommons.graph.errors import GraphReadError
 from dfo_data_tools.indexes.code_index.model.composites import (
     DECLARED_COMPOSITES,

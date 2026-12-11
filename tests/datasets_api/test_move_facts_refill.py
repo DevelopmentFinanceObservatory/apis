@@ -68,8 +68,8 @@ from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveVersionLister, enriched_rendering_key
 from datasets_api.versions import NO_PARTY_ROLE, ArtifactRecord
 from dfo_apis.stores.artifacts import Tier
-from dfo_apis.stores.database import snapshot as snapshot_module
-from dfo_apis.stores.database.snapshot import (
+from dfo_apis.stores.dataset_records import snapshot as snapshot_module
+from dfo_apis.stores.dataset_records.snapshot import (
     EVERY_FACTS_ROW,
     LiveSnapshotReader,
     StoredArtifactLocation,

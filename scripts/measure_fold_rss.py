@@ -109,7 +109,7 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import facts_stamp
 from datasets_api.store_errors import read_stored_frame
 from dfo_apis.stores.artifacts import ArtifactStore, StoredArtifact, Tier
-from dfo_apis.stores.database.snapshot import StoredArtifactLocation
+from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_data_tools.indexes.binding.release import bind_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (

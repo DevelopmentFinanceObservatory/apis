@@ -16,9 +16,10 @@ import pytest
 
 from datasets_api.maintenance import run_rewrite_warnings
 from datasets_api.version_store import _fill_year_coverage, _refresh_reporter_verdict
-from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore, warning_formats
-from dfo_apis.stores.database.snapshot import ManifestFacts
-from dfo_apis.stores.database.warning_formats import OLD_FORMATS, count_old_format_rows
+from dfo_apis.stores.database import ConnectionPool, LiveDatasetStore
+from dfo_apis.stores.dataset_records import warning_formats
+from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
+from dfo_apis.stores.dataset_records.warning_formats import OLD_FORMATS, count_old_format_rows
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 from tests.apis.stores.database._warning_refs import (
     COVERAGE_DETAIL,
