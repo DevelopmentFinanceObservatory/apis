@@ -7,9 +7,9 @@ import dataclasses
 
 import pytest
 
+from dfo_apis.presentation.store import pin_card_frames
 from dfo_data_tools.assembler.core.errors import RevisionNotFound
 from dfo_data_tools.assembler.pipeline.write import write_component
-from presentation_store import pin_card_frames
 from tests.data_tools.assembler._pipeline_support import malaria_intent
 
 _PLAIN = {"base_content_version": "cv_plain", "minting": None}

@@ -27,7 +27,7 @@ from fastapi.testclient import TestClient
 
 import dfo_apis.datasets.analysis.runner.requests as analysis
 import dfo_apis.datasets.doors.computed.analysis as analysis_door
-import presentation_api.newest_frames as newest_frames
+import dfo_apis.presentation.reads.newest_frames as newest_frames
 from dfo_analysis_engine.refusal import AnalysisRefused, Refusal
 from dfo_analysis_engine.run import calls as engine_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
@@ -62,6 +62,7 @@ from dfo_apis.datasets.render import renditions
 from dfo_apis.datasets.render.renditions import Frame1PastDecodeBound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings, Frame1DecodeSettings
 from dfo_apis.datasets.versions.storage.version_lister import LiveVersionLister
+from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames, NewestPending
 from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -70,7 +71,6 @@ from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from dfo_data_tools.release.serving.service import get_release_service
-from presentation_api.newest_frames import DatasetsNewestFrames, NewestPending
 from tests.apis.datasets._analysis_doubles import (
     AID,
     AID_V1,

@@ -2,7 +2,7 @@
 
 A create mints a `cmw_` token for the new component, and `composition_id="new"` mints a
 `cpw_` token for the new composition. A share's create mints a `shw_` token, which grants
-replacing and deleting that share (`presentation_api.doors.shares`). Each token is its prefix plus
+replacing and deleting that share (`dfo_apis.presentation.shares.door`). Each token is its prefix plus
 `secrets.token_urlsafe(16)`, 128 random bits. The store keeps only the unsalted SHA-256
 digest, and the reply returns the token once.
 

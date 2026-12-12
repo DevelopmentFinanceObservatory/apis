@@ -26,12 +26,13 @@ from typing import Any, cast
 import pytest
 
 from dfo_apis.maintenance.descriptions import run_remint_card_descriptions
+from dfo_apis.presentation.store.revisions import LivePresentationStore
 from dfo_apis.stores.database.store import DatasetStore
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame
 from dfo_data_tools.assembler.pipeline.write import changed_members
 from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
 from dfo_data_tools.description.records.facts import DescriptionRecord, LateField
-from presentation_store.store import LivePresentationStore
+from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
     computed_frame,
     described_frame,
@@ -44,7 +45,6 @@ from tests.data_tools.assembler.mint.test_accept_card_descriptions import (
     vocabulary_source,
     write,
 )
-from tests.presentation_store.conftest import FakePresentationStore
 
 _OTHER = FrameRef(spec_id="spec_" + "7" * 32, content_version="cv_" + "8" * 32)
 _STALE_TITLE = "Malaria grants"

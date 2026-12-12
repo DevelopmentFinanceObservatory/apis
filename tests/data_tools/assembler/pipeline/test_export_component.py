@@ -37,7 +37,7 @@ from dfo_data_tools.assembler.testing.frames import FIXTURE_RETRIEVED_ON, build_
 from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
 from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
 from dfo_data_tools.materialise.download.bundle_naming import card_slug
-from tests.presentation_store.test_frame_store import (
+from tests.apis.presentation.frames.test_frame_store import (
     _FakeGraphReader,
     _store,
     _thin_spec_fixture,

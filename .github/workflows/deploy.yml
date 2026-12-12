@@ -312,7 +312,7 @@ jobs:
       # Both migration Cloud Run Jobs carry lifecycle.ignore_changes on their
       # container image in Terraform, so the deploy pipeline is what moves
       # them onto each new image. `dfo_apis.stores.database.migrate` and
-      # `presentation_store.migrate` (the jobs' entrypoints) apply only the
+      # `dfo_apis.presentation.store.migrate` (the jobs' entrypoints) apply only the
       # migrations not already recorded and exit 0 reporting nothing to do
       # when there are none, so running the job on every deploy is safe
       # whether or not this image carries a new migration.

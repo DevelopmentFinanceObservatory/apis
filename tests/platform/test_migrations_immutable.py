@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.presentation.store import migrate as presentation_migrate
 from dfo_apis.stores.database import migrate as dataset_migrate
-from presentation_store import migrate as presentation_migrate
 
 _DATASET_STORE = {
     "0001_bootstrap.sql": "6382bf44a1515ebe8be8a13c0ba4a7c2ebacc326d180a63dcae3fe98f2cf62e3",

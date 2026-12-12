@@ -13,7 +13,7 @@ just local-stack down    # stop dfo-apis, remove the containers and runs/local-s
 
 ## Start
 
-`up` starts the two containers of `compose.yaml` (project `dfo-local-stack`), creates the buckets `dfo-local-working` and `dfo-local-pinned` on the emulator, and runs `python -m dfo_apis.stores.database.migrate up` and `python -m presentation_store.migrate up`. It then publishes the graph release and origin catalogue the test suite uses under `runs/local-stack/` (`publish_inputs.py`), with the catalogue's base table naming the fixture's population variable `Total population` where the test sample holds it empty. Last, it starts uvicorn on `local_app:create_app` in the background. It returns once both `/api/datasets/healthz` and `/api/presentation/healthz` answer 200. The server log is `runs/local-stack/server.log`.
+`up` starts the two containers of `compose.yaml` (project `dfo-local-stack`), creates the buckets `dfo-local-working` and `dfo-local-pinned` on the emulator, and runs `python -m dfo_apis.stores.database.migrate up` and `python -m dfo_apis.presentation.store.migrate up`. It then publishes the graph release and origin catalogue the test suite uses under `runs/local-stack/` (`publish_inputs.py`), with the catalogue's base table naming the fixture's population variable `Total population` where the test sample holds it empty. Last, it starts uvicorn on `local_app:create_app` in the background. It returns once both `/api/datasets/healthz` and `/api/presentation/healthz` answer 200. The server log is `runs/local-stack/server.log`.
 
 | Service         | Address                  |
 | --------------- | ------------------------ |

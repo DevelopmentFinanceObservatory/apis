@@ -439,7 +439,7 @@ migrate:
 # `migrate` above: its own PRESENTATION_STORE_* credentials, its own
 # `presentation` database, its own migrations/ directory.
 migrate-presentation:
-    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m presentation_store.migrate up
+    uv run --env-file {{ENV_FILE}} {{SYNC_ARGS}} python -m dfo_apis.presentation.store.migrate up
 
 # Prove the runtime role's connection works. Needs network access to the
 # real instance (see deploy/postgres.md) or DATASET_STORE_HOST plus

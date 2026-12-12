@@ -52,7 +52,7 @@ from dfo_data_tools.platform.publication.jobs import emit
 from dfo_data_tools.platform.wire.store_errors import extract_sqlstate
 
 if TYPE_CHECKING:
-    from presentation_store.store import DrawnCards
+    from dfo_apis.presentation.store.revisions import DrawnCards
 
 
 def stored_recipe_pairs(store: DatasetStore) -> list[tuple[str, str]]:
@@ -307,13 +307,13 @@ def drawing_cards(
     presentation: DatasetStore, plans: Sequence[Plan]
 ) -> tuple[dict[str, DrawnCards], str | None]:
     """The cards drawing each row the run would write with a root marked shared, by pair
-    (`presentation_store.store.count_drawing_cards`), read before the run's transaction opens
+    (`dfo_apis.presentation.store.revisions.count_drawing_cards`), read before the run's transaction opens
     so a Presentation failure never follows a commit, and `None`. When the Presentation
     database cannot answer, every such row with no cards counted and the class of the failure,
     so the summary still counts the frozen rows and states their cards unknown."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store.store import DrawnCards as Drawn
-    from presentation_store.store import count_drawing_cards
+    from dfo_apis.presentation.store.revisions import DrawnCards as Drawn
+    from dfo_apis.presentation.store.revisions import count_drawing_cards
 
     drawn: dict[str, DrawnCards] = {}
     for plan in plans:
@@ -336,8 +336,8 @@ def drawing_cards(
 @dataclass(frozen=True)
 class Draws:
     """What draws one frame: `card_heads`, the components whose head revision draws it
-    (`presentation_store.store.count_drawing_cards`), and `share_slots`, the slots of live
-    shares' latest revisions naming it (`presentation_store.shares.live_share_frames`)."""
+    (`dfo_apis.presentation.store.revisions.count_drawing_cards`), and `share_slots`, the slots of live
+    shares' latest revisions naming it (`dfo_apis.presentation.store.shares.live_share_frames`)."""
 
     card_heads: int
     share_slots: int
@@ -354,8 +354,8 @@ def draws_of_accepts(
     if not accepts:
         return {}, None
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store.shares import live_share_frames
-    from presentation_store.store import count_drawing_cards
+    from dfo_apis.presentation.store.revisions import count_drawing_cards
+    from dfo_apis.presentation.store.shares import live_share_frames
 
     try:
         with presentation.transaction() as tx:
