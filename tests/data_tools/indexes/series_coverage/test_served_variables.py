@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.graph.doors import members
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -30,7 +31,6 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     served_variables,
     variable_rows,
 )
-from graph_api.doors import members
 from search.catalogue.counts import catalogue_counts
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import provenance_row
 from tests.data_tools.indexes.origin_catalogue.support import (
@@ -257,9 +257,9 @@ def ledger_catalogue(
 @pytest.fixture
 def fresh_catalogue_lists() -> Iterator[None]:
     """The members door caches its lists per catalogue build id, which the sample shares."""
-    members._catalogue_lists.cache_clear()
+    members.catalogue_lists.cache_clear()
     yield
-    members._catalogue_lists.cache_clear()
+    members.catalogue_lists.cache_clear()
 
 
 @pytest.mark.usefixtures("fresh_catalogue_lists")
@@ -273,10 +273,10 @@ def test_each_dataset_s_rows_hold_what_the_members_route_lists(tmp_path):
         )
         # Each source-index entry, and each code index dataset the catalogue holds no row of.
         datasets = {
-            *members._catalogue_lists(catalogue.build_id).provenances_by_dataset,
+            *members.catalogue_lists(catalogue.build_id).provenances_by_dataset,
             *(d for d in index.variables_by_provenance if catalogue.provenance(d) is None),
         }
-        listed = {dataset: members._variables(dataset, index).rows for dataset in datasets}
+        listed = {dataset: members.variables(dataset, index).rows for dataset in datasets}
 
     rows = {row.ref: row for row in out.rows}
     # Each Dataset holds every member of each declared dataset it holds one of.

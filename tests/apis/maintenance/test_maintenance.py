@@ -58,6 +58,8 @@ from dfo_apis.maintenance import (
 from dfo_apis.maintenance import references as maintenance_references
 from dfo_apis.maintenance.recipes import restore
 from dfo_apis.maintenance.reconciliation import sweep_tier
+from dfo_apis.presentation.store import provider
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareNotFound
 from dfo_apis.stores.artifacts.errors import ArtifactWriteError
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import ExistsRead, LiveArtifactStore, Tier
@@ -82,12 +84,11 @@ from dfo_data_tools.platform.wire.caller import (
     CALLER_KEY_PREFIXES,
     CallerKind,
 )
-from presentation_store import LiveShareStore, ShareNotFound, provider
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._operation_store import FakeOperationDatasetStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
-from tests.presentation_store.conftest import FakePresentationStore
 
 
 def test_the_daily_run_logs_counts_and_capped_sorted_names_for_each_tier(capsys):

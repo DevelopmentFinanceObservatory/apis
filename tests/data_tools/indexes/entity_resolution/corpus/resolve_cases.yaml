@@ -2,7 +2,7 @@
 # `code_system` when set, and expects the four-status wire: `status`; `ref` (the resolved entity's
 # `ref`), or `candidates` (the refs an ambiguous result lists); `kind`; `matched_as`; `reading`;
 # `member_count`, a group's or region's count under the real membership policy; `near_matches`,
-# the refs listed there, in order. A null expectation is not checked. tests/graph_api/test_resolve_corpus.py runs every case.
+# the refs listed there, in order. A null expectation is not checked. tests/apis/graph/doors/test_resolve_corpus.py runs every case.
 #
 # `graph.held` maps each dcid the fake graph holds to its `typeOf`. `graph.last_rung` lists the
 # dcids the resolver's last fallback rung (`<-description->dcid`) answers for `text`; each is

@@ -305,7 +305,9 @@ exhaustive = True
 layers =
     app
     maintenance
+    presentation
     datasets
+    graph | skills
     stores
 
 [importlinter:contract:datasets-layers]
@@ -440,3 +442,87 @@ layers =
     recorded | rendering
     read_effects | version_facts | heads
     plans | frame_refs
+
+[importlinter:contract:graph-layers]
+name = Graph: the surface factory on top, settings, the read port and wire vocabulary at the bottom
+type = layers
+containers = dfo_apis.graph
+exhaustive = True
+layers =
+    app
+    capability
+    doors
+    reads
+    nodes | schema
+    wire | config | reader
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.graph.reads.deps -> dfo_apis.graph.doors.schema
+    dfo_apis.graph.reads.deps -> dfo_apis.graph.doors.schema_search
+
+[importlinter:contract:presentation-layers]
+name = Presentation: the surface factory on top, its own database at the bottom
+type = layers
+containers = dfo_apis.presentation
+exhaustive = True
+layers =
+    app
+    shares | version
+    doors
+    reads
+    frames | wire | config
+    store
+
+[importlinter:contract:presentation-store-layers]
+name = Presentation's database: entry points and record stores above connections and errors
+type = layers
+containers = dfo_apis.presentation.store
+exhaustive = True
+layers =
+    migrate | provider | share_import
+    shares | revisions | card_pins | connection
+    ids | store_errors | errors
+
+[importlinter:contract:presentation-store-without-datasets]
+name = Presentation's database reads no Datasets surface code
+type = forbidden
+source_modules =
+    dfo_apis.presentation.store
+forbidden_modules =
+    dfo_apis.datasets
+
+[importlinter:contract:skills-layers]
+name = Skills: the surface factory on top, codes at the bottom
+type = layers
+containers = dfo_apis.skills
+exhaustive = True
+layers =
+    app
+    doors
+    deps | version
+    response_cache | routing | models | openapi_examples
+    codes
+
+[importlinter:contract:presentation-frames-layers]
+name = Presentation frames: the store on top, admission refusals and the readers' holder at the bottom
+type = layers
+containers = dfo_apis.presentation.frames
+exhaustive = True
+layers =
+    frame_store
+    pins | citations | labels
+    locate | cache | decode | refs
+    admission | deps
+
+[importlinter:contract:presentation-shares-layers]
+name = Presentation shares: the door on top, its access checks, bodies and responses below it, the slot reads at the bottom
+type = layers
+containers = dfo_apis.presentation.shares
+exhaustive = True
+layers =
+    door
+    access | models | responses
+    slots
+ignore_imports =
+    # Annotation-only: these modules import the target under TYPE_CHECKING, for type hints alone.
+    dfo_apis.presentation.shares.slots -> dfo_apis.presentation.shares.door

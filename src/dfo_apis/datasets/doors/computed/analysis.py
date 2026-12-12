@@ -644,7 +644,7 @@ class RunningAnalyses:
     """The request keys this process is computing.
 
     One instance serves every caller that runs a keyed analysis in the process: the analysis
-    door, and the live share slot check (`presentation_api.newest_frames`) when the app mounts
+    door, and the live share slot check (`dfo_apis.presentation.reads.newest_frames`) when the app mounts
     both surfaces. So a key computes once, and every other caller answers pending meanwhile.
     """
 

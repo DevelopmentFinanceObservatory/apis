@@ -96,13 +96,13 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_fa
 from dfo_data_tools.release.serving.service import get_release_service
 
 if TYPE_CHECKING:
+    from dfo_apis.presentation.frames.deps import DescriptionReader
     from dfo_data_tools.assembler.core.ports import (
         FrameStore,
         ReleaseRegistry,
         RevisionStore,
         VocabularySource,
     )
-    from presentation_store.frame_store import DescriptionReader
 
 
 # The datasets maintenance Job's timeout is 3600 seconds. A backfill starts no version after
@@ -754,7 +754,7 @@ def run_remint_card_descriptions(
 
     Without `every`, a card is selected when its head revision includes a description and the record of the
     version its frame names, or of an input that record names
-    (`presentation_store.frame_store.input_versions`), has a `within_set` late field with
+    (`dfo_apis.presentation.frames.frame_store.input_versions`), has a `within_set` late field with
     basis `backfill`. These are the records the frame store composes its description from. Selection
     reads no time, since a Presentation instance that cached a record before the fill keeps
     composing from it until it restarts, so a card written after the fill can still include the
@@ -768,9 +768,9 @@ def run_remint_card_descriptions(
     change leaves as they were. Heads are read a page at a time (`described_heads`).
     """
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.frames.frame_store import input_versions
+    from dfo_apis.presentation.store.revisions import described_heads
     from dfo_data_tools.assembler.pipeline.write import changed_members, remint_component
-    from presentation_store.frame_store import input_versions
-    from presentation_store.store import described_heads
 
     filled: dict[tuple[str, str], bool] = {}
 
@@ -861,12 +861,12 @@ def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
 def remint_card_descriptions(apply: bool, every: bool) -> int:
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
+    from dfo_apis.presentation.config import PresentationSettings
+    from dfo_apis.presentation.reads.live import build_live_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from dfo_apis.presentation.store import provider as presentation_provider
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
-    from presentation_api.config import PresentationSettings
-    from presentation_api.live import build_live_frame_store
-    from presentation_api.vocabulary import LiveVocabularySource
-    from presentation_store import LivePresentationStore
-    from presentation_store import provider as presentation_provider
 
     # Each card's frame loads as the Presentation service loads it, under one catalogue
     # snapshot and the served graph release.

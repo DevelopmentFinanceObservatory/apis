@@ -33,10 +33,10 @@ from dfo_apis.maintenance.references import (
     reference_gate_accepts,
     run_list_frame_references,
 )
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
+from dfo_apis.presentation.store import provider as presentation_provider
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
-from presentation_store import provider as presentation_provider
-from presentation_store.frame_store import LiveFrameStore
 from tests.apis.datasets._analysis_doubles import Stores, source
 from tests.apis.datasets._verdict_cases import CASES, IDS, VerdictCase, hold, routed
 from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
@@ -45,9 +45,9 @@ from tests.apis.datasets.analysis.runner.test_normalise_recipes import (
     _store_recipe,
     _store_version,
 )
+from tests.apis.presentation.frames.test_frame_store_composition import NoOpReferenceWriter
+from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.apis.stores.artifacts.conftest import FakeGCSBlob, FakeGCSClient
-from tests.presentation_store.conftest import FakePresentationStore
-from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
 _DATASET = "spec_aid_dataset"
 _DATASET_V = "cv_aid_dataset"
@@ -378,7 +378,7 @@ def _load_refused(stores: Stores, pair: tuple[str, str], *, now: datetime) -> bo
         snapshots=stores.snapshot_reader,
         artifacts=stores.artifact_store,
         graph=None,
-        reference_writer=_NoOpReferenceWriter(),
+        reference_writer=NoOpReferenceWriter(),
         allowances=None,
         spec_reader=LiveSpecReader(store=stores.store),
         recipe_reader=stores.recipe_store,

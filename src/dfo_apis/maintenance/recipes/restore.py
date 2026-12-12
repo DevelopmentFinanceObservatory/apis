@@ -521,7 +521,7 @@ def normalise_recipes(
         if survey:
             return run_survey_recipes(datasets=datasets, runner_since=runner_since)
         # Presentation is another surface's store, so its modules load for this task alone.
-        from presentation_store import provider as presentation_provider
+        from dfo_apis.presentation.store import provider as presentation_provider
 
         presentation = LiveDatasetStore(connections=presentation_provider.shared_pool())
         try:

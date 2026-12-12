@@ -489,7 +489,7 @@ def test_a_frame1_document_past_the_decode_bound_refuses_before_it_is_read(frame
     """A stored frame recorded one byte past `frame1_decode_max_bytes` is past the bound of a
     read that decodes a frame1 document, so the document refuses `over_ceiling` (`bytes`)
     without its object requested, as
-    Presentation's frame store refuses it (`tests/presentation_store/test_frame_store.py`). Its
+    Presentation's frame store refuses it (`tests/apis/presentation/frames/test_frame_store.py`). Its
     record decides that, so it refuses with the materialise permit held, where a wait for the
     permit would refuse a retryable 503. A canonical frame is bounded by the rows its version
     records instead, so it serves."""

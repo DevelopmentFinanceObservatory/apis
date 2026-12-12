@@ -421,11 +421,11 @@ jobs:
       - name: Install dependencies (datasets and graph -- no engine extra)
         run: uv sync --frozen --no-default-groups --extra datasets --extra graph
 
-      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dfo_apis.stores, dfo_apis.datasets.doors.surface, and graph_api import
-        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import dfo_apis.datasets.doors.surface; import graph_api; print('ok')"
+      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dfo_apis.stores, dfo_apis.datasets.doors.surface, and dfo_apis.graph.app import
+        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dfo_apis.stores.database; import dfo_apis.datasets.doors.surface; import dfo_apis.graph.app; print('ok')"
 
   graph_only_install:
-    # Proves the `graph` extra installs on its own: graph_api.app imports
+    # Proves the `graph` extra installs on its own: dfo_apis.graph.app imports
     # everything the Graph surface needs at startup, numpy included, from the
     # extras `graph` pulls in, with neither `engine` nor `datasets`.
     needs: passed-tree
@@ -449,8 +449,8 @@ jobs:
       - name: Install dependencies (graph only)
         run: uv sync --frozen --no-default-groups --extra graph
 
-      - name: Smoke-check the graph_api.app import
-        run: uv run python -c "import graph_api.app; print('ok')"
+      - name: Smoke-check the dfo_apis.graph.app import
+        run: uv run python -c "import dfo_apis.graph.app; print('ok')"
 
   package-install:
     # Proves the dfo-data-tools member installs on its own, as the

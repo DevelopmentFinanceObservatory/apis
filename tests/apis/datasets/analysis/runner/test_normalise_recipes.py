@@ -76,12 +76,12 @@ from tests.apis.datasets.doors.computed.test_recipe_door import (
 )
 from tests.apis.datasets.doors.computed.test_recipe_door import _SPEC_ID as _DOOR_SPEC_ID
 from tests.apis.datasets.doors.computed.test_recipe_door import _Deps as _DoorDeps
+from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
-from tests.presentation_store.conftest import FakePresentationStore
 
 # Every flow enrichment column, out of order: a flow root's request the run only sorts.
 _COLUMNS = [
@@ -486,8 +486,8 @@ def test_normalise_recipes_exits_non_zero_when_it_skips_a_recipe(
     monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.close_shared_pool", lambda: None)
-    monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
-    monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.presentation.store.provider.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.presentation.store.provider.close_shared_pool", lambda: None)
 
     assert main(["normalise-recipes", *argv]) == 1
     (kwargs,) = ran
@@ -4302,8 +4302,8 @@ def test_an_accept_the_run_cannot_apply_stops_it_before_it_writes_and_exits_2(
     monkeypatch.setattr("dfo_apis.maintenance.references.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.render_ahead.close_shared_pool", lambda: None)
     monkeypatch.setattr("dfo_apis.maintenance.upkeep.close_shared_pool", lambda: None)
-    monkeypatch.setattr("presentation_store.provider.shared_pool", lambda: None)
-    monkeypatch.setattr("presentation_store.provider.close_shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.presentation.store.provider.shared_pool", lambda: None)
+    monkeypatch.setattr("dfo_apis.presentation.store.provider.close_shared_pool", lambda: None)
     argv = ["normalise-recipes", f"--runner-since={_RUNNER_SINCE.isoformat()}"]
     assert main([*argv, f"--accept={named[0]}"]) == 2
 

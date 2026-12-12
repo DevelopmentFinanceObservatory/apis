@@ -18,8 +18,8 @@ _STORES = (
         id="dataset_store",
     ),
     pytest.param(
-        "src/presentation_store/migrations",
-        "presentation_store.migrate",
+        "src/dfo_apis/presentation/store/migrations",
+        "dfo_apis.presentation.store.migrate",
         id="presentation_store",
     ),
 )

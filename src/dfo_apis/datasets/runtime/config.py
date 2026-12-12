@@ -240,7 +240,7 @@ def _set_derived(settings: BaseSettings, name: str, value: object) -> None:
 class Frame1DecodeSettings(BaseSettings):
     """The frame1 decode ceiling and the flat charge it fits, read once for both surfaces:
     `DatasetsBuildSettings` extends it, and Presentation's frame store, which reads no other
-    Datasets setting, reads it alone (`presentation_api.config.PresentationSettings`), so the
+    Datasets setting, reads it alone (`dfo_apis.presentation.config.PresentationSettings`), so the
     two bound a frame1 document alike.
     """
 
@@ -258,7 +258,7 @@ class Frame1DecodeSettings(BaseSettings):
     # MiB at the default charge), and a larger value refuses to load. The maintenance job's
     # `backfill-frame1` gives every version a frame1 copy could serve a canonical frame that
     # outlives it, which no cap bounds, except a version whose canonical copy Presentation's
-    # card load would refuse (`presentation_store.frame_store.frame_refusal`), which it leaves
+    # card load would refuse (`dfo_apis.presentation.frames.admission.frame_refusal`), which it leaves
     # on its frame1 copy.
     frame1_decode_max_bytes: int = Field(default=DEFAULT_FRAME1_DECODE_MAX_BYTES, ge=1)
 

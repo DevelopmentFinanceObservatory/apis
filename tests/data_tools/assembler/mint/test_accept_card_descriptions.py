@@ -41,6 +41,7 @@ import pytest
 
 from dfo_apis.datasets.versions.manifests.description_facts import CHOICE_RANKING
 from dfo_apis.datasets.versions.manifests.description_record import collapse_steps
+from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
 from dfo_data_tools.assembler.core.write_token import (
@@ -1899,19 +1900,19 @@ def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read
     documents, and a frame the `LiveFrameStore` loaded, whose citation read documents its
     source. The source card's freshness gives that source's latest download and next
     release."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store.test_frame_store import (
-        _documenting_graph,
-        _store,
-        _thin_spec_fixture,
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames.test_frame_store import (
+        build_store,
+        documenting_graph,
+        thin_spec_fixture,
     )
 
-    snapshots, artifacts, frame_ref, _ = _thin_spec_fixture()
+    snapshots, artifacts, frame_ref, _ = thin_spec_fixture()
     record = description_record(malaria_frame(frame_ref=frame_ref), source="src_oecd_dac")
-    frame_store = _store(
+    frame_store = build_store(
         snapshots=snapshots,
         artifacts=artifacts,
-        graph=_documenting_graph(),
+        graph=documenting_graph(),
         description_reader=_RecordReader(record),
     )
 
@@ -2984,7 +2985,7 @@ def _chosen_and_summed_record(frame_ref: FrameRef) -> DescriptionRecord:
 
 
 _OPEN_VALUES = ("dc/open/value0", "dc/open/value1")
-"""Values of an open dimension the rows of `_thin_spec_fixture` do not hold."""
+"""Values of an open dimension the rows of `thin_spec_fixture` do not hold."""
 
 
 def _with_open_values(record: DescriptionRecord) -> DescriptionRecord:
@@ -3047,16 +3048,16 @@ def _summed_refs(description: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     ("fixture", "record_of", "summed"),
     [
         pytest.param(
-            "_thin_spec_fixture", _summed_root_record, _SUMMED_AID, id="single-summed-root"
+            "thin_spec_fixture", _summed_root_record, _SUMMED_AID, id="single-summed-root"
         ),
         pytest.param(
-            "_thin_spec_fixture",
+            "thin_spec_fixture",
             _chosen_and_summed_record,
             _SUMMED_AID,
             id="chosen-source-summed-root",
         ),
         pytest.param(
-            "_ops_happy_path_fixture",
+            "ops_happy_path_fixture",
             _joined_record,
             (*_SUMMED_AID, *_SUMMED_GRANTS),
             id="join-of-two-summed-roots",
@@ -3071,24 +3072,24 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     Those reads ask the graph for every ref the Datasets description door's label read asks
     for, less the values of the version's open dimensions, which a card labels only where
     its rows draw them, so the card names no `label` as a gap."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store import test_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
 
     snapshots, artifacts, frame_ref, _ = getattr(test_frame_store, fixture)()
     record = _with_open_values(record_of(frame_ref))
-    reader = test_frame_store._RecordReader(record)
+    reader = test_frame_store.RecordReader(record)
     for one in record.computed.inputs if record.computed is not None else ():
         assert one.id is not None
         held = FrameRef(spec_id=one.id, content_version=one.content_version)
         reader.inputs[(one.id, one.content_version)] = description_record(
             malaria_frame(frame_ref=held)
         )
-    graph = test_frame_store._documenting_graph()
+    graph = test_frame_store.documenting_graph()
     door_reads = _door_reads(record, list(reader.inputs.values()), graph)
     assert set(summed) <= door_reads
     graph._labels.update(_graph_named(sorted(door_reads)))
     graph.node_arcs_many_requests.clear()
-    frame_store = test_frame_store._store(
+    frame_store = test_frame_store.build_store(
         snapshots=snapshots, artifacts=artifacts, graph=graph, description_reader=reader
     )
 
@@ -3125,17 +3126,17 @@ def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fai
     """When the frame store's description label read fails, a card over a summed version names
     each summed variable by the label its record kept at mint, marked `at_mint`, in the served
     reference and in the step's sentence, with no gap."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store import test_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
 
-    snapshots, artifacts, frame_ref, _ = test_frame_store._thin_spec_fixture()
-    graph = test_frame_store._documenting_graph()
+    snapshots, artifacts, frame_ref, _ = test_frame_store.thin_spec_fixture()
+    graph = test_frame_store.documenting_graph()
     graph.raise_for = frozenset({_SUMMED_AID[0]})
-    frame_store = test_frame_store._store(
+    frame_store = test_frame_store.build_store(
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=test_frame_store._RecordReader(
+        description_reader=test_frame_store.RecordReader(
             _kept(_summed_root_record(frame_ref), _SUMMED_AID)
         ),
     )
@@ -3171,15 +3172,15 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
     """A card over a join of two summed versions whose 128 variables neither the graph nor the
     record's evidence labels holds more gaps than the kit allows: the mint refuses it as
     `schema_invalid` at the description's `gaps` and the composer logs the count."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store import test_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
 
-    snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()
-    frame_store = test_frame_store._store(
+    snapshots, artifacts, frame_ref, _ = test_frame_store.ops_happy_path_fixture()
+    frame_store = test_frame_store.build_store(
         snapshots=snapshots,
         artifacts=artifacts,
-        graph=test_frame_store._documenting_graph(),
-        description_reader=test_frame_store._RecordReader(_joined_record(frame_ref)),
+        graph=test_frame_store.documenting_graph(),
+        description_reader=test_frame_store.RecordReader(_joined_record(frame_ref)),
     )
 
     with (
@@ -3217,31 +3218,30 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     read reads at most the probe budget its free probe slots allow of them again alone, logs the
     read's probes at INFO, and the card
     still draws, naming each summed variable by the label its record kept at mint."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from presentation_store import frame_store as frame_store_module
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
     from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client, wire_nodes
-    from tests.presentation_store import test_frame_store
 
     budget = 8
     monkeypatch.setattr(
-        frame_store_module,
-        "_DESCRIPTION_PROBES",
-        frame_store_module._ProbeSlots(budget * frame_store_module._GRAPH_BACKENDS),
+        frames_labels,
+        "DESCRIPTION_PROBES",
+        frames_labels.ProbeSlots(budget * frames_labels.GRAPH_BACKENDS),
     )
     summed = (*_SUMMED_AID, *_SUMMED_GRANTS)
-    snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()
+    snapshots, artifacts, frame_ref, _ = test_frame_store.ops_happy_path_fixture()
     requests: list[dict] = []
     graph = lone_name_client(
         {"country/ETH": "Ethiopia", "MalariaGrantDisbursements": "Malaria grants"}, requests
     )
-    frame_store = test_frame_store._store(
+    frame_store = test_frame_store.build_store(
         snapshots=snapshots,
         artifacts=artifacts,
         graph=graph,
-        description_reader=test_frame_store._RecordReader(_kept(_joined_record(frame_ref), summed)),
+        description_reader=test_frame_store.RecordReader(_kept(_joined_record(frame_ref), summed)),
     )
 
-    with caplog.at_level("INFO", logger="presentation_store.frame_store"):
+    with caplog.at_level("INFO", logger="dfo_apis.presentation.frames"):
         created = write_component(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"

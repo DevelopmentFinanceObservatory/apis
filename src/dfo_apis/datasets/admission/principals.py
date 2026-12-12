@@ -123,7 +123,7 @@ class Principal:
             case Grant.share_import:
                 raise ValueError(
                     "the share import route raises its own refusal "
-                    "(`presentation_api.doors.shares.ShareImportNotPermitted`)"
+                    "(`dfo_apis.presentation.shares.access.ShareImportNotPermitted`)"
                 )
 
 

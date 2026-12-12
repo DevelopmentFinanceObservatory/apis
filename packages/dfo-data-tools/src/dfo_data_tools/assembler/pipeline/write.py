@@ -138,7 +138,7 @@ def write_component(
     rewords a description, or changes a source, citation or warning, writes a revision.
 
     A write pins nothing. A card's frame stays in the working tier for 30 days from when DFO
-    stored it, until a share first includes the card (`presentation_store.pin_card_frames`).
+    stored it, until a share first includes the card (`dfo_apis.presentation.store.card_pins.pin_card_frames`).
     Each revision stores the rendering of the frame it draws (`RevisionRecord.frame_rendering`).
     A create stores the one the frame's records give, and every revise keeps the one the
     component was created with, `None` for a component created before renderings were recorded.

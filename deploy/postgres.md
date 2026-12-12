@@ -198,7 +198,7 @@ plain TCP to `10.100.3.2:5432`:
 | Job                            | Command                                         | Database       | Migrator role                                   |
 | ------------------------------ | ----------------------------------------------- | -------------- | ----------------------------------------------- |
 | `dfo-dev-datasets-migrate`     | `python -m dfo_apis.stores.database.migrate up` | `datasets`     | `BUILT_IN` user `dfo-dev-datasets-migrator`     |
-| `dfo-dev-presentation-migrate` | `python -m presentation_store.migrate up`       | `presentation` | `BUILT_IN` user `dfo-dev-presentation-migrator` |
+| `dfo-dev-presentation-migrate` | `python -m dfo_apis.presentation.store.migrate up`       | `presentation` | `BUILT_IN` user `dfo-dev-presentation-migrator` |
 
 Each runs the same image as the service, entrypoint overridden to its own
 command above. Each job's service account holds
@@ -210,7 +210,7 @@ above, immediately after it builds and pushes the SHA-tagged image and
 before it moves the Cloud Run service onto that image: `gcloud run jobs update --image` points a job at the new image (both jobs' Terraform
 definitions carry `ignore_changes` on the container image, so this doesn't
 read as drift), then `gcloud run jobs execute --wait` runs it to
-completion. `dfo_apis.stores.database.migrate` and `presentation_store.migrate` apply
+completion. `dfo_apis.stores.database.migrate` and `dfo_apis.presentation.store.migrate` apply
 only migrations not already recorded and exit 0 reporting nothing to apply
 otherwise, so running both jobs on every deploy is safe whether or not the
 new image carries a migration. A failed job run stops the workflow before
@@ -307,7 +307,7 @@ same shared `dfo-dev-platform-postgres` instance. It is a distinct tenant from
 Postgres roles (an IAM-authenticated runtime role and a password-authenticated
 migrator role), the same division `datasets` already has. This repo owns the
 code that reaches those roles and the migrations under
-`src/presentation_store/migrations/`.
+`src/dfo_apis/presentation/store/migrations/`.
 
 ## Environment variables
 
@@ -324,14 +324,14 @@ family, mirroring `ConnectionSettings.from_env()` above field-for-field:
 ## Running migrations
 
 ```bash
-python -m presentation_store.migrate up
+python -m dfo_apis.presentation.store.migrate up
 # or
 just migrate-presentation
 ```
 
-`presentation_store.migrate.main` reuses `dfo_apis.stores.database.migrate.apply_pending`
+`dfo_apis.presentation.store.migrate.main` reuses `dfo_apis.stores.database.migrate.apply_pending`
 directly, with no separate copy of it, parameterised with this package's own
-`PresentationStoreSettings`, `src/presentation_store/migrations/`,
+`PresentationStoreSettings`, `src/dfo_apis/presentation/store/migrations/`,
 `bookkeeping_schema="presentation"`, and
 `bookkeeping_table="presentation.presentation_store_schema_migrations"` so its
 own applied-migrations ledger lives in its own schema, never in
@@ -339,7 +339,7 @@ own applied-migrations ledger lives in its own schema, never in
 `python -m dfo_apis.stores.database.migrate`, which connects to the `datasets` database
 and applies `dataset_store/migrations/` regardless of which bookkeeping table
 it's pointed at. Every migration file under
-`src/presentation_store/migrations/` is forward-only, applied in filename
+`src/dfo_apis/presentation/store/migrations/` is forward-only, applied in filename
 order, the same discipline `dataset_store`'s own migrations follow. Reads the
 `PRESENTATION_STORE_MIGRATOR_DB_USER`/`PRESENTATION_STORE_MIGRATOR_DB_PASSWORD`
 migrator credentials and `PRESENTATION_STORE_RUNTIME_DB_USER` (migrations
@@ -353,7 +353,7 @@ description in the `dataset_store` section above. Both jobs run the same way,
 and the Deploy dev workflow drives both on every deploy. To run this job
 outside a deploy, follow "Running a migration outside a deploy" above,
 swapping in `dfo-dev-presentation-migrate` and
-`python -m presentation_store.migrate up`.
+`python -m dfo_apis.presentation.store.migrate up`.
 
 ## Connection budget
 
@@ -367,7 +367,7 @@ A presentation-enabled deployable holds TWO connection pools at once, not
 one: `LiveFrameStore` resolves a frame by reading `datasets`' version/artifact
 tables through the `dataset_store` persistence layer (`dfo_apis.stores.dataset_records.snapshot`), so
 any process that mounts the presentation surface also opens a
-`dataset_store.shared_pool()` alongside its own `presentation_store.shared_pool()`.
+`dataset_store.shared_pool()` alongside its own `dfo_apis.presentation.store.provider.shared_pool()`.
 Per instance the dataset store pool is 10 (`DATASET_STORE_POOL_SIZE`) and the
 presentation store pool is 2 (`PRESENTATION_STORE_POOL_SIZE`), 12 connections
 together, multiplied by the `dfo-dev-apis` Cloud Run service's own maximum
