@@ -82,7 +82,7 @@ Three are decided, on 12 December 2026:
 - **The id prefix stays `spec_`**, with a new identity version. `05-target-contract.md`, `06-target-architecture.md`, `07-migration.md` and the appendices were written with `ds_` and have not been revised, so read `ds_` there as a version 2 `spec_` id. The revision has to say how a caller tells a version 1 id from a version 2 id, and whether the concept keeps the name "dataset".
 - **Keeping a version needs a signed-in caller.** The periods are 30 days for versions and 12 months for definitions.
 
-Six are open. `07-migration.md` section 14 says which step needs each one.
+Six are open. `07-migration.md` section 14 says which step needs every one.
 
 1. **Model spend.** The daily ceiling, and whether answering from the memo alone is the right behaviour once it is reached.
 2. **Hosted agent clients.** Anonymous with a small card limit per address, or OAuth once a hosted client needs to act as a user.
