@@ -18,6 +18,7 @@ import pytest
 from dfo_apis.datasets.admission import door_executor
 from dfo_apis.datasets.doors.stored.snapshot import build_snapshot_door
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.serving.reads import persisted_responses
 from dfo_apis.datasets.serving.reads import serve as serve_module
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.records.versions import ArtifactRecord, VersionRecord
@@ -460,7 +461,9 @@ def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventori
         def passed_once_built(deps, step: str) -> None:
             # The run's work deadline passes as its build ends.
             if built:
-                raise serve_module.WorkDeadlinePassed(f"the work deadline passed before {step}")
+                raise persisted_responses.WorkDeadlinePassed(
+                    f"the work deadline passed before {step}"
+                )
 
         monkeypatch.setattr(serve_module, "build_version", timed_build)
         monkeypatch.setattr(serve_module, "_check_work_deadline", passed_once_built)

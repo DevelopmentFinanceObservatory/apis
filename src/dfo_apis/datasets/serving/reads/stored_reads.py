@@ -40,13 +40,15 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
     StoredTraceMissingResolvedStatVars,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import queue_move_facts_refill
+from dfo_apis.datasets.serving.reads.persisted_responses import (
+    persisted_response,
+    refs_from_resolved_stat_vars,
+    with_linked_artifacts,
+)
 from dfo_apis.datasets.serving.reads.serve import (
     derived_statistics_file,
     labelled_profile,
     measured_derived_profile,
-    persisted_response,
-    refs_from_resolved_stat_vars,
-    with_linked_artifacts,
 )
 from dfo_apis.datasets.serving.reads.snapshots import read_snapshot_currency, read_snapshot_manifest
 from dfo_apis.datasets.versions.manifests.manifest import (

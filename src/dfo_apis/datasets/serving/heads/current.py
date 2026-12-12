@@ -42,9 +42,11 @@ from dfo_apis.datasets.serving.reads.definition_deps import (
     without_pointers,
 )
 from dfo_apis.datasets.serving.reads.frame_rendering import head_rendering
+from dfo_apis.datasets.serving.reads.persisted_responses import (
+    raw_fetch_guard,
+)
 from dfo_apis.datasets.serving.reads.serve import (
     ServedDefinition,
-    raw_fetch_guard,
     serve_definition,
 )
 from dfo_apis.datasets.serving.reads.stored_reads import load_stored

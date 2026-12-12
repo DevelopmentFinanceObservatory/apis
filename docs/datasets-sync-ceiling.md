@@ -273,7 +273,7 @@ to verify, and `DFO_TASKS_QUEUE` to schedule its retries, with the queue's enque
 
 The worker, and every synchronous door, passes an explicit `ceiling` to each
 `materialise_group` call, sized to the request's estimate rather than
-a fixed number. `dfo_apis.datasets.serving.reads.serve.raw_fetch_guard(estimate, floor=...)` returns
+a fixed number. `dfo_apis.datasets.serving.reads.persisted_responses.raw_fetch_guard(estimate, floor=...)` returns
 `max(floor, ceil(estimate.rows * 1.5))`, 50% headroom over the estimate to absorb drift between
 the coverage snapshot and the live SDMX read, and not a second admission decision. `floor` covers
 cases where the coverage index has no row for an indicator and where a caller has no estimate.

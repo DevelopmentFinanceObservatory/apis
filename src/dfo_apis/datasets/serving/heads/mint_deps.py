@@ -60,7 +60,7 @@ class MintDeps:
     # Process-wide service used by admission before SDMX calls. It stays outside `ServeDeps`.
     coverage: ServedCoverage
     version_writer: VersionRecordWriter = field(default_factory=NullVersionRecordWriter)
-    # Passed to `dfo_apis.datasets.serving.reads.serve.ServeDeps.snapshot_reader`.
+    # Passed to `dfo_apis.datasets.serving.reads.persisted_responses.ServeDeps.snapshot_reader`.
     snapshot_reader: SnapshotReader | None = None
     # The serve path reads this before materialisation and advances it after each rebuild.
     head_store: HeadStore = field(default_factory=NullHeadWriter)
