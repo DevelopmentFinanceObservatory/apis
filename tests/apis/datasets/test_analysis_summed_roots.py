@@ -759,7 +759,7 @@ def test_a_spec_root_under_two_word_sets_reads_one_version(
         settles.append(settle(**kwargs))
         return settles[-1]
 
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(roots_heads, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(roots_heads, "settle_head", counted)
     tree = {
         "verb": "share_of",
@@ -1464,11 +1464,6 @@ def test_a_live_check_over_a_head_whose_frame_object_is_gone_rebuilds_it_and_ans
             "_settled",
             lambda *args, **kwargs: settle(*args, **kwargs) and "cv_" + "f" * 32,
         )
-        monkeypatch.setattr(
-            analysis_roots,
-            "_settled",
-            lambda *args, **kwargs: settle(*args, **kwargs) and "cv_" + "f" * 32,
-        )
 
     newest = DatasetsNewestFrames(cell, running=running, budget_seconds=30).newest(
         frame, rendering=None
@@ -1903,11 +1898,11 @@ def test_a_head_no_stage_settled_answers_202_and_logs_it(
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     if stage == "second_key":
         monkeypatch.setattr(analysis_routes, "settle_heads", lambda **_: {})
-        monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+        monkeypatch.setattr(roots_heads, "fresh_head_version", lambda *_, **__: None)
     else:
-        fresh = analysis_roots.fresh_head_version
+        fresh = roots_heads.fresh_head_version
         monkeypatch.setattr(
-            analysis_roots,
+            roots_heads,
             "fresh_head_version",
             lambda *args, **kwargs: (
                 None
@@ -3144,7 +3139,7 @@ def test_a_head_that_moves_between_two_roots_of_one_derived_version_keeps_the_fi
     assert moved.content_version == new_head
     first = next(head for _, head in heads if head is not None and head.content_version != new_head)
     store._heads[spec_root["spec_id"]] = first
-    fresh = analysis_roots.fresh_head_version
+    fresh = roots_heads.fresh_head_version
     reads: list[str | None] = []
 
     def moving(*args: Any, **kwargs: Any) -> str | None:
@@ -3152,7 +3147,7 @@ def test_a_head_that_moves_between_two_roots_of_one_derived_version_keeps_the_fi
         store._heads[spec_root["spec_id"]] = moved
         return reads[-1]
 
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", moving)
+    monkeypatch.setattr(roots_heads, "fresh_head_version", moving)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},

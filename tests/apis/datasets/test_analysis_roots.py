@@ -283,7 +283,7 @@ def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roo
         pair = FrameRef(spec_id=root.spec_id, content_version=root.content_version)
         return ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
 
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(heads, "settle_head", settle)
     monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
     _plans_as_resolved(monkeypatch)
@@ -317,7 +317,7 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
         lambda self, root, **_: ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={}),
     )
     _plans_as_resolved(monkeypatch)
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(heads, "settle_head", Unwired("settle_head"))
     roots = LiveRootSource(
         deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
@@ -337,7 +337,7 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
     whose head its records cannot serve raises `HeadsUnsettled` and never reaches
     `settle_head`."""
     _served(monkeypatch)
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(heads, "settle_head", Unwired("settle_head"))
     monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
     monkeypatch.setattr(analysis_routes, "analysis_bounds", lambda current: None)
@@ -538,7 +538,7 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
     )
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: _CV)
     stored = SimpleNamespace(
         content_version=_CV, coverage=_coverage(*roles), artifacts=[], trace={}
     )
@@ -631,7 +631,7 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
     """`resolve` leaves a root read from its stored frame unlocated, so a reader that skips
     `analysis.locate_roots` refuses before it reads a store."""
     _served(monkeypatch)
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: _CV)
     monkeypatch.setattr(
         analysis_roots,
         "load_stored",
@@ -1183,7 +1183,7 @@ def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
     )
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: _CV)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: _CV)
     stored = SimpleNamespace(
         content_version=_CV, coverage=_coverage(*_LEDGER_ROLES), artifacts=[], trace={}
     )
@@ -2006,7 +2006,7 @@ def test_a_root_whose_rebuild_was_queued_waits_unless_the_rebuild_failed(
         raise OperationSubmitted(operation=operation)
 
     _served(monkeypatch)
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+    monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(heads, "settle_head", submitted)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
@@ -2037,7 +2037,7 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
             raise SnapshotRevoked(id=alias, content_version=_CV, reason="taken down")
         return StoredHeadVersion(content_version=_CV, freshness="current")
 
-    monkeypatch.setattr(analysis_roots, "stored_head_version", head)
+    monkeypatch.setattr(heads, "stored_head_version", head)
     pair = FrameRef(spec_id=_SPEC, content_version=_CV)
     monkeypatch.setattr(
         LiveRootSource,

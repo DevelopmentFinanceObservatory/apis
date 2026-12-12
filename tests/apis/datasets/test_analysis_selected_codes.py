@@ -14,6 +14,7 @@ import pytest
 
 from dfo_analysis_engine.verbs import filter as engine_filter
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.heads import RequestHeads
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from tests.apis.datasets._deps_doubles import settings_with
@@ -432,7 +433,7 @@ def test_a_stated_selection_the_code_index_cannot_serve_refuses_before_any_versi
         raise AssertionError("the root's version was looked up")
 
     monkeypatch.setattr(analysis_roots.LiveRootSource, "_at_version", unread)
-    monkeypatch.setattr(analysis_roots.LiveRootSource, "_newest_version", unread)
+    monkeypatch.setattr(RequestHeads, "newest_version", unread)
     selected = _stated(root, {**_TEST_AXIS, "codes": {"testAxis": ["NoSuchCode"]}})
 
     response = _post(client, _aggregate(selected, group_by=["recipient"]))

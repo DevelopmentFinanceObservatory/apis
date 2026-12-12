@@ -23,6 +23,7 @@ from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import heads, read_effects
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.heads import RequestHeads
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -1236,16 +1237,16 @@ def test_a_pinned_run_prepared_again_reads_the_heads_keying_read(
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     _, pin, _ = _recorded_sum(rig, _SUMMED)
     looked_up: list[str] = []
-    fresh = analysis_roots.fresh_head_version
+    fresh = heads.fresh_head_version
 
     def recorded_after_keying(served: Any, **kwargs: Any) -> Any:
         looked_up.append(served.spec_id)
         return "cv_" + "f" * 32
 
     def head_recorded() -> None:
-        monkeypatch.setattr(analysis_roots, "fresh_head_version", recorded_after_keying)
+        monkeypatch.setattr(heads, "fresh_head_version", recorded_after_keying)
 
-    monkeypatch.setattr(analysis_roots, "fresh_head_version", fresh)
+    monkeypatch.setattr(heads, "fresh_head_version", fresh)
     queued.append(head_recorded)
     tree = {
         "verb": "sum_of",
@@ -1356,7 +1357,7 @@ def test_a_pin_checked_under_one_posted_id_is_checked_again_under_another(
         analysis_roots, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id)
     )
     monkeypatch.setattr(heads, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id))
-    monkeypatch.setattr(LiveRootSource, "_newest_version", lambda *_, **__: rig.content_version)
+    monkeypatch.setattr(RequestHeads, "newest_version", lambda *_, **__: rig.content_version)
 
     def root(posted: str) -> SpecRoot:
         return SpecRoot.model_validate(
@@ -1519,14 +1520,14 @@ def test_a_request_keyed_again_marks_each_read_once(
             spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs
         ),
     )
-    newest = LiveRootSource._newest_version
+    newest = RequestHeads.newest_version
 
     def unsettled_once(self: Any, served: Any, *, posted: str, trace_id: Any) -> str:
         if keyed_again == "head-unsettled" and posted == alias and alias not in self.versions:
             raise HeadsUnsettled({alias: alias})
         return newest(self, served, posted=posted, trace_id=trace_id)
 
-    monkeypatch.setattr(LiveRootSource, "_newest_version", unsettled_once)
+    monkeypatch.setattr(RequestHeads, "newest_version", unsettled_once)
 
     async def settled(self: Any, **kwargs: Any) -> dict[str, str]:
         return {alias: rig.content_version}
