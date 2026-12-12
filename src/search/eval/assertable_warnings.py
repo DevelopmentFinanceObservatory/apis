@@ -112,7 +112,7 @@ def _registry_resolve_doors_by_code() -> dict[str, frozenset[str] | None]:
     names for each active code, unioned across every such mapping. `None` means
     at least one matching mapping named no `doors`, which the
     registry format treats as applying to every door (the same convention
-    `tests/platform/test_registry_binding.py`'s `_registered_resolve_warning_doors`
+    `tests/apis/app/surfaces/test_registry_binding.py`'s `_registered_resolve_warning_doors`
     reads).
     """
     doors_by_code: dict[str, set[str] | None] = {}

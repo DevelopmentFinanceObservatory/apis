@@ -136,7 +136,7 @@ alone.
 `dfo_apis.presentation.wire.codes.PRESENTATION_SERVED_CODES`, the 23 codes of
 `PRESENTATION_CODE_CATALOGUE`, `SHARE_CODE_CATALOGUE`, `PRESENTATION_SERVED_PLATFORM_CODES` and
 `WRITE_SERVED_PLATFORM_CODES`, is exactly the set of active spec-kit registry entries whose
-mappings name a `presentation.*` endpoint. `tests/platform/test_registry_binding.py`'s
+mappings name a `presentation.*` endpoint. `tests/apis/app/surfaces/test_registry_binding.py`'s
 `test_served_codes_match_registry` asserts this bijection and passes.
 `PRESENTATION_SERVED_PLATFORM_CODES` is what includes `C12`'s `unsupported_schema_version` into
 that comparison: it has no `CODE_RETRY_MODE` entry, since that table mirrors the baked catalogue

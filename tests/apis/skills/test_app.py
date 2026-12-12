@@ -95,7 +95,7 @@ class TestSkillsSurfaceGate:
     `DFO_SKILLS_SURFACE` must be truthy ("1" or "true", case-insensitive)
     for `deployed_surfaces()` to include the Skills surface -- unset or any
     other value leaves it out. `all_surfaces()` always includes it (see
-    `tests/platform/test_surface_conformance.py`, which parametrizes off
+    `tests/apis/app/surfaces/test_surface_conformance.py`, which parametrizes off
     that list instead).
     """
 

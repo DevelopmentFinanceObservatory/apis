@@ -1155,7 +1155,7 @@ def create_app(
         raise SurfaceConfigurationError(
             "create_app requires at least one surface to mount; an app with no "
             "surfaces would serve nothing beyond the platform's own "
-            "/codes/{code}, and tests/platform/test_surface_conformance.py is "
+            "/codes/{code}, and tests/apis/app/surfaces/test_surface_conformance.py is "
             "parametrized off the surface list -- an empty list would make "
             "every conformance check there pass vacuously rather than "
             "actually exercising anything."
