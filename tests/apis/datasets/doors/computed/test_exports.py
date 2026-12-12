@@ -34,7 +34,6 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
-import dfo_apis.datasets.analysis.roots.source as analysis_roots
 import dfo_apis.datasets.doors.computed.analysis as analysis_door
 import dfo_apis.datasets.doors.computed.derived as derived_door
 import dfo_apis.datasets.doors.computed.export_files as exports_module
@@ -52,6 +51,7 @@ from dfo_apis.datasets.admission.allowance import (
 from dfo_apis.datasets.admission.ledger import CallerClass
 from dfo_apis.datasets.admission.retention_admission import PinUnitHeld, PreparingCopy
 from dfo_apis.datasets.analysis.roots import heads
+from dfo_apis.datasets.analysis.roots import planning as roots_planning
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.export_files import BareExportFrame
@@ -2259,9 +2259,9 @@ def test_a_spec_root_refuses_a_version_revoked_under_the_id_it_names(
     (`analysis_roots.newest_spec_version`) honours the id sent, as a request naming it does."""
     rig = _Rig("fetched", monkeypatch)
     posted = rig.bind_posted_id(_BARE)
-    canonical = analysis_roots.served_spec
+    canonical = roots_planning.served_spec
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda *, spec_id, **kwargs: canonical(spec_id=rig.frame["spec_id"], **kwargs),
     )
