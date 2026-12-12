@@ -5580,7 +5580,7 @@ def test_cache_put_does_not_double_count_bytes_on_a_same_key_overwrite():
 
     # A forced same-key double-put -- e.g. two concurrent resolves of the
     # same frame racing this store's own cache -- must not leave
-    # `_cache_bytes` counting the evicted-by-overwrite prior entry too.
+    # `store._cache._bytes` counting the evicted-by-overwrite prior entry too.
     store._cache.put(
         cache_key,
         _CachedFrame(

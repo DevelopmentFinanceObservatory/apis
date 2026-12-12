@@ -1,3 +1,22 @@
+"""The cache of resolved frames that `dfo_apis.presentation.frames.frame_store.LiveFrameStore.load` serves from.
+
+`load()` caches resolved frames by `(spec_id, content_version)` up to 64 MiB, a canonical frame
+counted at its estimated resident size (`dfo_apis.presentation.frames.decode._document_bytes`) and a frame1 document at its byte
+length. A pair keeps
+its first recipe, so the anchor is cached with the frame. A derived frame cached before it had a
+recipe is marked so, and each later load reads the recipe again until one exists. A load whose
+citation or documentation read failed is cached too, with the citation that read left, and a
+load once `dfo_apis.presentation.frames.frame_store._RECHECK` has passed re-runs only the citation read, until one completes, so a
+failing read costs at most one read a minute and never refetches the frame bytes. A cached
+frame without a final description record is read the same way, at most once
+per `dfo_apis.presentation.frames.frame_store._RECHECK`: a load that late reads only the record, and the labels it names,
+until the record is final. One load at a time refreshes a cached frame. A load that finds it
+refreshing waits for that load and serves what it cached, or, once its deadline passes,
+the words the cache has. A load caches its result only over the entry it read, so it never
+replaces a newer entry another load cached meanwhile. `load()` re-checks revocation and working-tier servability on every
+call, cache hit or not, so a later takedown refuses the next load.
+"""
+
 from __future__ import annotations
 
 import datetime
@@ -32,7 +51,7 @@ class _CachedFrame:
     graph and the origin catalogue under the frame's stamps (`LiveFrameStore._words_stale`).
     `words_retry_at` is when a load next tries to refresh stale words whose last refresh
     failed, `None` when none has. `unread_described` has the refs a card's description labels
-    that the last description label read left unread (`LiveFrameStore._read_described`).
+    that the last description label read left unread (`dfo_apis.presentation.frames.labels.read_described`).
     While any ref is unread, `ref_labels` keeps the labels from before the computed
     variables were named. A load from `described_retry_at` on reads only those refs again,
     under the frame's stamps, and names the computed variables afresh. A failed refresh puts
