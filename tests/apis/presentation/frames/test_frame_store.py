@@ -45,6 +45,7 @@ from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.reference_store import ReferenceWrite
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.frames import cache as frames_cache
+from dfo_apis.presentation.frames import citations as frames_citations
 from dfo_apis.presentation.frames import decode, frame_store, refs
 from dfo_apis.presentation.frames import labels as frames_labels
 from dfo_apis.presentation.frames.cache import (
@@ -5211,7 +5212,7 @@ def _citation_requests(graph: _FakeGraphReader) -> list[tuple[tuple[str, ...], f
 def test_load_reads_citations_for_capped_refs_and_cites_the_rest_by_ref(monkeypatch):
     """Refs past the cap are never sent to the graph and are cited by their ref alone."""
 
-    monkeypatch.setattr(frame_store, "_CITATION_READ_CAP", 1)
+    monkeypatch.setattr(frames_citations, "_CITATION_READ_CAP", 1)
     snapshots, artifacts, frame_ref = _two_source_ops_fixture()
     graph = _citing_graph()
     store = _store(snapshots=snapshots, artifacts=artifacts, graph=graph)
@@ -5251,7 +5252,7 @@ def test_load_reads_a_root_frame_s_capped_sources_and_keeps_the_rest_as_stored(m
     """A root frame's stored sources past the cap are never read, neither their citation nor
     their documentation, and stand as stored; the sources within it are filled."""
 
-    monkeypatch.setattr(frame_store, "_CITATION_READ_CAP", 1)
+    monkeypatch.setattr(frames_citations, "_CITATION_READ_CAP", 1)
     snapshots, artifacts, frame_ref, thin = _thin_spec_fixture()
     imf = {**thin["sources"][0], "ref": "src_imf", "label": "src_imf"}
     thin["sources"].append(imf)
