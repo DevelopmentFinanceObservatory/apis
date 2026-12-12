@@ -54,6 +54,7 @@ x-problem-registry:
   excluded_by_registry: { status: 422, action: stop }
   recipe_not_declared: { status: 422, action: stop }
   rate_coverage_gap: { status: 422, action: stop }
+  share_of_key_unmatched: { status: 422, action: fix }
   precondition_required: { status: 428, action: fix }
   rate_limited: { status: 429, action: retry }
   allowance_exhausted: { status: 429, action: retry }
@@ -474,7 +475,8 @@ paths:
       summary: Route 8. Get the newest version, building if needed
       x-route: 8
       x-cache-class: no-store
-      x-caller: any; token with scope builds above 100,000 rows
+      x-caller: any; token with scope builds from 100,000 to 2,000,000 rows
+      x-row-checks: Over 2,000,000 rows or 800 source requests answers 422 too_many_rows for every caller, checked first. From 100,000 rows or 40 source requests an anonymous caller gets 401 unauthenticated with a next for a narrower request (C3 ruling 10).
       x-metered: build
       x-reads-headers: [Prefer, Authorization]
       x-problem-codes:
@@ -538,8 +540,7 @@ paths:
         - name: priority
           in: query
           required: false
-          x-undefined-in-05: true
-          x-note: 05 says "priority=background on the version request" without saying whether it is a query parameter or a Prefer token.
+          x-ruling: C1 ruling 12. A query parameter of the version request.
           schema: { type: string, enum: [background] }
       requestBody:
         required: false
@@ -551,7 +552,7 @@ paths:
               { type: object, additionalProperties: false, maxProperties: 0 }
       responses:
         "200":
-          description: A version is stored. Its facts.
+          description: A version is stored. Its facts, with kept and expires_at (C3 ruling 1).
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Content-Location: { $ref: "#/components/headers/Location" }
@@ -569,7 +570,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/VersionFacts" }
         "202":
-          description: The build outlasts the wait, or priority=background. The job.
+          description: The build outlasts the wait, or priority=background, or a build of the dataset is in flight (C3 ruling J). The job.
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
@@ -737,6 +738,28 @@ paths:
         "503": { $ref: "#/components/responses/ProblemRetry" }
         default: { $ref: "#/components/responses/Problem" }
 
+    post:
+      operationId: rowsPost
+      tags: [versions]
+      summary: Answers 405 with Allow GET
+      description: The rows URL takes GET only. A POST, such as curl -X POST following the 303 of the version request, answers 405 method_not_allowed with Allow GET (C3 ruling 11).
+      x-cache-class: no-store
+      x-caller: any
+      x-problem-codes: [method_not_allowed]
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/VersionIdPath"
+      responses:
+        "405":
+          description: method_not_allowed.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Allow:
+              schema: { type: string, const: GET }
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+
   /v2/jobs/{id}:
     get:
       operationId: getJob
@@ -770,8 +793,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
-        "304":
-          $ref: "#/components/responses/NotModified"
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -1194,14 +1215,18 @@ paths:
         - name: chart
           routes: ["16 or 19", "18 with format=png"]
           hints: { idempotentHint: false, destructiveHint: false }
+          x-ruling: C3 ruling 5. A revise passes card and revision and sends If-Match. A 412's next is a re-read of the card.
         - name: describe
-          routes: ["14 or 13", "6", "10 or 12", code registry in process]
+          routes: ["14 or 13", "6", "10 or 12", "18 for a card", code registry in process]
           hints: { readOnlyHint: true }
+          x-ruling: C3 ruling 5. describe covers card ids. A cv_ id is passed with its dataset (C3 ruling 2).
         - name: get_skill
           routes: [none, reads a guide file in the image]
           hints: { readOnlyHint: true }
       x-mcp-structured-content:
+        description: The body of the last route the tool called (C1 ruling 3). For get_data on a version, the version facts with kept and expires_at. For chart, the card (C3 ruling 14).
         get_data: { $ref: "#/components/schemas/McpGetDataResult" }
+        chart: { $ref: "#/components/schemas/Card" }
       requestBody:
         required: true
         content:
@@ -1397,6 +1422,8 @@ components:
     Answer:
       type: object
       additionalProperties: false
+      required: [release, question, status, parts]
+      x-ruling: C1 ruling 2. A response omits a member that has no value.
       description: Level 1 of the answer (05 section 5, Answer).
       properties:
         release: { $ref: "#/components/schemas/ReleaseId" }
@@ -1434,6 +1461,7 @@ components:
     Part:
       type: object
       additionalProperties: false
+      required: [index, status]
       properties:
         index: { type: integer, minimum: 0 }
         question: { type: string }
@@ -1457,7 +1485,8 @@ components:
         members: { $ref: "#/components/schemas/Members" }
         candidates:
           type: array
-          maxItems: 6
+          maxItems: 10
+          x-note: At most 6 per part, or 10 in an answer of one part (C3 ruling D).
           items: { $ref: "#/components/schemas/Candidate" }
         candidates_total: { type: integer, minimum: 0 }
         preview:
@@ -1629,8 +1658,7 @@ components:
         detail: { type: string }
         params:
           type: object
-          x-undefined-in-05: true
-          x-note: Listed in the answer table, absent from section 7's warning definition.
+          description: The values a warning names, such as the version and expires_at of not_kept.
 
     Alternative:
       type: object
@@ -1735,7 +1763,7 @@ components:
         expires_at:
           type: string
           format: date-time
-          x-note: Section 5 Retention says a definition expires 12 months after its last version request, but the example gives the newest version's 30-day expiry here.
+          description: When the definition expires, 12 months after its last version request (C1 ruling 14).
         links:
           type: object
           additionalProperties: false
@@ -1859,7 +1887,7 @@ components:
       additionalProperties: false
       required: [as, op]
       x-undefined-in-05: true
-      x-note: 05 gives arguments for rank and share by example only. The arguments of aggregate, growth, compare, join and filter are not defined. Members below are the union of the examples plus operation.
+      x-note: The arguments of every op are in 05 section 5, Dataset (C3 ruling 12), to be confirmed against today's engine in step 2 of the plan. Members below are their union.
       properties:
         as: { type: string }
         op:
@@ -1881,7 +1909,30 @@ components:
               properties:
                 latest: { type: integer, maximum: 0 }
                 last: { type: integer, minimum: 1 }
-        operation: { type: string, enum: [difference, sum, share, quotient] }
+            - type: object
+              additionalProperties: false
+              x-ruling: C3 ruling 12. growth takes period {from, to}, first to latest by default.
+              properties:
+                from: { $ref: "#/components/schemas/PeriodBound" }
+                to: { $ref: "#/components/schemas/PeriodBound" }
+        operation:
+          type: string
+          enum: [difference, sum, share, quotient, relative]
+          x-ruling: C3 ruling 12. compare takes difference or sum, share takes share or quotient, growth takes difference or relative.
+        where:
+          type: object
+          x-undefined-in-05: true
+          x-note: filter's predicate, a column, a comparison and a value. Member names are to be settled from today's engine in step 2.
+
+    PeriodBound:
+      oneOf:
+        - { type: string, const: latest }
+        - { type: integer }
+        - type: object
+          additionalProperties: false
+          required: [latest]
+          properties:
+            latest: { type: integer, maximum: 0 }
 
     DatasetCreateRequest:
       oneOf:
@@ -1923,6 +1974,8 @@ components:
     VersionFacts:
       type: object
       additionalProperties: false
+      required: [id, dataset, built_at, coverage, series, series_total, files]
+      x-ruling: C1 ruling 2 (presence). kept, expires_at and a file's state change after the build. Routes 8 and 9 carry them and route 10 leaves them out (C3 rulings 1 and 3).
       properties:
         id: { $ref: "#/components/schemas/VersionId" }
         dataset: { $ref: "#/components/schemas/SpecId" }
@@ -1952,10 +2005,13 @@ components:
         files: { $ref: "#/components/schemas/Files" }
         dimensions:
           type: array
+          description: Names the dataset's dimensions, such as recipient and sector, and describes the columns for building cards (C3 ruling 13).
           items:
             type: object
+            properties:
+              name: { type: string }
             x-undefined-in-05: true
-            x-note: 05 says only that dimensions describe the columns for building cards.
+            x-note: Members other than name are to be settled from today's code in step 2.
         trace:
           type: object
           x-undefined-in-05: true
@@ -1966,6 +2022,13 @@ components:
         next:
           type: array
           items: { $ref: "#/components/schemas/NextRequest" }
+        kept:
+          type: boolean
+          x-ruling: C3 ruling 1. On every response that returns the facts, route 8 included.
+        expires_at:
+          type: [string, "null"]
+          format: date-time
+          x-ruling: C3 ruling 1
         inputs:
           type: object
           x-undefined-in-05: true
@@ -2011,6 +2074,10 @@ components:
         source: { type: string }
         level: { type: string }
         licence: { type: string }
+        url:
+          type: string
+          format: uri
+          description: The publisher's page (C3 ruling F).
 
     Files:
       type: object
@@ -2029,6 +2096,8 @@ components:
         href: { type: string }
         bytes: { type: integer, minimum: 0 }
         sha256: { type: string }
+        state: { $ref: "#/components/schemas/FileState" }
+        ready_in: { $ref: "#/components/schemas/FileReadyIn" }
 
     FileLink:
       type: object
@@ -2036,11 +2105,24 @@ components:
       required: [href]
       properties:
         href: { type: string }
+        state: { $ref: "#/components/schemas/FileState" }
+        ready_in: { $ref: "#/components/schemas/FileReadyIn" }
+
+    FileState:
+      type: string
+      enum: [stored, pending]
+      x-ruling: C3 ruling 3. Every entry of files has a state. A GET for a pending file answers 503 service_unavailable with cause file_pending.
+
+    FileReadyIn:
+      type: integer
+      minimum: 0
+      description: Seconds until a pending file is stored. Present only when state is pending.
 
     # ---------- job ----------
     Job:
       type: object
       additionalProperties: false
+      required: [id, status]
       properties:
         id: { $ref: "#/components/schemas/JobId" }
         kind:
@@ -2182,6 +2264,7 @@ components:
     Card:
       type: object
       additionalProperties: false
+      required: [id, kind, revision]
       properties:
         id: { $ref: "#/components/schemas/CardId" }
         kind: { $ref: "#/components/schemas/CardKind" }
@@ -2219,8 +2302,7 @@ components:
         warnings:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
-          x-undefined-in-05: true
-          x-note: C2 choice. A card made without a token carries the warning not_kept, whose params give the version and its expires_at, so a caller can see that it keeps nothing (05 section 5 Retention rule 2).
+          x-ruling: C3 ruling 4. A card made without a token has the warning not_kept, whose params give the version and its expires_at.
         payload:
           type: object
           additionalProperties: false
@@ -2402,22 +2484,6 @@ components:
         arguments: { type: object }
 
     McpGetDataResult:
-      type: object
-      additionalProperties: false
-      x-undefined-in-05: true
-      x-note: 05 says structuredContent "contains the JSON the text was rendered from", which would be route 10's facts, but the get_data example in section 3 has another shape (dataset and version ids, expires_at, files as URL strings). This schema follows the example.
-      properties:
-        dataset: { $ref: "#/components/schemas/SpecId" }
-        version: { $ref: "#/components/schemas/VersionId" }
-        sentence: { type: string }
-        assumptions:
-          type: array
-          items: { $ref: "#/components/schemas/Assumption" }
-        series:
-          type: array
-          items: { $ref: "#/components/schemas/Series" }
-        series_total: { type: integer }
-        expires_at: { type: string, format: date-time }
-        files:
-          type: object
-          additionalProperties: { type: string, format: uri }
+      description: structuredContent of get_data on a version. The version facts with kept and expires_at (C1 ruling 3, C3 ruling 1). On an answer it is the answer, and on a running job the job.
+      allOf:
+        - $ref: "#/components/schemas/VersionFacts"

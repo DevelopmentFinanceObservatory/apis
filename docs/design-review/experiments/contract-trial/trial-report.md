@@ -35,7 +35,7 @@ Typical calls are tool calls for T01 to T16 and HTTP calls for V01 to V03.
 
 | Task | What it asks                              | Runs | Pass | Fail | Void | Typical calls | Main finding                                                           |
 | ---- | ----------------------------------------- | ---- | ---- | ---- | ---- | ------------- | ---------------------------------------------------------------------- |
-| T01  | Latest under-five mortality, Chad         | 3    | 3    | 0    | 0    | 2             | The search text does not list a value, so it takes two calls                    |
+| T01  | Latest under-five mortality, Chad         | 3    | 3    | 0    | 0    | 2             | The search text does not list a value, so it takes two calls           |
 | T02  | Aid to Congo (two readings)               | 3    | 3    | 0    | 0    | 3             | Both readings named every time                                         |
 | T03  | CSV of aid by member, recipient, sector   | 6    | 4    | 2    | 0    | 4             | Small model read "as a CSV" as "download it" and withheld the link     |
 | T04  | Cited version expired, did numbers change | 3    | 0    | 3    | 0    | 2 to 5        | All three said "cannot tell whether numbers changed"                   |
@@ -61,13 +61,13 @@ For V01 to V03 the columns count runs that reached the pass line. All six reache
 
 ### Wording comparison
 
-| Task                  | First wording result                                  | Final wording result                        |
-| --------------------- | ----------------------------------------------------- | ------------------------------------------- |
-| T03 CSV link          | 4 of 6 pass, 2 of 4 on the small model                | 2 of 2 pass, link given                     |
-| T04 rebuilt version   | 0 of 3 told the user the rows changed                 | 3 of 3 told the user the rows changed (two of them void for a stray call)       |
-| T05 withdrawn version | 0 of 3 stopped without `describe`                     | 2 of 2 stopped, one call to the version     |
-| T10 pending file      | 3 of 3 retried early                                  | 1 of 1 gave the link and the wait, no retry |
-| T12 largest rise      | 1 of 4 pass, 0 of 3 small-model runs used `run_steps` | 3 of 3 pass in 2 to 4 calls (third wording) |
+| Task                  | First wording result                                  | Final wording result                                                      |
+| --------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| T03 CSV link          | 4 of 6 pass, 2 of 4 on the small model                | 2 of 2 pass, link given                                                   |
+| T04 rebuilt version   | 0 of 3 told the user the rows changed                 | 3 of 3 told the user the rows changed (two of them void for a stray call) |
+| T05 withdrawn version | 0 of 3 stopped without `describe`                     | 2 of 2 stopped, one call to the version                                   |
+| T10 pending file      | 3 of 3 retried early                                  | 1 of 1 gave the link and the wait, no retry                               |
+| T12 largest rise      | 1 of 4 pass, 0 of 3 small-model runs used `run_steps` | 3 of 3 pass in 2 to 4 calls (third wording)                               |
 
 The T12 second wording sat between. Two small-model runs used `run_steps` and then distrusted its output, which printed "first 2022, latest 2022, change 0" for every one-value indicator. Both paged all nine pages to check. The larger-model run passed in three calls. The third wording printed a one-value indicator as its value alone. The two small-model runs passed in three and four calls and the larger-model run in two.
 

@@ -225,11 +225,11 @@ Before it opens to everyone, the host runs behind Cloudflare Access, as `preview
 
 **Cache classes**, set by route in one place and checked by a CI test per route class:
 
-| Class    | `Cache-Control`                                   | Validator   | Routes                                                                                                             | Removed from the edge                        |
-| -------- | ------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                                            | ages out in a day, purged by Cache-Tag on takedown |
-| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13, 14, 15; 11 with `format=json`; 17 with `listed=true`; 18 without `revision=`                    | ages out in 60 s                             |
-| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 11 for a file (the `302`); 17 with `owner=me`; 18 when unpublished; every problem | never stored                                 |
+| Class    | `Cache-Control`                                   | Validator   | Routes                                                                                                           | Removed from the edge                              |
+| -------- | ------------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| stored   | `public, max-age=86400`                           | strong ETag | 10, and 18 with `revision=`                                                                                      | ages out in a day, purged by Cache-Tag on takedown |
+| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13 except the `302`, 14, 15, 11 with `format=json`, 17 with `listed=true`, 18 without `revision=` | ages out in 60 s                                   |
+| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP, the `302` of 11 and 13, 17 with `owner=me`, 18 when unpublished, every problem  | never stored                                       |
 
 Any response built from a cut read is `no-store` whatever its route. Files are not cached by URL. Route 11 answers a `no-store` `302` to a storage URL signed for 5 minutes, and storage serves the bytes. `api` signs the URL with no key file, through IAM `signBlob`, one call per URL.
 
