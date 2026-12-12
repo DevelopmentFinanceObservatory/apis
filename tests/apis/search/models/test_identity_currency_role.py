@@ -17,7 +17,7 @@ def _spec_kit_dir() -> Path | None:
     env_dir = os.environ.get("DFO_SPEC_KIT_DIR")
     if env_dir:
         return Path(env_dir)
-    repo_root = Path(__file__).resolve().parents[2]
+    repo_root = Path(__file__).resolve().parents[4]
     return repo_root.parent / "dfo-spec-kit"
 
 

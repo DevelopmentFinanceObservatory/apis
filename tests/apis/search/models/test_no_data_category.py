@@ -21,7 +21,7 @@ from dfo_apis.search.models.vocab import (
     elect_no_data_reason,
 )
 
-_SRC = Path(__file__).resolve().parents[2] / "src"
+_SRC = Path(__file__).resolve().parents[4] / "src"
 
 # code -> expected category, covering every NoDataReason value.
 _CATEGORY_BY_REASON: dict[NoDataReason, str] = {
