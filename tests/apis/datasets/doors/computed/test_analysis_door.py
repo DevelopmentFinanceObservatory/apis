@@ -55,6 +55,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootExpired,
     SpecRoot,
 )
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.render import renditions
@@ -108,6 +109,7 @@ def _client(
     **settings: Any,
 ) -> TestClient:
     monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: roots)
+    monkeypatch.setattr(analysis_routes, "LiveRootSource", lambda **_: roots)
     # `materialise_builds` sizes the ledger (`make_app`). The rest are settings fields.
     builds = settings.pop("materialise_builds", None)
     resolved = settings_with(DatasetsBuildSettings.from_env(), update=settings)
@@ -445,7 +447,7 @@ def test_a_verification_leaves_an_analysis_thread_free_for_runs(
 ) -> None:
     """Two analysis threads: a verification holding one refuses another 503 once its wait
     for a thread ends, shortened to a fifth of a second, and a run still starts beside it."""
-    monkeypatch.setattr(analysis_door, "_RUN_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _GatedSource(source(stores))
     roots.release.set()
@@ -568,7 +570,7 @@ def test_a_verification_never_waits_for_ledger_bytes_in_any_slot_it_reaches(
             ):
                 raise AssertionError("the outside cap is held")
 
-        monkeypatch.setattr(analysis_door, "verify_analysis", slot_like_an_unstored_render)
+        monkeypatch.setattr(analysis_routes, "verify_analysis", slot_like_an_unstored_render)
         held = ledger.try_reserve(ledger.build_charge, caller=CallerClass.outside)
         assert held is not None
         try:
@@ -631,7 +633,7 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
     stored answer still answers its body, `Server-Timing` names and delivery line as when the
     threads were free, while a run with no stored answer refuses 503 once its wait for a
     thread ends, shortened here to a fifth of a second."""
-    monkeypatch.setattr(analysis_door, "_RUN_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     roots.release.set()
@@ -746,7 +748,7 @@ def test_a_verification_with_every_analysis_thread_held_refuses_503(
 ) -> None:
     """A verification reads no stored answer, so it still waits for an analysis thread first,
     and refuses 503 once its wait ends, shortened to a fifth of a second."""
-    monkeypatch.setattr(analysis_door, "_RUN_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     roots.release.set()
@@ -823,8 +825,8 @@ def test_the_keying_wait_refuses_503_past_its_queue_and_at_its_bound(
     """One keying thread held and a queue of one: a third request refuses 503 at once, and the
     queued one refuses 503 when its wait reaches the bound, before the holder ends. The bound is
     shortened to one second, so the test waits that long."""
-    monkeypatch.setattr(analysis_door, "_KEY_WAIT_SECONDS", 1.0)
-    monkeypatch.setattr(analysis_door, "_KEY_QUEUE_PER_THREAD", 1)
+    monkeypatch.setattr(analysis_routes, "_KEY_WAIT_SECONDS", 1.0)
+    monkeypatch.setattr(analysis_routes, "_KEY_QUEUE_PER_THREAD", 1)
     stores = Stores()
     roots = _GatedSource(source(stores))
     with (
@@ -858,7 +860,7 @@ def test_a_release_swap_refuses_a_request_waiting_for_a_keying_thread(
     release it bound, as a request waiting for a materialise permit does, well inside its
     5-second bound."""
     served = {"now": True}
-    monkeypatch.setattr(analysis_door, "bound_release_served", lambda: lambda: served["now"])
+    monkeypatch.setattr(analysis_routes, "bound_release_served", lambda: lambda: served["now"])
     stores = Stores()
     roots = _GatedSource(source(stores))
     with (
@@ -934,6 +936,7 @@ def test_an_answer_stored_after_a_run_keyed_answers_without_computing(
             return runner_answers.stored_answered(prepared, **kwargs)
 
         monkeypatch.setattr(analysis_door, "stored_answered", first_look_misses)
+        monkeypatch.setattr(analysis_routes, "stored_answered", first_look_misses)
         again = client.post(_PATH, json={"tree": _TREE})
 
     assert again.status_code == 200, again.text
@@ -1561,6 +1564,11 @@ def test_a_verification_over_roots_past_the_root_row_bound_answers_with_no_reser
         bounds = analysis_door.analysis_bounds
         monkeypatch.setattr(
             analysis_door,
+            "analysis_bounds",
+            lambda current: replace(bounds(current), max_root_rows=1),
+        )
+        monkeypatch.setattr(
+            analysis_routes,
             "analysis_bounds",
             lambda current: replace(bounds(current), max_root_rows=1),
         )
@@ -2299,8 +2307,8 @@ def test_the_run_wait_refuses_503_past_its_queue_and_at_its_bound(
 ) -> None:
     """One analysis thread held and a queue of one: a third run refuses 503 at once, and the
     queued one refuses 503 when its wait reaches the bound, shortened to one second."""
-    monkeypatch.setattr(analysis_door, "_RUN_WAIT_SECONDS", 1.0)
-    monkeypatch.setattr(analysis_door, "_RUN_QUEUE_PER_THREAD", 1)
+    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 1.0)
+    monkeypatch.setattr(analysis_routes, "_RUN_QUEUE_PER_THREAD", 1)
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     with (
@@ -2332,7 +2340,7 @@ def test_a_release_swap_refuses_a_run_waiting_for_an_analysis_thread(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     served = {"now": True}
-    monkeypatch.setattr(analysis_door, "bound_release_served", lambda: lambda: served["now"])
+    monkeypatch.setattr(analysis_routes, "bound_release_served", lambda: lambda: served["now"])
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     with (
@@ -2392,9 +2400,11 @@ def test_an_anchor_and_a_verification_take_threads_before_queued_runs(
 
     for name, attribute in [("run", "_analysis_job"), ("anchor", "_anchor_job")]:
         monkeypatch.setattr(
-            analysis_door, attribute, starting(name, getattr(analysis_door, attribute))
+            analysis_routes, attribute, starting(name, getattr(analysis_routes, attribute))
         )
-    monkeypatch.setattr(analysis_door, "_verify_job", starting("verify", analysis_door._verify_job))
+    monkeypatch.setattr(
+        analysis_routes, "_verify_job", starting("verify", analysis_routes._verify_job)
+    )
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     roots.release.set()

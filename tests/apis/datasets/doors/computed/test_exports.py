@@ -52,6 +52,7 @@ from dfo_apis.datasets.admission.allowance import (
 from dfo_apis.datasets.admission.ledger import CallerClass
 from dfo_apis.datasets.admission.retention_admission import PinUnitHeld, PreparingCopy
 from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
+from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.export_files import BareExportFrame
 from dfo_apis.datasets.doors.computed.recipe import RecipeNotFound
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -356,6 +357,7 @@ class _Rig:
             stores = Stores()
             member = _stored_derived(stores)
             monkeypatch.setattr(analysis_door, "LiveRootSource", lambda **_: _roots(stores))
+            monkeypatch.setattr(analysis_routes, "LiveRootSource", lambda **_: _roots(stores))
             self.store = stores.store
             self.artifact_store = stores.artifact_store
             self.spec_store = spec_store = FakeDatasetStore()
