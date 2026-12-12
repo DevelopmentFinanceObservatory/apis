@@ -19,7 +19,7 @@ The target keeps the engine and rewrites what callers see:
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **Bounded cost.** Anonymous callers get small builds, a daily limit and a global ceiling on model spend.
 
-The plan is about 40 to 62 engineer-weeks [estimate], six to nine months for two engineers:
+The plan is about 40 to 62 conventional engineer-weeks [estimate], six to nine months for two engineers. At the measured pace of the team that built today's service it is about three to five weeks of full-time work over eight to twelve calendar weeks [estimate]. Typing is close to free at that pace. The waits the plan asks for set the calendar. `07-migration.md` section 15 has the sizes by step.
 
 | Part           | What                                                                                                                                                   | Engineer-weeks [estimate] |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
@@ -74,6 +74,8 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 **Review.** The target was reviewed nine ways before this version. A consultant who knew the design history reviewed it. A disposition traced everything the API does today, row by row. A walkthrough tested every quality scenario. Two reviews were adversarial and two looked for over-engineering. Two used the ponytail method, one on the design and one on today's code. `reviews/rulings.md` records the findings, where the reviews disagreed, what was taken and what was left, with reasons. The review round cut the plan from 40 to 90 engineer-weeks to 30 to 50 and the contract from 27 routes to 20. It also changed the design in substance: format in the URL, answers served from an origin memo, small builds kept in the API process, one token issuer, and no database or bucket merge.
 
 **Experiments.** Eight experiments then tested the assumptions most likely to force a change once building starts: identity, rebuilds, inline builds, the answer shape, the platform, the eval gate, start time and freshness. The shape of the design survived. Three mechanisms failed as written and were replaced: how a stored version is known to be out of date, how the eval gate replays, and which fields the answer has. The estimate rose from 30 to 50 engineer-weeks to 40 to 62. `experiments/README.md` has the results, and what needs production data to settle.
+
+**Trial.** An OpenAPI document and a mock of the contract were then built, and agents tried the seven tools on sixteen tasks. Eleven tasks passed on every scored run. The faults in the other five were in the tool text, and reworded text fixed the four that were retried. Developer-role agents reached the pass line on all three quickstart tasks. The contract kept its six concepts and twenty routes and gained the tested wording, tool input schemas and a fuller quickstart.
 
 **What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` traces all 87 of today's routes and 73 features to the target. None is left without a home, and it ends with the list of what the design drops on purpose.
 

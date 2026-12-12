@@ -2,6 +2,8 @@
 
 Eight experiments tested the assumptions most likely to force a design change once building starts. The shape of the design survived all eight: six concepts, twenty routes, content-addressed versions and retention by default. Three mechanisms failed as written and have replacements. Five were sound with a change. The estimate for the programme rose from 30 to 50 engineer-weeks to 40 to 62 [estimate].
 
+Two more pieces of work followed. Agents tried the contract on a mock, and the estimate was sized against the team's record.
+
 `05-target-contract.md`, `06-target-architecture.md` and `07-migration.md` include every change listed here.
 
 ## Results
@@ -16,6 +18,8 @@ Eight experiments tested the assumptions most likely to force a design change on
 | `eval-replay`         | Can a recorded bank make the eval gate deterministic?                           | Fails as written    | Offline replay gave 675 of 675 identical answers over five runs. A bank keyed as planned would miss. A 1 s wall-clock deadline decides 51 of 72 definite answers. In 30 gate runs none failed on an answer                  | The bank records every read through the app's dependency slot. Replay pins the clock and fails on a miss. Step 0 grows by two weeks                                       |
 | `cold-start`          | Can an instance be ready in 10 s?                                               | Sound with a change | Import, a production-size release and startup measure about 12 s offline before any download. The 61 to 90 s figure is a code comment with no method                                                                        | Targets are 20 s and 40 s to ready, then 12 s and 25 s once the release includes the documents that are built at start today                                              |
 | `freshness`           | Can the release job know when a stored version is out of date?                  | Fails as written    | Base Data Commons and UN sources publish no revision. They are read by 14% and 18% of Studio cards. DFO imports have no revision for a single source in the release                                                                         | The release builder writes a revision for every DFO source. Base and UN datasets go stale 24 hours after a build. Step 4 grows by two to three weeks                      |
+| `contract-trial`      | Can agents and developers use the contract as written? | Sound with changes | An OpenAPI document for the 20 routes needed 66 guesses about shapes the contract left undefined. On a mock, 11 of 16 agent tasks passed on every scored run. Faults in the other five were in the tool text. Reworded text fixed the four retried. All 6 developer runs reached their pass line |
+| `calibration`         | How long does the plan take at the team's pace? | Three to five weeks of work | 361 active hours built today's service. Three past changes the size of a plan step took 2 to 5 days. A timed removal of 10,005 lines took 68 minutes and stopped on a pin in another repository |
 
 ## The estimate
 
@@ -28,6 +32,8 @@ Eight experiments tested the assumptions most likely to force a design change on
 | Whole programme   | 30 to 50 | 40 to 62 | The sum of every part, with the steps that did not change                                                |
 
 The added ten to twelve engineer-weeks are work that would otherwise have appeared during steps 0 to 5.
+
+These are conventional engineer-weeks. At the team's measured pace the whole programme is about three to five weeks of full-time work over eight to twelve calendar weeks. `calibration/report.md` has the method and `07-migration.md` section 15 the sizes by step.
 
 ## What could not be tested here
 
@@ -50,4 +56,4 @@ These need access that the experiments did not have.
 
 ## Running them again
 
-Every directory has a `report.md` with its method, results and limits, and the scripts and result files behind every number. The scripts read the repository and its test fixtures, and none needs a credential.
+Every directory has a `report.md` with its method, results and limits, and the scripts and result files behind every number. The scripts read the repository and its test fixtures, and none needs a credential. `contract-trial` has two reports. `report.md` covers the OpenAPI document and `trial-report.md` the agent runs. Its mock server and tool wrapper run locally.
