@@ -22,9 +22,11 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import heads, read_effects
+from dfo_apis.datasets.analysis.roots import planning as roots_planning
 from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.heads import RequestHeads
+from dfo_apis.datasets.analysis.roots.planning import RootPlanner
 from dfo_apis.datasets.analysis.roots.recorded import RecordedRenderings
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
@@ -321,6 +323,7 @@ def test_a_link_replaced_after_the_pin_is_checked_is_never_read_under_it(
         return manifest
 
     monkeypatch.setattr(analysis_roots, "head_rendering", flipping)
+    monkeypatch.setattr(roots_planning, "head_rendering", flipping)
     counted: list[str] = []
     stored_stat_vars = VersionFacts.stored_stat_vars
 
@@ -965,6 +968,7 @@ def test_a_root_pinned_to_a_recorded_sum_of_the_stored_frame_reads_it_rendered_a
         return unstored(**kwargs)
 
     monkeypatch.setattr(analysis_roots, "head_rendering", rendering_again)
+    monkeypatch.setattr(roots_planning, "head_rendering", rendering_again)
     monkeypatch.setattr(analysis_roots, "render_unstored", made_in_memory)
 
     pinned = rig.run(_SUMMED_FRAME, pin=pin, read=read, verify=read == "verify")
@@ -1035,6 +1039,7 @@ def test_an_unpinned_read_queues_its_renewal_before_the_link_is_looked_up(
         raise RuntimeError("the link lookup failed")
 
     monkeypatch.setattr(analysis_roots, "head_rendering", failing)
+    monkeypatch.setattr(roots_planning, "head_rendering", failing)
 
     # Another step over the root, so no stored answer serves it.
     failed = rig.run(_SUMMED, group_by=("time_period",))
@@ -1356,7 +1361,7 @@ def test_a_pin_checked_under_one_posted_id_is_checked_again_under_another(
     version, pin, _ = _recorded_sum(rig, _SUMMED)
     first, second = "spec_" + "a" * 32, "spec_" + "b" * 32
     monkeypatch.setattr(
-        analysis_roots, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id)
+        roots_planning, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id)
     )
     monkeypatch.setattr(heads, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id))
     monkeypatch.setattr(RequestHeads, "newest_version", lambda *_, **__: rig.content_version)
@@ -1440,9 +1445,9 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
     rig.expire(file)
     rig.expire(frame)
     alias = "spec_" + "b" * 32
-    served = analysis_roots.served_spec
+    served = roots_planning.served_spec
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda *, spec_id, **kwargs: served(
             spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs
@@ -1507,9 +1512,9 @@ def test_a_request_keyed_again_marks_each_read_once(
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     armed.append(True)
     alias = "spec_" + "b" * 32
-    served = analysis_roots.served_spec
+    served = roots_planning.served_spec
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda *, spec_id, **kwargs: served(
             spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs
@@ -1770,7 +1775,7 @@ def _disturbed(rig: Any, disturbance: str, pin: str, version: str) -> list[str]:
 # and of each read of a located root.
 _DISTURBED_AT = (
     (LiveRootSource, "_planned"),
-    (LiveRootSource, "_pinned_link"),
+    (RootPlanner, "pinned_link"),
     (RecordedRenderings, "lookup"),
     (LiveRootSource, "_located"),
     (LiveRootSource, "read"),

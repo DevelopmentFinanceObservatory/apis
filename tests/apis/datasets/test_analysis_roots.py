@@ -37,6 +37,7 @@ from dfo_apis.datasets.admission import ledger, pricing
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import frame_refs, heads, plans, version_facts
+from dfo_apis.datasets.analysis.roots import planning as roots_planning
 from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import rendering as roots_rendering
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
@@ -45,6 +46,7 @@ from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_under,
     record_options,
 )
+from dfo_apis.datasets.analysis.roots.planning import RootPlanner
 from dfo_apis.datasets.analysis.roots.plans import (
     Needs,
 )
@@ -236,7 +238,7 @@ def test_a_record_keeps_the_columns_a_default_enrichment_resolved_to(
 def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
     """Serve every posted id as the served definition `served.get(posted, posted)`."""
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda *, spec_id, **_: SimpleNamespace(spec_id=served.get(spec_id, spec_id), identity={}),
     )
@@ -254,7 +256,7 @@ def _plans_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def planned(self: LiveRootSource, root: Any, **kw: Any) -> Any:
         try:
-            return self._resolution(root, effects=[], **kw)
+            return self._planner.resolution(root, effects=[], **kw)
         except plans._SettleNeeded as needed:
             return Needs(kind="head", served=needed.served)
 
@@ -285,7 +287,7 @@ def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roo
 
     monkeypatch.setattr(heads, "fresh_head_version", lambda *_, **__: None)
     monkeypatch.setattr(heads, "settle_head", settle)
-    monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
+    monkeypatch.setattr(RootPlanner, "at_version", at_version)
     _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
@@ -312,8 +314,8 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
     _served(monkeypatch)
     pair = FrameRef(spec_id=_SPEC, content_version=_CV)
     monkeypatch.setattr(
-        LiveRootSource,
-        "_at_version",
+        RootPlanner,
+        "at_version",
         lambda self, root, **_: ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={}),
     )
     _plans_as_resolved(monkeypatch)
@@ -529,7 +531,7 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
     """A Spec root names no columns, so it is read in the default enrichment, its columns
     resolved against the roles of the version its head names, as the record keeps them."""
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
     )
@@ -543,6 +545,7 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
         content_version=_CV, coverage=_coverage(*roles), artifacts=[], trace={}
     )
     monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: stored)
+    monkeypatch.setattr(roots_planning, "load_stored", lambda **_: stored)
     rendered: list[dict] = []
 
     def stored_rendering(self: object, resolution: Any, **__: Any):
@@ -553,7 +556,7 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
             frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
         )
 
-    monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
+    monkeypatch.setattr(RootPlanner, "read_of", stored_rendering)
     _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
@@ -645,6 +648,19 @@ def test_a_root_read_from_its_stored_frame_is_read_only_once_located(
             warnings=[],
         ),
     )
+    monkeypatch.setattr(
+        roots_planning,
+        "load_stored",
+        lambda **_: SimpleNamespace(
+            content_version=_CV,
+            coverage=_coverage("recipient"),
+            artifacts=[],
+            definition=SimpleNamespace(identity={}),
+            move_facts=None,
+            trace={},
+            warnings=[],
+        ),
+    )
     # The version's stored profile is a record read, which this test leaves out.
     monkeypatch.setattr(LiveRootSource, "_stored_profile", lambda *_: None)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
@@ -683,7 +699,9 @@ def test_a_root_that_expires_once_resolved_counts_nothing_against_the_render_bou
         renders.append(content_version)
 
     monkeypatch.setattr(analysis_roots, "load_stored", stored)
+    monkeypatch.setattr(roots_planning, "load_stored", stored)
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(roots_planning, "head_rendering", lambda **_: None)
     monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
     monkeypatch.setattr(analysis_roots, "render_unstored", render)
     deps = SimpleNamespace(
@@ -806,7 +824,20 @@ def test_a_groupby_rendered_in_memory_names_the_stat_vars_it_summed(
             warnings=[],
         ),
     )
+    monkeypatch.setattr(
+        roots_planning,
+        "load_stored",
+        lambda **_: SimpleNamespace(
+            content_version=_CV,
+            coverage=CoverageModel(rows=2, dimensions=[]),
+            artifacts=[],
+            definition=SimpleNamespace(identity={}),
+            trace=_TWO_COUNTED,
+            warnings=[],
+        ),
+    )
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(roots_planning, "head_rendering", lambda **_: None)
     monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
     monkeypatch.setattr(
         analysis_roots,
@@ -881,7 +912,21 @@ def test_a_root_rendered_in_memory_keeps_its_version_s_stored_reporters_summed(
             warnings=[summed],
         ),
     )
+    monkeypatch.setattr(
+        roots_planning,
+        "load_stored",
+        lambda **_: SimpleNamespace(
+            content_version=_CV,
+            coverage=CoverageModel(rows=2, dimensions=[]),
+            artifacts=[],
+            definition=SimpleNamespace(identity={}),
+            trace=_TWO_COUNTED,
+            move_facts=None,
+            warnings=[summed],
+        ),
+    )
     monkeypatch.setattr(analysis_roots, "head_rendering", lambda **_: None)
+    monkeypatch.setattr(roots_planning, "head_rendering", lambda **_: None)
     monkeypatch.setattr(analysis_roots, "plan_unstored", _planned)
     monkeypatch.setattr(
         analysis_roots,
@@ -1174,7 +1219,7 @@ def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
     """The root reads the code index for nothing, so a list that leaves out
     `reporting_organisation` is read once and recorded as the posted list, sorted."""
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
     )
@@ -1188,6 +1233,7 @@ def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
         content_version=_CV, coverage=_coverage(*_LEDGER_ROLES), artifacts=[], trace={}
     )
     monkeypatch.setattr(analysis_roots, "load_stored", lambda **_: stored)
+    monkeypatch.setattr(roots_planning, "load_stored", lambda **_: stored)
     read: list[dict] = []
 
     def stored_rendering(self: object, resolution: Any, **__: Any):
@@ -1198,7 +1244,7 @@ def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
             frame=pair, dataset=pair, record={"options": dict(options)}, rendering={}
         )
 
-    monkeypatch.setattr(LiveRootSource, "_read_of", stored_rendering)
+    monkeypatch.setattr(RootPlanner, "read_of", stored_rendering)
     _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
@@ -2022,7 +2068,7 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
     reads the head, judged as `latest: true` judges each id."""
     alias = "spec_" + "b" * 32
     monkeypatch.setattr(
-        analysis_roots,
+        roots_planning,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
     )
@@ -2040,8 +2086,8 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
     monkeypatch.setattr(heads, "stored_head_version", head)
     pair = FrameRef(spec_id=_SPEC, content_version=_CV)
     monkeypatch.setattr(
-        LiveRootSource,
-        "_at_version",
+        RootPlanner,
+        "at_version",
         lambda self, root, **_: ResolvedRoot(
             frame=pair, dataset=pair, record={}, rendering=dict(root.rendering)
         ),

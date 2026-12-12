@@ -28,6 +28,7 @@ from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import heads as roots_heads
+from dfo_apis.datasets.analysis.roots import planning as roots_planning
 from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import (
     source as analysis_roots,
@@ -1073,13 +1074,13 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
 
     monkeypatch.setattr(analysis_roots, "StatVarsNeeded", Needed)
     fewest: list[bool] = []
-    fewest_rows = analysis_roots.LiveRootSource._fewest_rows
+    fewest_rows = roots_planning.RootPlanner.fewest_rows
 
     def counted(self: Any, resolution: Any) -> int:
         fewest.append(getattr(keying, "on", False))
         return fewest_rows(self, resolution)
 
-    monkeypatch.setattr(analysis_roots.LiveRootSource, "_fewest_rows", counted)
+    monkeypatch.setattr(roots_planning.RootPlanner, "fewest_rows", counted)
 
     response = _post(client, _aggregate(root, group_by=["recipient"]))
 
