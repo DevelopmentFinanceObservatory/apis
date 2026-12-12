@@ -349,7 +349,7 @@ Data are temporary by default and kept by a card.
 
 Statuses are `queued`, `running`, `succeeded` and `failed`. `result` holds `{"version":"cv_...","href":"..."}` once the version can be served, never before (I-22). `problem` is the problem the synchronous call would have returned. An identical request while the job runs joins it. A finished or failed job is never joined: a repeat starts a new job. Progress updates every 1.5 s. A job survives a worker restart (G-07). A job is readable by anyone holding its id, and shows only the dataset it builds.
 
-A build reads one release from start to end. If the source changes under it, the build fails with `503 upstream_version_changed`, action `retry`. A derived build first builds any input with no stored version, in the same job, and its progress counts both. Over 2,000,000 rows or 800 source requests (K-25) a build refuses with `422 too_many_rows`, action `fix`.
+A build reads one release from start to end. If the source changes under it, the build fails with `503 upstream_version_changed`, action `retry`. A derived build first builds any input with no stored version, in the same job, and its progress counts both. Over 2,000,000 rows or 800 source requests (K-25) a build refuses with `422 too_many_rows`, action `fix`. A job that ran out of memory twice fails with `422 too_many_rows`, and a repeat of the same request within 24 hours gets the same problem with no build.
 
 ### Node
 
@@ -421,7 +421,7 @@ Without `Accept: text/event-stream`, the same URL returns the `result` payload a
 | First event                                 | `accepted` flushed before any model call or queue wait                       | 0.1 to 0.3 s [E]                                            | 0.3 / 0.5 s      |
 | Interpretation shown (headline Q-01 metric) | Extraction                                                                   | 1.0 to 1.4 s [M, A18 §1]                                    | 1.3 / 2.5 s      |
 | Repeat wording, any instance                | Postgres memo read                                                           | 0.1 to 0.3 s [E]: memo read 2 to 10 ms [E]                  | 0.2 / 0.5 s      |
-| Complete, cold                              | Graph reads bounded at 2.5 s and hedged at 0.5 s, extra passes started early | p50 about 3 s [E, floor 2.6 to 4.3 s M], p95 under 10 s [E] | 4 / 10 s         |
+| Complete, cold                              | Graph reads bounded at 2.5 s and hedged at 0.5 s, extra passes started early | p50 about 4.6 s [E, floor 2.6 to 4.3 s M], p95 under 10 s [E] | 4 / 10 s         |
 
 Today's in-process cache answers a repeat in 1 to 4 ms of service time [M, A18 §2a]; the shared memo adds a Postgres read. How often the memo empties depends on how often the release content the interpreter reads changes, which step 0 measures. Today's engine p99 is 20.9 s [M, A15]. A 15 s answer deadline is adopted only after the eval corpus has run under it and the share of answers that change is known. Its guard objective keeps partial answers under 2%.
 
@@ -458,7 +458,7 @@ This is the quickstart's version request. A stored, current version is served at
 | ------------------------------ | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------- |
 | Stored version, facts          | Two Postgres reads, no upstream read          | 0.1 to 0.3 s [E]                                                                                                      | 0.6 / 1.5 s           |
 | Stored version, file           | `303`, then `302` from the edge, then storage | 0.2 to 0.5 s to first byte [E]                                                                                        | 0.6 / 1.5 s           |
-| First build under 100,000 rows | Inline build, CSV parsed by `pyarrow.csv`     | about 5 to 5.5 s at 10 members [E]: 7.16 s today [M, A18 §2c] less most of the CSV parse, a third of today's time [M] | 5 / 15 s, provisional |
+| First build under 100,000 rows | Inline build, CSV parsed by `pyarrow.csv`     | about 4.8 to 5.5 s at 10 members [E]: 7.16 s today [M, A18 §2c] less most of the CSV parse, a third of today's time [M] | 5 / 15 s, provisional |
 
 The 5 s p50 is at the edge of what the arithmetic supports. Today's 15.11 s [M, A18 §2c] is a build of 44 members and 250,000 rows, which is over the synchronous estimate and goes to the worker.
 

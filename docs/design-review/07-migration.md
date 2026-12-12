@@ -58,18 +58,18 @@ Nobody outside the team is known to call the API. That is a belief until two que
 
 Size: under one engineer-week [E].
 
-## 4. Step 0, about two weeks
+## 4. Step 0, two to three weeks
 
 Four items and the eval gate. Everything here ships to today's callers on `/api/v1` with no contract change. Terraform changes go to the infra repo, producer stacks before consumers.
 
 1. **Per-call logging, first.** One structured log line per request with per-upstream timings (stage, model, latency, hedged, cut, memo hit, instance age) into the existing BigQuery sink, `Server-Timing` and a trace id header. A weekly saved query reads it. Without it the next item cannot be tuned and every later target stays provisional.
 2. **Bound and hedge graph reads.** Each Data Commons graph read is bounded at about 2.5 s and hedged once at that endpoint's logged p90, through the degraded-read path. Engine p99 should fall from about 21 s towards 8 to 10 s [E, from two recorded 30 s reads that answer in 2 to 5 s once bounded, `evidence/A18-performance.md` §0]. Check: the daily count of graph reads over 2 s and over 25 s, and an unchanged degraded-answer rate on the nightly eval.
-3. **Warm before ready.** One warm `api` instance with CPU always allocated and an HTTP startup probe on `/readyz`. The Graph schema, usage documents and UN terms are built before ready. A short sweep sets vCPU and memory from measured RSS (8 GiB if two releases are resident during a swap). Check: zero `503 schema_building`; the share of requests served by an instance under 60 s old, which is also the trigger for a second warm instance (above 1%).
+3. **Warm before ready.** One warm `api` instance with CPU always allocated and an HTTP startup probe on `/readyz`. The Graph schema, usage documents and UN terms are built before ready. A short sweep sets vCPU and memory from measured RSS (8 GiB if two releases are resident during a swap). Check: zero `503 service_unavailable` with cause `schema_building`; the share of requests served by an instance under 60 s old, which is also the trigger for a second warm instance (above 1%).
 4. **The `accepted` event** before any upstream call, so the first event moves from 1.0 to 1.4 s to under 0.3 s [E]. Check before release that the website's stream parser and both SDKs ignore an unknown event kind.
 5. **Eval-gate stabilisation.** The gate is live Gemini plus live SDMX and passed 10 of 30 recent runs [M, A19 §5]. It cannot tell a regression from sampling, data movement or a flaky shard. So:
-   - Record a full-corpus bank: every model response and every SDMX and graph read for the 645 eligible cases, keyed by stage name, a hand-assigned contract version and the request digest, not by prompt text.
+   - Record a full-corpus bank: every model response and every SDMX and graph read for the 645 eligible cases, keyed by stage name, a hand-assigned answer version and the request digest, not by prompt text.
    - Replay it offline on every pull request. Replay is deterministic, so its output can be compared exactly.
-   - A CI test fails when a prompt or output schema changes without a contract-version bump. A bump re-records the bank.
+   - A CI test fails when a prompt or output schema changes without an answer-version bump. A bump re-records the bank.
    - The live gate runs nightly as a trend: pass rate per case over a rolling 14 nights, pushed to Langfuse.
 
 "Equivalent", for every later step, means two things. Offline replay is identical: the same parts, statuses, dataset ids (compared under the id map after step 3), sentences, assumptions and warning codes, read through one neutral answer view. The live trend stays within thresholds: the nightly pass count no more than 2 percentage points below its trailing 14-night median, and no case that passed on 12 of the last 14 nights failing three nights running [A, thresholds set from the first month of trend data]. The 128 known failures are reported, not gated.
@@ -199,15 +199,16 @@ During step 0 it also pauses on the graph clients and the startup path, which st
 | ---- | ---------- | ------- | -------- | -------------------- |
 | API keys | `/v2/keys` routes, no usage counter | The first outside developer who needs a higher rate or unattended writes | 2 to 3 | Scripts read anonymously at the anonymous rate and cannot write |
 | OAuth for hosted MCP clients | User identity for hosted agents | A hosted client needs user identity | 2 to 4 | MCP cards are tokenless, 50 a day per address, unowned |
-| Cards and pages store | One cards table, shares moved into pages with owners, Library tables folded, a claim route for write tokens, the Presentation database merged | A card feature cannot land on today's tables, or users ask to claim cards made before owners | 3 to 6 | Ownerless cards are read-only; the website keeps its share tables; P-13 in part |
+| Cards and pages store | One cards table, shares moved into pages with owners, Library tables folded, a claim route for write tokens, the Presentation database merged | Listing one's saved work is asked for, or owners are needed beyond cards | 3 to 6 | Ownerless cards are read-only; the website keeps its share tables; P-13 in part |
 | SDK generation | Python and TypeScript types generated from OpenAPI | PyPI or npm downloads show users outside the team | 3 to 6 | Each wire change needs hand edits in two languages (part of P-09) |
-| Job consolidation | Release and admin jobs folded into one each | An incident traced to the separate jobs, or a ninth schedule is proposed | 3 to 5 | Eight jobs and six schedules (P-15, P-16 in part) |
+| Job consolidation | Release and admin jobs folded into one each | A job's feature is deleted, or a schedule needs a second copy of a fix | 3 to 5 | Eight jobs and six schedules (P-15, P-16 in part) |
 | Edge-cached answers | Answers cached at the edge by release | About 1,000 answers a day | 1 to 2 | Repeats answered by the memo at the origin, 0.1 to 0.2 s [E] |
 | Tracing and SLOs | Spans to Cloud Trace, burn-rate alerts, a nightly benchmark | A latency question the log line cannot answer, or volume enough for alerts | 2 to 3 | No per-request waterfall; the weekly query is the view |
 | Every build on the worker | Small builds leave `api` | Interactive answer p95 more than 2 s worse while a build runs in the same instance | 2 to 4 | Small builds share the answer process |
 | Job cancel | `DELETE /v2/jobs/{id}` | Abandoned builds measurably hold worker slots | 1 | Abandoned builds run to the end |
 | Model and checks | `GET /v2/model`, `POST /v2/checks` | The owner rules them public, or an outside data engineer asks | 2 to 3 | The Graph Explorer uses today's Graph routes |
-| Interpretation refactor | A frozen interpretation context, `ResolveState` (207 fields) split into per-phase results, starting by re-keying the 1,631-response test bank by stage and contract version | Search fix-to-feature ratio above 3 for a quarter, or a feature that cannot land without adding to `ResolveState`. Review date: six months after step 0 closes | 8 to 16, open-ended | P-12 stays open: the 56-parameter functions and the 207-field state remain |
+| Interpretation refactor | A frozen interpretation context, `ResolveState` (207 fields) split into per-phase results, starting by re-keying the 1,631-response test bank by stage and answer version | Search fix-to-feature ratio above 3 for a quarter, or a feature that cannot land without adding to `ResolveState`. Review date: six months after step 0 closes | 8 to 16, open-ended | P-12 stays open: the 56-parameter functions and the 207-field state remain |
+Five operational items take under a week each and have a trigger and a running cost in the architecture document: a second warm `api` instance, import contracts for layers, Cloud SQL high availability, the Cloudflare Business plan and a dual-region copy of kept versions.
 
 ## 10. Duplicate-rule inventory
 
@@ -217,9 +218,9 @@ Each rule below has more than one implementation. One function owns it and every
 | ---- | ------ | ----- | ---------- |
 | Absent readings | `search/engine/options/population.py:93`, `search/engine/retrieval/read_plan.py:287`, `datasets_api/adapter.py:179` | One function over the code index in `rules` | Step 6 |
 | Year window | `materialise/window.py` mirrors `search/models/grammar.py:129` | `rules` | Step 6 |
-| Rolling period | `materialise/window.py`, `materialise/recipes.py`, `dfo_analysis_engine/rolling.py`, a copy in `ai` | `dfo_analysis_engine/rolling.py` | `ai` copy step 4; the rest step 6 |
-| Five-tuple type | `search/engine/retrieval/facts.py:28`, `statvar_members/types.py:34`, `code_index/members.py:135`, `code_index/export.py:1744` | `statvar_members/types.py` | Step 6 |
-| Facet election | Search per-pair plan and bulk plan (`search/engine/retrieval/facet_policy.py`, `elected_dataset.py`), the build (`materialise/facet_profile.py`) | One election function in `rules` | Step 6 |
+| Rolling period | `dfo_analysis_engine/rolling.py`, `assembler/rolling.py`, spec-kit `dfo_frame_grammar.rolling`, a copy in `ai` | `dfo_analysis_engine/rolling.py` | spec-kit copy step 2; `ai` copy step 4; assembler copy with the cards and pages store (later) |
+| Five-tuple type | `search/engine/retrieval/facts.py:28`, `statvar_members/types.py:34`, `code_index/export.py:1744` | One type in `rules` | Step 6 |
+| Facet election | The build's `materialise/group_facets.py` (`elect_probes`, `elect_group`, `rank_group`); Search's `retrieval/facet_election.py`, which composes over it; family election in `retrieval/bound_values.py` | One election function in `rules` | Step 6 |
 | Held-back years | `search/engine/retrieval/held_back.py`, `datasets_api/manifest.py:592`, `materialise/held_runs.py` | The shared predicate in `rules`; the two readers keep their different inputs | Step 6 |
 | Preview reader | `search/engine/region/phase_answer.py:895`, `region/promote_finalize.py:92` | `phase_answer.py` | Step 5 |
 | Result assembly | Fresh path, resubmit and promote assemblers | The fresh path | Step 5 |
@@ -234,7 +235,7 @@ Each rule below has more than one implementation. One function owns it and every
 | Option | Closes | Partly closes | Leaves | Effort [E] | Running cost | Risk |
 | ------ | ------ | ------------- | ------ | ---------- | ------------ | ---- |
 | Do nothing | None | None | P-01 to P-16; Q-01 to Q-17 | 0 | Unchanged | Engine p99 stays near 21 s; each wire change costs four repos and about 20 pins; consumers keep compensating |
-| Deletions and step 0 only | P-16; Q-16 | P-03 (tail, cold start, first event), P-11, P-15; Q-01, Q-12 | P-01, P-02, P-04 to P-10, P-12 to P-14; Q-02 to Q-11, Q-13 to Q-15, Q-17 | 10 to 15 | One warm instance with CPU always allocated, about +$95 to +$115 a month [E] | Low. Every later fix still lands on 788 answer fields and 87 routes |
+| Deletions and step 0 only | P-16; Q-16 | P-03 (tail, cold start, first event), P-11, P-15; Q-01, Q-12 | P-01, P-02, P-04 to P-10, P-12 to P-14; Q-02 to Q-11, Q-13 to Q-15, Q-17 | 9 to 15 | One warm instance with CPU always allocated, about +$90 to +$110 a month [E] | Low. Every later fix still lands on 788 answer fields and 87 routes |
 | Core programme | P-01, P-02, P-03, P-04, P-05, P-08, P-10, P-16; Q-01, Q-02, Q-05, Q-07, Q-08, Q-15, Q-16, Q-17 | P-06, P-09, P-11, P-14, P-15; Q-03 (no cancel), Q-04 (no edge file hits without the host), Q-06, Q-09, Q-10, Q-11, Q-12, Q-13, Q-14 | P-07, P-12, P-13 | 30 to 50 | As above, plus memo rows and job columns in the existing database and a CSV stored per version for 30 days | Medium. Identity version 2 and the eval gate are the hard parts, each with a check that can fail |
 | Core programme, public host and later items | Adds P-07, P-09, P-12 (after the refactor); Q-04, Q-06, Q-09, Q-13 | Adds P-13; Q-12, Q-14 | Search accuracy, which is out of scope | 30 to 50, plus 30 to 55 for the later items | Adds anonymous model spend under the owner's ceiling, Cloud SQL HA if chosen (about double the instance), a Cloudflare plan change if a third rule is needed | Medium to high. The API becomes a public trust boundary for the first time |
 
