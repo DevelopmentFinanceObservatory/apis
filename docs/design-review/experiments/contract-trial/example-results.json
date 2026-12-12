@@ -1,0 +1,1043 @@
+{
+ "summary": {
+  "examples": 47,
+  "valid": 43,
+  "invalid": 3,
+  "skipped": 1,
+  "unparseable": 0,
+  "unmapped": 0,
+  "undefined_in_05_marks": 66
+ },
+ "examples": [
+  {
+   "key": "75",
+   "line": 75,
+   "route": "3 GET /v2/answers 200",
+   "schema": "Answer",
+   "note": "quickstart answer",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "invalid",
+   "errors": [
+    {
+     "path": "/parts/0",
+     "validator": "required",
+     "message": "'sentence' is a required property"
+    }
+   ],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "94",
+   "line": 94,
+   "route": "8 POST versions 200",
+   "schema": "VersionFacts",
+   "note": "quickstart, stored version",
+   "elided": [
+    "/coverage",
+    "/series"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "104",
+   "line": 104,
+   "route": "8 POST versions 202",
+   "schema": "Job",
+   "note": "quickstart, build outlasts the wait",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "110",
+   "line": 110,
+   "route": "8 POST versions request body",
+   "schema": "VersionRequestBody",
+   "note": "curl -d '{}'",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "123",
+   "line": 123,
+   "route": "MCP tools/call",
+   "schema": "McpToolCallParams",
+   "note": "get_skill call, params only",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "124",
+   "line": 124,
+   "route": "MCP tools/call",
+   "schema": "McpToolCallParams",
+   "note": "get_data call, params only",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "126",
+   "line": 126,
+   "route": "MCP get_data structuredContent",
+   "schema": "VersionFacts",
+   "note": "05 says structuredContent is the JSON the text was rendered from",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "invalid",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('assumptions', 'expires_at', 'version' were unexpected)"
+    },
+    {
+     "path": "/files/csv",
+     "validator": "type",
+     "message": "'https://api.developmentfinance.org/v2/datasets/spec_0c41.../versions/cv_77ab.../rows?format=csv' is not of type 'object'"
+    }
+   ],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "126",
+   "line": 126,
+   "route": "MCP get_data structuredContent",
+   "schema": "McpGetDataResult",
+   "note": "MCP get_data structuredContent, as exampled",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "inline:244",
+   "line": 244,
+   "route": "4 POST /v2/answers",
+   "schema": "AnswerRequest",
+   "note": "input form q",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "inline:245",
+   "line": 245,
+   "route": "4 POST /v2/answers",
+   "schema": "AnswerRequest",
+   "note": "input form parts",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "inline:246",
+   "line": 246,
+   "route": "4 POST /v2/answers",
+   "schema": "AnswerRequest",
+   "note": "input form text edit",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "255",
+   "line": 255,
+   "route": "6 GET /v2/datasets/{id} 200",
+   "schema": "Dataset",
+   "note": "dataset example",
+   "elided": [
+    "/definition"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [
+    {
+     "path": "/definition",
+     "validator": "required",
+     "message": "'identity_version' is a required property"
+    },
+    {
+     "path": "/definition",
+     "validator": "required",
+     "message": "'shape' is a required property"
+    }
+   ],
+   "padded_ids": 3
+  },
+  {
+   "key": "270",
+   "line": 270,
+   "route": "5 POST /v2/datasets definition",
+   "schema": "DefinitionBase",
+   "note": "grammar with annotations stripped",
+   "elided": [],
+   "parse_notes": [
+    "annotations stripped"
+   ],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "inline:279",
+   "line": 279,
+   "route": "5 derive step period",
+   "schema": "Period",
+   "note": "relative period",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "inline:279b",
+   "line": 279,
+   "route": "5 derive step period",
+   "schema": "Period",
+   "note": "relative period",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "282",
+   "line": 282,
+   "route": "5 POST /v2/datasets derive",
+   "schema": "DatasetCreateRequest",
+   "note": "derive example",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 3
+  },
+  {
+   "key": "inline:291",
+   "line": 291,
+   "route": "5 POST /v2/datasets",
+   "schema": "DatasetCreateRequest",
+   "note": "body table, definition",
+   "elided": [
+    "/definition"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [
+    {
+     "path": "/definition",
+     "validator": "required",
+     "message": "'identity_version' is a required property"
+    },
+    {
+     "path": "/definition",
+     "validator": "required",
+     "message": "'shape' is a required property"
+    }
+   ],
+   "padded_ids": 0
+  },
+  {
+   "key": "inline:292",
+   "line": 292,
+   "route": "5 POST /v2/datasets",
+   "schema": "DatasetCreateRequest",
+   "note": "body table, set",
+   "elided": [
+    "/set"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "inline:293",
+   "line": 293,
+   "route": "5 POST /v2/datasets",
+   "schema": "DatasetCreateRequest",
+   "note": "body table, derive",
+   "elided": [
+    "/derive"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [
+    {
+     "path": "/derive",
+     "validator": "required",
+     "message": "'inputs' is a required property"
+    },
+    {
+     "path": "/derive",
+     "validator": "required",
+     "message": "'steps' is a required property"
+    }
+   ],
+   "padded_ids": 0
+  },
+  {
+   "key": "306",
+   "line": 306,
+   "route": "10 GET version 200",
+   "schema": "VersionFacts",
+   "note": "version facts",
+   "elided": [
+    "/preview",
+    "/files/parquet",
+    "/dimensions",
+    "/trace"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [
+    {
+     "path": "/files/parquet",
+     "validator": "required",
+     "message": "'href' is a required property"
+    }
+   ],
+   "padded_ids": 2
+  },
+  {
+   "key": "353",
+   "line": 353,
+   "route": "12 GET /v2/jobs/{id} 200",
+   "schema": "Job",
+   "note": "job example",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "inline:357",
+   "line": 357,
+   "route": "12 job result",
+   "schema": "JobResultInline",
+   "note": "result member",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "inline:363",
+   "line": 363,
+   "route": "13 node",
+   "schema": "Node",
+   "note": "node",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "378",
+   "line": 378,
+   "route": "18 GET /v2/cards/{id} 200",
+   "schema": "Card",
+   "note": "card example",
+   "elided": [
+    "/payload/rows"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 5
+  },
+  {
+   "key": "inline:388",
+   "line": 388,
+   "route": "16 POST /v2/cards",
+   "schema": "CardCreateRequest",
+   "note": "page; also read as a card",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "inline:388",
+   "line": 388,
+   "route": "16 POST /v2/cards",
+   "schema": "Card",
+   "note": "page read back as a card",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "415",
+   "line": 415,
+   "route": "3 stream event accepted",
+   "schema": "SseAccepted",
+   "note": "stream",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "418",
+   "line": 418,
+   "route": "3 stream event part",
+   "schema": "Part",
+   "note": "stream",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "421",
+   "line": 421,
+   "route": "3 stream event result",
+   "schema": null,
+   "note": "whole payload elided",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "skipped"
+  },
+  {
+   "key": "441",
+   "line": 441,
+   "route": "7 GET options 200",
+   "schema": "OptionPage",
+   "note": "journey (b)",
+   "elided": [
+    "/items"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "445",
+   "line": 445,
+   "route": "5 POST /v2/datasets set",
+   "schema": "DatasetCreateRequest",
+   "note": "journey (b)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "449",
+   "line": 449,
+   "route": "5 POST /v2/datasets 201",
+   "schema": "Dataset",
+   "note": "journey (b)",
+   "elided": [
+    ""
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "inline:452",
+   "line": 452,
+   "route": "4 POST /v2/answers",
+   "schema": "AnswerRequest",
+   "note": "text edit",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "482",
+   "line": 482,
+   "route": "8 POST versions 202",
+   "schema": "Job",
+   "note": "journey (d)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "487",
+   "line": 487,
+   "route": "12 GET job 200",
+   "schema": "Job",
+   "note": "journey (d)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "509",
+   "line": 509,
+   "route": "5 POST /v2/datasets derive",
+   "schema": "DatasetCreateRequest",
+   "note": "journey (f)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "514",
+   "line": 514,
+   "route": "5 POST /v2/datasets 201",
+   "schema": "Dataset",
+   "note": "journey (f)",
+   "elided": [
+    ""
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "530",
+   "line": 530,
+   "route": "16 POST /v2/cards",
+   "schema": "CardCreateRequest",
+   "note": "journey (g)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 1
+  },
+  {
+   "key": "536",
+   "line": 536,
+   "route": "16 POST /v2/cards 201",
+   "schema": "Card",
+   "note": "journey (g)",
+   "elided": [
+    "/payload"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "543",
+   "line": 543,
+   "route": "19 PATCH /v2/cards/{id}",
+   "schema": "CardPatch",
+   "note": "journey (g)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "547",
+   "line": 547,
+   "route": "19 PATCH 412",
+   "schema": "Problem",
+   "note": "journey (g)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "invalid",
+   "errors": [
+    {
+     "path": "/",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('current' was unexpected)"
+    }
+   ],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "566",
+   "line": 566,
+   "route": "16 POST /v2/cards",
+   "schema": "CardCreateRequest",
+   "note": "journey (h)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "579",
+   "line": 579,
+   "route": "10 GET version 410",
+   "schema": "Problem",
+   "note": "journey (h)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "590",
+   "line": 590,
+   "route": "3 GET /v2/answers 200",
+   "schema": "Answer",
+   "note": "journey (i), candidates",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 2
+  },
+  {
+   "key": "601",
+   "line": 601,
+   "route": "3 GET /v2/answers 503",
+   "schema": "Problem",
+   "note": "journey (i)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "606",
+   "line": 606,
+   "route": "3 GET /v2/answers 429",
+   "schema": "Problem",
+   "note": "journey (i)",
+   "elided": [],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  },
+  {
+   "key": "inline:660",
+   "line": 660,
+   "route": "page lists",
+   "schema": "Page",
+   "note": "pagination body",
+   "elided": [
+    "/items"
+   ],
+   "parse_notes": [],
+   "outcome": "valid",
+   "errors": [],
+   "elision_only": [],
+   "padded_ids": 0
+  }
+ ],
+ "code_audit": {
+  "registry_vs_appendix": [
+   {
+    "code": "version_replaced",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "card_withdrawn",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "route_removed",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "edit_changes_shape",
+    "issue": "05 status 422, appendix C ['']"
+   },
+   {
+    "code": "edit_changes_shape",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "edit_changes_shape",
+    "issue": "appendix C 'New in v2' gives no status"
+   },
+   {
+    "code": "select_limit_exceeded",
+    "issue": "05 status 422, appendix C ['']"
+   },
+   {
+    "code": "select_limit_exceeded",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "select_limit_exceeded",
+    "issue": "appendix C 'New in v2' gives no status"
+   },
+   {
+    "code": "precondition_required",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "capacity_exhausted",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "model_unavailable",
+    "issue": "appendix C gives no action"
+   },
+   {
+    "code": "upstream_unavailable",
+    "issue": "appendix C gives no action"
+   }
+  ],
+  "codes_named_in_05": [
+   "allowance_exhausted",
+   "capacity_exhausted",
+   "card_withdrawn",
+   "catalogue_question",
+   "conflicting_requested_options",
+   "dataset_unknown",
+   "deadline_exceeded",
+   "default_facet_undefined",
+   "edit_changes_shape",
+   "edit_conflict",
+   "excluded_by_registry",
+   "facet_binding_unsupported",
+   "facet_not_available",
+   "identity_quarantined",
+   "internal_error",
+   "licence_not_redistributable",
+   "member_not_resolvable",
+   "method_not_allowed",
+   "model_unavailable",
+   "not_found",
+   "open_role_unavailable",
+   "out_of_scope",
+   "payload_too_large",
+   "population_empty",
+   "precondition_required",
+   "provenance_unavailable",
+   "rate_coverage_gap",
+   "rate_limited",
+   "recipe_not_declared",
+   "request_invalid",
+   "requested_option_unavailable",
+   "requires_analysis",
+   "resolution_ambiguous",
+   "rollup_not_summable",
+   "route_removed",
+   "scope_too_broad",
+   "select_limit_exceeded",
+   "service_unavailable",
+   "too_many_rows",
+   "unit_request_unsupported",
+   "upstream_error",
+   "upstream_unavailable",
+   "upstream_version_changed",
+   "version_expired",
+   "version_replaced",
+   "version_withdrawn"
+  ],
+  "named_in_05_not_in_registry": [],
+  "named_in_05_not_in_appendix": [],
+  "routes": [
+   {
+    "route": "GET /v2",
+    "x-route": 1,
+    "missing_extensions": [],
+    "codes": 3,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/openapi.json",
+    "x-route": 2,
+    "missing_extensions": [],
+    "codes": 3,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/answers",
+    "x-route": 3,
+    "missing_extensions": [],
+    "codes": 7,
+    "uncovered": []
+   },
+   {
+    "route": "POST /v2/answers",
+    "x-route": 4,
+    "missing_extensions": [],
+    "codes": 9,
+    "uncovered": []
+   },
+   {
+    "route": "POST /v2/datasets",
+    "x-route": 5,
+    "missing_extensions": [],
+    "codes": 22,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/datasets/{id}",
+    "x-route": 6,
+    "missing_extensions": [],
+    "codes": 4,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/datasets/{id}/options",
+    "x-route": 7,
+    "missing_extensions": [],
+    "codes": 5,
+    "uncovered": []
+   },
+   {
+    "route": "POST /v2/datasets/{id}/versions",
+    "x-route": 8,
+    "missing_extensions": [],
+    "codes": 23,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/datasets/{id}/versions",
+    "x-route": 9,
+    "missing_extensions": [],
+    "codes": 5,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/datasets/{id}/versions/{cv}",
+    "x-route": 10,
+    "missing_extensions": [],
+    "codes": 6,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/datasets/{id}/versions/{cv}/rows",
+    "x-route": 11,
+    "missing_extensions": [],
+    "codes": 10,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/jobs/{id}",
+    "x-route": 12,
+    "missing_extensions": [],
+    "codes": 5,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/nodes",
+    "x-route": 13,
+    "missing_extensions": [],
+    "codes": 3,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/nodes/detail",
+    "x-route": 14,
+    "missing_extensions": [],
+    "codes": 4,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/nodes/members",
+    "x-route": 15,
+    "missing_extensions": [],
+    "codes": 4,
+    "uncovered": []
+   },
+   {
+    "route": "POST /v2/cards",
+    "x-route": 16,
+    "missing_extensions": [],
+    "codes": 13,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/cards",
+    "x-route": 17,
+    "missing_extensions": [],
+    "codes": 4,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/cards/{id}",
+    "x-route": 18,
+    "missing_extensions": [],
+    "codes": 6,
+    "uncovered": []
+   },
+   {
+    "route": "PATCH /v2/cards/{id}",
+    "x-route": 19,
+    "missing_extensions": [],
+    "codes": 15,
+    "uncovered": []
+   },
+   {
+    "route": "DELETE /v2/cards/{id}",
+    "x-route": 20,
+    "missing_extensions": [],
+    "codes": 8,
+    "uncovered": []
+   },
+   {
+    "route": "POST /v2/mcp",
+    "x-route": null,
+    "missing_extensions": [],
+    "codes": 4,
+    "uncovered": []
+   },
+   {
+    "route": "GET /v2/mcp",
+    "x-route": null,
+    "missing_extensions": [],
+    "codes": 1,
+    "uncovered": []
+   }
+  ]
+ },
+ "undefined_in_05": [
+  "#/x-common-problem-codes",
+  "#/x-problem-registry-appendix-only",
+  "#/paths//v2/answers/post/x-refusal-codes-guessed",
+  "#/paths//v2/datasets/post/x-problem-codes-guessed",
+  "#/paths//v2/datasets/{id}/get/responses/308",
+  "#/paths//v2/datasets/{id}/options/get/x-problem-codes-guessed",
+  "#/paths//v2/datasets/{id}/versions/post/x-problem-codes-guessed",
+  "#/paths//v2/datasets/{id}/versions/post/parameters/2",
+  "#/paths//v2/datasets/{id}/versions/post/parameters/3",
+  "#/paths//v2/datasets/{id}/versions/{cv}/get/responses/308",
+  "#/paths//v2/nodes/get/responses/302",
+  "#/paths//v2/cards/post/x-problem-codes-guessed",
+  "#/paths//v2/cards/{id}/get/x-problem-codes-guessed",
+  "#/paths//v2/cards/{id}/get/responses/200/content/image/png",
+  "#/paths//v2/cards/{id}/patch/x-problem-codes-guessed",
+  "#/paths//v2/cards/{id}/patch/responses/200",
+  "#/paths//v2/cards/{id}/delete/responses/204",
+  "#/components/schemas/NextRequest",
+  "#/components/schemas/Token",
+  "#/components/schemas/Token/properties/segment",
+  "#/components/schemas/Assumption/properties/value",
+  "#/components/schemas/Departure/properties/asked",
+  "#/components/schemas/Departure/properties/served",
+  "#/components/schemas/AnswerStep",
+  "#/components/schemas/Coverage/properties/held_back",
+  "#/components/schemas/Candidate/properties/dataset",
+  "#/components/schemas/Warning/properties/params",
+  "#/components/schemas/AnswerRequest/oneOf/1/properties/parts/items/properties/entities",
+  "#/components/schemas/SseAccepted",
+  "#/components/schemas/SseInterpretation",
+  "#/components/schemas/Dataset/properties/based_on",
+  "#/components/schemas/DefinitionBase/properties/window/properties/include",
+  "#/components/schemas/DefinitionBase/properties/facets",
+  "#/components/schemas/DefinitionBase/properties/family",
+  "#/components/schemas/DefinitionDerived",
+  "#/components/schemas/DeriveStep",
+  "#/components/schemas/OptionItem/properties/coverage",
+  "#/components/schemas/VersionFacts/properties/next_page_token",
+  "#/components/schemas/VersionFacts/properties/preview/items",
+  "#/components/schemas/VersionFacts/properties/dimensions/items",
+  "#/components/schemas/VersionFacts/properties/trace",
+  "#/components/schemas/VersionFacts/properties/inputs",
+  "#/components/schemas/VersionFacts/properties/resolved_periods",
+  "#/components/schemas/VersionFacts/properties/changed",
+  "#/components/schemas/Citation",
+  "#/components/schemas/Job/properties/kind",
+  "#/components/schemas/NodeDetail",
+  "#/components/schemas/NodeDetail/properties/documentation",
+  "#/components/schemas/NodeDetail/properties/coverage",
+  "#/components/schemas/NodeDetail/properties/neighbours",
+  "#/components/schemas/NodeBatch",
+  "#/components/schemas/NameLookup",
+  "#/components/schemas/NodePage/properties/items/items",
+  "#/components/schemas/NodePage/properties/items/items/properties/count",
+  "#/components/schemas/CardSelect",
+  "#/components/schemas/Card/properties/items",
+  "#/components/schemas/Card/properties/payload/properties/rows/items",
+  "#/components/schemas/CardCreateRequest/properties/published",
+  "#/components/schemas/CardCreateRequest/properties/listed",
+  "#/components/schemas/CardPatch",
+  "#/components/schemas/RowPage/properties/items/items",
+  "#/components/schemas/MemberPage",
+  "#/components/schemas/CardPage/properties/items/items",
+  "#/components/schemas/ServiceDocument",
+  "#/components/schemas/McpToolCallParams",
+  "#/components/schemas/McpGetDataResult"
+ ]
+}

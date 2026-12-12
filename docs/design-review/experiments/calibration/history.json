@@ -1,0 +1,282 @@
+{
+ "ref": "origin/main",
+ "head": "c7485ff134718f243f8f61791c2f9ab3b388801d",
+ "total_commits": 1616,
+ "excluded_design_only": 0,
+ "authors": [
+  [
+   "author 1",
+   1165
+  ],
+  [
+   "author 2",
+   33
+  ],
+  [
+   "dfo-release[bot]",
+   14
+  ],
+  [
+   "author 3",
+   1
+  ]
+ ],
+ "bot_commits": 14,
+ "merge_commits": 403,
+ "top_author_share_nonmerge": 0.96,
+ "sessions_all_human_commits": {
+  "sessions": 131,
+  "total_hours": 360.9,
+  "median_session_h": 1.14,
+  "p90_session_h": 6.14,
+  "active_days": 54,
+  "hours_by_week": {
+   "2026-W41": 3.5,
+   "2026-W42": 7.1,
+   "2026-W43": 81.3,
+   "2026-W44": 32.1,
+   "2026-W45": 4.1,
+   "2026-W46": 14.8,
+   "2026-W47": 43.0,
+   "2026-W48": 125.4,
+   "2026-W49": 40.2,
+   "2026-W50": 9.4
+  }
+ },
+ "sessions_nonmerge_only": {
+  "sessions": 125,
+  "total_hours": 315.2,
+  "median_session_h": 1.04,
+  "p90_session_h": 5.04,
+  "active_days": 47,
+  "hours_by_week": {
+   "2026-W42": 2.9,
+   "2026-W43": 66.9,
+   "2026-W44": 30.0,
+   "2026-W45": 2.8,
+   "2026-W46": 11.5,
+   "2026-W47": 38.5,
+   "2026-W48": 119.1,
+   "2026-W49": 38.3,
+   "2026-W50": 5.2
+  }
+ },
+ "sessions_hours_if_each_session_capped_at_12h": 308.4,
+ "longest_sessions_h": [
+  12.0,
+  12.1,
+  64.3
+ ],
+ "sessions_sum_per_author_hours": 365.7,
+ "calendar_days_span": 64.2,
+ "lines": {
+  "test_add": 555941,
+  "test_del": 166231,
+  "src_add": 347440,
+  "src_del": 116787,
+  "other_add": 24522,
+  "other_del": 15986
+ },
+ "per_active_hour": {
+  "test_add": 1540.4,
+  "test_del": 460.6,
+  "src_add": 962.7,
+  "src_del": 323.6,
+  "other_add": 67.9,
+  "other_del": 44.3
+ },
+ "per_active_day": {
+  "test_add": 10295.2,
+  "test_del": 3078.4,
+  "src_add": 6434.1,
+  "src_del": 2162.7,
+  "other_add": 454.1,
+  "other_del": 296.0
+ },
+ "commit_size_src_plus_test_lines_changed": {
+  "p10": 14.0,
+  "p25": 77.5,
+  "p50": 260.0,
+  "p75": 668.5,
+  "p90": 1953.8,
+  "p99": 14250.1
+ },
+ "commit_size_mean": 989.5,
+ "nonmerge_commits_measured": 1199,
+ "commits_per_session": 12.2,
+ "subject_counts": {
+  "fix": 644,
+  "revert": 4
+ },
+ "fix_feat_by_week": {
+  "2026-W42": {
+   "fix": 0,
+   "feat": 1,
+   "total": 9,
+   "ratio": 0.0
+  },
+  "2026-W43": {
+   "fix": 130,
+   "feat": 38,
+   "total": 226,
+   "ratio": 3.42
+  },
+  "2026-W44": {
+   "fix": 41,
+   "feat": 11,
+   "total": 74,
+   "ratio": 3.73
+  },
+  "2026-W45": {
+   "fix": 6,
+   "feat": 0,
+   "total": 7,
+   "ratio": null
+  },
+  "2026-W46": {
+   "fix": 14,
+   "feat": 6,
+   "total": 24,
+   "ratio": 2.33
+  },
+  "2026-W47": {
+   "fix": 56,
+   "feat": 28,
+   "total": 139,
+   "ratio": 2.0
+  },
+  "2026-W48": {
+   "fix": 141,
+   "feat": 42,
+   "total": 274,
+   "ratio": 3.36
+  },
+  "2026-W49": {
+   "fix": 253,
+   "feat": 61,
+   "total": 438,
+   "ratio": 4.15
+  },
+  "2026-W50": {
+   "fix": 3,
+   "feat": 4,
+   "total": 8,
+   "ratio": 0.75
+  }
+ },
+ "fix_total": 644,
+ "feat_total": 191,
+ "file_survival_W41_W48": {
+  "lines_added": 643505,
+  "lines_in_files_gone_from_main": 3849,
+  "files_touched": 1992,
+  "files_gone": 34,
+  "by_dir": {
+   "tests": {
+    "added": 384827,
+    "in_gone_files": 1823
+   },
+   "src/search": {
+    "added": 80154,
+    "in_gone_files": 170
+   },
+   "src/datasets_api": {
+    "added": 61704,
+    "in_gone_files": 0
+   },
+   "packages/dfo-data-tools": {
+    "added": 51882,
+    "in_gone_files": 1159
+   },
+   "packages/dfo-analysis-engine": {
+    "added": 40365,
+    "in_gone_files": 592
+   },
+   "src/graph_api": {
+    "added": 12226,
+    "in_gone_files": 0
+   },
+   "src/presentation_api": {
+    "added": 5794,
+    "in_gone_files": 0
+   },
+   "src/presentation_store": {
+    "added": 3450,
+    "in_gone_files": 0
+   },
+   "src/dataset_store": {
+    "added": 2456,
+    "in_gone_files": 105
+   },
+   "src/artifact_store": {
+    "added": 297,
+    "in_gone_files": 0
+   },
+   "src/dfo_apis": {
+    "added": 201,
+    "in_gone_files": 0
+   },
+   "src/skills_api": {
+    "added": 145,
+    "in_gone_files": 0
+   },
+   "src/spec_registry": {
+    "added": 4,
+    "in_gone_files": 0
+   }
+  }
+ },
+ "blame_survival_W41_W48": {
+  "files_blamed": 2842,
+  "total_added": 643505,
+  "total_surviving": 419502,
+  "overall_share": 0.652,
+  "by_dir": {
+   "packages/dfo-analysis-engine": {
+    "added": 40365,
+    "surviving": 33736,
+    "share": 0.836
+   },
+   "packages/dfo-data-tools": {
+    "added": 51882,
+    "surviving": 37501,
+    "share": 0.723
+   },
+   "tests": {
+    "added": 384827,
+    "surviving": 243699,
+    "share": 0.633
+   },
+   "src/datasets_api": {
+    "added": 61704,
+    "surviving": 32740,
+    "share": 0.531
+   },
+   "src/dataset_store": {
+    "added": 2456,
+    "surviving": 1154,
+    "share": 0.47
+   },
+   "src/presentation_store": {
+    "added": 3450,
+    "surviving": 2558,
+    "share": 0.741
+   },
+   "src/presentation_api": {
+    "added": 5794,
+    "surviving": 4737,
+    "share": 0.818
+   },
+   "src/search": {
+    "added": 80154,
+    "surviving": 55489,
+    "share": 0.692
+   },
+   "src/graph_api": {
+    "added": 12226,
+    "surviving": 7405,
+    "share": 0.606
+   }
+  }
+ }
+}

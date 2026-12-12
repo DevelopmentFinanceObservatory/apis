@@ -1,0 +1,2408 @@
+openapi: 3.1.0
+info:
+  title: DFO API v2 (contract trial, written from 05-target-contract.md alone)
+  version: 2.0.0-preview
+  summary: The 20 core routes and the MCP endpoint of 05 section 4.
+  description: |
+    Written from `docs/design-review/05-target-contract.md` only, to test whether that
+    contract is complete and consistent. Every schema or member that 05 does not define
+    carries `x-undefined-in-05: true` and an `x-note` saying what was guessed.
+    `x-cache-class` is stored, short or no-store (05 section 4, cache classes).
+    `x-caller` is any, token or owner (05 section 4). `x-problem-codes` lists the codes a
+    route can raise as problems, `x-refusal-codes` the codes that appear inside a `200`.
+    Every problem response is `no-store` whatever the route.
+servers:
+  - url: https://api.developmentfinance.org
+x-common-problem-codes:
+  description: Codes any route can raise. 05 rule 1 and section 7.
+  codes: [internal_error, service_unavailable, rate_limited]
+  x-undefined-in-05: true
+  x-note: 05 says the edge flood guard answers 429 with a problem body on every route but does not name its code. rate_limited is a guess.
+x-problem-registry:
+  description: Status and action of every problem code this document uses, from 05 section 7. The check script compares it with appendix C.
+  request_invalid: { status: 400, action: fix }
+  unauthenticated: { status: 401, action: fix }
+  forbidden: { status: 403, action: stop }
+  licence_not_redistributable: { status: 403, action: stop }
+  provenance_unavailable: { status: 403, action: stop }
+  not_found: { status: 404, action: stop }
+  dataset_unknown: { status: 404, action: fix }
+  method_not_allowed: { status: 405, action: stop }
+  identity_quarantined: { status: 409, action: stop }
+  version_expired: { status: 410, action: fix }
+  version_replaced: { status: 410, action: fix }
+  version_withdrawn: { status: 410, action: stop }
+  card_withdrawn: { status: 410, action: stop }
+  route_removed: { status: 410, action: stop }
+  edit_conflict: { status: 412, action: fix }
+  payload_too_large: { status: 413, action: fix }
+  too_many_rows: { status: 422, action: fix }
+  edit_changes_shape: { status: 422, action: fix }
+  rollup_not_summable: { status: 422, action: fix }
+  select_limit_exceeded: { status: 422, action: fix }
+  open_role_unavailable: { status: 422, action: fix }
+  requested_option_unavailable: { status: 422, action: fix }
+  conflicting_requested_options: { status: 422, action: fix }
+  member_not_resolvable: { status: 422, action: fix }
+  unit_request_unsupported: { status: 422, action: fix }
+  facet_not_available: { status: 422, action: fix }
+  default_facet_undefined: { status: 422, action: fix }
+  facet_binding_unsupported: { status: 422, action: fix }
+  resolution_ambiguous: { status: 422, action: fix }
+  scope_too_broad: { status: 422, action: fix }
+  population_empty: { status: 422, action: stop }
+  excluded_by_registry: { status: 422, action: stop }
+  recipe_not_declared: { status: 422, action: stop }
+  rate_coverage_gap: { status: 422, action: stop }
+  precondition_required: { status: 428, action: fix }
+  rate_limited: { status: 429, action: retry }
+  allowance_exhausted: { status: 429, action: retry }
+  internal_error: { status: 500, action: retry }
+  upstream_error: { status: 502, action: retry }
+  service_unavailable: { status: 503, action: retry }
+  capacity_exhausted: { status: 503, action: retry }
+  model_unavailable: { status: 503, action: retry }
+  upstream_unavailable: { status: 503, action: retry }
+  upstream_version_changed: { status: 503, action: retry }
+  deadline_exceeded: { status: 504, action: retry }
+  out_of_scope: { status: 200, action: stop, in_answer: true }
+  requires_analysis: { status: 200, action: fix, in_answer: true }
+  catalogue_question: { status: 200, action: fix, in_answer: true }
+x-problem-registry-appendix-only:
+  description: Codes that only appendix C names (05 says "the other edit and card rules" and "derive step rule"). Assigned to routes here by guess.
+  x-undefined-in-05: true
+  derive_rules_definition:
+    [
+      breakdown_label_ambiguous,
+      composed_unit_sum_unsupported,
+      cross_frame_facet_mismatch,
+      cross_frame_unit_mismatch,
+      cross_frame_unit_unbound,
+      derived_input_ordinal,
+      derived_input_unusable,
+      facet_heterogeneous,
+      filter_predicate_type_mismatch,
+      filter_unit_conversion_unsupported,
+      mixed_time_grain,
+      operation_uncovered,
+      place_levels_mixed,
+      role_ambiguous,
+      rolling_grain_unsupported,
+      several_members,
+      share_of_grain_mismatch,
+      share_of_key_unknown,
+      stat_var_unresolved,
+      unit_heterogeneous,
+    ]
+  derive_rules_build:
+    [
+      compare_no_key_matched,
+      comparison_periods_disjoint,
+      coverage_insufficient,
+      growth_gap_year,
+      join_no_common_key_columns,
+      join_output_collision,
+      non_finite_result,
+      quotient_of_no_key_matched,
+      quotient_of_side_unit_unsupported,
+      quotient_of_zero_denominator,
+      rolling_anchor_unresolved,
+      rolling_populations_differ,
+      share_of_key_unmatched,
+      share_of_zero_denominator,
+      sum_of_no_key_matched,
+    ]
+  role_rules: [invalid_role_ref, role_incompatible, role_signature_incompatible]
+  card_rules: [binding_invalid, constraint_violation, resource_exhausted]
+
+tags:
+  - name: service
+  - name: answers
+  - name: datasets
+  - name: versions
+  - name: jobs
+  - name: nodes
+  - name: cards
+  - name: mcp
+
+paths:
+  /v2:
+    get:
+      operationId: getService
+      tags: [service]
+      summary: Route 1. Service document
+      x-route: 1
+      x-cache-class: short
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes: [internal_error, service_unavailable, rate_limited]
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The service document.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceDocument" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/openapi.json:
+    get:
+      operationId: getOpenApi
+      tags: [service]
+      summary: Route 2. The contract
+      x-route: 2
+      x-cache-class: short
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes: [internal_error, service_unavailable, rate_limited]
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: This document.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { type: object }
+        "304": { $ref: "#/components/responses/NotModified" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/answers:
+    get:
+      operationId: getAnswer
+      tags: [answers]
+      summary: Route 3. Interpret a question
+      description: The one named GET write. It fills the answer memo and counts the caller's daily answers.
+      x-route: 3
+      x-cache-class: no-store
+      x-caller: any
+      x-metered: answer
+      x-reads-headers: [Accept, Authorization]
+      x-problem-codes:
+        [
+          request_invalid,
+          rate_limited,
+          allowance_exhausted,
+          capacity_exhausted,
+          model_unavailable,
+          internal_error,
+          service_unavailable,
+        ]
+      x-refusal-codes:
+        &answerRefusals [
+          out_of_scope,
+          requires_analysis,
+          catalogue_question,
+          unit_request_unsupported,
+          facet_not_available,
+          default_facet_undefined,
+          facet_binding_unsupported,
+          resolution_ambiguous,
+          scope_too_broad,
+          population_empty,
+          excluded_by_registry,
+          recipe_not_declared,
+          rate_coverage_gap,
+        ]
+      x-sse-events: &sseEvents
+        accepted: { $ref: "#/components/schemas/SseAccepted" }
+        interpretation: { $ref: "#/components/schemas/SseInterpretation" }
+        part: { $ref: "#/components/schemas/Part" }
+        result: { $ref: "#/components/schemas/Answer" }
+        error: { $ref: "#/components/schemas/Problem" }
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, maxLength: 2000 }
+        - $ref: "#/components/parameters/AcceptAnswer"
+      responses:
+        "200":
+          description: The answer, buffered or streamed. A declined question is a 200 with a refusal.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      operationId: postAnswer
+      tags: [answers]
+      summary: Route 4. Interpret parts, a long question or a text edit
+      x-route: 4
+      x-cache-class: no-store
+      x-caller: any
+      x-metered: answer
+      x-reads-headers: [Accept, Authorization]
+      x-problem-codes:
+        [
+          request_invalid,
+          payload_too_large,
+          dataset_unknown,
+          rate_limited,
+          allowance_exhausted,
+          capacity_exhausted,
+          model_unavailable,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        [invalid_role_ref, role_incompatible, role_signature_incompatible]
+      x-refusal-codes: *answerRefusals
+      x-refusal-codes-guessed:
+        codes:
+          [
+            open_role_unavailable,
+            requested_option_unavailable,
+            conflicting_requested_options,
+            edit_changes_shape,
+          ]
+        x-undefined-in-05: true
+        x-note: 05 does not say whether a text edit the dataset cannot serve is a 200 answer with a refusal or a 422 as for a set edit.
+      x-sse-events: *sseEvents
+      parameters:
+        - $ref: "#/components/parameters/AcceptAnswer"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AnswerRequest" }
+      responses:
+        "200":
+          description: The answer. For a text edit, one part that echoes the set.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Answer" }
+            text/event-stream:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/datasets:
+    post:
+      operationId: postDataset
+      tags: [datasets]
+      summary: Route 5. Store a definition, apply a set edit, or derive
+      x-route: 5
+      x-cache-class: no-store
+      x-caller: any
+      x-reads-headers: []
+      x-problem-codes:
+        [
+          request_invalid,
+          payload_too_large,
+          dataset_unknown,
+          identity_quarantined,
+          edit_changes_shape,
+          rollup_not_summable,
+          open_role_unavailable,
+          requested_option_unavailable,
+          conflicting_requested_options,
+          member_not_resolvable,
+          unit_request_unsupported,
+          facet_not_available,
+          default_facet_undefined,
+          facet_binding_unsupported,
+          resolution_ambiguous,
+          scope_too_broad,
+          population_empty,
+          excluded_by_registry,
+          recipe_not_declared,
+          rate_coverage_gap,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        x-undefined-in-05: true
+        x-note: 05 names "the other edit and card rules" and "step rules such as rollup_not_summable" without listing them. These are the appendix C derive and role rules.
+        codes:
+          [
+            invalid_role_ref,
+            role_incompatible,
+            role_signature_incompatible,
+            breakdown_label_ambiguous,
+            composed_unit_sum_unsupported,
+            cross_frame_facet_mismatch,
+            cross_frame_unit_mismatch,
+            cross_frame_unit_unbound,
+            derived_input_ordinal,
+            derived_input_unusable,
+            facet_heterogeneous,
+            filter_predicate_type_mismatch,
+            filter_unit_conversion_unsupported,
+            mixed_time_grain,
+            operation_uncovered,
+            place_levels_mixed,
+            role_ambiguous,
+            rolling_grain_unsupported,
+            several_members,
+            share_of_grain_mismatch,
+            share_of_key_unknown,
+            stat_var_unresolved,
+            unit_heterogeneous,
+          ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DatasetCreateRequest" }
+      responses:
+        "200":
+          description: Already stored.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "201":
+          description: Stored now.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/datasets/{id}:
+    get:
+      operationId: getDataset
+      tags: [datasets]
+      summary: Route 6. Definition, sentence, members, newest version
+      x-route: 6
+      x-cache-class: short
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [not_found, dataset_unknown, internal_error, service_unavailable]
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The dataset.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Dataset" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "308":
+          description: A version 1 spec_ id that maps to a version 2 id.
+          x-cache-class: short
+          x-undefined-in-05: true
+          x-note: 05 gives no cache class for a 308.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/datasets/{id}/options:
+    get:
+      operationId: getDatasetOptions
+      tags: [datasets]
+      summary: Route 7. Choices for one role or facet, with coverage
+      x-route: 7
+      x-cache-class: short
+      x-cache-class-exception: no-store when built from a cut read
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [
+          request_invalid,
+          not_found,
+          dataset_unknown,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        codes: [upstream_unavailable, upstream_error]
+        x-undefined-in-05: true
+        x-note: Options read the graph. 05 does not say what a Data Commons failure does here.
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - name: role
+          in: query
+          required: true
+          description: recipient, provider, place, source, unit, or a facet name.
+          schema: { type: string }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: A page of options.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+            Link: { $ref: "#/components/headers/LinkNext" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OptionPage" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/datasets/{id}/versions:
+    post:
+      operationId: requestVersion
+      tags: [versions]
+      summary: Route 8. Get the newest version, building if needed
+      x-route: 8
+      x-cache-class: no-store
+      x-caller: any; token with scope builds above 100,000 rows
+      x-metered: build
+      x-reads-headers: [Prefer, Authorization]
+      x-problem-codes:
+        [
+          request_invalid,
+          not_found,
+          dataset_unknown,
+          unauthenticated,
+          forbidden,
+          too_many_rows,
+          rate_limited,
+          allowance_exhausted,
+          upstream_unavailable,
+          upstream_version_changed,
+          member_not_resolvable,
+          unit_request_unsupported,
+          facet_not_available,
+          default_facet_undefined,
+          facet_binding_unsupported,
+          scope_too_broad,
+          population_empty,
+          excluded_by_registry,
+          recipe_not_declared,
+          rate_coverage_gap,
+          version_withdrawn,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        x-undefined-in-05: true
+        x-note: Appendix C says these derive rules are "found by the build"; an inline build raises them synchronously. 05 does not list them. forbidden for a token without the builds scope is inferred. version_withdrawn for a derive over a withdrawn input is inferred from the takedown closure.
+        codes:
+          [
+            compare_no_key_matched,
+            comparison_periods_disjoint,
+            coverage_insufficient,
+            growth_gap_year,
+            join_no_common_key_columns,
+            join_output_collision,
+            non_finite_result,
+            quotient_of_no_key_matched,
+            quotient_of_side_unit_unsupported,
+            quotient_of_zero_denominator,
+            rolling_anchor_unresolved,
+            rolling_populations_differ,
+            share_of_key_unmatched,
+            share_of_zero_denominator,
+            sum_of_no_key_matched,
+            upstream_error,
+          ]
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/PreferWait"
+        - name: format
+          in: query
+          required: false
+          description: With a format, 200 and 201 become 303 to the rows URL.
+          x-undefined-in-05: true
+          x-note: 05 does not list which formats the version request takes. The rows route's file formats are assumed.
+          schema: { type: string, enum: [csv, parquet, xlsx, bundle] }
+        - name: priority
+          in: query
+          required: false
+          x-undefined-in-05: true
+          x-note: 05 says "priority=background on the version request" without saying whether it is a query parameter or a Prefer token.
+          schema: { type: string, enum: [background] }
+      requestBody:
+        required: false
+        description: Empty or {}.
+        x-note: 05's own curl example sends -d '{}', which curl labels application/x-www-form-urlencoded. 05 does not say the route ignores Content-Type.
+        content:
+          application/json:
+            schema:
+              { type: object, additionalProperties: false, maxProperties: 0 }
+      responses:
+        "200":
+          description: A version is stored. Its facts.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Content-Location: { $ref: "#/components/headers/Location" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionFacts" }
+        "201":
+          description: None stored, built inside the wait. The new version's facts.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
+            Preference-Applied:
+              { $ref: "#/components/headers/PreferenceApplied" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionFacts" }
+        "202":
+          description: The build outlasts the wait, or priority=background. The job.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
+            Retry-After: { $ref: "#/components/headers/RetryAfter" }
+            Preference-Applied:
+              { $ref: "#/components/headers/PreferenceApplied" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "303":
+          description: With format=, the 200 and 201 outcomes redirect to the rows URL.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      operationId: listVersions
+      tags: [versions]
+      summary: Route 9. Versions newest first
+      x-route: 9
+      x-cache-class: short
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [
+          request_invalid,
+          not_found,
+          dataset_unknown,
+          internal_error,
+          service_unavailable,
+        ]
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - name: since
+          in: query
+          schema: { $ref: "#/components/schemas/VersionId" }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: A page of versions.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+            Link: { $ref: "#/components/headers/LinkNext" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionPage" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/datasets/{id}/versions/{cv}:
+    get:
+      operationId: getVersion
+      tags: [versions]
+      summary: Route 10. Version facts
+      x-route: 10
+      x-cache-class: stored
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [
+          not_found,
+          version_expired,
+          version_replaced,
+          version_withdrawn,
+          internal_error,
+          service_unavailable,
+        ]
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/VersionIdPath"
+        - name: page_token
+          in: query
+          description: Pages series beyond 500.
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The facts.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheStored" }
+            ETag: { $ref: "#/components/headers/ETagStrong" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VersionFacts" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "308":
+          description: An old version id of a pinned version, to its kept cv_.
+          x-undefined-in-05: true
+          x-note: 05 does not give the grammar of an old version id, and section 7 says an id that fails its grammar answers 404.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/datasets/{id}/versions/{cv}/rows:
+    get:
+      operationId: getRows
+      tags: [versions]
+      summary: Route 11. Files by format, or a paged JSON preview
+      x-route: 11
+      x-cache-class:
+        - { class: no-store, when: a file (the 302) }
+        - { class: short, when: format=json }
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [
+          request_invalid,
+          not_found,
+          version_expired,
+          version_replaced,
+          version_withdrawn,
+          licence_not_redistributable,
+          provenance_unavailable,
+          too_many_rows,
+          service_unavailable,
+          internal_error,
+        ]
+      parameters:
+        - $ref: "#/components/parameters/SpecId"
+        - $ref: "#/components/parameters/VersionIdPath"
+        - name: format
+          in: query
+          schema:
+            {
+              type: string,
+              enum: [parquet, csv, xlsx, bundle, json],
+              default: csv,
+            }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: format=json, a page of rows.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RowPage" }
+        "302":
+          description: A file, by a storage URL signed for 5 minutes.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/jobs/{id}:
+    get:
+      operationId: getJob
+      tags: [jobs]
+      summary: Route 12. Job state, progress, result or problem
+      x-route: 12
+      x-cache-class: no-store
+      x-caller: any
+      x-reads-headers: [Prefer]
+      x-problem-codes:
+        [
+          not_found,
+          request_invalid,
+          rate_limited,
+          internal_error,
+          service_unavailable,
+        ]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/JobId" }
+        - $ref: "#/components/parameters/PreferWait"
+      responses:
+        "200":
+          description: The job. Returns at once without Prefer.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Preference-Applied:
+              { $ref: "#/components/headers/PreferenceApplied" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        "304":
+          $ref: "#/components/responses/NotModified"
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/nodes:
+    get:
+      operationId: getNodes
+      tags: [nodes]
+      summary: Route 13. Batch get, name lookup, or list by kind
+      x-route: 13
+      x-cache-class: short
+      x-cache-class-exception: no-store when built from a cut read
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes: [request_invalid, internal_error, service_unavailable]
+      parameters:
+        - name: id
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, maxItems: 50, items: { type: string } }
+        - name: name
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, maxItems: 25, items: { type: string } }
+        - name: kind
+          in: query
+          schema: { $ref: "#/components/schemas/NodeKind" }
+        - name: format
+          in: query
+          description: Only with kind=indicator.
+          schema: { type: string, enum: [json, parquet] }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: One of three fixed shapes, by mode.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/NodeBatch"
+                  - $ref: "#/components/schemas/NameLookup"
+                  - $ref: "#/components/schemas/NodePage"
+        "302":
+          description: kind=indicator&format=parquet, the indicator list as one file.
+          x-undefined-in-05: true
+          x-note: 05 says the route gives one file but not whether it is a 302 to storage (no-store, I-61) or bytes in a short-class 200.
+          headers:
+            Location: { $ref: "#/components/headers/Location" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/nodes/detail:
+    get:
+      operationId: getNodeDetail
+      tags: [nodes]
+      summary: Route 14. One node with documentation and coverage
+      x-route: 14
+      x-cache-class: short
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [request_invalid, not_found, internal_error, service_unavailable]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: place
+          in: query
+          schema: { type: string }
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The node.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NodeDetail" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/nodes/members:
+    get:
+      operationId: getNodeMembers
+      tags: [nodes]
+      summary: Route 15. A node's members by relation, paged
+      x-route: 15
+      x-cache-class: short
+      x-caller: any
+      x-reads-headers: [If-None-Match]
+      x-problem-codes:
+        [request_invalid, not_found, internal_error, service_unavailable]
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema: { type: string }
+        - name: relation
+          in: query
+          required: true
+          schema:
+            { type: string, enum: [includes, child, code, variable, dataset] }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: A page of members.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheShort" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberPage" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/cards:
+    post:
+      operationId: createCard
+      tags: [cards]
+      summary: Route 16. Create a card or page
+      x-route: 16
+      x-cache-class: no-store
+      x-caller: token with scope cards, or MCP within its limit
+      x-reads-headers: [Authorization]
+      x-problem-codes:
+        [
+          request_invalid,
+          payload_too_large,
+          unauthenticated,
+          forbidden,
+          allowance_exhausted,
+          select_limit_exceeded,
+          not_found,
+          dataset_unknown,
+          version_expired,
+          version_replaced,
+          version_withdrawn,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        codes: [binding_invalid, constraint_violation, resource_exhausted]
+        x-undefined-in-05: true
+        x-note: 05 says "the other edit and card rules" without naming them.
+      security:
+        - bearerAuth: [cards]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CardCreateRequest" }
+      responses:
+        "200":
+          description: The same owner and canonical body made a card in the last 24 hours. That card.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+        "201":
+          description: Created.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            Location: { $ref: "#/components/headers/Location" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      operationId: listCards
+      tags: [cards]
+      summary: Route 17. owner=me, or listed=true for the Library
+      x-route: 17
+      x-cache-class:
+        - { class: no-store, when: owner=me }
+        - { class: short, when: listed=true }
+      x-caller: owner for owner=me, any for listed=true
+      x-reads-headers: [Authorization, If-None-Match]
+      x-problem-codes:
+        [request_invalid, unauthenticated, internal_error, service_unavailable]
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: owner
+          in: query
+          schema: { type: string, enum: [me] }
+        - name: listed
+          in: query
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/PageSize"
+        - $ref: "#/components/parameters/PageToken"
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: A page of cards.
+          headers:
+            Cache-Control:
+              description: "no-store for owner=me, short for listed=true"
+              schema: { type: string }
+            Link: { $ref: "#/components/headers/LinkNext" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CardPage" }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/cards/{id}:
+    get:
+      operationId: getCard
+      tags: [cards]
+      summary: Route 18. A card drawn on its data
+      x-route: 18
+      x-cache-class:
+        - { class: stored, when: revision= given }
+        - { class: short, when: no revision= }
+        - { class: no-store, when: unpublished }
+      x-caller: any with the id; owner when unpublished
+      x-reads-headers: [Authorization, If-None-Match]
+      x-problem-codes:
+        [
+          request_invalid,
+          not_found,
+          card_withdrawn,
+          version_withdrawn,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        codes: [version_expired, forbidden]
+        x-undefined-in-05: true
+        x-note: A fixed card on a withdrawn version answers 410 (05 section 5 Version). An ownerless MCP card answers version_expired when its version expires. 05 does not say whether an unpublished card read by another caller is 404 or 403.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CardIdPath"
+        - name: revision
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: expand
+          in: query
+          schema: { type: string, enum: [items] }
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, png] }
+        - $ref: "#/components/parameters/IfNoneMatch"
+      responses:
+        "200":
+          description: The card, or with format=png its image.
+          headers:
+            Cache-Control:
+              { description: by x-cache-class, schema: { type: string } }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+            image/png:
+              x-undefined-in-05: true
+              x-note: 05 does not say whether format=png is bytes (and in which cache class) or a 302 to a stored image.
+              schema: { type: string, contentEncoding: base64 }
+        "304": { $ref: "#/components/responses/NotModified" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: reviseCard
+      tags: [cards]
+      summary: Route 19. Revise
+      x-route: 19
+      x-cache-class: no-store
+      x-caller: owner
+      x-reads-headers: [Authorization, If-Match]
+      x-problem-codes:
+        [
+          request_invalid,
+          payload_too_large,
+          unauthenticated,
+          forbidden,
+          not_found,
+          card_withdrawn,
+          edit_conflict,
+          precondition_required,
+          select_limit_exceeded,
+          allowance_exhausted,
+          version_expired,
+          version_replaced,
+          version_withdrawn,
+          internal_error,
+          service_unavailable,
+        ]
+      x-problem-codes-guessed:
+        codes: [binding_invalid, constraint_violation, resource_exhausted]
+        x-undefined-in-05: true
+      security:
+        - bearerAuth: [cards]
+      parameters:
+        - $ref: "#/components/parameters/CardIdPath"
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema: { $ref: "#/components/schemas/CardPatch" }
+      responses:
+        "200":
+          description: The revised card.
+          x-undefined-in-05: true
+          x-note: 05 names no success status or body for PATCH.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+            ETag: { $ref: "#/components/headers/ETag" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Card" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/ProblemRetry" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: withdrawCard
+      tags: [cards]
+      summary: Route 20. Withdraw
+      x-route: 20
+      x-cache-class: no-store
+      x-caller: owner
+      x-reads-headers: [Authorization, If-Match]
+      x-problem-codes:
+        [
+          unauthenticated,
+          forbidden,
+          not_found,
+          card_withdrawn,
+          edit_conflict,
+          precondition_required,
+          internal_error,
+          service_unavailable,
+        ]
+      security:
+        - bearerAuth: [cards]
+      parameters:
+        - $ref: "#/components/parameters/CardIdPath"
+        - $ref: "#/components/parameters/IfMatch"
+      responses:
+        "204":
+          description: Withdrawn.
+          x-undefined-in-05: true
+          x-note: 05 names no success status for DELETE.
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "410": { $ref: "#/components/responses/Problem" }
+        "412": { $ref: "#/components/responses/Problem" }
+        "428": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /v2/mcp:
+    post:
+      operationId: mcp
+      tags: [mcp]
+      summary: MCP over Streamable HTTP
+      description: JSON-RPC 2.0 per the MCP Streamable HTTP transport. Not modelled in detail. GET answers 405, so the server opens no standing stream.
+      x-cache-class: no-store
+      x-caller: any
+      x-reads-headers: [Accept, Authorization]
+      x-problem-codes:
+        [request_invalid, rate_limited, internal_error, service_unavailable]
+      x-mcp-tools:
+        - name: search
+          routes: ["3", "4 for parts"]
+          hints: { readOnlyHint: true }
+        - name: refine
+          routes: ["7 when asked for choices", "5 for set", "4 for text"]
+          hints: { readOnlyHint: true }
+          x-note: refine calls POST /v2/datasets, which stores a dataset, yet is marked read-only. run_steps, which calls the same route, is not.
+        - name: get_data
+          routes:
+            [
+              "3 then 8 when one definite part",
+              "8 or 10 given an id",
+              "12 given a job",
+            ]
+          hints: { readOnlyHint: true }
+          x-note: get_data calls route 8, which builds and stores a version, yet is marked read-only.
+        - name: run_steps
+          routes: ["5 (derive)", "8"]
+          hints: { idempotentHint: true }
+        - name: chart
+          routes: ["16 or 19", "18 with format=png"]
+          hints: { idempotentHint: false, destructiveHint: false }
+        - name: describe
+          routes: ["14 or 13", "6", "10 or 12", code registry in process]
+          hints: { readOnlyHint: true }
+        - name: get_skill
+          routes: [none, reads a guide file in the image]
+          hints: { readOnlyHint: true }
+      x-mcp-structured-content:
+        get_data: { $ref: "#/components/schemas/McpGetDataResult" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/McpRequest" }
+      responses:
+        "200":
+          description: JSON-RPC response, or an SSE stream for that one request.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+          content:
+            application/json:
+              schema: { type: object }
+            text/event-stream:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      operationId: mcpGet
+      tags: [mcp]
+      summary: Answers 405
+      x-cache-class: no-store
+      x-caller: any
+      x-problem-codes: [method_not_allowed]
+      responses:
+        "405": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Website-issued ES256 JWT, 10 minutes, audience api.developmentfinance.org. The scope claim holds cards and/or builds. Scope names in security requirements use OpenAPI 3.1 roles.
+
+  parameters:
+    SpecId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/SpecId" }
+    VersionIdPath:
+      name: cv
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/VersionId" }
+    CardIdPath:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "#/components/schemas/CardId" }
+    PreferWait:
+      name: Prefer
+      in: header
+      description: wait=N, RFC 7240, at most 60. The version request waits 25 s without it, the job read returns at once.
+      schema: { type: string, pattern: "^wait=([0-9]|[1-5][0-9]|60)$" }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: Required in effect. A missing If-Match answers 428 precondition_required.
+      schema: { type: string }
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      schema: { type: string }
+    AcceptAnswer:
+      name: Accept
+      in: header
+      schema: { type: string, enum: [application/json, text/event-stream] }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+    PageToken:
+      name: page_token
+      in: query
+      schema: { type: string }
+
+  headers:
+    CacheStored:
+      schema: { type: string, const: "public, max-age=86400" }
+    CacheShort:
+      schema:
+        {
+          type: string,
+          const: "public, max-age=0, must-revalidate, s-maxage=60",
+        }
+    CacheNoStore:
+      schema: { type: string, const: no-store }
+    ETag:
+      schema: { type: string }
+    ETagStrong:
+      description: Strong ETag.
+      schema: { type: string, pattern: '^"' }
+    Location:
+      schema: { type: string }
+    RetryAfter:
+      schema: { type: integer, minimum: 0 }
+    PreferenceApplied:
+      schema: { type: string }
+    LinkNext:
+      schema: { type: string }
+
+  responses:
+    NotModified:
+      description: If-None-Match matched.
+    Problem:
+      description: RFC 9457 problem. Always no-store.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    ProblemRetry:
+      description: RFC 9457 problem with Retry-After. Every 429 and 503.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+
+  schemas:
+    # ---------- identifiers ----------
+    SpecId:
+      type: string
+      pattern: "^spec_[0-9a-f]{32}$"
+    VersionId:
+      type: string
+      pattern: "^cv_[0-9a-f]{32}$"
+    Ulid:
+      type: string
+      pattern: "^[0-9A-HJKMNP-TV-Z]{26}$"
+    JobId:
+      type: string
+      pattern: "^job_[0-9A-HJKMNP-TV-Z]{26}$"
+    CardId:
+      type: string
+      pattern: "^card_[0-9A-HJKMNP-TV-Z]{26}$"
+    ReleaseId:
+      type: string
+      pattern: "^rel-[0-9]{8}-[0-9]{3}$"
+    NodeId:
+      type: string
+      description: A Data Commons id. Contains slashes.
+    Action:
+      type: string
+      enum: [retry, fix, stop]
+
+    # ---------- problem ----------
+    Problem:
+      type: object
+      additionalProperties: false
+      required: [code, action]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string, pattern: "^[a-z][a-z0-9_]*$" }
+        action: { $ref: "#/components/schemas/Action" }
+        retry_after: { type: integer, minimum: 0 }
+        cause: { type: string }
+        pointer: { type: string }
+        alternatives:
+          type: array
+          items: { $ref: "#/components/schemas/Alternative" }
+        next: { $ref: "#/components/schemas/NextRequest" }
+        trace_id: { type: string }
+
+    NextRequest:
+      type: object
+      additionalProperties: false
+      required: [method, href]
+      description: A ready request. In an answer and in version facts `next` is a list of these. In a problem it is one, as the 410 example in 05 section 6 (h) shows.
+      x-undefined-in-05: true
+      x-note: 05 section 5 calls next "the one list of follow-ups", section 7 calls the problem's next "a ready request", and the 410 example gives an object. The action member takes tool names (get_data, run_steps) in examples, not retry/fix/stop. Its enum is undefined.
+      properties:
+        action: { type: string }
+        method: { type: string, enum: [GET, POST, PATCH, DELETE] }
+        href: { type: string }
+        body: {}
+
+    # ---------- answer ----------
+    Answer:
+      type: object
+      additionalProperties: false
+      description: Level 1 of the answer (05 section 5, Answer).
+      properties:
+        release: { $ref: "#/components/schemas/ReleaseId" }
+        question: { type: string }
+        status:
+          {
+            type: string,
+            enum: [definite, candidates, no_data, unsupported, mixed, declined],
+          }
+        sentence: { type: string }
+        parts:
+          type: array
+          maxItems: 6
+          items: { $ref: "#/components/schemas/Part" }
+        refusal: { $ref: "#/components/schemas/Refusal" }
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Warning" }
+        guides:
+          type: array
+          items: { type: string }
+        next:
+          type: array
+          items: { $ref: "#/components/schemas/NextRequest" }
+        read_on:
+          type: string
+          format: date
+      allOf:
+        - if:
+            properties: { status: { const: declined } }
+            required: [status]
+          then:
+            required: [refusal]
+
+    Part:
+      type: object
+      additionalProperties: false
+      properties:
+        index: { type: integer, minimum: 0 }
+        question: { type: string }
+        status:
+          { type: string, enum: [definite, candidates, no_data, unsupported] }
+        dataset: { $ref: "#/components/schemas/DatasetRef" }
+        sentence: { type: string }
+        tokens:
+          type: array
+          items: { $ref: "#/components/schemas/Token" }
+        steps:
+          type: array
+          items: { $ref: "#/components/schemas/AnswerStep" }
+        assumptions:
+          type: array
+          items: { $ref: "#/components/schemas/Assumption" }
+        departures:
+          type: array
+          items: { $ref: "#/components/schemas/Departure" }
+        coverage: { $ref: "#/components/schemas/Coverage" }
+        members: { $ref: "#/components/schemas/Members" }
+        candidates:
+          type: array
+          maxItems: 6
+          items: { $ref: "#/components/schemas/Candidate" }
+        candidates_total: { type: integer, minimum: 0 }
+        preview:
+          type: array
+          items: { $ref: "#/components/schemas/PartPreview" }
+        refusal: { $ref: "#/components/schemas/Refusal" }
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Warning" }
+        partial: { type: boolean }
+      allOf:
+        - if:
+            properties: { status: { const: definite } }
+            required: [status]
+          then:
+            required: [sentence, dataset]
+            x-note: I-23, "A definite part always has a sentence". The dataset requirement follows the glossary, "every part naming a dataset, candidates or a refusal".
+
+    DatasetRef:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id: { $ref: "#/components/schemas/SpecId" }
+        href: { type: string }
+
+    Token:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: 05 lists the member names only. Types and the kind and origin enums are guessed.
+      properties:
+        kind: { type: string }
+        text: { type: string }
+        node: { $ref: "#/components/schemas/NodeId" }
+        origin: { type: string }
+        about: { type: string }
+        segment:
+          x-undefined-in-05: true
+          x-note: Type unknown. A string, offsets or a pair are all plausible.
+
+    Assumption:
+      type: object
+      additionalProperties: false
+      required: [code, edit]
+      properties:
+        code: { type: string }
+        about: { type: string }
+        value:
+          x-undefined-in-05: true
+          x-note: Type not stated. The example uses a string.
+        detail: { type: string }
+        edit: { $ref: "#/components/schemas/Edit" }
+
+    Departure:
+      type: object
+      additionalProperties: false
+      required: [code, edit]
+      properties:
+        code: { type: string }
+        about: { type: string }
+        asked:
+          x-undefined-in-05: true
+        served:
+          x-undefined-in-05: true
+        detail: { type: string }
+        edit: { $ref: "#/components/schemas/Edit" }
+
+    AnswerStep:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: Member names only. Types guessed. over and period could be lists or objects.
+      properties:
+        verb: { type: string }
+        phrase: { type: string }
+        over: {}
+        period: {}
+
+    Members:
+      type: object
+      additionalProperties: false
+      properties:
+        count: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LabelledNode" }
+        exact: { type: boolean }
+        digest: { type: string }
+
+    LabelledNode:
+      type: object
+      additionalProperties: false
+      required: [id, label]
+      properties:
+        id: { $ref: "#/components/schemas/NodeId" }
+        label: { type: string }
+
+    Coverage:
+      type: object
+      additionalProperties: false
+      properties:
+        places: { type: integer, minimum: 0 }
+        from: { type: [integer, "null"] }
+        to: { type: [integer, "null"] }
+        series: { type: integer, minimum: 0 }
+        rows: { type: integer, minimum: 0 }
+        rows_exact: { type: boolean }
+        held_back:
+          type: array
+          items: { type: string }
+          x-undefined-in-05: true
+          x-note: Item form taken from one example, "2024 (projected)".
+        gaps_known: { type: boolean }
+
+    Candidate:
+      type: object
+      additionalProperties: false
+      required: [dataset]
+      properties:
+        dataset:
+          $ref: "#/components/schemas/SpecId"
+          x-undefined-in-05: true
+          x-note: 05 section 6 (i) gives a bare id here, while a part's dataset is an object with id and href.
+        sentence: { type: string }
+        reason: { type: string }
+        assumptions:
+          type: array
+          items: { $ref: "#/components/schemas/Assumption" }
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Warning" }
+
+    PartPreview:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string }
+        period: { type: string }
+        value: { type: [number, "null"] }
+        unit: { type: string }
+
+    Refusal:
+      type: object
+      additionalProperties: false
+      required: [code, action]
+      properties:
+        code: { type: string }
+        action: { $ref: "#/components/schemas/Action" }
+        detail: { type: string }
+        pointer: { type: string }
+        retry_after: { type: integer, minimum: 0 }
+        alternatives:
+          type: array
+          items: { $ref: "#/components/schemas/Alternative" }
+        next: { $ref: "#/components/schemas/NextRequest" }
+
+    Warning:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string }
+        detail: { type: string }
+        params:
+          type: object
+          x-undefined-in-05: true
+          x-note: Listed in the answer table, absent from section 7's warning definition.
+
+    Alternative:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string }
+        node: { $ref: "#/components/schemas/NodeId" }
+        edit: { $ref: "#/components/schemas/Edit" }
+        ask: { $ref: "#/components/schemas/AnswerRequest" }
+
+    Edit:
+      type: object
+      additionalProperties: false
+      required: [base, set]
+      properties:
+        base: { $ref: "#/components/schemas/SpecId" }
+        set: { $ref: "#/components/schemas/DefinitionSet" }
+
+    AnswerRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [q]
+          properties:
+            q: { type: string, maxLength: 2000 }
+        - type: object
+          additionalProperties: false
+          required: [parts]
+          properties:
+            parts:
+              type: array
+              minItems: 1
+              maxItems: 6
+              items:
+                type: object
+                additionalProperties: false
+                required: [text]
+                properties:
+                  text: { type: string }
+                  separate: { type: boolean }
+                  entities:
+                    type: object
+                    x-undefined-in-05: true
+                    x-note: Keys taken to be the wire roles. The example shows recipient only.
+                    propertyNames: { enum: [provider, recipient, place] }
+                    additionalProperties:
+                      type: array
+                      items: { $ref: "#/components/schemas/NodeId" }
+        - type: object
+          additionalProperties: false
+          required: [base, text]
+          properties:
+            base: { $ref: "#/components/schemas/SpecId" }
+            text: { type: string }
+
+    SseAccepted:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: Taken from the one example in 05 section 6 (a).
+      properties:
+        release: { $ref: "#/components/schemas/ReleaseId" }
+        trace_id: { type: string }
+
+    SseInterpretation:
+      type: object
+      x-undefined-in-05: true
+      x-note: 05 says only that it "has every part's question".
+      properties:
+        parts:
+          type: array
+          items:
+            type: object
+            properties:
+              index: { type: integer }
+              question: { type: string }
+
+    # ---------- dataset ----------
+    Dataset:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/SpecId" }
+        kind:
+          type: string
+          enum: [base, derived]
+          x-note: derived is guessed. 05 shows only base.
+        based_on:
+          $ref: "#/components/schemas/SpecId"
+          x-undefined-in-05: true
+          x-note: Appears in the example and nowhere in the text.
+        sentence: { type: string }
+        definition:
+          oneOf:
+            - $ref: "#/components/schemas/DefinitionBase"
+            - $ref: "#/components/schemas/DefinitionDerived"
+        members: { $ref: "#/components/schemas/Members" }
+        newest_version:
+          oneOf:
+            - $ref: "#/components/schemas/VersionRef"
+            - type: "null"
+        expires_at:
+          type: string
+          format: date-time
+          x-note: Section 5 Retention says a definition expires 12 months after its last version request, but the example gives the newest version's 30-day expiry here.
+        links:
+          type: object
+          additionalProperties: false
+          properties:
+            versions: { type: string }
+            options: { type: string }
+
+    VersionRef:
+      type: object
+      additionalProperties: false
+      description: The dataset's newest_version, and (guessed) one item of the versions list.
+      properties:
+        version: { $ref: "#/components/schemas/VersionId" }
+        built_at: { type: string, format: date-time }
+        release: { $ref: "#/components/schemas/ReleaseId" }
+        stale: { type: boolean }
+        kept: { type: boolean }
+        expires_at: { type: [string, "null"], format: date-time }
+        href: { type: string }
+
+    DefinitionBase:
+      type: object
+      additionalProperties: false
+      required: [identity_version, shape]
+      properties:
+        identity_version: { type: integer, enum: [1, 2] }
+        shape:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [measure]
+              properties:
+                measure: { $ref: "#/components/schemas/NodeId" }
+                slots:
+                  type: object
+                  additionalProperties: { type: ["string", "null"] }
+            - type: object
+              additionalProperties: false
+              required: [variable]
+              properties:
+                variable: { $ref: "#/components/schemas/NodeId" }
+        roles:
+          type: object
+          additionalProperties: false
+          properties:
+            provider:
+              { type: array, items: { $ref: "#/components/schemas/NodeId" } }
+            recipient:
+              { type: array, items: { $ref: "#/components/schemas/NodeId" } }
+            place:
+              { type: array, items: { $ref: "#/components/schemas/NodeId" } }
+        open_roles:
+          type: array
+          items: { type: string }
+        window:
+          type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { type: string, enum: [all, latest, range] }
+            from: { type: [integer, "null"] }
+            to: { type: [integer, "null"] }
+            include:
+              type: array
+              x-undefined-in-05: true
+              x-note: Items not defined. Presumably partial and projected markers (I-37).
+        unit:
+          type: object
+          additionalProperties: false
+          properties:
+            currency: { type: string }
+            prices: { type: string, enum: [current, constant] }
+            base_year: { type: integer }
+        facets:
+          type: object
+          x-undefined-in-05: true
+          x-note: 05 shows provenance, measurement_method and unit. Whether other facet names are allowed is not stated, so the object is left open.
+          additionalProperties: { type: [string, "null"] }
+        family:
+          type: string
+          x-undefined-in-05: true
+          x-note: 05 says the id "also hashes family" in some cases. Whether family is a member of the definition is not stated.
+
+    DefinitionSet:
+      type: object
+      description: A set edit. Every named member of the base definition replaced whole, null clears.
+      additionalProperties: false
+      properties:
+        shape: {}
+        roles: {}
+        open_roles: {}
+        window: {}
+        unit: {}
+        facets: {}
+
+    DefinitionDerived:
+      type: object
+      additionalProperties: false
+      required: [inputs, steps]
+      x-undefined-in-05: true
+      x-note: 05 shows the derive request {"derive":{inputs,steps}} but not how a derived dataset's definition reads back on GET, nor whether it carries identity_version.
+      properties:
+        inputs:
+          type: object
+          additionalProperties:
+            oneOf:
+              - $ref: "#/components/schemas/SpecId"
+              - type: object
+                additionalProperties: false
+                required: [dataset, version]
+                properties:
+                  dataset: { $ref: "#/components/schemas/SpecId" }
+                  version: { $ref: "#/components/schemas/VersionId" }
+        steps:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/DeriveStep" }
+
+    DeriveStep:
+      type: object
+      additionalProperties: false
+      required: [as, op]
+      x-undefined-in-05: true
+      x-note: 05 gives arguments for rank and share by example only. The arguments of aggregate, growth, compare, join and filter are not defined. Members below are the union of the examples plus operation.
+      properties:
+        as: { type: string }
+        op:
+          {
+            type: string,
+            enum: [rank, aggregate, share, growth, compare, join, filter],
+          }
+        input: { type: string }
+        of: { type: string }
+        by: { type: string }
+        order: { type: string, enum: [asc, desc] }
+        limit: { type: integer, minimum: 1 }
+        period:
+          oneOf:
+            - { type: string, const: latest }
+            - { type: integer }
+            - type: object
+              additionalProperties: false
+              properties:
+                latest: { type: integer, maximum: 0 }
+                last: { type: integer, minimum: 1 }
+        operation: { type: string, enum: [difference, sum, share, quotient] }
+
+    DatasetCreateRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [definition]
+          properties:
+            definition: { $ref: "#/components/schemas/DefinitionBase" }
+        - type: object
+          additionalProperties: false
+          required: [base, set]
+          properties:
+            base: { $ref: "#/components/schemas/SpecId" }
+            set: { $ref: "#/components/schemas/DefinitionSet" }
+        - type: object
+          additionalProperties: false
+          required: [derive]
+          properties:
+            derive: { $ref: "#/components/schemas/DefinitionDerived" }
+
+    OptionItem:
+      type: object
+      additionalProperties: false
+      required: [id, label]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        coverage:
+          type: object
+          additionalProperties: false
+          x-note: A different shape from the answer's coverage. Only from, to and rows appear in 05.
+          x-undefined-in-05: true
+          properties:
+            from: { type: integer }
+            to: { type: integer }
+            rows: { type: integer }
+
+    # ---------- version ----------
+    VersionFacts:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/VersionId" }
+        dataset: { $ref: "#/components/schemas/SpecId" }
+        built_at: { type: string, format: date-time }
+        release: { $ref: "#/components/schemas/ReleaseId" }
+        sentence: { type: string }
+        coverage: { $ref: "#/components/schemas/Coverage" }
+        series:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/Series" }
+        series_total: { type: integer, minimum: 0 }
+        next_page_token:
+          type: string
+          x-undefined-in-05: true
+          x-note: 05 says series beyond 500 are paged with page_token but names no member that carries the next token.
+        preview:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            x-undefined-in-05: true
+            x-note: Row shape not defined. The example shows period, place, value. The CSV shows other columns.
+        citation:
+          type: array
+          items: { $ref: "#/components/schemas/Citation" }
+        files: { $ref: "#/components/schemas/Files" }
+        dimensions:
+          type: array
+          items:
+            type: object
+            x-undefined-in-05: true
+            x-note: 05 says only that dimensions describe the columns for building cards.
+        trace:
+          type: object
+          x-undefined-in-05: true
+          x-note: 05 lists what the trace records in prose, not its member names.
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Warning" }
+        next:
+          type: array
+          items: { $ref: "#/components/schemas/NextRequest" }
+        inputs:
+          type: object
+          x-undefined-in-05: true
+          x-note: Derived versions only. Shape not given.
+        resolved_periods:
+          type: object
+          x-undefined-in-05: true
+          x-note: Derived versions only. Shape not given.
+        changed:
+          type: array
+          items:
+            { type: string, enum: [source_revision, build_rule, code_index] }
+          x-undefined-in-05: true
+          x-note: On a rebuild response only. 05 does not say whether it is part of the stored facts that route 10 serves.
+
+    Series:
+      type: object
+      additionalProperties: false
+      properties:
+        label: { type: string }
+        unit: { type: string }
+        first: { $ref: "#/components/schemas/SeriesPoint" }
+        latest: { $ref: "#/components/schemas/SeriesPoint" }
+        lowest: { $ref: "#/components/schemas/SeriesPoint" }
+        highest: { $ref: "#/components/schemas/SeriesPoint" }
+        change: { type: [number, "null"] }
+        change_value: { type: [number, "null"] }
+
+    SeriesPoint:
+      type: object
+      additionalProperties: false
+      required: [period, value]
+      properties:
+        period: { type: string }
+        value: { type: number }
+
+    Citation:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: From one example. The level enum and licence vocabulary are not given.
+      properties:
+        source: { type: string }
+        level: { type: string }
+        licence: { type: string }
+
+    Files:
+      type: object
+      additionalProperties: false
+      properties:
+        csv: { $ref: "#/components/schemas/FileDigest" }
+        parquet: { $ref: "#/components/schemas/FileDigest" }
+        xlsx: { $ref: "#/components/schemas/FileLink" }
+        bundle: { $ref: "#/components/schemas/FileLink" }
+
+    FileDigest:
+      type: object
+      additionalProperties: false
+      required: [href]
+      properties:
+        href: { type: string }
+        bytes: { type: integer, minimum: 0 }
+        sha256: { type: string }
+
+    FileLink:
+      type: object
+      additionalProperties: false
+      required: [href]
+      properties:
+        href: { type: string }
+
+    # ---------- job ----------
+    Job:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/JobId" }
+        kind:
+          type: string
+          enum: [build]
+          x-undefined-in-05: true
+          x-note: Only build appears. Other kinds are not ruled out.
+        dataset: { $ref: "#/components/schemas/SpecId" }
+        status: { type: string, enum: [queued, running, succeeded, failed] }
+        progress:
+          type: object
+          additionalProperties: false
+          properties:
+            rows_written: { type: integer, minimum: 0 }
+            rows_estimated: { type: [integer, "null"], minimum: 0 }
+        created_at: { type: string, format: date-time }
+        result:
+          oneOf:
+            - type: "null"
+            - type: object
+              additionalProperties: false
+              required: [version, href]
+              properties:
+                version: { $ref: "#/components/schemas/VersionId" }
+                href: { type: string }
+        problem:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Problem"
+
+    # ---------- node ----------
+    NodeKind:
+      type: string
+      enum:
+        [place, group, organisation, indicator, source, code, class, property]
+
+    Node:
+      type: object
+      additionalProperties: false
+      required: [id, kind, label, origin]
+      properties:
+        id: { $ref: "#/components/schemas/NodeId" }
+        kind: { $ref: "#/components/schemas/NodeKind" }
+        label: { type: string }
+        origin:
+          type: string
+          x-note: Enum not given. The example shows base.
+
+    NodeDetail:
+      type: object
+      x-undefined-in-05: true
+      x-note: 05 names what route 14 adds (source documentation, coverage by place and year, model neighbours) but not the members.
+      required: [id, kind, label, origin]
+      properties:
+        id: { $ref: "#/components/schemas/NodeId" }
+        kind: { $ref: "#/components/schemas/NodeKind" }
+        label: { type: string }
+        origin: { type: string }
+        documentation: { x-undefined-in-05: true }
+        coverage: { x-undefined-in-05: true }
+        neighbours: { x-undefined-in-05: true }
+
+    NodeBatch:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: 05 says every mode has a fixed item shape without giving the envelope. A page list with items is assumed.
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: "#/components/schemas/Node" }
+
+    NameLookup:
+      type: object
+      additionalProperties: false
+      required: [items]
+      x-undefined-in-05: true
+      x-note: Statuses found, ambiguous and not_held are given. Member names are guessed.
+      properties:
+        items:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, status]
+            properties:
+              name: { type: string }
+              status: { type: string, enum: [found, ambiguous, not_held] }
+              node: { $ref: "#/components/schemas/Node" }
+              choices:
+                type: array
+                items: { $ref: "#/components/schemas/Node" }
+
+    NodePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, kind, label, origin]
+            x-undefined-in-05: true
+            x-note: A node, and for browse roots "a count per root". The count member name is not given.
+            properties:
+              id: { $ref: "#/components/schemas/NodeId" }
+              kind: { $ref: "#/components/schemas/NodeKind" }
+              label: { type: string }
+              origin: { type: string }
+              count: { type: integer, x-undefined-in-05: true }
+        next_page_token: { type: string }
+
+    # ---------- card ----------
+    CardKind:
+      type: string
+      enum: [line, bar, key_number, table, note, source, page]
+
+    CardSource:
+      type: object
+      additionalProperties: false
+      required: [dataset]
+      properties:
+        dataset: { $ref: "#/components/schemas/SpecId" }
+        version: { $ref: "#/components/schemas/VersionId" }
+
+    CardSelect:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: 05 shows series and limit and refers to "select order and the limits of I-66" without defining the grammar.
+      properties:
+        series: { type: string }
+        limit: { type: integer, minimum: 1 }
+
+    Card:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { $ref: "#/components/schemas/CardId" }
+        kind: { $ref: "#/components/schemas/CardKind" }
+        revision: { type: integer, minimum: 1 }
+        title: { type: string }
+        text: { type: string }
+        source: { $ref: "#/components/schemas/CardSource" }
+        select: { $ref: "#/components/schemas/CardSelect" }
+        items:
+          type: array
+          x-undefined-in-05: true
+          x-note: Card ids on a page. With expand=items, 05 says every item is drawn "in the same response" but not where.
+          items:
+            oneOf:
+              - $ref: "#/components/schemas/CardId"
+              - $ref: "#/components/schemas/Card"
+        drawn_on:
+          type: object
+          additionalProperties: false
+          properties:
+            version: { $ref: "#/components/schemas/VersionId" }
+            fallback: { type: [string, "null"] }
+        revisions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              revision: { type: integer, minimum: 1 }
+              created_at: { type: string, format: date-time }
+              version: { $ref: "#/components/schemas/VersionId" }
+        published: { type: boolean }
+        listed: { type: boolean }
+        created_at: { type: string, format: date-time }
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            rows:
+              type: array
+              items:
+                type: object
+                x-undefined-in-05: true
+                x-note: Frame row shape not defined.
+        links:
+          type: object
+          additionalProperties: false
+          properties:
+            rows: { type: string }
+            image: { type: string }
+
+    CardCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      x-note: 05 shows four request bodies but never lists the writable members. published and listed are guessed writable.
+      properties:
+        kind: { $ref: "#/components/schemas/CardKind" }
+        title: { type: string }
+        text: { type: string }
+        source: { $ref: "#/components/schemas/CardSource" }
+        select: { $ref: "#/components/schemas/CardSelect" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CardId" }
+        published:
+          type: boolean
+          x-undefined-in-05: true
+        listed:
+          type: boolean
+          x-undefined-in-05: true
+      allOf:
+        - if:
+            properties: { kind: { const: page } }
+            required: [kind]
+          then:
+            required: [items]
+          else:
+            x-note: Every card but page and note draws on a source. note is not stated.
+            if:
+              properties:
+                { kind: { enum: [line, bar, key_number, table, source] } }
+              required: [kind]
+            then:
+              required: [source]
+
+    CardPatch:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: Which members a merge patch may change is not stated.
+      properties:
+        title: { type: string }
+        text: { type: ["string", "null"] }
+        source: { $ref: "#/components/schemas/CardSource" }
+        select: { $ref: "#/components/schemas/CardSelect" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/CardId" }
+        published: { type: boolean }
+        listed: { type: boolean }
+
+    # ---------- page lists ----------
+    OptionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/OptionItem" }
+        next_page_token: { type: string }
+
+    VersionPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/VersionRef" }
+        next_page_token: { type: string }
+
+    RowPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            x-undefined-in-05: true
+        next_page_token: { type: string }
+
+    MemberPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      x-undefined-in-05: true
+      x-note: Item shape per relation not defined. relation=variable on a place also gives "their count", with no member named.
+      properties:
+        items:
+          type: array
+          items: { type: object }
+        next_page_token: { type: string }
+
+    CardPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Card"
+            x-undefined-in-05: true
+            x-note: Whether list items are whole cards (with payload) or summaries is not stated.
+        next_page_token: { type: string }
+
+    # ---------- service document ----------
+    ServiceDocument:
+      type: object
+      x-undefined-in-05: true
+      x-note: 05 lists the content (release, counts, examples, formats, part caps, limits per tier, stability, JSON Schema of parts) but no member names or shapes.
+      properties:
+        release: { $ref: "#/components/schemas/ReleaseId" }
+        stability: { type: string, enum: [preview, stable] }
+        counts: { type: object }
+        examples: { type: array, items: { type: string } }
+        formats: { type: array, items: { type: string } }
+        caps: { type: object }
+        limits: { type: object }
+
+    # ---------- MCP ----------
+    McpRequest:
+      type: object
+      required: [jsonrpc, method]
+      x-note: JSON-RPC 2.0. Only the tool call is modelled, and only to name the tools.
+      properties:
+        jsonrpc: { const: "2.0" }
+        id: { type: [string, integer] }
+        method: { type: string }
+        params:
+          type: object
+          properties:
+            name:
+              type: string
+              enum:
+                [
+                  search,
+                  refine,
+                  get_data,
+                  run_steps,
+                  chart,
+                  describe,
+                  get_skill,
+                ]
+            arguments: { type: object }
+
+    McpToolCallParams:
+      type: object
+      additionalProperties: false
+      required: [name]
+      x-undefined-in-05: true
+      x-note: Tool argument schemas are not given in 05 beyond the arguments shown in section 3.
+      properties:
+        name:
+          type: string
+          enum:
+            [search, refine, get_data, run_steps, chart, describe, get_skill]
+        arguments: { type: object }
+
+    McpGetDataResult:
+      type: object
+      additionalProperties: false
+      x-undefined-in-05: true
+      x-note: 05 says structuredContent "contains the JSON the text was rendered from", which would be route 10's facts, but the get_data example in section 3 has another shape (dataset and version ids, expires_at, files as URL strings). This schema follows the example.
+      properties:
+        dataset: { $ref: "#/components/schemas/SpecId" }
+        version: { $ref: "#/components/schemas/VersionId" }
+        sentence: { type: string }
+        assumptions:
+          type: array
+          items: { $ref: "#/components/schemas/Assumption" }
+        series:
+          type: array
+          items: { $ref: "#/components/schemas/Series" }
+        series_total: { type: integer }
+        expires_at: { type: string, format: date-time }
+        files:
+          type: object
+          additionalProperties: { type: string, format: uri }

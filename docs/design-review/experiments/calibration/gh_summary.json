@@ -1,0 +1,57 @@
+{
+ "ci": {
+  "n": 100,
+  "oldest": "2026-12-08T08:11:09Z",
+  "newest": "2026-12-12T16:41:41Z",
+  "conclusions": {
+   "success": 41,
+   "skipped": 40,
+   "cancelled": 10,
+   "failure": 9
+  },
+  "events": {
+   "pull_request": 89,
+   "push": 11
+  },
+  "duration_min": {
+   "median": 11.0,
+   "p90": 13.4,
+   "max": 26.2
+  },
+  "success_duration_min_median": 10.8
+ },
+ "eval-gate": {
+  "n": 100,
+  "oldest": "2026-12-03T23:39:16Z",
+  "newest": "2026-12-12T09:44:12Z",
+  "conclusions": {
+   "success": 52,
+   "skipped": 13,
+   "failure": 26,
+   "cancelled": 9
+  },
+  "events": {
+   "pull_request": 82,
+   "workflow_dispatch": 18
+  },
+  "duration_min": {
+   "median": 6.2,
+   "p90": 20.4,
+   "max": 32.4
+  },
+  "success_duration_min_median": 17.1
+ },
+ "pulls": {
+  "closed": 100,
+  "merged": 87,
+  "oldest": "2026-12-02T22:29:34Z",
+  "newest": "2026-12-12T09:44:08Z",
+  "open_to_merge_h": {
+   "median": 2.15,
+   "p90": 15.81,
+   "mean": 6.07
+  },
+  "share_merged_under_1h": 0.39,
+  "share_over_24h": 0.02
+ }
+}
