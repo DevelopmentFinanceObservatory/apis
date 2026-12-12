@@ -53,17 +53,17 @@ One review round over the target contract (05), architecture (06) and migration 
 2. Markdown is not an HTTP representation. The MCP adapter and the SDKs render text from the JSON.
 3. One shape per route. `view=brief|full` goes. The MCP adapter owns the compact text form, with a stated truncation rule (five series, then `series_total` and a paging argument), tested against the real maximum. `get_skill` is exempt from the cap and paged; guide reference files are read with a `path` argument.
 4. Answers are not edge-cached. `GET /v2/answers` and `POST /v2/answers` are `no-store`; the origin memo serves repeats. Edge caching of answers is `later`, trigger: answer volume above about 1,000 a day.
-5. Every byte served under a version URL is a stored object. The canonical Parquet and the default CSV are written at build. xlsx and the bundle are written on first request by the build path and then stored. Nothing is rendered per request except a paged JSON preview. `layout`, `columns`, `group_by` and `totals` go from the rows route; reshaping is a derive step or client work, and 05 states that loss.
+5. Every byte served under a version URL is a stored object. The canonical Parquet and the default CSV are written at build. xlsx and the bundle are written on first request for a version of up to 100,000 rows, and by the worker at the end of the build above that, then stored. Nothing is rendered per request except a paged JSON preview. `layout`, `columns`, `group_by` and `totals` go from the rows route; reshaping is a derive step or client work, and 05 states that loss.
 6. xlsx above 1,048,576 rows refuses with `422 too_many_rows`, action `fix`, `next` naming Parquet.
 7. Stored objects are served by redirect to a short-lived signed URL, as today. `api` does not stream large files.
-8. Three cache classes: stored bytes and fixed card revisions (`max-age=86400, s-maxage=31536000`, no `immutable`, purged on takedown and expiry); public short (`s-maxage` with `max-age=0, must-revalidate`); `no-store`. Any response built from a cut read is `no-store`. One table, identical in 05 and 06.
+8. Three cache classes: stored facts and fixed card revisions (`public, max-age=86400`, so an expired or withdrawn version leaves every cache within a day and expiry needs no purge); public short (`s-maxage` with `max-age=0, must-revalidate`); `no-store`. Any response built from a cut read is `no-store`. One table, identical in 05 and 06.
 9. Version facts are stored at build with labels frozen and a 50-row preview. Member labels are inline in dataset bodies.
 10. `POST .../versions` returns the version as JSON: `200` stored, `201` built, `202` job. With `format=` it answers `303` to the rows URL once the version exists.
 11. A `cv_` belongs to one dataset: the hash covers the dataset id and the canonical bytes. Storage may share bytes underneath.
 
 ### R2. Retention (owner direction)
 
-1. A dataset definition and its versions are temporary by default. A version expires a fixed period after it was built (30 days as the starting value). A definition expires the same period after its last version request or creation.
+1. A dataset definition and its versions are temporary by default. A version expires a fixed period after it was built (30 days as the starting value). A definition is a few kilobytes and outlives its versions so that an expired version can be rebuilt: it expires 12 months after its last version request or creation.
 2. A version is kept while something holds it: a fixed card or page drawn on it, an explicit keep by a credentialed caller, or a kept derived version that takes it as an input. A live card holds its dataset definition. When the last holder goes, the expiry clock restarts.
 3. The explicit keep is saving a `source` card on the version (a citation with no chart). It uses the card routes, owners and allowances that exist, so keeping adds no route and no concept. An SDK `keep()` is that call.
 4. An expired version answers `410 version_expired`, action `fix`, with `next` naming the build request. A rebuild from unchanged upstream data returns the same `cv_` and the same bytes.
