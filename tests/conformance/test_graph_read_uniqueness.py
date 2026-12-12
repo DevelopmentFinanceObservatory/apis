@@ -11,15 +11,16 @@ from collections.abc import Callable, Sequence
 import httpx
 import pytest
 
+from dfo_apis.graph.reader import GraphNodeReader
 from dfo_data_tools.datacommons.graph import client as graph_client
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
 from dfo_data_tools.indexes.statvar_members.types import MemberArcReader
 from dfo_data_tools.materialise.reads.graph import GraphReader
-from graph_api.reader import GraphNodeReader
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.graph_client import LiveGraphClient
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
+from tests.apis.graph.conftest import FakeGraphNodeReader
 from tests.data_tools.indexes.entity_resolution.conftest import FakeGraphLookup
 from tests.data_tools.indexes.statvar_members.conftest import (
     FakeMemberArcReader,
@@ -27,7 +28,6 @@ from tests.data_tools.indexes.statvar_members.conftest import (
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.fixtures import FakeGraph
-from tests.graph_api.conftest import FakeGraphNodeReader
 
 # The cases exercise each Protocol's implementations structurally.
 _PROTOCOLS = (GraphReader, MemberArcReader, GraphLookup, EngineGraphClient, GraphNodeReader)

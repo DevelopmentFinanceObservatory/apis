@@ -3,7 +3,7 @@
 `fixtures/world_bank_descriptions.json.gz` holds the `description` values of the 2,898
 World Development Indicators StatVars (`worldBank/`) and the 1,073 International Debt
 Statistics StatVars, as `scripts/record_world_bank_descriptions.py` records them. A graph read
-takes a StatVar's first value (`graph_api.card_definition._first`), so these cases do too.
+takes a StatVar's first value (`dfo_apis.graph.nodes.card_definition._first`), so these cases do too.
 """
 
 from __future__ import annotations

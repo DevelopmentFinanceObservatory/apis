@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from dfo_apis.graph.doors import members
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
 from dfo_data_tools.indexes.binding.release import bound_release
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -30,7 +31,6 @@ from dfo_data_tools.indexes.series_coverage.served_variables import (
     served_variables,
     variable_rows,
 )
-from graph_api.doors import members
 from search.catalogue.counts import catalogue_counts
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import provenance_row
 from tests.data_tools.indexes.origin_catalogue.support import (

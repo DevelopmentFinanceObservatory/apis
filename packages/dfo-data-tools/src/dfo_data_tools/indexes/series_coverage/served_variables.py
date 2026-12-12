@@ -46,7 +46,7 @@ any member is unadmitted or sits under no source. A row names only a source `dat
 names.
 
 `label` is the `dfo_data_tools.datacommons.graph.wire.arcs.display_name` of the variable's `name` arcs, read from memory as
-`graph_api.origin_usage` reads them: `UnVariable.arcs` for a UN variable, else
+`dfo_apis.graph.schema.origin_usage` reads them: `UnVariable.arcs` for a UN variable, else
 `Catalogue.held_arcs`, the bound graph release's arcs for a DFO variable in the release and the arc
 tables' for a base variable. A variable absent from memory, such as a build's DFO variable
 absent from the release or a coverage variable no table has, has a null label and counts in

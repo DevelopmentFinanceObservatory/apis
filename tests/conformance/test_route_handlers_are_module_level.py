@@ -7,8 +7,8 @@ from collections.abc import Callable
 import pytest
 from fastapi.routing import APIRoute
 
+from dfo_apis.graph.app import graph_surface
 from dfo_data_tools.platform.web.app import Surface
-from graph_api.app import graph_surface
 from search.engine.app import search_surface
 from skills_api.app import skills_surface
 

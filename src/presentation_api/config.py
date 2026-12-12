@@ -35,7 +35,7 @@ class _PresentationDefaults(BaseSettings):
     `pydantic.ValidationError`, translated below into a `ValueError` naming
     the offending `PRESENTATION_*` variable (`dfo_data_tools.platform.runtime.config
     .env_validation_error_message`, shared with `dfo_apis.datasets.runtime.config`,
-    `graph_api.config`, and `dfo_data_tools.platform.generation.config`).
+    `dfo_apis.graph.config`, and `dfo_data_tools.platform.generation.config`).
     """
 
     # Environment variables are read per declared field, so an unknown `PRESENTATION_*`

@@ -136,7 +136,7 @@ graph = [
     # dfo-data-tools's `resolve` extra, the one source of truth for it.
     # `sdmx` is materialise's and dfo_data_tools.datacommons.sdmx's own dependency (httpx, pyarrow):
     # graph_api imports both directly. `coverage` carries numpy, which
-    # graph_api.app needs through dfo_data_tools.release.serving.service (the served release's
+    # dfo_apis.graph.app needs through dfo_data_tools.release.serving.service (the served release's
     # mask words) and dfo_data_tools.indexes.series_coverage.shared (its coverage view).
     "dfo-data-tools[resolve,sdmx,coverage]",
 ]
@@ -200,7 +200,7 @@ exclude-newer = "7 days"
 required-version = ">=0.10.0"
 
 [tool.uv.build-backend]
-module-name = ["search", "dfo_apis", "graph_api", "presentation_store", "presentation_api", "skills_api"]
+module-name = ["search", "dfo_apis", "presentation_store", "presentation_api", "skills_api"]
 
 [tool.uv.workspace]
 members = ["packages/*"]

@@ -92,7 +92,7 @@ def test_flag_unset_never_imports_graph_api() -> None:
     removed = {
         name: module
         for name, module in sys.modules.items()
-        if name == "graph_api" or name.startswith("graph_api.")
+        if name == "dfo_apis.graph" or name.startswith("dfo_apis.graph.")
     }
     for name in removed:
         del sys.modules[name]
@@ -100,7 +100,9 @@ def test_flag_unset_never_imports_graph_api() -> None:
     try:
         deployed_surfaces()
         leaked = [
-            name for name in sys.modules if name == "graph_api" or name.startswith("graph_api.")
+            name
+            for name in sys.modules
+            if name == "dfo_apis.graph" or name.startswith("dfo_apis.graph.")
         ]
         assert not leaked, f"deployed_surfaces() with the flag unset pulled in: {leaked}"
     finally:
@@ -141,7 +143,7 @@ def test_import_with_flag_unset_does_not_pull_in_graph_api() -> None:
         "    app_module.deployed_surfaces()\n"
         "bad = [\n"
         "    m for m in sys.modules\n"
-        "    if m == 'graph_api' or m.startswith('graph_api.')\n"
+        "    if m == 'dfo_apis.graph' or m.startswith('dfo_apis.graph.')\n"
         "]\n"
         "assert not bad, f'import pulled in: {bad}'\n"
     )
