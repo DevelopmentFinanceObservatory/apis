@@ -1024,15 +1024,15 @@ def test_the_frame1_backfill_records_an_old_trace_s_stat_vars_so_no_read_counts_
     if case == "object_missing":
         return
     counts: list[str] = []
-    count = analysis_roots.LiveRootSource._stored_stat_vars
+    count = version_facts.VersionFacts.stored_stat_vars
 
     def counted(
-        self: analysis_roots.LiveRootSource, spec_id: str, *args: Any, **kwargs: Any
+        self: version_facts.VersionFacts, spec_id: str, *args: Any, **kwargs: Any
     ) -> list[str]:
         counts.append(spec_id)
         return count(self, spec_id, *args, **kwargs)
 
-    monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", counted)
+    monkeypatch.setattr(version_facts.VersionFacts, "stored_stat_vars", counted)
 
     response = _post(client, _aggregate(root, group_by=["recipient"]))
 
@@ -1100,7 +1100,7 @@ def _reclassified(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _next_fold(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(analysis_roots, "SUM_FOLD_VERSION", analysis_roots.SUM_FOLD_VERSION + 1)
+    monkeypatch.setattr(version_facts, "SUM_FOLD_VERSION", version_facts.SUM_FOLD_VERSION + 1)
 
 
 @pytest.mark.parametrize(

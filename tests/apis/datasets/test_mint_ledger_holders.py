@@ -33,6 +33,7 @@ from dfo_analysis_engine.spec.recipe import pair
 from dfo_apis.datasets.admission.ledger import holding
 from dfo_apis.datasets.analysis import published
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots import version_facts
 from dfo_apis.datasets.analysis.runner import answers, computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
 from dfo_apis.datasets.doors.computed import analysis as analysis_door_module
@@ -795,7 +796,7 @@ def _record_asks(monkeypatch: pytest.MonkeyPatch) -> _Asks:
     """Record the asks of the analysis door's permit (`doors.analysis.analysis_permit`) and of
     a root source's own slots (`analysis_roots`)."""
     asks = _Asks()
-    for module in (analysis_door_module, analysis_roots):
+    for module in (analysis_door_module, version_facts):
         slot = module.bounded_materialise_slot
 
         @contextmanager

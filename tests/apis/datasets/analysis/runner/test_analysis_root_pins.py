@@ -24,6 +24,7 @@ from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import heads, read_effects
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
+from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import (
     DatasetRoot,
     HeadFrameUnreadable,
@@ -318,13 +319,13 @@ def test_a_link_replaced_after_the_pin_is_checked_is_never_read_under_it(
 
     monkeypatch.setattr(analysis_roots, "head_rendering", flipping)
     counted: list[str] = []
-    stored_stat_vars = LiveRootSource._stored_stat_vars
+    stored_stat_vars = VersionFacts.stored_stat_vars
 
     def counting(self: Any, *args: Any, **kwargs: Any) -> Any:
         counted.append("count")
         return stored_stat_vars(self, *args, **kwargs)
 
-    monkeypatch.setattr(LiveRootSource, "_stored_stat_vars", counting)
+    monkeypatch.setattr(VersionFacts, "stored_stat_vars", counting)
     fetched: list[str] = []
     get = rig.artifacts.get
 
@@ -406,23 +407,23 @@ def test_a_root_of_a_cut_version_read_unsummed_refuses_for_its_pin_before_any_re
         old_traces(monkeypatch)
     rig = _cut_rig()
     if request_kind == "sum-from-the-base-refused":
-        recorded = LiveRootSource._recorded_refusal
+        recorded = VersionFacts.recorded_refusal
 
         def refused_at_the_base(self: Any, spec_id: str, version: str, options: Any) -> Any:
             if version != rig.content_version:
                 return {"axis": "testAxis", "precondition": "summable"}
             return recorded(self, spec_id, version, options)
 
-        monkeypatch.setattr(LiveRootSource, "_recorded_refusal", refused_at_the_base)
+        monkeypatch.setattr(VersionFacts, "recorded_refusal", refused_at_the_base)
     made = _writes(monkeypatch)
     counted: list[str] = []
-    stored_stat_vars = LiveRootSource._stored_stat_vars
+    stored_stat_vars = VersionFacts.stored_stat_vars
 
     def counting(self: Any, *args: Any, **kwargs: Any) -> Any:
         counted.append("count")
         return stored_stat_vars(self, *args, **kwargs)
 
-    monkeypatch.setattr(LiveRootSource, "_stored_stat_vars", counting)
+    monkeypatch.setattr(VersionFacts, "stored_stat_vars", counting)
     root = {
         "spec_id": rig.spec_id,
         "content_version": rig.content_version,

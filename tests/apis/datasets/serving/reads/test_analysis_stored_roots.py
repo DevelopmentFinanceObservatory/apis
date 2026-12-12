@@ -613,13 +613,13 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     monkeypatch.setattr(contributors, "_counts_recorded", lambda trace: False)
     monkeypatch.setattr(version_facts, "_counts_recorded", lambda trace: False)
     threads: list[str] = []
-    read = analysis_roots.LiveRootSource._stored_stat_vars
+    read = version_facts.VersionFacts.stored_stat_vars
 
     def reading(self: Any, *args: Any, **kwargs: Any) -> Any:
         threads.append(threading.current_thread().name)
         return read(self, *args, **kwargs)
 
-    monkeypatch.setattr(analysis_roots.LiveRootSource, "_stored_stat_vars", reading)
+    monkeypatch.setattr(version_facts.VersionFacts, "stored_stat_vars", reading)
     pinned = rig.pinned(_SUMMED)
     read_by_pinned = list(threads)
     threads.clear()

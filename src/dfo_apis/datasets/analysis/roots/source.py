@@ -102,20 +102,17 @@ resolves the `RenderNeeded`, under its reservation (`analysis._made_in_memory`).
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from typing import Any, cast
 
-import rfc8785
 from dfo_frame_grammar import (
     Frame,
 )
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.analysis.recipes.root_options import BASE_OPTIONS, mint_options
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.analysis.roots.frame_refs import (
@@ -140,7 +137,6 @@ from dfo_apis.datasets.analysis.roots.plans import (
     _HeadSettledAgain,
     _LocatedFrame,
     _Recorded,
-    _RefusalKey,
     _SettleNeeded,
     _Unserved,
     _UnstoredFrame,
@@ -165,9 +161,7 @@ from dfo_apis.datasets.analysis.roots.rendering import (
     summed_count,
 )
 from dfo_apis.datasets.analysis.roots.version_facts import (
-    _bare_stat_vars,
-    _distinct_stat_vars,
-    _resolved_stat_vars,
+    VersionFacts,
     _sum_refused,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -250,7 +244,6 @@ from dfo_apis.datasets.serving.reads.snapshots import servable_snapshot_manifest
 from dfo_apis.datasets.serving.reads.stored_reads import (
     load_stored,
 )
-from dfo_apis.datasets.versions.manifests.contributors import recorded_contributors
 from dfo_apis.datasets.versions.manifests.description_record import summed_refs
 from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
@@ -270,7 +263,6 @@ from dfo_apis.datasets.wire.records.versions import (
 )
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
 from dfo_apis.datasets.wire.refusals.store_errors import (
-    DatasetsStoreUnavailable,
     read_stored_frame,
 )
 from dfo_apis.stores.artifacts.errors import ArtifactNotFoundError
@@ -284,9 +276,8 @@ from dfo_apis.stores.dataset_records.snapshot import (
 from dfo_apis.stores.specs.reader import StoredDefinition
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
-from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.materialise.output.profile import OutputProfile
-from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
+from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 
@@ -361,6 +352,7 @@ class LiveRootSource:
         self._carried = CarriedReads() if carried is None else carried
         self._facts = self._carried.facts
         self._effects = ReadEffects(deps=deps, render=render)
+        self._version_facts = VersionFacts(deps=deps, facts=self._facts, render=render)
 
     @property
     def versions(self) -> Mapping[str, str]:
@@ -730,7 +722,7 @@ class LiveRootSource:
         plan = replace(plan, pin_refused=None)
         if path_words is None:
             return self._stated(plan, unserved=unserved, effects=effects)
-        stat_vars = self._contributing(spec_id, content_version, stored.trace)
+        stat_vars = self._version_facts.contributing(spec_id, content_version, stored.trace)
         if stat_vars is None and refused is not None:
             # Only the stored frame names the statistical variables that decide whether the root sums from
             # the base, and the frame is read for no root that may yet refuse for its pin.
@@ -771,7 +763,7 @@ class LiveRootSource:
             return summed
         # No record serves the sum: one the door refused on an earlier read, or earlier in this
         # request, is read unsummed, before anything is rendered or folded.
-        sum_refused = self._recorded_refusal(spec_id, content_version, summed.options)
+        sum_refused = self._version_facts.recorded_refusal(spec_id, content_version, summed.options)
         if refused is not None and sum_refused is not None:
             return replace(plan, pin_refused=refused)
         effects.extend(summing)
@@ -865,7 +857,9 @@ class LiveRootSource:
             and _rendered_count(stated.served) is not None
         ):
             return stated
-        stat_vars = self._contributing(spec_id, content_version, resolution.stored.trace)
+        stat_vars = self._version_facts.contributing(
+            spec_id, content_version, resolution.stored.trace
+        )
         if stat_vars is None:
             return replace(resolution, render="count")
         return replace(stated, stat_vars=tuple(stat_vars))
@@ -1023,8 +1017,10 @@ class LiveRootSource:
                     rows=stored.coverage.rows if self._render else self._fewest_rows(plan),
                     options=plan.options,
                 )
-            self._facts.stat_vars[(spec_id, content_version)] = self._stored_stat_vars(
-                spec_id, content_version, stored.trace, rows=stored.coverage.rows
+            self._facts.stat_vars[(spec_id, content_version)] = (
+                self._version_facts.stored_stat_vars(
+                    spec_id, content_version, stored.trace, rows=stored.coverage.rows
+                )
             )
             return None
         if not self._render:
@@ -1071,7 +1067,9 @@ class LiveRootSource:
         except RollupNotSummableError as refused:
             if not self._folds_implied(plan):
                 raise
-            self._record_refusal(spec_id, content_version, plan.options, _sum_refused(refused))
+            self._version_facts.record_refusal(
+                spec_id, content_version, plan.options, _sum_refused(refused)
+            )
             return None
         return self._finished(plan, made)
 
@@ -1127,7 +1125,7 @@ class LiveRootSource:
         except RollupNotSummableError as refused:
             if not self._folds_implied(resolution):
                 raise
-            self._record_refusal(
+            self._version_facts.record_refusal(
                 spec_id, content_version, resolution.options, _sum_refused(refused)
             )
             return None
@@ -1226,83 +1224,6 @@ class LiveRootSource:
             stat_vars=stat_vars,
         )
 
-    def _refusal_key(self, options: Mapping[str, Any]) -> _RefusalKey:
-        """What a refused sum of `options` is recorded under: the SHA-256 of the options'
-        RFC 8785 JSON, the serving code index and render format
-        (`versions.rendering_stamp`), which the summable axes follow, the version of the
-        sum's fold (`SUM_FOLD_VERSION`), which its preconditions follow, and the digest of the
-        measurement-method classification the fold reads
-        (`method_status.method_status_classes_digest`), which decides which methods a total
-        may mix."""
-        return _RefusalKey(
-            options_sha256=hashlib.sha256(rfc8785.dumps(dict(options))).hexdigest(),
-            rendered_under=rendering_stamp(self._deps.code_index.stamp.content_hash),
-            fold_version=SUM_FOLD_VERSION,
-            method_status=method_status_classes_digest(),
-        )
-
-    def _recorded_refusal(
-        self, spec_id: str, content_version: str, options: Mapping[str, Any]
-    ) -> dict[str, str] | None:
-        """The `rollup_not_summable` an earlier read of the version `content_version` with
-        `options` met under the serving stamp and fold: the one a source of this request met
-        (`RequestFacts.sum_refused`), else the one the version's records have, else `None`. It
-        is read before any rendering is looked up, so a refused sum is never folded again under
-        the same fold."""
-        refusal = self._refusal_key(options)
-        key = (spec_id, content_version, refusal)
-        if key in self._facts.sum_refused:
-            return self._facts.sum_refused[key]
-        lister = self._deps.version_lister
-        if lister is None:
-            return None
-        refused = lister.read_sum_refused(
-            spec_id,
-            content_version,
-            options_sha256=refusal.options_sha256,
-            rendered_under=refusal.rendered_under,
-            fold_version=refusal.fold_version,
-            method_status=refusal.method_status,
-        )
-        if refused is not None:
-            self._facts.sum_refused[key] = refused
-        return refused
-
-    def _record_refusal(
-        self,
-        spec_id: str,
-        content_version: str,
-        options: Mapping[str, Any],
-        refused: Mapping[str, str],
-    ) -> None:
-        """Keep for the request (`RequestFacts.sum_refused`), and record on the version's
-        records, that its read with `options` met `refused`, so the next plan, a later root and
-        the request's other sources read it unsummed with no fold. A verification (`render`
-        false) and a failed write record nothing. The request still keeps it."""
-        refusal = self._refusal_key(options)
-        self._facts.sum_refused[(spec_id, content_version, refusal)] = dict(refused)
-        lister = self._deps.version_lister
-        if lister is None or not self._render:
-            return
-        try:
-            lister.record_sum_refused(
-                spec_id,
-                content_version,
-                options_sha256=refusal.options_sha256,
-                rendered_under=refusal.rendered_under,
-                fold_version=refusal.fold_version,
-                method_status=refusal.method_status,
-                refused=refused,
-                recorded_at=self._deps.now(),
-            )
-        except DatasetsStoreUnavailable:
-            logger.warning(
-                "Datasets: recording the refusal of a read of %r at %r failed; the read goes on",
-                spec_id,
-                content_version,
-                exc_info=True,
-            )
-
     def _fewest_rows(self, resolution: RootPlan) -> int:
         """The fewest rows the root `resolution`, waiting on its version's statistical variables (`count`),
         can be read with once they are known, from records: the fewest any version records
@@ -1367,111 +1288,6 @@ class LiveRootSource:
         if version is None or version.base_content_version is None:
             return None
         return version.base_content_version if version.frame_summed is False else None
-
-    def _contributing(
-        self, spec_id: str, content_version: str, trace: Mapping[str, Any]
-    ) -> list[str] | None:
-        """The statistical variables with data in the dataset version `content_version`, as bare dcids,
-        from records: those its `trace` counts observations for (`summed_refs`), or, for a
-        trace that counts none, as a version minted before traces counted them records, those
-        a source of this request (`RequestFacts.stat_vars`) or an earlier read recorded, else,
-        with no servable stored frame, every `StatVar` the trace resolved. `None` when only the
-        stored frame names them, after the refusal the frame's records decide
-        (`_stat_vars_frame`): the caller reads them (`_stored_stat_vars`) where it may read a
-        frame.
-
-        Raises:
-            OverCeilingError: As `_stat_vars_frame`.
-        """
-        if (recorded := recorded_contributors(trace)) is not None:
-            return recorded
-        key = (spec_id, content_version)
-        if key in self._facts.stat_vars:
-            return self._facts.stat_vars[key]
-        lister = self._deps.version_lister
-        recorded = None if lister is None else lister.read_frame_stat_vars(spec_id, content_version)
-        if recorded is None:
-            if self._stat_vars_frame(spec_id, content_version) is not None:
-                return None
-            # No stored frame to read, so no read records any: the trace's statistical variables are all
-            # there is, as `_stored_stat_vars` answers.
-            recorded = _resolved_stat_vars(trace)
-        self._facts.stat_vars[key] = recorded
-        return recorded
-
-    def _stat_vars_frame(self, spec_id: str, content_version: str) -> StoredArtifactLocation | None:
-        """The servable stored frame of `content_version` its statistical variables are read from, `None`
-        when it has none, with a frame1 document past its decode bound refused on its recorded
-        size (`refuse_frame1_past_decode_bound`), as the sum's fold would refuse it.
-
-        Raises:
-            OverCeilingError: `bytes`, for a frame1 document past its bound.
-        """
-        locations = self._deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
-        location = servable_frame_location(locations, now=self._deps.now())
-        if location is not None:
-            refuse_frame1_past_decode_bound(
-                location, max_bytes=self._deps.settings.frame1_decode_max_bytes
-            )
-        return location
-
-    def _stored_stat_vars(
-        self, spec_id: str, content_version: str, trace: Mapping[str, Any], *, rows: int
-    ) -> list[str]:
-        """The distinct `stat_var` cells of the stored frame of `content_version`, under the
-        bounds of the sum that reads the same frame: a frame1 document past its decode bound
-        refuses on its recorded size (`_stat_vars_frame`), and a canonical frame of more rows
-        than `groupby_fold_max_rows` refuses on its Parquet row count
-        (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
-        frame is fetched and read inside a separate ledger reservation, priced from its
-        `rows` recorded rows (`pricing.stat_var_read`) and taken with nothing, and a
-        canonical frame is read for its `stat_var` column alone (`_distinct_stat_vars`). The
-        cells read are recorded on the version's records (`VersionLister.record_frame_stat_vars`),
-        except by a verification (`render` false).
-        A version with no servable stored frame, or whose file is gone, names every `StatVar` its
-        trace resolved, recording nothing: the read that needs the frame then refuses as
-        `RootExpired`.
-
-        Raises:
-            Frame1PastDecodeBound: `bytes`, for a frame1 document past its bound.
-            FoldPastCeiling: `rows`, for a canonical frame past the fold's.
-            CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap
-                (`pricing.stat_var_read`).
-            MintBackpressure, MintBackgroundDeclined: The reservation could not be taken
-                (`admission.bounded_materialise_slot`).
-        """
-        resolved = _resolved_stat_vars(trace)
-        location = self._stat_vars_frame(spec_id, content_version)
-        if location is None:
-            return resolved
-        deps = self._deps
-        fold_max_rows = deps.settings.groupby_fold_max_rows
-        with bounded_materialise_slot(
-            deps.materialise_ledger,
-            charge=pricing.stat_var_read(location, rows=rows, ledger=deps.materialise_ledger),
-            wait_seconds=deps.settings.materialise_wait_seconds,
-            deadline=deps.deadline,
-        ):
-            cells = _distinct_stat_vars(
-                location, artifact_store=deps.artifact_store, fold_max_rows=fold_max_rows
-            )
-        if cells is None:
-            return resolved
-        stat_vars = _bare_stat_vars(cells)
-        lister = deps.version_lister
-        if lister is not None and self._render:
-            try:
-                lister.record_frame_stat_vars(
-                    spec_id, content_version, stat_vars=stat_vars, recorded_at=deps.now()
-                )
-            except DatasetsStoreUnavailable:
-                logger.warning(
-                    "Datasets: recording the StatVars of %r at %r failed; the read goes on",
-                    spec_id,
-                    content_version,
-                    exc_info=True,
-                )
-        return stat_vars
 
     def _newest_version(
         self, served: StoredDefinition, *, posted: str, trace_id: str | None
