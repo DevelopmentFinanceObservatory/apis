@@ -1,0 +1,91 @@
+{
+ "rows": 100000,
+ "body_bytes": 15753523,
+ "spin_idle_rate": 27875326.963911314,
+ "paths": {
+  "idle_control_sleep_1s": {
+   "median_s": 1.0001127559999077,
+   "runs_s": [
+    1.0000960659999691,
+    1.0001127559999077,
+    1.0001409899999771
+   ],
+   "probe_lag_p95_ms": 5.420476000016606,
+   "probe_lag_max_ms": 9.315570999978263,
+   "probe_reps": 1,
+   "spin_retention": 1.1565076675659665
+  },
+  "today_row_parser_iter_data_csv_rows": {
+   "median_s": 0.6209692380000433,
+   "runs_s": [
+    0.6071490730000733,
+    0.6209692380000433,
+    0.7155292369999415
+   ],
+   "probe_lag_p95_ms": 30.162714400011282,
+   "probe_lag_max_ms": 93.63799399998152,
+   "probe_reps": 2,
+   "spin_retention": 0.4548062777062148
+  },
+  "today_row_parser_parse_data_csv_keep_rows": {
+   "median_s": 1.074637265999968,
+   "runs_s": [
+    1.074637265999968,
+    1.107859770999994,
+    0.9919306289999668
+   ],
+   "probe_lag_p95_ms": 26.23669330001709,
+   "probe_lag_max_ms": 113.21424600007413,
+   "probe_reps": 1,
+   "spin_retention": 0.4502853483133658
+  },
+  "today_build_path_iter_data_csv_batches_64KiB": {
+   "median_s": 0.11035703199991076,
+   "runs_s": [
+    0.16927080000004935,
+    0.11035703199991076,
+    0.10009039900000971
+   ],
+   "probe_lag_p95_ms": 8.602935000066282,
+   "probe_lag_max_ms": 22.08816000004299,
+   "probe_reps": 9,
+   "spin_retention": 0.7351320156430121
+  },
+  "today_build_path_iter_data_csv_batches_1MiB": {
+   "median_s": 0.04586960300002829,
+   "runs_s": [
+    0.04586960300002829,
+    0.04071700299994063,
+    0.05113617799997883
+   ],
+   "probe_lag_p95_ms": 9.88582459990448,
+   "probe_lag_max_ms": 29.336515999920266,
+   "probe_reps": 22,
+   "spin_retention": 0.7846031132971975
+  },
+  "pyarrow_read_csv_threads_off": {
+   "median_s": 0.057445020999921326,
+   "runs_s": [
+    0.057445020999921326,
+    0.05322163100004218,
+    0.09433771299995897
+   ],
+   "probe_lag_p95_ms": 21.827216999985467,
+   "probe_lag_max_ms": 50.99081199998545,
+   "probe_reps": 17,
+   "spin_retention": 0.522690807543493
+  },
+  "pyarrow_read_csv_threads_on": {
+   "median_s": 0.0872719029999871,
+   "runs_s": [
+    0.06864149399996222,
+    0.0872719029999871,
+    0.10579652600006284
+   ],
+   "probe_lag_p95_ms": 27.860103649958557,
+   "probe_lag_max_ms": 93.495486000028,
+   "probe_reps": 11,
+   "spin_retention": 0.2937584775031564
+  }
+ }
+}

@@ -1,0 +1,762 @@
+{
+ "ports": {
+  "a": 34115,
+  "b": 39493
+ },
+ "curl": "curl 8.5.0 (x86_64-pc-linux-gnu) libcurl/8.5.0 OpenSSL/3.0.13 zlib/1.3 brotli/1.1.0 zstd/1.5.5 libidn2/2.3.7 libpsl/0.21.2 (+libidn2/2.3.7) libssh/0.10.6/openssl/zlib nghttp2/1.59.0 librtmp/2.3 OpenLDAP/2.6.10",
+ "node": "v22.23.5",
+ "results": {
+  "xhost": {
+   "curl -L -d (no -X)": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L -d (no -X)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L -d (no -X)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -d (no -X)",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L -X POST -d": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L -X POST -d",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L -X POST -d",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -X POST -d",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "POST",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L --post302 --post303": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L --post302 --post303",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --post302 --post303",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --post302 --post303",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "POST",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     }
+    ]
+   },
+   "curl -L --json": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L --json",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --json",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L --json",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": null,
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L -X POST (empty body)": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L -X POST (empty body)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -X POST (empty body)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -X POST (empty body)",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "POST",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": null,
+      "content-type": null,
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L --location-trusted -d": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L --location-trusted -d",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --location-trusted -d",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L --location-trusted -d",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl (no -L)": {
+    "outcome": "[final 303 redirects=0]",
+    "requests": [
+     {
+      "client": "curl (no -L)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     }
+    ]
+   },
+   "requests": {
+    "outcome": "200 history=[303, 302] final_method=GET",
+    "requests": [
+     {
+      "client": "requests",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "requests",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "requests",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     }
+    ]
+   },
+   "httpx default": {
+    "outcome": "303 history=[] final_method=POST",
+    "requests": [
+     {
+      "client": "httpx default",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     }
+    ]
+   },
+   "httpx follow_redirects=True": {
+    "outcome": "200 history=[303, 302] final_method=GET",
+    "requests": [
+     {
+      "client": "httpx follow_redirects=True",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "httpx follow_redirects=True",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "httpx follow_redirects=True",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "node fetch (undici)": {
+    "outcome": "200 redirected=true http://localhost:PORT/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+    "requests": [
+     {
+      "client": "node fetch (undici)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "node fetch (undici)",
+      "variant": "xhost",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "node fetch (undici)",
+      "variant": "xhost",
+      "host_hdr": "localhost:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     }
+    ]
+   }
+  },
+  "xport": {
+   "curl -L -d (no -X)": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L -d (no -X)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L -d (no -X)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -d (no -X)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L -X POST -d": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L -X POST -d",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L -X POST -d",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -X POST -d",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "POST",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L --post302 --post303": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L --post302 --post303",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --post302 --post303",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --post302 --post303",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "POST",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     }
+    ]
+   },
+   "curl -L --json": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L --json",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --json",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L --json",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": null,
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L -X POST (empty body)": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L -X POST (empty body)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -X POST (empty body)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": null,
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "curl -L -X POST (empty body)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "POST",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": null,
+      "content-type": null,
+      "body_len": 0
+     }
+    ]
+   },
+   "curl -L --location-trusted -d": {
+    "outcome": "period,value\n2022,1\n\n[final 200 redirects=2]",
+    "requests": [
+     {
+      "client": "curl -L --location-trusted -d",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "curl -L --location-trusted -d",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "curl -L --location-trusted -d",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "curl (no -L)": {
+    "outcome": "[final 303 redirects=0]",
+    "requests": [
+     {
+      "client": "curl (no -L)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     }
+    ]
+   },
+   "requests": {
+    "outcome": "200 history=[303, 302] final_method=GET",
+    "requests": [
+     {
+      "client": "requests",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "requests",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "requests",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     }
+    ]
+   },
+   "httpx default": {
+    "outcome": "303 history=[] final_method=POST",
+    "requests": [
+     {
+      "client": "httpx default",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     }
+    ]
+   },
+   "httpx follow_redirects=True": {
+    "outcome": "200 history=[303, 302] final_method=GET",
+    "requests": [
+     {
+      "client": "httpx follow_redirects=True",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "httpx follow_redirects=True",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     },
+     {
+      "client": "httpx follow_redirects=True",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 0
+     }
+    ]
+   },
+   "node fetch (undici)": {
+    "outcome": "200 redirected=true http://127.0.0.1:PORT/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+    "requests": [
+     {
+      "client": "node fetch (undici)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "POST",
+      "path": "/versions?format=csv",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": "application/json",
+      "body_len": 7
+     },
+     {
+      "client": "node fetch (undici)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:34115",
+      "method": "GET",
+      "path": "/rows",
+      "authorization": "Bearer SECRET",
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     },
+     {
+      "client": "node fetch (undici)",
+      "variant": "xport",
+      "host_hdr": "127.0.0.1:39493",
+      "method": "GET",
+      "path": "/file?X-Goog-Signature=abc&X-Goog-Expires=300",
+      "authorization": null,
+      "x-custom": "yes",
+      "content-type": null,
+      "body_len": 0
+     }
+    ]
+   }
+  }
+ }
+}

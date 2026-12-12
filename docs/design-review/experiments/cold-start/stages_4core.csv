@@ -1,0 +1,24 @@
+stage,occurrence,runs,min_s,median_s,max_s
+import (dfo_apis.app + 4 gated surfaces),1,6,2.891,2.982,3.951
+(fixture) publish test release,1,6,0.249,0.284,0.414
+search: get_catalogue_service,1,6,0.0,0.0,0.0
+search: get_release_service,1,6,0.838,1.149,1.346
+search: search_documents,1,6,0.072,0.094,0.132
+"create_app() total (surface construction, offline)",1,6,1.13,1.425,1.677
+search: acquire_shared_generation,1,6,0.0,0.0,0.0
+search: prepare_index_views,1,6,0.354,0.439,0.486
+search: _warm_sources,1,6,0.089,0.132,0.166
+search: acquire_shared,1,6,2.685,3.094,3.522
+search: search_catalogue_service,1,6,0.001,0.002,0.016
+search: acquire_shared_index,1,6,0.0,0.0,0.0
+search: acquire_shared_profiles,1,6,0.148,0.199,0.294
+search: _wait_for_conversion_catalogue,1,6,0.005,0.074,0.169
+platform: freeze_heap,1,6,0.251,0.306,0.523
+"lifespan startup total (all surfaces, serial)",1,6,4.237,4.959,5.428
+lifespan shutdown,1,6,2.547,2.737,2.89
+total process incl. everything above,1,6,11.805,13.223,13.781
+"  resolver: shared_memberships (group registry, policy)",1,3,1.868,1.997,2.113
+  resolver: warm_geo_forms,1,3,0.001,0.001,0.002
+"  resolver: shared_memberships (group registry, policy)",2,3,0.0,0.0,0.0
+"  resolver: _build_pack (dfo_graph pack, alias index, group wordings)",1,3,1.287,1.349,1.524
+"  resolver: shared_memberships (group registry, policy)",3,3,0.0,0.0,0.0

@@ -1,0 +1,182 @@
+{
+  "corpus": {
+    "cases": 671,
+    "cases_with_measure": 401,
+    "by_origin_set": {
+      "dfo": 355,
+      "none": 270,
+      "base": 24,
+      "un_system": 13,
+      "base+un_system": 5,
+      "base+dfo": 2,
+      "base+dfo+un_system": 1,
+      "dfo+un_system": 1
+    },
+    "share_touching_origin": {
+      "dfo": {
+        "cases_touching": 359,
+        "share_of_cases_with_measure": 0.895
+      },
+      "base": {
+        "cases_touching": 32,
+        "share_of_cases_with_measure": 0.08
+      },
+      "un_system": {
+        "cases_touching": 20,
+        "share_of_cases_with_measure": 0.05
+      }
+    },
+    "families_by_origin": {
+      "base": 32,
+      "dfo": 60,
+      "un_system": 34
+    },
+    "families_by_dataset": {
+      "provenance/WorldBankInternationalDebtStatistics": 16,
+      "undata/p/SDG": 16,
+      "dc/base/WorldBankDatasets": 10,
+      "dc/base/UN_WHO": 9,
+      "{'gl': 'DAC1 provenance'}": 9,
+      "dc/base/WorldDevelopmentIndicators": 8,
+      "provenance/IMFWorldEconomicOutlook": 7,
+      "provenance/OECDDAC2A": 6,
+      "provenance/OECDCreditorReportingSystem": 5,
+      "provenance/ONEClimateFinance": 4,
+      "provenance/OECDDAC1": 4,
+      "provenance/OECDDAC2B": 4,
+      "undata/p/UNDP_HDRO": 4,
+      "undata/p/UNICEF": 3,
+      "dc/base/UN_SDG": 2,
+      "provenance/UNFCCCBiennialTransparencyReports": 2,
+      "undata/p/UNESCO": 2,
+      "undata/p/ECLAC": 2,
+      "dc/base/WHO_COVID19": 1,
+      "dc/base/Kenya_Census": 1,
+      "dc/base/UNEnergy": 1,
+      "{'gl': 'DAC2b provenance'}": 1,
+      "dataset/InternationalAidTransparencyInitiative": 1,
+      "provenance/ONEImputedMultilateralSectors": 1,
+      "undata/p/WHO": 1,
+      "undata/p/UNAIDS": 1,
+      "undata/p/ILO": 1,
+      "undata/p/UNODC": 1,
+      "undata/p/UNHCR": 1,
+      "undata/p/IOM_DTM": 1,
+      "undata/p/ITU": 1
+    },
+    "case_family_refs_by_dataset": {
+      "provenance/OECDDAC2A": 119,
+      "provenance/OECDCreditorReportingSystem": 74,
+      "provenance/WorldBankInternationalDebtStatistics": 69,
+      "provenance/OECDDAC1": 28,
+      "provenance/IMFWorldEconomicOutlook": 24,
+      "provenance/ONEImputedMultilateralSectors": 18,
+      "provenance/ONEClimateFinance": 17,
+      "undata/p/SDG": 16,
+      "dc/base/WorldDevelopmentIndicators": 14,
+      "{'gl': 'DAC1 provenance'}": 12,
+      "dc/base/WorldBankDatasets": 12,
+      "dataset/InternationalAidTransparencyInitiative": 10,
+      "dc/base/UN_WHO": 9,
+      "provenance/OECDDAC2B": 5,
+      "undata/p/UNDP_HDRO": 4,
+      "undata/p/UNICEF": 3,
+      "provenance/UNFCCCBiennialTransparencyReports": 2,
+      "dc/base/UN_SDG": 2,
+      "undata/p/UNESCO": 2,
+      "undata/p/ECLAC": 2,
+      "undata/p/ILO": 1,
+      "dc/base/UNEnergy": 1,
+      "dc/base/Kenya_Census": 1
+    }
+  },
+  "download_mints": {
+    "cases": 8,
+    "first_candidate_origin": {
+      "base": 4,
+      "dfo": 4
+    },
+    "rows": [
+      {
+        "name": "pakistan",
+        "stat_var": "sdg/FP_CPI_TOTL_ZG",
+        "candidate_origins": [
+          "base"
+        ],
+        "first_candidate": "dc/base/UN_SDG",
+        "converts": false
+      },
+      {
+        "name": "latest_pakistan",
+        "stat_var": "sdg/FP_CPI_TOTL_ZG",
+        "candidate_origins": [
+          "base"
+        ],
+        "first_candidate": "dc/base/UN_SDG",
+        "converts": false
+      },
+      {
+        "name": "ethiopia",
+        "stat_var": "LifeExpectancy_Person",
+        "candidate_origins": [
+          "base"
+        ],
+        "first_candidate": "dc/base/WorldDevelopmentIndicators",
+        "converts": false
+      },
+      {
+        "name": "india_gdp",
+        "stat_var": "Amount_EconomicActivity_GrossDomesticProduction_Nominal",
+        "candidate_origins": [
+          "base"
+        ],
+        "first_candidate": "dc/base/WorldDevelopmentIndicators",
+        "converts": false
+      },
+      {
+        "name": "germany",
+        "stat_var": "bulk ODA",
+        "candidate_origins": [
+          "dfo"
+        ],
+        "first_candidate": "provenance/OECD (bulk)",
+        "converts": false
+      },
+      {
+        "name": "germany_to_kenya_eur",
+        "stat_var": "bulk ODA",
+        "candidate_origins": [
+          "dfo"
+        ],
+        "first_candidate": "provenance/OECD (bulk)",
+        "converts": true
+      },
+      {
+        "name": "kenya_donor_currency",
+        "stat_var": "bulk ODA",
+        "candidate_origins": [
+          "dfo"
+        ],
+        "first_candidate": "provenance/OECD (bulk)",
+        "converts": true
+      },
+      {
+        "name": "latest_france_to_kenya",
+        "stat_var": "bulk ODA",
+        "candidate_origins": [
+          "dfo"
+        ],
+        "first_candidate": "provenance/OECD (bulk)",
+        "converts": false
+      }
+    ]
+  },
+  "test_mentions": {
+    "distinct_refs": 738,
+    "by_origin": {
+      "base": 490,
+      "dfo": 224,
+      "un_system": 24
+    }
+  }
+}

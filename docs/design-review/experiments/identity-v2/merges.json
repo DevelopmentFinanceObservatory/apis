@@ -1,0 +1,1204 @@
+[
+ {
+  "new_id": "spec_fd301646360d68c1a565e92bb93c9a45",
+  "old_ids": [
+   "spec_f8ff0ca5ad202870904fd51149b171a6",
+   "spec_34512d8dee426d222033a7514538b76c",
+   "spec_f28a3b0c6d46c2ab8bb99edb1c14799f",
+   "spec_7a44f1a4cb9b2d846327239e0b9a059f"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_f8ff0ca5ad202870904fd51149b171a6": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_34512d8dee426d222033a7514538b76c": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_f28a3b0c6d46c2ab8bb99edb1c14799f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_7a44f1a4cb9b2d846327239e0b9a059f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_f8ff0ca5ad202870904fd51149b171a6": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_parts_shape.py",
+    "apis-pytest/tests/engine/test_semantic_null_serialization.py",
+    "apis-pytest/tests/engine/test_slot_options.py"
+   ],
+   "spec_34512d8dee426d222033a7514538b76c": [
+    "apis-pytest/tests/engine/test_resubmit_regressions.py"
+   ],
+   "spec_f28a3b0c6d46c2ab8bb99edb1c14799f": [
+    "apis-pytest/tests/engine/test_conjunction.py"
+   ],
+   "spec_7a44f1a4cb9b2d846327239e0b9a059f": [
+    "apis-pytest/tests/engine/test_resubmit_narrow.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_a5d3077dd3cb10b9dfcf0a676b18ef7d",
+  "old_ids": [
+   "spec_d4ec64fe9c2ca1f51bfe85ba72e4f329",
+   "spec_5fe53a5f0844022bd64202de7d32b0e4",
+   "spec_a3e69a1691a928558359ec2f2e0a2a9d"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_d4ec64fe9c2ca1f51bfe85ba72e4f329": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_5fe53a5f0844022bd64202de7d32b0e4": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_a3e69a1691a928558359ec2f2e0a2a9d": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_d4ec64fe9c2ca1f51bfe85ba72e4f329": [
+    "ai/services/harness/tests/fixtures/turn/gdp_guatemala_definitions.json"
+   ],
+   "spec_5fe53a5f0844022bd64202de7d32b0e4": [
+    "ai/evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-guatemala/recording.json"
+   ],
+   "spec_a3e69a1691a928558359ec2f2e0a2a9d": [
+    "ai/evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-guatemala/recording.json"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_39c6f001ec33e616a9286e05cc0a5dc9",
+  "old_ids": [
+   "spec_bff18a4394bc88e75eab5ace12af5e92",
+   "spec_f1015f36c3da1dc3c87361f4024b28aa",
+   "spec_f4c7666d9bf0cb5360be084ee969d925"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_bff18a4394bc88e75eab5ace12af5e92": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_f1015f36c3da1dc3c87361f4024b28aa": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_f4c7666d9bf0cb5360be084ee969d925": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_bff18a4394bc88e75eab5ace12af5e92": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_parts_shape.py",
+    "apis-pytest/tests/engine/test_semantic_null_serialization.py",
+    "apis-pytest/tests/engine/test_slot_options.py"
+   ],
+   "spec_f1015f36c3da1dc3c87361f4024b28aa": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_parts_shape.py",
+    "apis-pytest/tests/engine/test_response_cache_part_memo.py"
+   ],
+   "spec_f4c7666d9bf0cb5360be084ee969d925": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_definition_hash_property.py",
+    "apis-pytest/tests/engine/test_part_restatement.py",
+    "apis-pytest/tests/engine/test_parts_shape.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_37f2e5987cfa6b616161cd09d5410da3",
+  "old_ids": [
+   "spec_e439ea2e171082b3ace2d8ec0e17c4d8",
+   "spec_866af0458d6ce9330e9ed11159e4f43d",
+   "spec_d06243a6f4bd0f59316d56d1278efec8"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_e439ea2e171082b3ace2d8ec0e17c4d8": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_866af0458d6ce9330e9ed11159e4f43d": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_d06243a6f4bd0f59316d56d1278efec8": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_e439ea2e171082b3ace2d8ec0e17c4d8": [
+    "apis-pytest/tests/engine/test_response_cache_part_memo.py",
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ],
+   "spec_866af0458d6ce9330e9ed11159e4f43d": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ],
+   "spec_d06243a6f4bd0f59316d56d1278efec8": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_46c459d61f56d2efe3b96e5b6c34d877",
+  "old_ids": [
+   "spec_5a5fea59154425c950ef1bdc5292d2c5",
+   "spec_effba3716f4434354042a7df9c8d6f3f"
+  ],
+  "vectors": {
+   "spec_5a5fea59154425c950ef1bdc5292d2c5": [
+    "binding-states-all-unbound-retained"
+   ],
+   "spec_effba3716f4434354042a7df9c8d6f3f": [
+    "binding-states-no-slots-declared-diverges-from-all-unbound"
+   ]
+  },
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "developmentFinanceFlow",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_5a5fea59154425c950ef1bdc5292d2c5": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_effba3716f4434354042a7df9c8d6f3f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_5a5fea59154425c950ef1bdc5292d2c5": [
+    "spec-kit/vectors/identity/binding-states-all-unbound-retained.json"
+   ],
+   "spec_effba3716f4434354042a7df9c8d6f3f": [
+    "spec-kit/vectors/identity/binding-states-no-slots-declared-diverges-from-all-unbound.json"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_a327d36f8f927b9f23dbe81c288db621",
+  "old_ids": [
+   "spec_05c956feb593aeb53f30d654bf682f6e",
+   "spec_7387b98bcc3394572e11ccd3d8266112"
+  ],
+  "vectors": {
+   "spec_05c956feb593aeb53f30d654bf682f6e": [
+    "binding-states-unbound-reprojects-to-itself",
+    "binding-states-unbound"
+   ],
+   "spec_7387b98bcc3394572e11ccd3d8266112": [
+    "entities-single-member-stays-array",
+    "facets-explicit-empty-object-converges",
+    "facets-omitted-member-converges",
+    "slot-singleton-set-collapse"
+   ]
+  },
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "developmentFinanceFlow",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_05c956feb593aeb53f30d654bf682f6e": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_7387b98bcc3394572e11ccd3d8266112": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_05c956feb593aeb53f30d654bf682f6e": [
+    "spec-kit/vectors/identity/binding-states-unbound-reprojects-to-itself.json",
+    "spec-kit/vectors/identity/binding-states-unbound.json"
+   ],
+   "spec_7387b98bcc3394572e11ccd3d8266112": [
+    "spec-kit/vectors/identity/entities-single-member-stays-array.json",
+    "spec-kit/vectors/identity/facets-explicit-empty-object-converges.json",
+    "spec-kit/vectors/identity/facets-omitted-member-converges.json",
+    "spec-kit/vectors/identity/slot-singleton-set-collapse.json"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_1f08a3d3a010108500883a9591cbe5f4",
+  "old_ids": [
+   "spec_840f5f51e1327b91cb325f79ced43e94",
+   "spec_4f583bad13976f78f7e68d20f9bca566"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_840f5f51e1327b91cb325f79ced43e94": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_4f583bad13976f78f7e68d20f9bca566": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_840f5f51e1327b91cb325f79ced43e94": [
+    "apis/tests/fixtures/sentence_panel/ids.jsonl.gz"
+   ],
+   "spec_4f583bad13976f78f7e68d20f9bca566": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_49075f869debfb8ad4209a458a041c02",
+  "old_ids": [
+   "spec_2e2f12832ed71ee094bdac349a63737f",
+   "spec_59e3880edfd68a9c0d9fc895cab353f5"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_2e2f12832ed71ee094bdac349a63737f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_59e3880edfd68a9c0d9fc895cab353f5": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_2e2f12832ed71ee094bdac349a63737f": [
+    "apis/tests/fixtures/sentence_panel/ids.jsonl.gz"
+   ],
+   "spec_59e3880edfd68a9c0d9fc895cab353f5": [
+    "apis-pytest/tests/engine/test_source_code.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_7d448a44106e3f0abb316368e3f8329d",
+  "old_ids": [
+   "spec_b5673e60c045b10f8beeed2ce50dbd18",
+   "spec_24c3ec35a83e39b1ddaa57ebc73c19cf"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_b5673e60c045b10f8beeed2ce50dbd18": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_24c3ec35a83e39b1ddaa57ebc73c19cf": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_b5673e60c045b10f8beeed2ce50dbd18": [
+    "apis/tests/fixtures/sentence_panel/weo.jsonl.gz",
+    "sdk/python/tests/data/saved-python.provenance.json",
+    "sdk/typescript/test/data/saved-typescript.provenance.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/answer-folded-parts-unnamed.json"
+   ],
+   "spec_24c3ec35a83e39b1ddaa57ebc73c19cf": [
+    "apis-pytest/tests/engine/test_source_choice.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_c0f850871bd9a8c93c66765eb78c9a9b",
+  "old_ids": [
+   "spec_11f02c5a1e5d0120124977df9d68e3f8",
+   "spec_b12afdde26e06d3db953ce99266c5d06"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_11f02c5a1e5d0120124977df9d68e3f8": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_b12afdde26e06d3db953ce99266c5d06": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_11f02c5a1e5d0120124977df9d68e3f8": [
+    "apis/tests/render/heading_words_specs.json"
+   ],
+   "spec_b12afdde26e06d3db953ce99266c5d06": [
+    "apis-pytest/tests/engine/test_definition_hash_property.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_66f5d470b9f37ded0d86b9eaa8854cd6",
+  "old_ids": [
+   "spec_25c18e1a4d45b9f8455974bf3f055da5",
+   "spec_c6e4bd63122b2c5bab9ea6470c89ac03"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_25c18e1a4d45b9f8455974bf3f055da5": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_c6e4bd63122b2c5bab9ea6470c89ac03": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_25c18e1a4d45b9f8455974bf3f055da5": [
+    "ai/services/harness/tests/fixtures/turn/gdp_guatemala_definitions.json"
+   ],
+   "spec_c6e4bd63122b2c5bab9ea6470c89ac03": [
+    "ai/evals/src/evals/planner_entry/cases/quotient_of/quotient-gdp-per-person-guatemala/answers/4df20a04f4adab10.json",
+    "ai/services/harness/tests/fixtures/plan/legacy_compiled_plans.json"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_30101bebd332314a66203e7eafc97fbe",
+  "old_ids": [
+   "spec_2c01da14a206c4e3063af97abaffe0c4",
+   "spec_567bf6828e3cc23c7d70e121cc36f2f9"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_2c01da14a206c4e3063af97abaffe0c4": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_567bf6828e3cc23c7d70e121cc36f2f9": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_2c01da14a206c4e3063af97abaffe0c4": [
+    "ai/services/harness/tests/fixtures/turn/family_spec_blocks.json"
+   ],
+   "spec_567bf6828e3cc23c7d70e121cc36f2f9": [
+    "apis-pytest/tests/engine/test_raw_text_entity_mentions.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_73edc5b31fbef25de355c80aa6388a88",
+  "old_ids": [
+   "spec_10bf62f9687154286b463d206f03a086",
+   "spec_0985cee8e45fcd322dd4e73600e6cd48"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_10bf62f9687154286b463d206f03a086": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_0985cee8e45fcd322dd4e73600e6cd48": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_10bf62f9687154286b463d206f03a086": [
+    "sdk/typescript/test/data/answer-choose-candidate-two-parts.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/answer-candidate-specs-not-a-list.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/answer-candidates-choose-fetch.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/choose-beside-followed-source.json"
+   ],
+   "spec_0985cee8e45fcd322dd4e73600e6cd48": [
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/choose-beside-followed-source.json"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_3af88f3e381c1d76ef783b355c471adc",
+  "old_ids": [
+   "spec_7923e67e0706d6d9738c78cb374ee8fb",
+   "spec_31961a9c9519bb4db004fa793f0457e5"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_7923e67e0706d6d9738c78cb374ee8fb": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_31961a9c9519bb4db004fa793f0457e5": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_7923e67e0706d6d9738c78cb374ee8fb": [
+    "sdk/typescript/test/data/answer-choose-candidate-two-parts.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/answer-candidate-specs-not-a-list.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/answer-candidates-choose-fetch.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/choose-beside-followed-source.json"
+   ],
+   "spec_31961a9c9519bb4db004fa793f0457e5": [
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/answer-candidates-choose-fetch.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/choose-beside-followed-source.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/choose-candidate-assumed-reading.json",
+    "spec-kit/python/client-contract/src/dfo_client_contract/scenarios/choose-candidate-by-label.json"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_6e44724b6ebb1b9d05e846a27fd4c18d",
+  "old_ids": [
+   "spec_30cca6671c6fedabbf4633981dddbd83",
+   "spec_99e476a2a747a9862e5db96e0582fd5a"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "keys",
+  "data_check": "same_rows_on_fixture_release",
+  "members": {
+   "spec_30cca6671c6fedabbf4633981dddbd83": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   },
+   "spec_99e476a2a747a9862e5db96e0582fd5a": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_30cca6671c6fedabbf4633981dddbd83": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py",
+    "apis-pytest/tests/engine/test_whole_total_bind_e2e.py"
+   ],
+   "spec_99e476a2a747a9862e5db96e0582fd5a": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_bd260d6d40cee019f2566c2e35c17ecc",
+  "old_ids": [
+   "spec_88e6572eac4325b1b68e3a82cfadfc52",
+   "spec_d5f4863d42fb467c7d3206cc0172a3ce"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_88e6572eac4325b1b68e3a82cfadfc52": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_d5f4863d42fb467c7d3206cc0172a3ce": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_88e6572eac4325b1b68e3a82cfadfc52": [
+    "apis-pytest/tests/engine/test_same_shape_member_digest.py"
+   ],
+   "spec_d5f4863d42fb467c7d3206cc0172a3ce": [
+    "apis-pytest/tests/engine/test_same_shape_member_digest.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_973c9684c1c3ec478f05a18ad18ea219",
+  "old_ids": [
+   "spec_1e81b575d2df5f8a5e120c895fc45ba8",
+   "spec_888d47ed54bc4d4b4b0eecb2977add3f"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "count",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_1e81b575d2df5f8a5e120c895fc45ba8": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_888d47ed54bc4d4b4b0eecb2977add3f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_1e81b575d2df5f8a5e120c895fc45ba8": [
+    "apis-pytest/tests/engine/test_conjunction.py",
+    "apis-pytest/tests/engine/test_part_restatement.py"
+   ],
+   "spec_888d47ed54bc4d4b4b0eecb2977add3f": [
+    "apis-pytest/tests/engine/test_parts_shape.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_42e4a98f69c4db933e169f76663c1d42",
+  "old_ids": [
+   "spec_9f4692c6807eea7b1a24e1964f72b80c",
+   "spec_d4887a9522de7c7f72a369059940ad5f"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_9f4692c6807eea7b1a24e1964f72b80c": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_d4887a9522de7c7f72a369059940ad5f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_9f4692c6807eea7b1a24e1964f72b80c": [
+    "apis-pytest/tests/engine/test_source_code.py"
+   ],
+   "spec_d4887a9522de7c7f72a369059940ad5f": [
+    "apis-pytest/tests/engine/test_source_code.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_5dd16895181adff858f2d7c43f5d4d49",
+  "old_ids": [
+   "spec_05da141cdcb97f267702369d7648537c",
+   "spec_f220ceba9bd52d16ed8745912e07fe53"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_05da141cdcb97f267702369d7648537c": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_f220ceba9bd52d16ed8745912e07fe53": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_05da141cdcb97f267702369d7648537c": [
+    "apis-pytest/tests/engine/test_definition_hash_property.py",
+    "apis-pytest/tests/engine/test_source_code.py"
+   ],
+   "spec_f220ceba9bd52d16ed8745912e07fe53": [
+    "apis-pytest/tests/engine/test_candidates_trigger.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_3f610030ae402d69ce9885e3d661699c",
+  "old_ids": [
+   "spec_422241b945bf6426af24c6fd4f0a3f4d",
+   "spec_0027e312163ff88baaf5a5177849e2a6"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "keys",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_422241b945bf6426af24c6fd4f0a3f4d": {
+    "status": "refused:CompositeProvenanceRead",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_0027e312163ff88baaf5a5177849e2a6": {
+    "status": "refused:CompositeProvenanceRead",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_422241b945bf6426af24c6fd4f0a3f4d": [
+    "apis-pytest/tests/engine/test_merged_composite_mint.py"
+   ],
+   "spec_0027e312163ff88baaf5a5177849e2a6": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_179ec02372998797b2f4b3a61b0bb764",
+  "old_ids": [
+   "spec_6f617578509bb4024318783b6984d46d",
+   "spec_a46a684c7dd7fad08f7357fb6f3d193e"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "keys",
+  "data_check": "same_rows_on_fixture_release",
+  "members": {
+   "spec_6f617578509bb4024318783b6984d46d": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   },
+   "spec_a46a684c7dd7fad08f7357fb6f3d193e": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_6f617578509bb4024318783b6984d46d": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py",
+    "apis-pytest/tests/engine/test_merged_composite_mint.py"
+   ],
+   "spec_a46a684c7dd7fad08f7357fb6f3d193e": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_9c332a30121af3b195964dd60af524d6",
+  "old_ids": [
+   "spec_e4f41b075fe62907458fcf4c1c3b9952",
+   "spec_914810898f2a846f56b288a358aab14f"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "keys",
+  "data_check": "same_rows_on_fixture_release",
+  "members": {
+   "spec_e4f41b075fe62907458fcf4c1c3b9952": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   },
+   "spec_914810898f2a846f56b288a358aab14f": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_e4f41b075fe62907458fcf4c1c3b9952": [
+    "apis-pytest/tests/engine/test_merged_composite_mint.py"
+   ],
+   "spec_914810898f2a846f56b288a358aab14f": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_32684d8ffde59ada7706c8277f307a96",
+  "old_ids": [
+   "spec_10279e4bf18d77777535701fc8989df4",
+   "spec_ca50afe329db63bc149810b69c26a0f6"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "keys",
+  "data_check": "same_rows_on_fixture_release",
+  "members": {
+   "spec_10279e4bf18d77777535701fc8989df4": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   },
+   "spec_ca50afe329db63bc149810b69c26a0f6": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "Amount_FinancialFlow_Net_Disbursement_DAC2aAidType206_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_10279e4bf18d77777535701fc8989df4": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py",
+    "apis-pytest/tests/engine/test_merged_composite_mint.py"
+   ],
+   "spec_ca50afe329db63bc149810b69c26a0f6": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_1071437b4ba049d95f06d485e83b760c",
+  "old_ids": [
+   "spec_8194402bfdb0bb761469c1134e382eac",
+   "spec_4517202b738b319201208ffdfcb868ed"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "measuredProp",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_8194402bfdb0bb761469c1134e382eac": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_4517202b738b319201208ffdfcb868ed": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_8194402bfdb0bb761469c1134e382eac": [
+    "apis-pytest/tests/engine/test_skills.py"
+   ],
+   "spec_4517202b738b319201208ffdfcb868ed": [
+    "apis-pytest/tests/engine/test_skills.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_9ce4222f74b04302e7d1b967501a8898",
+  "old_ids": [
+   "spec_378a43a220d41bfc6c08179d73eaf7e0",
+   "spec_9737ad0fe117d2d702a93c1a588f4134"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_378a43a220d41bfc6c08179d73eaf7e0": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_9737ad0fe117d2d702a93c1a588f4134": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_378a43a220d41bfc6c08179d73eaf7e0": [
+    "apis-pytest/tests/engine/test_definition_hash_property.py"
+   ],
+   "spec_9737ad0fe117d2d702a93c1a588f4134": [
+    "apis-pytest/tests/engine/test_candidates_trigger.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_80462f04d2494a19156d0871b051798e",
+  "old_ids": [
+   "spec_66c8cac56b0558ede562780241bd7b5a",
+   "spec_747cf887ca1709a4eeaebe443bd2236f"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_66c8cac56b0558ede562780241bd7b5a": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_747cf887ca1709a4eeaebe443bd2236f": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_66c8cac56b0558ede562780241bd7b5a": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ],
+   "spec_747cf887ca1709a4eeaebe443bd2236f": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_3c5437e2f880c4f83b46bc87dedbc0d0",
+  "old_ids": [
+   "spec_b0ad3970c1ee3419ad3fd796985bd4d8",
+   "spec_6ac0a4c4be3195791d067e94378850cb"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_b0ad3970c1ee3419ad3fd796985bd4d8": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_6ac0a4c4be3195791d067e94378850cb": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_b0ad3970c1ee3419ad3fd796985bd4d8": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ],
+   "spec_6ac0a4c4be3195791d067e94378850cb": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_f1daf70a6b73f09918b935c39509c3b2",
+  "old_ids": [
+   "spec_e72bee1306d47c6230be0e76f23ebab4",
+   "spec_757b50482fd9c7804a257c99f5d3770d"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "not_in_taxonomy",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_e72bee1306d47c6230be0e76f23ebab4": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_757b50482fd9c7804a257c99f5d3770d": {
+    "status": "graph_walk",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_e72bee1306d47c6230be0e76f23ebab4": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ],
+   "spec_757b50482fd9c7804a257c99f5d3770d": [
+    "apis-pytest/tests/engine/test_role_class_shapes.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_f4ee5dbad54131728c1df189431eee00",
+  "old_ids": [
+   "spec_f2d0b63feea5b600010a28b57d09ea02",
+   "spec_9961232eb39741f150bd101eb210290b"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "amount",
+  "family_source": "keys",
+  "data_check": "graph_walk_not_testable_here",
+  "members": {
+   "spec_f2d0b63feea5b600010a28b57d09ea02": {
+    "status": "refused:CompositeProvenanceRead",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   },
+   "spec_9961232eb39741f150bd101eb210290b": {
+    "status": "refused:CompositeProvenanceRead",
+    "provenance": null,
+    "member_count": null,
+    "members_sample": null
+   }
+  },
+  "origins": {
+   "spec_f2d0b63feea5b600010a28b57d09ea02": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ],
+   "spec_9961232eb39741f150bd101eb210290b": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ },
+ {
+  "new_id": "spec_78d6e31be3278e7f4e21722bb6581fb4",
+  "old_ids": [
+   "spec_cbcf3c6f6be479a220bd947d86477b78",
+   "spec_650c0048d2ad05dbefac942dd8534dab"
+  ],
+  "vectors": {},
+  "differences": [
+   "unbound_slot_set"
+  ],
+  "measure": "attributedAmount",
+  "family_source": "provenance",
+  "data_check": "same_rows_on_fixture_release",
+  "members": {
+   "spec_cbcf3c6f6be479a220bd947d86477b78": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
+    ]
+   },
+   "spec_650c0048d2ad05dbefac942dd8534dab": {
+    "status": "index",
+    "provenance": "provenance/OECDDAC2A",
+    "member_count": 1,
+    "members_sample": [
+     "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
+    ]
+   }
+  },
+  "origins": {
+   "spec_cbcf3c6f6be479a220bd947d86477b78": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ],
+   "spec_650c0048d2ad05dbefac942dd8534dab": [
+    "apis-pytest/tests/engine/test_composite_resubmit_mint.py"
+   ]
+  }
+ }
+]

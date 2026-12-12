@@ -1,0 +1,315 @@
+{
+ "taxonomy_version": 1,
+ "append_only": true,
+ "source": {
+  "code_index_fixture": "tests/fixtures/code_index/index.json.gz",
+  "exported_at": "2026-10-13T21:51:17Z",
+  "axis_overrides": "src/search/engine/axis.py AXIS_OVERRIDES"
+ },
+ "five_tuple_fields": [
+  "population_type",
+  "measured_property",
+  "stat_type",
+  "measurement_qualifier",
+  "measurement_denominator"
+ ],
+ "families": [
+  {
+   "five_tuple": "FinancialFlow|amountMobilised|measuredValue|Nominal|",
+   "rank": 0,
+   "id": "OECDDAC1@FinancialFlow|amountMobilised|measuredValue|Nominal|",
+   "properties": [
+    "dac1AidType",
+    "dacTypeOfFinance",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|",
+   "rank": 0,
+   "id": "OECDCreditorReportingSystem@FinancialFlow|amount|measuredValue|Nominal|",
+   "properties": [
+    "crsCooperationModality",
+    "crsPurpose",
+    "crsTypeOfFinance",
+    "crsTypeOfFlow",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDCreditorReportingSystem"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|",
+   "rank": 1,
+   "id": "OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|",
+   "properties": [
+    "dac1AidType",
+    "dacTypeOfFinance",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|",
+   "rank": 2,
+   "id": "OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|",
+   "properties": [
+    "dac2aAidType",
+    "dacTypeOfFinance",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC2A"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|",
+   "rank": 3,
+   "id": "OECDDAC2B@FinancialFlow|amount|measuredValue|Nominal|",
+   "properties": [
+    "dac2bAidType",
+    "dacTypeOfFinance",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC2B"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|",
+   "rank": 4,
+   "id": "InternationalAidTransparencyInitiative@FinancialFlow|amount|measuredValue|Nominal|",
+   "properties": [
+    "crsCooperationModality",
+    "crsPurpose",
+    "crsTypeOfFinance",
+    "crsTypeOfFlow",
+    "financialFlowType",
+    "financingResource",
+    "iatiTransactionType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "dataset/InternationalAidTransparencyInitiative"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|Count_Person",
+   "rank": 0,
+   "id": "OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|Count_Person",
+   "properties": [
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC2A"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
+   "rank": 0,
+   "id": "OECDDAC1@FinancialFlow|amount|measuredValue|Nominal|PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
+   "properties": [
+    "dac1AidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|amount|measuredValue|Nominal|PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
+   "rank": 1,
+   "id": "OECDDAC2A@FinancialFlow|amount|measuredValue|Nominal|PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
+   "properties": [
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC2A"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|attributedAmount|measuredValue|Nominal|",
+   "rank": 0,
+   "id": "ONEImputedMultilateralSectors@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+   "properties": [
+    "crsPurpose",
+    "crsTypeOfFlow",
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/ONEImputedMultilateralSectors"
+   ],
+   "invariants": {
+    "crsTypeOfFlow": "CRSTypeOfFlow10",
+    "dac2aAidType": "DAC2aAidType106"
+   }
+  },
+  {
+   "five_tuple": "FinancialFlow|attributedAmount|measuredValue|Nominal|",
+   "rank": 1,
+   "id": "OECDDAC2A@FinancialFlow|attributedAmount|measuredValue|Nominal|",
+   "properties": [
+    "dac2aAidType",
+    "financialFlowType",
+    "nettingBasis"
+   ],
+   "datasets": [
+    "provenance/OECDDAC2A"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+   "rank": 0,
+   "id": "OECDCreditorReportingSystem@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+   "properties": [
+    "crsCooperationModality",
+    "crsPurpose",
+    "crsTypeOfFinance",
+    "crsTypeOfFlow",
+    "financialFlowType"
+   ],
+   "datasets": [
+    "provenance/OECDCreditorReportingSystem"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+   "rank": 1,
+   "id": "OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|",
+   "properties": [
+    "dac1AidType",
+    "financialFlowType"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialFlow|grantEquivalent|measuredValue|Nominal|PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
+   "rank": 0,
+   "id": "OECDDAC1@FinancialFlow|grantEquivalent|measuredValue|Nominal|PrimaryIncome_EconomicUnit_GrossOfFixedCapitalConsumption_Nominal",
+   "properties": [
+    "dac1AidType",
+    "financialFlowType"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialObligation|amountMobilised|measuredValue|Nominal|",
+   "rank": 0,
+   "id": "OECDDAC1@FinancialObligation|amountMobilised|measuredValue|Nominal|",
+   "properties": [
+    "dac1AidType",
+    "dacTypeOfFinance",
+    "financialObligationType"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialObligation|amount|measuredValue|Nominal|",
+   "rank": 0,
+   "id": "OECDCreditorReportingSystem@FinancialObligation|amount|measuredValue|Nominal|",
+   "properties": [
+    "crsCooperationModality",
+    "crsPurpose",
+    "crsTypeOfFinance",
+    "crsTypeOfFlow",
+    "financialObligationType"
+   ],
+   "datasets": [
+    "provenance/OECDCreditorReportingSystem"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialObligation|amount|measuredValue|Nominal|",
+   "rank": 1,
+   "id": "OECDDAC1@FinancialObligation|amount|measuredValue|Nominal|",
+   "properties": [
+    "dac1AidType",
+    "dacTypeOfFinance",
+    "financialObligationType"
+   ],
+   "datasets": [
+    "provenance/OECDDAC1"
+   ],
+   "invariants": {}
+  },
+  {
+   "five_tuple": "FinancialObligation|amount|measuredValue|Nominal|",
+   "rank": 2,
+   "id": "InternationalAidTransparencyInitiative@FinancialObligation|amount|measuredValue|Nominal|",
+   "properties": [
+    "crsCooperationModality",
+    "crsPurpose",
+    "crsTypeOfFinance",
+    "crsTypeOfFlow",
+    "financialObligationType",
+    "iatiTransactionType"
+   ],
+   "datasets": [
+    "dataset/InternationalAidTransparencyInitiative"
+   ],
+   "invariants": {}
+  }
+ ],
+ "axis_overrides": {
+  "accumulationPeriod": "how",
+  "commuteTime": "how",
+  "comparisonRegion": "where",
+  "computerUsageLocation": "how",
+  "dateBuilt": "how",
+  "extremesOverTime": "how",
+  "instrumentTerm": "how",
+  "internetUsageLocation": "how",
+  "jurisdiction": "how",
+  "locationType": "how",
+  "maturity": "how",
+  "periodOfMilitaryService": "how",
+  "placeCategory": "how",
+  "placeOfBirth": "how",
+  "placeOfResidenceClassification": "how",
+  "placeOfWork": "how"
+ },
+ "excluded_axes": [
+  "when",
+  "where",
+  "source"
+ ]
+}

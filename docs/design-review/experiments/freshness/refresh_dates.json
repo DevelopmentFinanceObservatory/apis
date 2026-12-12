@@ -1,0 +1,44 @@
+{
+  "catalogue_build": "20261012T084113Z-21663d22",
+  "by_origin": {
+    "base": {
+      "admitted": 142,
+      "undated": 20,
+      "dated": 122
+    },
+    "dfo": {
+      "admitted": 9,
+      "dated": 9
+    },
+    "un_system": {
+      "admitted": 14,
+      "undated": 14
+    }
+  },
+  "watched": {
+    "dc/base/WorldDevelopmentIndicators": "2026-09-25",
+    "dc/base/WorldBankDatasets": null,
+    "dc/base/UN_WHO": null,
+    "dc/base/UN_SDG": "absent from documentation",
+    "provenance/OECDCreditorReportingSystem": "2026-10-08",
+    "provenance/OECDDAC1": "2026-10-05",
+    "provenance/OECDDAC2A": "2026-10-07",
+    "provenance/WorldBankInternationalDebtStatistics": "2026-09-29",
+    "provenance/IMFWorldEconomicOutlook": "2026-10-01",
+    "undata/p/SDG": null,
+    "undata/p/WHO": null,
+    "undata/p/UNICEF": null
+  },
+  "dev_spanner_snapshot": {
+    "imports": 14,
+    "imports_with_version": 4,
+    "imports_with_version_names": [
+      "dfo_ontology",
+      "dfo_skills",
+      "null_entity_test",
+      "oecd_dac_crs"
+    ],
+    "facets": 10,
+    "facets_naming_import": 0
+  }
+}
