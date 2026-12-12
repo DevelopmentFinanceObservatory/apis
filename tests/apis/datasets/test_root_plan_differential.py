@@ -30,6 +30,7 @@ import pytest
 from dfo_apis.datasets.analysis.roots import heads as roots_heads
 from dfo_apis.datasets.analysis.roots import plans as roots_plans
 from dfo_apis.datasets.analysis.roots import read_effects
+from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.heads import RequestHeads
 from dfo_apis.datasets.analysis.roots.plans import Needs
@@ -164,7 +165,7 @@ def _old_trace_recorded(*, pinned: bool, anchor: bool = False) -> _Case:
         assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
         _, pin, _ = _recorded_sum(rig, _SUMMED)
         _forget_stat_vars(rig)
-        monkeypatch.setattr(analysis_roots, "read_recently", lambda *_, **__: False)
+        monkeypatch.setattr(roots_recorded, "read_recently", lambda *_, **__: False)
         if not anchor:
             return lambda: rig.run(_SUMMED, pin=pin if pinned else None)
         root = {
