@@ -52,7 +52,7 @@ from dfo_data_tools.description.records.stored import (
 from dfo_data_tools.platform.publication.jobs import emit
 
 if TYPE_CHECKING:
-    from presentation_store import ShareStore
+    from dfo_apis.presentation.store import ShareStore
 
 
 class FrameReferenceDisposition(StrEnum):
@@ -146,9 +146,9 @@ def frame_disposition(
     whose frame the load refuses, so it is `recipe_missing` when apis has no recipe for it
     either, since a publish from the bucket restores the version with its recipe. A stored frame
     is judged by the card load's
-    rule (`presentation_store.frame_store.drawable_frame`), for a dataset and a derived pair alike,
+    rule (`dfo_apis.presentation.frames.frame_store.drawable_frame`), for a dataset and a derived pair alike,
     and is `artifact_missing` when the load's admission check refuses it
-    (`presentation_store.frame_store.frame_refusal`) on its recorded size or the rows its version
+    (`dfo_apis.presentation.frames.frame_store.frame_refusal`) on its recorded size or the rows its version
     records. A published frame records no rows, and the publish door bounds its rows as the load
     does.
     A pair is derived when its `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its
@@ -173,8 +173,12 @@ def stored_disposition(
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
+    from dfo_apis.presentation.frames.frame_store import (
+        drawable_frame,
+        frame_refusal,
+        recorded_frame_rows,
+    )
     from dfo_data_tools.assembler.core.ports import FrameUnavailable
-    from presentation_store.frame_store import drawable_frame, frame_refusal, recorded_frame_rows
 
     revoked_under = _revoking_ids(datasets, spec_id)
     if revoked_under is None:
@@ -427,12 +431,12 @@ def run_list_frame_references(
     totals, and return 1 when a reference is neither `served` nor accepted, else 0.
 
     The references are each card's latest revision drawing a frame
-    (`presentation_store.store.frame_heads`), then each slot naming a frame in the latest
-    revision of each live share not taken down (`presentation_store.shares.live_share_frames`):
+    (`dfo_apis.presentation.store.revisions.frame_heads`), then each slot naming a frame in the latest
+    revision of each live share not taken down (`dfo_apis.presentation.store.shares.live_share_frames`):
     the frame the slot's newest-data check serves now, else the frame its revision records, then
     the recorded frame when the check serves another, since the slot falls back to it when a
     check fails, so such a slot takes two lines, the served frame first. Every page of both is
-    read in one Presentation snapshot (`presentation_store.store.read_snapshot`), so the list is
+    read in one Presentation snapshot (`dfo_apis.presentation.store.revisions.read_snapshot`), so the list is
     the references of one instant and a write landing during the read changes none of it.
 
     The run writes each reference to a scratch file as it reads it and closes the snapshot
@@ -515,8 +519,8 @@ def _scan_references(
     without its disposition, read in one Presentation snapshot, and return the distinct pairs
     in the order first read."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store.shares import live_share_frames
-    from presentation_store.store import frame_heads, read_snapshot
+    from dfo_apis.presentation.store.revisions import frame_heads, read_snapshot
+    from dfo_apis.presentation.store.shares import live_share_frames
 
     pairs: dict[FramePair, None] = {}
 
@@ -820,7 +824,7 @@ def _listed(
     databases, with the exceptions `accepted` reads, into a scratch file copied to `out` once
     the run returns."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store import provider as presentation_provider
+    from dfo_apis.presentation.store import provider as presentation_provider
 
     try:
         exceptions = accepted()
@@ -923,7 +927,7 @@ def _upload_references(target: GcsObject, source: Path) -> None:
 def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
     """Take the share `share_id` down as its owner's delete does, and log whether one was up."""
     # Presentation is another surface's store, so its modules load for this task alone.
-    from presentation_store import ShareNotFound
+    from dfo_apis.presentation.store import ShareNotFound
 
     try:
         share_store.delete_share(share_id=share_id)
@@ -934,9 +938,9 @@ def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
 
 
 def take_down_share(share_id: str) -> int:
-    from presentation_store import LiveShareStore
-    from presentation_store import provider as presentation_provider
-    from presentation_store.ids import SHARE_ID_PATTERN
+    from dfo_apis.presentation.store import LiveShareStore
+    from dfo_apis.presentation.store import provider as presentation_provider
+    from dfo_apis.presentation.store.ids import SHARE_ID_PATTERN
 
     if not SHARE_ID_PATTERN.fullmatch(share_id):
         emit(

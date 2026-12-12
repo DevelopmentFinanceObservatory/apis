@@ -14,6 +14,7 @@ from dfo_apis.datasets.wire.models.manifest import (
     WarningModel,
 )
 from dfo_apis.datasets.wire.warnings import DATASETS_WARNING_CATALOGUE
+from dfo_apis.presentation.wire.refusals import binding_invalid_spec
 from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
 from dfo_data_tools.assembler.core.errors import BindingInvalid, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef
@@ -42,7 +43,6 @@ from dfo_data_tools.assembler.testing.frames import (
     malaria_ethiopia_rows,
 )
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from presentation_api.refusals import binding_invalid_spec
 
 
 def _fixed_clock():

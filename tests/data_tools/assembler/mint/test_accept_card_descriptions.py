@@ -1899,8 +1899,8 @@ def test_a_live_source_cards_freshness_comes_from_the_frame_stores_citation_read
     documents, and a frame the `LiveFrameStore` loaded, whose citation read documents its
     source. The source card's freshness gives that source's latest download and next
     release."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store.test_frame_store import (
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames.test_frame_store import (
         _documenting_graph,
         _store,
         _thin_spec_fixture,
@@ -3071,8 +3071,8 @@ def test_a_card_over_summed_variables_labels_each_from_the_frame_store_s_read(
     Those reads ask the graph for every ref the Datasets description door's label read asks
     for, less the values of the version's open dimensions, which a card labels only where
     its rows draw them, so the card names no `label` as a gap."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store import test_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
 
     snapshots, artifacts, frame_ref, _ = getattr(test_frame_store, fixture)()
     record = _with_open_values(record_of(frame_ref))
@@ -3125,8 +3125,8 @@ def test_a_card_over_summed_variables_words_them_at_mint_when_the_label_read_fai
     """When the frame store's description label read fails, a card over a summed version names
     each summed variable by the label its record kept at mint, marked `at_mint`, in the served
     reference and in the step's sentence, with no gap."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store import test_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
 
     snapshots, artifacts, frame_ref, _ = test_frame_store._thin_spec_fixture()
     graph = test_frame_store._documenting_graph()
@@ -3171,8 +3171,8 @@ def test_a_card_whose_summed_variables_no_label_names_past_the_gaps_cap_is_refus
     """A card over a join of two summed versions whose 128 variables neither the graph nor the
     record's evidence labels holds more gaps than the kit allows: the mint refuses it as
     `schema_invalid` at the description's `gaps` and the composer logs the count."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from tests.presentation_store import test_frame_store
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
 
     snapshots, artifacts, frame_ref, _ = test_frame_store._ops_happy_path_fixture()
     frame_store = test_frame_store._store(
@@ -3217,10 +3217,10 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
     read reads at most the probe budget its free probe slots allow of them again alone, logs the
     read's probes at INFO, and the card
     still draws, naming each summed variable by the label its record kept at mint."""
-    from presentation_api.vocabulary import LiveVocabularySource
-    from presentation_store import frame_store as frame_store_module
+    from dfo_apis.presentation.frames import frame_store as frame_store_module
+    from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+    from tests.apis.presentation.frames import test_frame_store
     from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client, wire_nodes
-    from tests.presentation_store import test_frame_store
 
     budget = 8
     monkeypatch.setattr(
@@ -3241,7 +3241,7 @@ def test_a_card_over_summed_variables_the_graph_holds_no_name_for_probes_at_most
         description_reader=test_frame_store._RecordReader(_kept(_joined_record(frame_ref), summed)),
     )
 
-    with caplog.at_level("INFO", logger="presentation_store.frame_store"):
+    with caplog.at_level("INFO", logger="dfo_apis.presentation.frames.frame_store"):
         created = write_component(
             intent=member_intent(
                 malaria_frame(frame_ref=frame_ref), "line_chart", title="Summed members"

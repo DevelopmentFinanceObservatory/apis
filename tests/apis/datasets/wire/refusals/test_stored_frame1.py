@@ -21,8 +21,8 @@ from dfo_apis.datasets.wire.refusals.store_errors import (
 from dfo_data_tools.assembler.testing.frames import build_frame_doc, malaria_ethiopia_rows
 from dfo_data_tools.materialise.output import formats
 from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from tests.apis.presentation.frames.test_frame_store import DECODE_FAILURES, _raises
 from tests.data_tools.materialise._canonical_frame import canonical_frame_parquet
-from tests.presentation_store.test_frame_store import DECODE_FAILURES, _raises
 
 
 def read_stored_frame1(data: bytes, *, digest: str):

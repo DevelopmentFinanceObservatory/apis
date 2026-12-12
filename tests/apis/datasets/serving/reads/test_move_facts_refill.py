@@ -1981,7 +1981,7 @@ def _sources() -> list[tuple[str, ast.Module]]:
     src = Path(move_facts_refill.__file__).parents[4]
     return [
         (path.relative_to(src).as_posix(), ast.parse(path.read_text()))
-        for package in ("presentation_api", "dfo_apis")
+        for package in ("dfo_apis",)
         for path in sorted((src / package).rglob("*.py"))
     ]
 

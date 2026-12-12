@@ -38,8 +38,8 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
-      - src/presentation_store/**
-      - tests/presentation_store/**
+      - src/dfo_apis/presentation/store/**
+      - tests/apis/presentation/store/**
       - .github/workflows/migrations.yml
       - pyproject.toml
       - uv.lock
@@ -76,8 +76,8 @@ on:
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/facets/group_facets.py
       - packages/dfo-data-tools/src/dfo_data_tools/materialise/vocabulary/window.py
       - tests/apis/maintenance/test_warning_backfill_live.py
-      - src/presentation_store/**
-      - tests/presentation_store/**
+      - src/dfo_apis/presentation/store/**
+      - tests/apis/presentation/store/**
       - .github/workflows/migrations.yml
       - pyproject.toml
       - uv.lock
@@ -380,12 +380,12 @@ jobs:
             "CREATE ROLE reference_gate_reader NOLOGIN;"
 
       - name: Apply migrations forward
-        run: uv run python -m presentation_store.migrate up
+        run: uv run python -m dfo_apis.presentation.store.migrate up
 
       - name: Re-apply is a no-op (idempotency proof)
-        run: uv run python -m presentation_store.migrate up
+        run: uv run python -m dfo_apis.presentation.store.migrate up
 
       - name: Run the live-gated presentation_store suite against the ephemeral instance
         env:
           DFO_PRESENTATION_STORE_LIVE_DSN: postgresql://presentation_store_migrator:ci-throwaway@localhost:5433/presentation
-        run: uv run pytest -q tests/presentation_store/test_live.py
+        run: uv run pytest -q tests/apis/presentation/store/test_live.py

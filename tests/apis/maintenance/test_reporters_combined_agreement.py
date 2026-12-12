@@ -30,12 +30,12 @@ from dfo_apis.maintenance.frame_facts_backfills import (
     frame_reporters,
     run_backfill_reporters_combined,
 )
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
-from presentation_store.frame_store import LiveFrameStore
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
 from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _APART,
@@ -56,8 +56,8 @@ from tests.apis.datasets.serving.reads.test_serve_groupby_collapse import (
     _mint,
 )
 from tests.apis.datasets.test_snapshot_lifecycle import _InventoryRecordingArtifactStore
+from tests.apis.presentation.frames.test_frame_store_composition import _NoOpReferenceWriter
 from tests.data_tools.description._kit import validate_description
-from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
 
 _SUM = {"groupby": {"by": ["recipient"], "op": "sum"}}
 

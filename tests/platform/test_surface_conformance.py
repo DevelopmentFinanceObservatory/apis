@@ -20,6 +20,12 @@ from dfo_apis.app import all_surfaces
 from dfo_apis.datasets.wire.codes.catalogue import (
     SHARED_PLATFORM_CODES as _DATASETS_SHARED_PLATFORM_CODES,
 )
+from dfo_apis.presentation.wire.codes import (
+    PRESENTATION_SERVED_PLATFORM_CODES as _PRESENTATION_SHARED_PLATFORM_CODES,
+)
+from dfo_apis.presentation.wire.codes import (
+    WRITE_SERVED_PLATFORM_CODES as _WRITE_SHARED_PLATFORM_CODES,
+)
 from dfo_apis.skills.codes import SHARED_PLATFORM_CODES as _SKILLS_SHARED_PLATFORM_CODES
 from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.wire.codes import (
@@ -28,12 +34,6 @@ from dfo_data_tools.platform.wire.codes import (
     merge_catalogues,
 )
 from dfo_data_tools.platform.wire.problem import ProblemDetails, ProblemSpec
-from presentation_api.codes import (
-    PRESENTATION_SERVED_PLATFORM_CODES as _PRESENTATION_SHARED_PLATFORM_CODES,
-)
-from presentation_api.codes import (
-    WRITE_SERVED_PLATFORM_CODES as _WRITE_SHARED_PLATFORM_CODES,
-)
 from search.engine.codes import SHARED_PLATFORM_CODES as _SEARCH_SHARED_PLATFORM_CODES
 
 _SURFACES = all_surfaces()

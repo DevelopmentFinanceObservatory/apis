@@ -3,7 +3,7 @@ dataset whose data a test can move.
 
 `compose()` builds `dfo_data_tools.platform.web.app.create_app` over both surfaces, as `dfo_apis.app` composes
 them: the Presentation surface checks a live share slot for newer data through the Datasets
-surface's dependency cell (`presentation_api.newest_frames.DatasetsNewestFrames`), and the share
+surface's dependency cell (`dfo_apis.presentation.reads.newest_frames.DatasetsNewestFrames`), and the share
 routes and the share pins spend the caller allowances and pin budgets the pin door spends,
 from one ledger. The live stores
 (`LiveVersionRecordWriter`, `LiveSnapshotReader`, `LiveHeadStore`, `LiveRecipeStore`,
@@ -102,6 +102,10 @@ from dfo_apis.datasets.versions.storage.version_lister import (
 from dfo_apis.datasets.versions.storage.version_store import (
     LiveVersionRecordWriter,
 )
+from dfo_apis.presentation.app import presentation_surface
+from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
+from dfo_apis.presentation.store import LiveFrameStore, LiveShareStore
 from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
 )
@@ -139,12 +143,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from dfo_data_tools.platform.web.app import create_app
 from dfo_data_tools.release.serving.service import get_release_service, reset_release_service
-from presentation_api.app import presentation_surface
-from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-from presentation_api.newest_frames import DatasetsNewestFrames
-from presentation_store import LiveFrameStore, LiveShareStore
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._version_record_store import FakeVersionRecordDatasetStore
+from tests.apis.presentation.store.conftest import FakePresentationStore
 from tests.apis.stores.artifacts.conftest import FakeGCSClient
 from tests.apis.stores.specs.conftest import FakeDatasetStore
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -153,7 +154,6 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
 )
 from tests.data_tools.indexes.series_coverage.support import coverage_table
 from tests.data_tools.release.support import build_session_release
-from tests.presentation_store.conftest import FakePresentationStore
 
 LIVE_REFRESH_PRINCIPAL = "live-refresh-test-principal"
 PUBLISH_PRINCIPAL = "datasets-publish-test-principal"

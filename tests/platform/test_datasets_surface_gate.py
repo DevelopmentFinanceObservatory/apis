@@ -153,7 +153,7 @@ def test_all_surfaces_always_includes_datasets_regardless_of_the_flag(
             id="datasets",
         ),
         pytest.param(("dfo_apis.graph",), id="graph"),
-        pytest.param(("presentation_api", "presentation_store"), id="presentation"),
+        pytest.param(("dfo_apis.presentation",), id="presentation"),
     ),
 )
 def test_flags_unset_never_import_optional_surface_dependencies(
@@ -215,7 +215,7 @@ def test_flag_set_mounts_the_register_door_route(monkeypatch: pytest.MonkeyPatch
             id="datasets",
         ),
         pytest.param(("dfo_apis.graph",), id="graph"),
-        pytest.param(("presentation_api", "presentation_store"), id="presentation"),
+        pytest.param(("dfo_apis.presentation",), id="presentation"),
     ),
 )
 @pytest.mark.usefixtures("published_catalogue_uri")

@@ -32,7 +32,7 @@ def _graph() -> object:
 
 
 def _presentation() -> object:
-    from presentation_api.app import presentation_surface
+    from dfo_apis.presentation.app import presentation_surface
 
     return presentation_surface()
 

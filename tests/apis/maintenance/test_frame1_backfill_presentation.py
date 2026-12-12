@@ -1,6 +1,6 @@
 """`backfill-frame1` against Presentation's card load: a legacy frame1 document the load
 reads keeps serving when its canonical copy would pass the load's row bound
-(`presentation_store.frame_store.frame_refusal`), and the verify and the reference gate agree."""
+(`dfo_apis.presentation.frames.frame_store.frame_refusal`), and the verify and the reference gate agree."""
 
 from __future__ import annotations
 
@@ -17,15 +17,15 @@ from dfo_apis.maintenance.references import (
     frame_disposition,
     gcs_object_held,
 )
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_apis.stores.dataset_records.snapshot import FrameLineage, ManifestFacts
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_data_tools.assembler.core.ports import FrameRef
 from dfo_data_tools.materialise.frames.frame_build import build_frame
 from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE, write_frame1
-from presentation_store.frame_store import LiveFrameStore
 from tests.apis.datasets._analysis_doubles import Stores
-from tests.presentation_store.test_frame_store_composition import _NoOpReferenceWriter
+from tests.apis.presentation.frames.test_frame_store_composition import _NoOpReferenceWriter
 
 _SPEC = "spec_aid_dataset"
 _CV = "cv_aid_large"

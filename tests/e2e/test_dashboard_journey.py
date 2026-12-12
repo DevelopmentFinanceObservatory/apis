@@ -32,10 +32,10 @@ import pyarrow.parquet as pq
 import pytest
 from fastapi.testclient import TestClient
 
+from dfo_apis.presentation.reads.newest_frames import FRESHNESS_WINDOW
+from dfo_apis.presentation.shares.door import SHARES_DEPS_SLOT
+from dfo_apis.presentation.store import PRESENTATION_PIN_REFERENCE_KIND
 from dfo_data_tools.assembler.core.write_token import SHARE_WRITE_TOKEN_PREFIX, mint_write_token
-from presentation_api.doors.shares import SHARES_DEPS_SLOT
-from presentation_api.newest_frames import FRESHNESS_WINDOW
-from presentation_store import PRESENTATION_PIN_REFERENCE_KIND
 from tests.apis.live_refresh.composed_app import (
     DATASET,
     GRANTS,

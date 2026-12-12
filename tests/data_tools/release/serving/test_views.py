@@ -18,6 +18,7 @@ from typing import cast
 
 import pytest
 
+from dfo_apis.presentation.app import presentation_surface
 from dfo_data_tools.indexes.binding.release import current_release
 from dfo_data_tools.indexes.code_index.exchange.export import index_bytes
 from dfo_data_tools.indexes.code_index.exchange.loader_checks import (
@@ -44,7 +45,6 @@ from dfo_data_tools.release.serving.views import (
     staged_code_indexes,
     view_build,
 )
-from presentation_api.app import presentation_surface
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index, load_measure_axes
 from tests.data_tools.indexes.series_coverage.support import slice_index
 from tests.data_tools.release.recorded import (

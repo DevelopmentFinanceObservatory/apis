@@ -11,7 +11,7 @@ as the Datasets `pg8000` driver out of engine-only installs.
 
 When Datasets and Presentation both mount, they share a `DatasetsLink`: the Datasets dependency
 cell, so a live share slot checks for newer data through Datasets' frame refresh and analysis
-runner in process (`presentation_api.newest_frames`), and the analysis keys the process is
+runner in process (`dfo_apis.presentation.reads.newest_frames`), and the analysis keys the process is
 computing, so a slot check and `POST /api/datasets/analysis` of one key compute it once.
 
 `all_surfaces()` includes every surface for platform conformance tests.
@@ -139,9 +139,9 @@ def build_presentation_surface(
     from dfo_apis.datasets.admission.live_refresh import LiveRefreshPrincipal
     from dfo_apis.datasets.admission.principals import Principals
     from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-    from presentation_api.app import presentation_surface
-    from presentation_api.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
-    from presentation_api.newest_frames import DatasetsNewestFrames
+    from dfo_apis.presentation.app import presentation_surface
+    from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+    from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
 
     # The render routes admit the principal the Datasets frame refresh admits, read from the
     # same settings, whether or not the Datasets surface is mounted.

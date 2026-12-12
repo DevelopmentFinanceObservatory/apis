@@ -45,7 +45,7 @@ bucket, with no pinned canonical copy and no working one stored at or after it. 
 canonical frame only while one serves, so each such copy would serve its frame1 document, and
 meet the cap, once the canonical copies beside it expire. A version whose frame Presentation's
 card load reads as a frame1 document but would refuse as a canonical frame, one of more than
-250,000 rows (`presentation_store.frame_store.frame_refusal`), is left unconverted with one
+250,000 rows (`dfo_apis.presentation.frames.frame_store.frame_refusal`), is left unconverted with one
 `WARNING` `datasets_frame1_backfill_unpresentable` line, judged on the rows its record states or,
 for a version stating none, the rows its document has, since the card load prefers a
 canonical copy and would stop drawing the card. For each other version it reads the frame
@@ -313,7 +313,7 @@ any card failed.
 
 It reads both stores' runtime database settings, the served graph release and the origin
 catalogue, and loads each selected card's frame as the Presentation service does
-(`presentation_api.live.build_live_frame_store`), so it also needs the service's
+(`dfo_apis.presentation.reads.live.build_live_frame_store`), so it also needs the service's
 `DATASETS_GRAPH_BASE_URL`, `DATASETS_SDMX_BASE_URL` and `ORIGIN_CATALOGUE_URI`, which the job
 does not set. To run it:
 
@@ -393,7 +393,7 @@ or not, to the canonical form `recipe_store.RECIPE_FORM` names, recomputes its
 `schema_version` 2, all in one Datasets transaction. A row already at 2 is not read. A row it
 cannot bring to that form stays at 1, whole, as does one whose rewritten body would pass
 `publish_models.MAX_RECIPE_BYTES`, the bound every other recipe write keeps (`over_size`). The row's columns have a derived frame's identity:
-the render door compares them (`presentation_api.doors.render`), card revisions record no
+the render door compares them (`dfo_apis.presentation.doors.render`), card revisions record no
 derived frame's hash, and a cached analysis answer naming other hashes is a miss that the next
 request computes again (`analysis.stored_answer`). The run writes nothing in the Presentation
 database. `INSTANT` is when the analysis route first wrote a recipe in the environment, with its
@@ -574,7 +574,7 @@ enrichment other than for `kind`), `anchor_recipes`, `anchors_hoisted`, `judged_
 `shared_roots`, `bases_applied` and `shared_applied`; the rows written with a root marked
 true, which data-mcp's replay refuses (`frozen_recipes`), the cards whose latest revision draws
 one (`frozen_cards`) and every revision drawing one (`frozen_revisions`), read from the
-Presentation database by frame pair (`presentation_store.store.count_drawing_cards`) before the
+Presentation database by frame pair (`dfo_apis.presentation.store.revisions.count_drawing_cards`) before the
 Datasets transaction opens, and null, with the class of the failure in `presentation_error`,
 when that database cannot answer. `periods_moved` and `periods_moved_skipped`. Over the rows it
 leaves, `left_settleable`, `left_frozen` and `accepted`, those with the owner's mark as the
@@ -623,15 +623,15 @@ hand, around `normalise-recipes` (`deploy/README.md` gives the two points). It r
 runtime databases and writes neither. It lists every live reference to a frame pair, reading
 the Presentation database in one REPEATABLE READ transaction so the list is one instant's:
 each card's latest revision
-drawing one (`stored_intent -> 'frame_ref'`, `presentation_store.store.frame_heads`), and each
+drawing one (`stored_intent -> 'frame_ref'`, `dfo_apis.presentation.store.revisions.frame_heads`), and each
 slot naming one in the latest revision of each share whose mode is `live` and that is not taken
-down (`share_slot`, `presentation_store.shares.live_share_frames`). It gives each reference the
+down (`share_slot`, `dfo_apis.presentation.store.shares.live_share_frames`). It gives each reference the
 first disposition that applies, in this order (`FrameReferenceDisposition`, judged by
 `frame_disposition`), permanent ones before settleable ones. A pair is derived when its
 `spec_id` starts `ops_`, the prefix of an op-spec hash id, and its stored recipe takes a verdict
 (`replay_verdict`); any other pair is a dataset's, served with no recipe. Whether the card load
 reads a pair's stored frame now is the load's rule
-(`presentation_store.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
+(`dfo_apis.presentation.frames.frame_store.drawable_frame`), for both kinds. `artifact_missing` is a pair
 nothing restores: no version row has a dataset pair, it or its base version is revoked under
 its id or a served id bound to it, its id is quarantined, or the load refuses its frame and its
 recipe is `Frozen`. `recipe_missing` is a derived pair apis has no recipe for, and may have no

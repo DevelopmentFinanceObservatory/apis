@@ -51,6 +51,7 @@ from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
 from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
+from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -59,7 +60,6 @@ from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import env_validation_errors
 from dfo_data_tools.release.serving.service import Release
-from presentation_api.app import presentation_surface
 from tests.apis.datasets._app_factories import make_app, offline_allowances, offline_recipe_stores
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore
 from tests.apis.datasets._deps_doubles import settings_with
