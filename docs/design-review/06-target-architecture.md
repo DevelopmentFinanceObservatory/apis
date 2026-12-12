@@ -227,7 +227,7 @@ Before it opens to everyone, the host runs behind Cloudflare Access, as `preview
 
 | Class    | `Cache-Control`                                   | Validator   | Routes                                                                                                             | Removed from the edge                        |
 | -------- | ------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                                            | ages out in a day; purged by URL on takedown |
+| stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                                            | ages out in a day, purged by Cache-Tag on takedown |
 | short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 13, 14, 15; 11 with `format=json`; 17 with `listed=true`; 18 without `revision=`                    | ages out in 60 s                             |
 | no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 11 for a file (the `302`); 17 with `owner=me`; 18 when unpublished; every problem | never stored                                 |
 

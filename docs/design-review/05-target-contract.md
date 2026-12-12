@@ -235,7 +235,7 @@ The answer has about 90 fields in five levels, against 788 fields and 12 levels 
 | 3     | refusal, warning, next                    | code, action, detail, pointer, retry_after, alternatives, next; code, detail, params; action, method, href, body                                                         |
 | 4, 5  | alternative, edit                         | label, node, edit, ask; base, set                                                                                                                                        |
 
-`read_on` is the UTC day a relative date such as "last year" was read against. `next` is the one list of follow-ups. `alternatives` appear only inside a refusal. Every alternative that edits has its `base`. An alternative that is a new question, such as one reading of an ambiguous name, has `ask`, the body of `POST /v2/answers`.
+`read_on` is the UTC day a relative date such as "last year" was read against. `next` is the one list of follow-ups. `alternatives` appear only inside a refusal. Every alternative that edits has its `base`. An alternative that is a new question has `ask`, the body of `POST /v2/answers`.
 
 A definite part always has a sentence (I-23). Every departure and assumption names the edit that clears it (I-25). Direction comes only from the question's words (I-31).
 
@@ -252,7 +252,7 @@ The dataset ids an answer names are kept in the answer memo. A dataset row is wr
 ### Dataset
 
 ```text
-{"id":"spec_c13e...","identity_version":2,"kind":"base","based_on":"spec_8e41...",
+{"id":"spec_c13e...","kind":"base","based_on":"spec_8e41...",
  "sentence":"Aid from Germany to Kenya and Uganda by sector, 2022, in current US dollars, from OECD CRS.",
  "definition":{...},
  "members":{"count":2,"items":[{"id":"country/KEN","label":"Kenya"},{"id":"country/UGA","label":"Uganda"}]},
@@ -262,7 +262,7 @@ The dataset ids an answer names are kept in the answer memo. A dataset row is wr
  "links":{"versions":"/v2/datasets/spec_c13e.../versions","options":"/v2/datasets/spec_c13e.../options"}}
 ```
 
-`newest_version` is the newest stored version, and reading it never builds. `stale: true` means the next version request builds. A dataset is marked stale when a graph release or origin catalogue changes the revision of a source its newest version read, or when a deploy changes a recipe it used. It is also marked stale when its newest version passes the window of a source that publishes no revision. The window is 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO imports. `release` says which release the version was built under. `identity_version` is the identity version the stored definition was hashed under. Member labels are inline (I-12).
+`newest_version` is the newest stored version, and reading it never builds. `stale: true` means the next version request builds. A dataset is marked stale when a graph release or origin catalogue changes the revision of a source its newest version read, or when a deploy changes a recipe it used. It is also marked stale when its newest version passes the window of a source that publishes no revision. The window is 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO imports. `release` says which release the version was built under. The definition's `identity_version` names the rules its id was hashed under, so a caller tells a version 1 id from a version 2 id by reading the dataset. Member labels are inline (I-12).
 
 The base definition grammar, with the invariant that applies to every member:
 
@@ -341,7 +341,7 @@ Data are temporary by default and kept by a card.
 2. A version is kept while something depends on it: a fixed card or page drawn on it, a `source` card on it, or a kept derived version that takes it as an input. A live card keeps its dataset definition and the version it draws on. A kept version keeps its dataset definition. Cards made without a token keep nothing.
 3. When the last holder goes, the 30-day clock restarts from that moment.
 4. Keeping is creating a card. A `source` card is a citation with no chart. Keeping does not add a route or a concept, and uses the card owners and limits. The SDK's `keep()` creates a `source` card.
-5. An expired version answers `410 version_expired` with `next` naming its rebuild. A rebuild from unchanged upstream data under the same build rules returns the same `cv_` and the same rows, so most old links recover with one call. An open-ended window and relative periods resolve as they did at the first build. File digests can differ, because the Parquet footer names the library that wrote it. A rebuild that returns another `cv_` answers with the new version and `changed`, naming what moved: a source revision, a build rule or the code index. The rebuilt version has a new `built_at`, which starts a new 30 days. This changes I-20, which wrote the build time once. A card that names an expired version is refused with the same `410` and `next`, so the caller rebuilds first and then creates the card.
+5. An expired version answers `410 version_expired` with `next` naming its rebuild. A rebuild from unchanged upstream data under the same build rules returns the same `cv_` and the same rows, so most old links recover with one call. An open-ended window and relative periods resolve as they did at the first build. File digests can differ, because the Parquet footer names the library that wrote it. A rebuild that returns another `cv_` answers with the new version. Its response has a `changed` list that names what moved: `source_revision`, `build_rule` or `code_index`. The rebuilt version has a new `built_at`, which starts a new 30 days. This changes I-20, which wrote the build time once. A card that names an expired version is refused with the same `410` and `next`, so the caller rebuilds first and then creates the card.
 6. A dataset id whose definition has expired, or was never stored, answers `404 dataset_unknown`, action `fix`, `next` naming `POST /v2/datasets`. The definition is in every bundle and in `GET /v2/datasets/{id}` while it lives, so a caller that kept it can store it again and get the same id. A dataset that an answer named and nothing has used is read from the answer memo for 7 days [A] by every route that takes a dataset id. After that its id answers `404 dataset_unknown`, and asking the question again returns the same id.
 7. Job rows are readable for 30 days, then answer `404 not_found`.
 
@@ -742,15 +742,21 @@ Every line names something today's API offers that v2 does not, and why.
 | Guides as static files with `get_skill`                                   | P-03, P-16             | N-10, F-58                                             | Q-01             |
 | Trace ids and one log line per request                                    | P-15                   | N-13, F-68, F-72                                       | Q-12, Q-14       |
 
-## 12. Open decisions for the owner
+## 12. Decisions for the owner
 
-1. **The public host.** Open `api.developmentfinance.org` as the last step of the core programme, after the data path and answers are in use through the internal path, or defer it until an outside caller appears.
-2. **Tokens and the edge cache.** The edge cache rule excludes requests that have `Authorization` or `x-api-key`, so a signed-in read always reaches `api` (section 4, Cache classes). The other rule, a cached route that returns the same body to every caller with edge hits neither authenticated nor counted, is not taken. The owner confirms the rule.
-3. **Retention.** The expiry period (30 days as the starting value) and whether keeping needs a credential. Recommendation: keeping needs a credential, so cards made by MCP callers without a token keep nothing.
-4. **Model spend.** The daily ceiling, and whether answers from the memo alone are the right behaviour on breach.
-5. **MCP for hosted clients.** Anonymous with a small card limit per address, or OAuth when a hosted client needs user identity.
-6. **v1 freeze date**, once the day-one key query and 30 days of request logs are in.
-7. **The Graph Explorer's model and checks.** Whether they are ever public, which is the trigger for two `later` routes.
-8. **Takedown authority and account deletion.** Who may order a takedown, and what happens to an owner's cards and the versions they keep when the account is deleted.
-9. **Freshness windows.** 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO imports, with an hourly sweep of base refresh dates (section 5, Dataset). The owner confirms the windows.
-10. **The website's preview chart.** The website draws it from the version's facts after the answer (section 10), which means a build for every definite answer it shows. The owner confirms the source.
+Three are decided, on 12 December 2026.
+
+- **The public host** opens `api.developmentfinance.org` as the last step of the core programme, behind a go or no-go check.
+- **The id prefix stays `spec_`**, with identity version 2 named in the definition.
+- **Keeping a version needs a signed-in caller.** A version lasts 30 days and a definition 12 months, so cards made by MCP callers without a token keep nothing.
+
+Eight are open for the contract.
+
+1. **Tokens and the edge cache.** The edge cache rule excludes requests that have `Authorization` or `x-api-key`, so a signed-in read always reaches `api` (section 4, Cache classes). The other rule, a cached route that returns the same body to every caller with edge hits neither authenticated nor counted, is not taken. The owner confirms the rule.
+2. **Model spend.** The daily ceiling, and whether answers from the memo alone are the right behaviour on breach.
+3. **MCP for hosted clients.** Anonymous with a small card limit per address, or OAuth when a hosted client needs user identity.
+4. **v1 freeze date**, once the day-one key query and 30 days of request logs are in.
+5. **The Graph Explorer's model and checks.** Whether they are ever public, which is the trigger for two `later` routes.
+6. **Takedown authority and account deletion.** Who may order a takedown, and what happens to an owner's cards and the versions they keep when the account is deleted.
+7. **Freshness windows.** 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO imports, with an hourly sweep of base refresh dates (section 5, Dataset). The owner confirms the windows.
+8. **The website's preview chart.** The website draws it from the version's facts after the answer (section 10), which means a build for every definite answer it shows. The owner confirms the source.

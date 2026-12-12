@@ -142,7 +142,7 @@ Codes found per surface: search 22, datasets 76, graph 1, presentation 17, skill
 | `resolution_ambiguous` | platform | 422 | `resolution_ambiguous` | 200 in answer, or 422 | fix | reason with alternatives. An answer reason in a 200, or 422 from POST /v2/datasets or a build. In an answer the status shows as candidates |
 | `role_incompatible` | platform | 422 | `role_incompatible` | 422 | fix | role rule on a set edit or entity pin; family fixes the action, status chosen from today's |
 | `role_signature_incompatible` | platform | 422 | `role_signature_incompatible` | 422 | fix | role rule on a set edit or entity pin; family fixes the action, status chosen from today's |
-| `service_unavailable` | platform | 503 | `service_unavailable` | 503 | retry |  |
+| `service_unavailable` | platform | 503 | `service_unavailable` | 503 | retry | `cause` narrows it. `file_pending` is an xlsx or bundle the worker has yet to store |
 | `timeout` | platform | 504 | `deadline_exceeded` | 504 | retry |  |
 | `unsupported_schema_version` | platform | 422 | retired |  |  | schema_version leaves the wire |
 | `upstream_error` | platform | 502 | `upstream_error` | 502 | retry |  |
