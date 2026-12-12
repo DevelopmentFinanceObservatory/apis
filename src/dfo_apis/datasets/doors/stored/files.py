@@ -72,6 +72,7 @@ from dfo_apis.datasets.doors.examples import ContentVersionPath, DigestPath, Spe
 from dfo_apis.datasets.doors.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from dfo_apis.datasets.doors.minting.definition import _run_retrieval, request_definition_deps
 from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
+from dfo_apis.datasets.frames.frame_name import complete_rendering
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
 from dfo_apis.datasets.frames.query_options import (
     QueryOptionsInvalid,
@@ -92,9 +93,6 @@ from dfo_apis.datasets.render.renditions import (
     rendering_options,
     rendition_token,
     stored_frame_location,
-)
-from dfo_apis.datasets.render.reshape import (
-    complete_rendering,
 )
 from dfo_apis.datasets.runtime.config import DOWNLOAD_SIGNED_URL_TTL
 from dfo_apis.datasets.runtime.delivery import record_file
