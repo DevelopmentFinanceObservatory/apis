@@ -29,7 +29,7 @@ from dfo_apis.datasets.analysis.published import (
     write_frame_recipe,
 )
 from dfo_apis.datasets.analysis.recipes.forms import form_faults, recipe_hashes
-from dfo_apis.datasets.analysis.roots.plans import (
+from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_for,
     frame_ref_under,
 )

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import logging
 import threading
 from collections.abc import Callable, Mapping, Sequence
@@ -9,13 +8,13 @@ from datetime import datetime
 from functools import cached_property
 from typing import Any, Literal, cast
 
-import rfc8785
 from dfo_frame_grammar.grammar import STAT_VAR_COLUMN, TIME_PERIOD_COLUMN
 
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.derived import root_rendering
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for, requests_kinds
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_PREFIX,
     STAT_VAR_WORD,
@@ -26,11 +25,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RootPin,
     StoredHead,
     role_scope_of,
-)
-from dfo_apis.datasets.frames.default_enrichment import (
-    KIND_COLUMNS,
-    coverage_roles,
-    with_default_enrichment,
 )
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound, selected_contributors
@@ -45,7 +39,6 @@ from dfo_apis.datasets.versions.manifests.manifest import provenance_refs_of, so
 from dfo_apis.datasets.versions.storage.version_store import rendering_key_under
 from dfo_apis.datasets.wire.models.manifest import (
     ArtifactEntryModel,
-    CoverageModel,
     Manifest,
     MoveFactsModel,
     WarningModel,
@@ -53,12 +46,10 @@ from dfo_apis.datasets.wire.models.manifest import (
 from dfo_apis.datasets.wire.records.versions import (
     EARLIER_RENDER_FORMATS,
     NO_PARTY_ROLE,
-    RENDER_FORMAT,
     SUM_RULE,
     HeadVersion,
     holds_frame_cells,
     party_role_names,
-    sums,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import (
     stored_frame_distinct,
@@ -83,114 +74,12 @@ from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 __all__ = [
     "CarriedReads",
     "RequestFacts",
-    "frame_ref_for",
     "frame_stat_vars",
-    "record_options",
-    "requests_kinds",
     "stat_vars_frame",
 ]
 
 
 logger = logging.getLogger(__name__)
-
-
-def requests_kinds(columns: Sequence[str]) -> bool:
-    """Whether `columns` asks for a flow party's kind, class or whole cells."""
-    return not set(KIND_COLUMNS).isdisjoint(columns)
-
-
-def frame_ref_for(
-    *,
-    spec_id: str,
-    content_version: str,
-    columns: Sequence[str],
-    groupby: Mapping[str, Any] | None = None,
-    without_party_totals: bool = False,
-    enrichment_stamp: str | None,
-) -> FrameRef:
-    """The pair a frame of `columns`, `groupby` and the party-totals cut read from the version
-    `{spec_id, content_version}` is named by: the version's pair with none of them, else
-    `cv_` and 32 hex digits of the SHA-256 of the RFC 8785 form of `{"columns": sorted,
-    "content_version"}`, with `groupby` when set, its `by` sorted, `"without_party_totals":
-    true` when the cut is asked for, the `enrichment_stamp` of its file when the columns ask
-    for kinds, `"render_format": versions.RENDER_FORMAT` when `columns` is not empty, and
-    `"sum_rule": versions.SUM_RULE` when `groupby` is set (`versions.sums`).
-
-    data-mcp names a frame by another pair, from the columns, the content version, the
-    groupby, the cut, the enrichment stamp and the digest of the file it read, with no render
-    format or sum rule (dfo-ai `common.materialisation.frame_name.frame_ref_for`). The two
-    keys differ by design: data-mcp reads neither of this build's constants, and this build
-    has no file digest for a deferred root (`LiveRootSource._deferred`). A join across the
-    services keys on a root's identity (`dfo_analysis_engine.spec.recipe.root_identity`) and
-    options, never on a frame pair.
-
-    The pair names what a recipe replays: a cut that leaves nothing out serves its base
-    version, and the frame read with it is still named apart from the frame read without it,
-    since the two replay differently once the data has party totals. A root with `columns`
-    reads its frame-layout file, whose decoded `stat_var_<code_system>` and party-kind cells
-    are the render format's, so a frame rendered under another format is another frame. The
-    other roots read a stored frame, which a format change gives a new `content_version`
-    (`render.DerivedVersion`) or leaves as it is. A summed frame's cells are added by the sum
-    rule, as its file's link key and its version's link stamp record it
-    (`version_store.rendering_key`, `versions.link_stamp`), and a frame-layout file or a cut
-    version's sums are added at render, where its `content_version` does not record them, so a
-    frame summed under another rule is another frame."""
-    return frame_ref_under(
-        spec_id=spec_id,
-        content_version=content_version,
-        columns=columns,
-        groupby=groupby,
-        without_party_totals=without_party_totals,
-        enrichment_stamp=enrichment_stamp,
-        render_format=RENDER_FORMAT,
-        sum_rule=SUM_RULE,
-    )
-
-
-def frame_ref_under(
-    *,
-    spec_id: str,
-    content_version: str,
-    columns: Sequence[str],
-    groupby: Mapping[str, Any] | None,
-    without_party_totals: bool,
-    enrichment_stamp: str | None,
-    render_format: str | None,
-    sum_rule: str | None,
-) -> FrameRef:
-    """The pair `frame_ref_for` names a frame by when frame-layout files are written in
-    `render_format` and sums are added by `sum_rule`. `None` for either names it as a root was
-    named before its name included one, with no `render_format` or `sum_rule` member, so a
-    stored recipe's root names the format and sum rule of the file it read
-    (`recipe_replay.StoredRootSource`)."""
-    if not columns and groupby is None and not without_party_totals:
-        return FrameRef(spec_id=spec_id, content_version=content_version)
-    preimage: dict[str, Any] = {"columns": sorted(columns), "content_version": content_version}
-    if groupby is not None:
-        preimage["groupby"] = {**groupby, "by": sorted(groupby["by"])}
-    if without_party_totals:
-        preimage["without_party_totals"] = True
-    if enrichment_stamp is not None and requests_kinds(columns):
-        preimage["enrichment_stamp"] = enrichment_stamp
-    if columns and render_format is not None:
-        preimage["render_format"] = render_format
-    if sum_rule is not None and sums(preimage):
-        preimage["sum_rule"] = sum_rule
-    digest = hashlib.sha256(rfc8785.dumps(preimage)).hexdigest()[:32]
-    return FrameRef(spec_id=spec_id, content_version=f"cv_{digest}")
-
-
-def record_options(options: Mapping[str, Any], *, coverage: CoverageModel) -> dict[str, Any]:
-    """`options` as a root's record keeps them once read from a version of `coverage`: an
-    `enrichment: "default"` replaced in place by the `columns` it resolves to
-    (`default_enrichment.with_default_enrichment`), or dropped when it resolves to none."""
-    resolved: dict[str, Any] = {}
-    for key, value in options.items():
-        if key != "enrichment":
-            resolved[key] = value
-        elif columns := with_default_enrichment(None, roles=coverage_roles(coverage)):
-            resolved["columns"] = columns
-    return resolved
 
 
 def implied_groupby(
@@ -653,13 +542,6 @@ def _resolved_stat_vars(trace: Mapping[str, Any]) -> list[str]:
 
 def _data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
     return next((a for a in manifest.artifacts if not is_statistics_rendering(a.rendering)), None)
-
-
-def _reads_file(options: Mapping[str, Any]) -> bool:
-    """Whether a root read with `options` reads its rendering's frame-layout file, which one
-    naming columns does, where one naming none reads its version's stored frame
-    (`LiveRootSource._resolved`)."""
-    return bool(options.get("columns"))
 
 
 def _pinned_revocation(revoked: SnapshotRevoked, pin: str | None) -> PinnedRootRevoked | None:

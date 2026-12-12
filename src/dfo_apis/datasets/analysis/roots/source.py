@@ -118,6 +118,10 @@ from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.analysis.recipes.root_options import BASE_OPTIONS, mint_options
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
+from dfo_apis.datasets.analysis.roots.frame_refs import (
+    _reads_file,
+    record_options,
+)
 from dfo_apis.datasets.analysis.roots.plans import (
     _MOST_PLANS,
     _RENDERED_ANEW_RETRY_AFTER_S,
@@ -140,7 +144,6 @@ from dfo_apis.datasets.analysis.roots.plans import (
     _pin_verdict,
     _pinned_handle,
     _pinned_revocation,
-    _reads_file,
     _Recorded,
     _recorded_groups,
     _RefusalKey,
@@ -156,7 +159,6 @@ from dfo_apis.datasets.analysis.roots.plans import (
     _with_summed,
     implied_groupby,
     logger,
-    record_options,
     root_reporters_summed,
     summed_count,
 )
