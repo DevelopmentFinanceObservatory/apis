@@ -59,9 +59,9 @@ The order is fixed: evidence, then problem definition, then design. No design wo
   - Mandate B, job-first, consumer-led: designed backwards from the top consumer journeys, agent and website flows first, fewest round trips, task-shaped endpoints.
   - Mandate C, subtraction: the smallest surface that meets every high-ranked need, under a concept and route budget of half the current count, deleting before adding.
 - [x] C2 Synthesis (coordinator; record in `synthesis.md`): score the three proposals and the current system on one rubric against the scenarios (high, medium, low; no decimal weights). Pick one as the spine, graft named decisions from the others with reasons. Write `05-target-contract.md` (with the target glossary), `06-target-architecture.md`, `07-migration.md`.
-- [~] C3 Checks that can fail: a disposition (kept, merged, replaced, dropped with reason) for every current route in the OpenAPI dump, every conformance clause in A16 and every problem code family. A walkthrough of each high-ranked scenario through the target design, pass or fail against its measure.
-- [ ] C3c Ponytail reviews asked for by the owner: `ponytail-review` over 05 to 07; `ponytail-audit` over the current code, scored against the target. Outputs `review-ponytail-design.md`, `review-ponytail-current.md`.
-- [ ] C3b Independent reviews asked for by the owner: two adversarial (contract and callers; architecture and migration) and two over-engineering (contract; architecture and migration), each blind to the synthesis. One combined fix pass with C3 and C4.
+- [x] C3 Checks that can fail: a disposition (kept, merged, replaced, dropped with reason) for every current route in the OpenAPI dump, every conformance clause in A16 and every problem code family. A walkthrough of each high-ranked scenario through the target design, pass or fail against its measure.
+- [x] C3c Ponytail reviews asked for by the owner: `ponytail-review` over 05 to 07; `ponytail-audit` over the current code, scored against the target. Outputs `review-ponytail-design.md`, `review-ponytail-current.md`.
+- [x] C3b Independent reviews asked for by the owner: two adversarial (contract and callers; architecture and migration) and two over-engineering (contract; architecture and migration), each blind to the synthesis. One combined fix pass with C3 and C4.
 - [x] C4 Adversarial review by the consultant, who attacks the synthesis from the problem register and the scenarios. One fix pass.
 
 Proposal template (fixed, with a length cap):
