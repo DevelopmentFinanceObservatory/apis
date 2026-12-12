@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import heads
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -1353,6 +1354,7 @@ def test_a_pin_checked_under_one_posted_id_is_checked_again_under_another(
     monkeypatch.setattr(
         analysis_roots, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id)
     )
+    monkeypatch.setattr(heads, "served_spec", lambda **_: SimpleNamespace(spec_id=rig.spec_id))
     monkeypatch.setattr(LiveRootSource, "_newest_version", lambda *_, **__: rig.content_version)
 
     def root(posted: str) -> SpecRoot:
@@ -1442,6 +1444,13 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
             spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs
         ),
     )
+    monkeypatch.setattr(
+        heads,
+        "served_spec",
+        lambda *, spec_id, **kwargs: served(
+            spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs
+        ),
+    )
     marked = _writes(monkeypatch)
     tree = {
         "verb": "sum_of",
@@ -1497,6 +1506,13 @@ def test_a_request_keyed_again_marks_each_read_once(
     served = analysis_roots.served_spec
     monkeypatch.setattr(
         analysis_roots,
+        "served_spec",
+        lambda *, spec_id, **kwargs: served(
+            spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs
+        ),
+    )
+    monkeypatch.setattr(
+        heads,
         "served_spec",
         lambda *, spec_id, **kwargs: served(
             spec_id=rig.spec_id if spec_id == alias else spec_id, **kwargs

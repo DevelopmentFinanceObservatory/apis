@@ -27,10 +27,12 @@ from dfo_apis.datasets.admission import (
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
 from dfo_apis.datasets.admission.pricing import Price, PriceKind
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.analysis.roots import plans
+from dfo_apis.datasets.analysis.roots import heads as roots_heads
+from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import (
     source as analysis_roots,
 )
+from dfo_apis.datasets.analysis.roots import version_facts
 from dfo_apis.datasets.analysis.runner import answers as runner_answers
 from dfo_apis.datasets.analysis.runner import computing, verification
 from dfo_apis.datasets.analysis.runner import (
@@ -750,7 +752,7 @@ def test_a_spec_root_under_two_word_sets_reads_one_version(
     client, _, root = _rig(two_axes=True)
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     assert _post(client, _filter(spec_root)).status_code == 200
-    settle = analysis_roots.settle_head
+    settle = roots_heads.settle_head
     settles: list[str] = []
 
     def counted(**kwargs: Any) -> str:
@@ -758,7 +760,7 @@ def test_a_spec_root_under_two_word_sets_reads_one_version(
         return settles[-1]
 
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
-    monkeypatch.setattr(analysis_roots, "settle_head", counted)
+    monkeypatch.setattr(roots_heads, "settle_head", counted)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -829,13 +831,13 @@ def test_the_frame_an_old_trace_is_counted_from_is_read_under_a_reservation(
     )
     client, _, root = _rig()
     held: list[bool] = []
-    distinct = plans.stored_frame_distinct
+    distinct = version_facts.stored_frame_distinct
 
     def recorded(data: bytes, **kwargs: Any) -> list[object]:
         held.append(ledger._held.get() is not None)
         return distinct(data, **kwargs)
 
-    monkeypatch.setattr(plans, "stored_frame_distinct", recorded)
+    monkeypatch.setattr(version_facts, "stored_frame_distinct", recorded)
 
     response = client.post(
         "/api/datasets/analysis",
@@ -1259,7 +1261,7 @@ def test_a_later_newest_root_of_a_dataset_whose_frame_expired_is_served(
         "working_tier_expired",
         lambda stored_at, *, now: expired["frame"] and stored_at <= cutoff,
     )
-    settle = analysis_roots.settle_head
+    settle = roots_heads.settle_head
     settles: list[str] = []
 
     def settled(**kwargs: Any) -> str:
@@ -1270,7 +1272,7 @@ def test_a_later_newest_root_of_a_dataset_whose_frame_expired_is_served(
         expired["frame"] = False
         return version
 
-    monkeypatch.setattr(analysis_roots, "settle_head", settled)
+    monkeypatch.setattr(roots_heads, "settle_head", settled)
     tree = {
         "verb": "share_of",
         "arguments": {"on": ["recipient"]},
@@ -1456,7 +1458,12 @@ def test_a_live_check_over_a_head_whose_frame_object_is_gone_rebuilds_it_and_ans
     monkeypatch.setattr(heads_heads, "serve_spec", serving)
     monkeypatch.setattr(definition, "serve_spec", serving)
     if rebuilt == "another_version":
-        settle = analysis_roots._settled
+        settle = roots_heads._settled
+        monkeypatch.setattr(
+            roots_heads,
+            "_settled",
+            lambda *args, **kwargs: settle(*args, **kwargs) and "cv_" + "f" * 32,
+        )
         monkeypatch.setattr(
             analysis_roots,
             "_settled",
@@ -1939,7 +1946,7 @@ def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202
         {"spec_id": spec_id, "rendering": root["rendering"]} for spec_id in spec_ids
     )
     monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-    settle = analysis_roots.settle_head
+    settle = roots_heads.settle_head
     settles: list[str] = []
 
     def settling(*, stored: Any, **kwargs: Any) -> str:
@@ -1956,7 +1963,7 @@ def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202
         jobs.append(threading.current_thread().name)
         return settle_heads(**kwargs)
 
-    monkeypatch.setattr(analysis_roots, "settle_head", settling)
+    monkeypatch.setattr(roots_heads, "settle_head", settling)
     monkeypatch.setattr(analysis_routes, "settle_heads", job)
     share = {"verb": "share_of", "arguments": {"on": ["recipient"]}}
     tree = {
@@ -3392,7 +3399,7 @@ def test_a_root_whose_render_names_another_frame_answers_202_and_its_retry_answe
             "SELECT artifact_digest FROM datasets.version_artifact WHERE content_version = %s)",
             ("2000-01-01T00:00:00+00:00", derived),
         )
-    monkeypatch.setattr(plans, "EARLIER_RENDER_FORMATS", ())
+    monkeypatch.setattr(roots_recorded, "EARLIER_RENDER_FORMATS", ())
 
     waiting = posted(client, root)
     retried = posted(client, root)

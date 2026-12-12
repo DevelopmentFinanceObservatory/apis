@@ -23,8 +23,9 @@ from dfo_apis.datasets.admission.pricing import class_cap
 from dfo_apis.datasets.admission.principals import VerifyNotPermitted
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason
 from dfo_apis.datasets.analysis.recipes.store import RunWarningsRefused
+from dfo_apis.datasets.analysis.roots.heads import settle_heads
 from dfo_apis.datasets.analysis.roots.plans import CarriedReads
-from dfo_apis.datasets.analysis.roots.source import LiveRootSource, settle_heads
+from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.answers import (
     answered_prepared,
     prepare_analysis,
