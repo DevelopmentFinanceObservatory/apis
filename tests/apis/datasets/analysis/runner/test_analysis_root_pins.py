@@ -22,8 +22,10 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.analysis.roots import heads, read_effects
+from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.heads import RequestHeads
+from dfo_apis.datasets.analysis.roots.recorded import RecordedRenderings
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -850,13 +852,13 @@ def test_a_root_pinned_to_a_recorded_sum_whose_frame_aged_out_reads_its_served_f
     its stored frame aged out. That file is the one the pin names, so the root reads it. The
     same root unpinned reads nothing of that version, so its manifest is never built."""
     built: list[str] = []
-    narrowed = analysis_roots.servable_snapshot_manifest
+    narrowed = roots_recorded.servable_snapshot_manifest
 
     def building(*args: Any, **kwargs: Any) -> Any:
         built.append(kwargs["content_version"])
         return narrowed(*args, **kwargs)
 
-    monkeypatch.setattr(analysis_roots, "servable_snapshot_manifest", building)
+    monkeypatch.setattr(roots_recorded, "servable_snapshot_manifest", building)
     rig = _Rig()
     assert rig.run(_SUMMED, read=read).status_code == 200
     with rig.store.transaction() as tx:
@@ -1404,7 +1406,7 @@ def test_a_request_marks_each_read_once(
     rig = _Rig()
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
     _, pin, _ = _recorded_sum(rig, _SUMMED)
-    monkeypatch.setattr(analysis_roots, "read_recently", lambda *_, **__: False)
+    monkeypatch.setattr(roots_recorded, "read_recently", lambda *_, **__: False)
     marked = _writes(monkeypatch)
     root = {
         "spec_id": rig.spec_id,
@@ -1533,7 +1535,7 @@ def test_a_request_keyed_again_marks_each_read_once(
         return {alias: rig.content_version}
 
     monkeypatch.setattr(analysis_routes._AnalysisRoutes, "_settle", settled)
-    monkeypatch.setattr(analysis_roots, "read_recently", lambda *_, **__: False)
+    monkeypatch.setattr(roots_recorded, "read_recently", lambda *_, **__: False)
     key_job = "_anchor_key_job" if request_kind == "anchor" else "_key_job"
     keyed = getattr(analysis_routes, key_job)
     keyings: list[str] = []
@@ -1766,7 +1768,13 @@ def _disturbed(rig: Any, disturbance: str, pin: str, version: str) -> list[str]:
 # The points where a disturbance lands: the start of each plan of a root, of each look-up of
 # the pin and of the version's records within a plan, of each source's location of a root,
 # and of each read of a located root.
-_DISTURBED_AT = ("_planned", "_pinned_link", "_recorded_lookup", "_located", "read")
+_DISTURBED_AT = (
+    (LiveRootSource, "_planned"),
+    (LiveRootSource, "_pinned_link"),
+    (RecordedRenderings, "lookup"),
+    (LiveRootSource, "_located"),
+    (LiveRootSource, "read"),
+)
 # The shapes whose answer reads the pinned file. The others read a rendering derived from the
 # pin's version, which the pin vouches for at resolution.
 _READS_THE_PIN = {"file-read", "keyed-then-run", "anchor", "verification"}
@@ -1797,15 +1805,15 @@ _POINTS_AT_LEAST = {
 def _at_points(monkeypatch: pytest.MonkeyPatch, on_point: Callable[[int], None]) -> None:
     """Call `on_point` with each point's index, counted from zero, as it is reached."""
     reached = [0]
-    for name in _DISTURBED_AT:
-        method = getattr(LiveRootSource, name)
+    for owner, name in _DISTURBED_AT:
+        method = getattr(owner, name)
 
         def wrapped(self: Any, *args: Any, _method: Any = method, **kwargs: Any) -> Any:
             on_point(reached[0])
             reached[0] += 1
             return _method(self, *args, **kwargs)
 
-        monkeypatch.setattr(LiveRootSource, name, wrapped)
+        monkeypatch.setattr(owner, name, wrapped)
 
 
 def _disturbed_at(

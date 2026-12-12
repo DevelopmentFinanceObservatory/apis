@@ -102,7 +102,7 @@ resolves the `RenderNeeded`, under its reservation (`analysis._made_in_memory`).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from typing import Any, cast
@@ -136,7 +136,6 @@ from dfo_apis.datasets.analysis.roots.plans import (
     _Handle,
     _HeadSettledAgain,
     _LocatedFrame,
-    _Recorded,
     _SettleNeeded,
     _Unserved,
     _UnstoredFrame,
@@ -145,8 +144,8 @@ from dfo_apis.datasets.analysis.roots.plans import (
 )
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.recorded import (
+    RecordedRenderings,
     _data_artifact,
-    _holds_earlier_format,
 )
 from dfo_apis.datasets.analysis.roots.rendering import (
     _listed_base,
@@ -188,17 +187,11 @@ from dfo_apis.datasets.frames.frame_layout import frame_from_frame_layout
 from dfo_apis.datasets.frames.groupby import (
     adds_stat_vars,
     latest_window_spans_years,
-    refuse_stored_mixed_latest_sum,
     selected_contributors,
 )
-from dfo_apis.datasets.frames.move_facts import stored_judged
 from dfo_apis.datasets.render.recorded_rendering import (
-    MintingOptions,
     mintings_rendered_under,
     refuse_summed_version,
-)
-from dfo_apis.datasets.render.render_and_store import (
-    states_move_facts,
 )
 from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
@@ -208,12 +201,8 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reshape import (
     check_options_supported,
 )
-from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.serving.heads.heads import (
     served_spec,
-)
-from dfo_apis.datasets.serving.heads.render_ahead import (
-    read_recently,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
@@ -228,7 +217,6 @@ from dfo_apis.datasets.serving.reads.frame_rendering import (
 from dfo_apis.datasets.serving.reads.move_facts_refill import (
     refill_due,
 )
-from dfo_apis.datasets.serving.reads.snapshots import servable_snapshot_manifest
 from dfo_apis.datasets.serving.reads.stored_reads import (
     load_stored,
 )
@@ -237,15 +225,11 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
 )
 from dfo_apis.datasets.wire.models.manifest import (
-    FactsKey,
     Manifest,
     MoveFactsModel,
-    facts_row_under,
-    linked_move_facts,
 )
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import (
-    HeadVersion,
     enrichment_stamp,
     rendering_stamp,
 )
@@ -258,7 +242,6 @@ from dfo_apis.stores.dataset_records.snapshot import (
     ManifestFacts,
     SnapshotRevoked,
     StoredArtifactLocation,
-    read_servable_version,
 )
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import summable_axes
@@ -329,6 +312,7 @@ class LiveRootSource:
         self._effects = ReadEffects(deps=deps, render=render)
         self._version_facts = VersionFacts(deps=deps, facts=self._facts, render=render)
         self._heads = RequestHeads(deps=deps, settled=settled)
+        self._recorded = RecordedRenderings(deps=deps, effects=self._effects, carried=self._carried)
 
     @property
     def versions(self) -> Mapping[str, str]:
@@ -726,14 +710,14 @@ class LiveRootSource:
         if not _reads_file(plan.options):
             return plan
         mint = MintOptions.model_validate(plan.options)
-        found = self._recorded_lookup(
+        found = self._recorded.lookup(
             spec_id,
             content_version,
             mint,
             base=lambda: plan.stored,
             revoked_under=plan.revoked_under,
         )
-        recorded, effects = self._recorded_read(
+        recorded, effects = self._recorded.read(
             spec_id, content_version, found, unserved=unserved, file_held=True
         )
         if isinstance(recorded, _Unserved):
@@ -819,14 +803,14 @@ class LiveRootSource:
         if (linked := resolution.pin_linked) is not None:
             effects.extend(resolution.pin_effects)
             return replace(resolution, served=linked, version=linked.content_version)
-        found = self._recorded_lookup(
+        found = self._recorded.lookup(
             spec_id,
             content_version,
             mint,
             base=lambda: stored,
             revoked_under=resolution.revoked_under,
         )
-        recorded, read = self._recorded_read(spec_id, content_version, found, unserved=unserved)
+        recorded, read = self._recorded.read(spec_id, content_version, found, unserved=unserved)
         effects.extend(read)
         if isinstance(recorded, _Unserved):
             return replace(
@@ -1104,7 +1088,7 @@ class LiveRootSource:
         mint = MintOptions.model_validate(options)
         unreadable: list[StoredArtifactLocation] = []
         recorded = (
-            self._recorded_rendering(
+            self._recorded.rendering(
                 spec_id, content_version, mint, base=lambda: stored, revoked_under=revoked_under
             )
             if recheck
@@ -1298,7 +1282,7 @@ class LiveRootSource:
             base=root.content_version if content_version != root.content_version else None,
             stamp=stamp,
             stat_vars=stat_vars,
-            linked=self._linked_facts(spec_id, content_version, rendering_keys, options),
+            linked=self._recorded.linked_facts(spec_id, content_version, rendering_keys, options),
         )
         return replace(
             resolved,
@@ -1308,244 +1292,6 @@ class LiveRootSource:
                 revoked_under=tuple(revoked_under),
                 stat_vars=None if stat_vars is None else tuple(stat_vars),
             ),
-        )
-
-    def _linked_facts(
-        self,
-        spec_id: str,
-        content_version: str,
-        rendering_keys: Sequence[str],
-        options: Mapping[str, Any],
-    ) -> tuple[MoveFactsModel | None, bool]:
-        """The move facts stored for the file the link of `rendering_keys` of `{spec_id,
-        content_version}` links, whether or not it is still stored, under the serving key: the
-        serving index's facts stamp and the version's judged digest
-        (`move_facts.stored_judged`, `manifest_models.facts_row_under`), else `None`, and
-        whether no row is stored under that key, which a refill may yet make a read of facts
-        (`ResolvedRoot.facts_unread`). The version and its links are read in one transaction.
-        A rendering of `options` that states no move facts (`render.states_move_facts`) reads
-        no link."""
-        if not rendering_keys or not states_move_facts(MintOptions.model_validate(options)):
-            return None, False
-        state = self._deps.snapshot_reader.read_version_state(spec_id, content_version)
-        if state is None:
-            return None, False
-        location = next(
-            (location for location in state.locations if location.rendering_key in rendering_keys),
-            None,
-        )
-        judged = stored_judged(state.version)
-        if location is None or judged is None:
-            return None, False
-        row = facts_row_under(
-            location.move_facts,
-            FactsKey(stamp=self._deps.facts_stamp, judged=judged),
-        )
-        facts = linked_move_facts(row, subject_id=spec_id, artifact_digest=location.artifact_digest)
-        return facts, row is None
-
-    def _recorded_rendering(
-        self,
-        spec_id: str,
-        content_version: str,
-        options: MintOptions,
-        *,
-        base: Callable[[], Manifest],
-        revoked_under: Sequence[str],
-        unserved: bool = False,
-    ) -> Manifest | _Unserved | None:
-        """The stored version an earlier read made of the dataset version `content_version`
-        with the minting options of `options`, a `groupby` sum or a party-totals cut, for an
-        analysis root read in that rendering (`_read_of`). It is the newest
-        version a link of that minting records as rendered from `content_version` under the
-        serving code index and render format (`versions.rendering_stamp`,
-        `recorded_rendering.mintings_rendered_under`), listing the file of
-        the rendering. `None` for a rendering that mints nothing, when no version is recorded
-        so, and when the newest one cannot serve: its stored frame file is not servable, it or
-        its recorded base is revoked under `revoked_under`, or it links no file of the
-        rendering. The caller then renders, and an older recorded version never answers in
-        place of the newest. With `unserved`, a newest version that is recorded and not revoked
-        but whose stored frame or file is not served answers `_Unserved`, its version, for a
-        caller that renders it later (`_deferred`), unless a file linked under it, served or
-        past retention, was written in an earlier render format (`_holds_earlier_format`).
-
-        `base` reads the dataset version `content_version` with its revocation checked under
-        `revoked_under`, so a revoked dataset version answers nothing here even when the
-        recorded version's record names another base. Its coverage resolves a default
-        enrichment, as the render does (`current.head_rendering`). A request repeated thereby
-        reads its stored answer with no render.
-
-        A `groupby` sum of a stored `latest` frame whose window spans several years refuses
-        before any recorded version is read (`groupby.refuse_stored_mixed_latest_sum`).
-
-        Raises:
-            SnapshotRevoked: `base` found the dataset version revoked.
-            RollupNotSummableError: `options` sums the statistical variables of such a frame.
-        """
-        found = self._recorded_lookup(
-            spec_id, content_version, options, base=base, revoked_under=revoked_under
-        )
-        recorded, effects = self._recorded_read(spec_id, content_version, found, unserved=unserved)
-        self._carried.apply(effects)
-        return recorded
-
-    def _recorded_read(
-        self,
-        spec_id: str,
-        content_version: str,
-        found: _Recorded | None,
-        *,
-        unserved: bool,
-        file_held: bool = False,
-    ) -> tuple[Manifest | _Unserved | None, tuple[_Effect, ...]]:
-        """What `found`, the recorded version `_recorded_lookup` found for `content_version`,
-        serves (`_recorded_rendering`), beside the writes a read of it makes, not yet made, so
-        a root that pins a file has its verdict before any of them (`_pinned_link`): the read marked
-        (`_read_marked`, `_unserved_marked`) and the files it reads renewed (`_renewals`).
-        A version whose stored frame is not served serves nothing, unless a pin is checked
-        against the rendering's file (`file_held`) and the version still links and serves
-        it."""
-        if found is None:
-            return None, ()
-        deps, recorded, stored, frame = self._deps, found.version, found.stored, found.frame
-        # A version an earlier render format wrote renders another version now, so only a
-        # version of the serving format is read before its rendering is made again. Its files
-        # past retention say so as well as the ones still served.
-        unserved = unserved and not _holds_earlier_format(
-            [*stored.servable, *stored.aged_out],
-            enrichment_digest=deps.code_index.enrichment_digest,
-        )
-        marked = (
-            self._effects.unserved_marked(spec_id, content_version, recorded, found.keys)
-            if unserved
-            else ()
-        )
-        left = _Unserved(recorded.content_version, found.keys) if unserved else None
-        # The manifest is built only for a version that serves its frame or a checked pin.
-        artifact = None if frame is None and not file_held else _data_artifact(found.manifest)
-        if frame is None and artifact is None:
-            return left, marked
-        if artifact is None:
-            assert frame is not None, "a version with no file of the rendering serves its frame"
-            # The frame is served though the rendering's file is not, so the frame a later
-            # render reads is renewed as a served rendering's is.
-            return left, (
-                *self._effects.renewals(spec_id, recorded.content_version, frame),
-                *marked,
-            )
-        rendering = dict(artifact.rendering)
-        last_read = next(
-            (
-                link.read_at.get(content_version)
-                for link in recorded.links
-                if dict(link.rendering) == rendering
-            ),
-            None,
-        )
-        read = (
-            ()
-            if read_recently(last_read, now=found.now)
-            else self._effects.read_marked(spec_id, content_version, found.manifest)
-        )
-        renewed = self._effects.renewals(
-            spec_id,
-            recorded.content_version,
-            *(() if frame is None else (frame,)),
-            *(loc for loc in stored.servable if dict(loc.rendering) == rendering),
-        )
-        return found.manifest, (*read, *renewed)
-
-    def _recorded_lookup(
-        self,
-        spec_id: str,
-        content_version: str,
-        options: MintOptions,
-        *,
-        base: Callable[[], Manifest],
-        revoked_under: Sequence[str],
-    ) -> _Recorded | None:
-        """The newest version a link of the minting of `options` records as rendered from
-        `content_version` under the serving code index and render format, read with no write
-        (`_recorded_rendering` makes the writes a read of it makes). `None` for a rendering
-        that mints nothing, when no version is recorded so, and when it is revoked under
-        `revoked_under`.
-
-        Raises:
-            SnapshotRevoked: `base` found the dataset version revoked.
-        """
-        deps = self._deps
-        lister = deps.version_lister
-        minting = MintingOptions(
-            groupby=options.groupby, without_party_totals=options.without_party_totals
-        )
-        if lister is None or (minting.groupby is None and not minting.without_party_totals):
-            return None
-        refuse_stored_mixed_latest_sum(minting.groupby, base().coverage.window)
-        stamp = rendering_stamp(deps.code_index.stamp.content_hash)
-        recorded = next(
-            (
-                version
-                for version in lister.list_head_versions(
-                    spec_id, head_content_version=content_version
-                )
-                if minting
-                in mintings_rendered_under(
-                    version, head_content_version=content_version, code_index_stamp=stamp
-                )
-            ),
-            None,
-        )
-        if recorded is None:
-            return None
-        keys = resolved_rendering_keys(
-            options, site=deps.settings.site, enrichment_digest=deps.code_index.enrichment_digest
-        )(base())
-        return self._recorded_state(spec_id, recorded, tuple(keys), revoked_under=revoked_under)
-
-    def _recorded_state(
-        self,
-        spec_id: str,
-        recorded: HeadVersion,
-        keys: tuple[str, ...],
-        *,
-        revoked_under: Sequence[str],
-    ) -> _Recorded | None:
-        """The recorded version `recorded`, whose rendering's links are keyed by `keys`, with
-        its servable state read now (`_recorded_lookup`): `None` when it is revoked under
-        `revoked_under`."""
-        deps = self._deps
-        now = deps.now()
-        with phase("snapshot_state"):
-            try:
-                stored = read_servable_version(
-                    deps.snapshot_reader,
-                    subject_id=spec_id,
-                    content_version=recorded.content_version,
-                    now=now,
-                    revoked_under=revoked_under,
-                )
-            except SnapshotRevoked:
-                return None
-        frame = servable_frame_location(stored.servable, now=now)
-        narrowed = partial(
-            servable_snapshot_manifest,
-            stored,
-            id=spec_id,
-            content_version=recorded.content_version,
-            now=now,
-            settings=deps.settings,
-            rendering_keys=lambda _: keys,
-            enrichment_digest=deps.code_index.enrichment_digest,
-            move_facts_stamp=deps.facts_stamp,
-            code_index=deps.code_index,
-        )
-        return _Recorded(
-            version=recorded,
-            keys=keys,
-            stored=stored,
-            frame=frame,
-            narrowed=narrowed,
-            now=now,
         )
 
     def _stored_profile(self, spec_id: str, content_version: str) -> OutputProfile | None:
