@@ -35,7 +35,7 @@ twin's `metadata` marker included. It answers only while the name is current: th
 linked under the version with a pinned or unexpired working location, as a snapshot read judges
 servability (`select_servable_locations`), whether or not a snapshot lists it. A file that aged
 out, or whose link a later render replaced under a new digest, which happens only once the old
-file aged out (`version_store._insert_artifact`), refuses `artifact_expired` (410), the code the
+file aged out (`version_store.insert_artifact`), refuses `artifact_expired` (410), the code the
 snapshot door answers for files that cannot be served. The route never answers another file for the
 row. A version's pair names the version's frame, which no one file has, so it answers with
 no file while the version is stored and not revoked, whether or not a row names it. Any other

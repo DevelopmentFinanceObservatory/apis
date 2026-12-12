@@ -56,7 +56,7 @@ class MigrationChecksumError(DatasetStoreError):
     """An applied migration changed or disappeared. Add a new migration to fix it."""
 
 
-def _content_hash(path: Path) -> str:
+def migration_content_hash(path: Path) -> str:
     """Return the raw-file SHA-256, before environment-specific substitution."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -157,7 +157,7 @@ def apply_pending(
         applied: list[str] = []
         for path in discovered:
             version = path.name
-            content_hash = _content_hash(path)
+            content_hash = migration_content_hash(path)
             if version in already:
                 stored_hash = already[version]
                 if stored_hash is None:

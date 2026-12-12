@@ -13,7 +13,7 @@ from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.render import collapse
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -145,8 +145,8 @@ def _whole(frame: Frame) -> Table:
 
 def _slices(monkeypatch: pytest.MonkeyPatch, frame: Frame, *, rows: int) -> list[Table]:
     """`frame` cut into slices of `rows` rows, as a streamed render cuts it."""
-    monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", rows)
-    return list(render._reslice_chunks([frame]))
+    monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", rows)
+    return list(render.reslice_chunks([frame]))
 
 
 def test_a_collapse_group_spanning_a_chunk_boundary_matches_the_whole_table_result(monkeypatch):
@@ -157,22 +157,22 @@ def test_a_collapse_group_spanning_a_chunk_boundary_matches_the_whole_table_resu
     whole_table = _whole(_frame())
     chunks = _slices(monkeypatch, _frame(), rows=1)
 
-    whole = _reshape(
+    whole = reshape_frame(
         whole_table,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=_RESOLVED_STAT_VAR_REFS,
         provenance_refs=("p1",),
         subject_id="family-spec",
         pivot_max_output_cells=5_000_000,
     )
-    streamed = _reshape(
+    streamed = reshape_frame(
         chunks[0],
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=_RESOLVED_STAT_VAR_REFS,
         provenance_refs=("p1",),
@@ -199,22 +199,22 @@ def test_a_full_collapse_across_chunks_restores_the_family_dcid_the_same_way(mon
     whole_table = _whole(_frame())
     chunks = _slices(monkeypatch, _frame(), rows=2)
 
-    whole = _reshape(
+    whole = reshape_frame(
         whole_table,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=_RESOLVED_STAT_VAR_REFS,
         provenance_refs=("p1",),
         subject_id="family-spec",
         pivot_max_output_cells=5_000_000,
     )
-    streamed = _reshape(
+    streamed = reshape_frame(
         chunks[0],
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=_RESOLVED_STAT_VAR_REFS,
         provenance_refs=("p1",),
@@ -238,7 +238,7 @@ def test_distinct_measures_sharing_every_decoded_axis_value_still_refuse_when_st
 ):
     # The stat_var_ambiguous refusal (`refuse_stat_var_collision`) is
     # deferred to run after axis-0's fold on the streaming path (see
-    # `_reshape`'s own docstring) -- this proves it still fires, from the
+    # `reshape_frame`'s own docstring) -- this proves it still fires, from the
     # distinct-dcid set the fold collects, split across two chunks.
     gross_net_index = CodeIndex(
         stamp=_STAMP,
@@ -281,11 +281,11 @@ def test_distinct_measures_sharing_every_decoded_axis_value_still_refuse_when_st
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
     with pytest.raises(RollupNotSummableError) as exc_info:
-        _reshape(
+        reshape_frame(
             chunks[0],
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=gross_net_index,
             resolved_stat_var_refs=("dcid:SV_gross", "dcid:SV_net"),
             provenance_refs=("p1",),
@@ -312,14 +312,14 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
         "subject_id": "family-spec",
         "pivot_max_output_cells": 5_000_000,
     }
-    whole = _reshape(
+    whole = reshape_frame(
         _whole(frame),
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         **reshaped,
     )
 
     slices = _slices(monkeypatch, frame, rows=2)
-    assert [type(chunk) for chunk in slices] == [collapse._FrameSlice, collapse._FrameSlice]
+    assert [type(chunk) for chunk in slices] == [collapse.FrameSlice, collapse.FrameSlice]
     row_folds: list[int] = []
     for module in (reshape, groupby_codes, pivot):
         original = module.groupby_sum
@@ -330,9 +330,9 @@ def test_a_collapse_over_frame_slices_folds_as_arrow_and_matches_the_whole_table
             return _original(table, *args, **kwargs)
 
         monkeypatch.setattr(module, "groupby_sum", recording)
-    by_arrow = _reshape(
+    by_arrow = reshape_frame(
         slices[0],
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         frame_chunks=iter(slices),
         **reshaped,
     )

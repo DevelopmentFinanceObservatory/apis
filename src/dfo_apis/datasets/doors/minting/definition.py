@@ -112,9 +112,9 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
 from dfo_apis.datasets.serving.heads.heads import (
     DefinitionMemberNotResolvable,
     SpecNotFound,
-    _rehydrate_stored,
-    _served_or_none,
+    rehydrate_stored,
     serve_spec,
+    served_or_none,
     served_spec,
 )
 from dfo_apis.datasets.serving.heads.kinds.spec_id import (
@@ -250,7 +250,7 @@ def _unwind_seconds(timeout: float) -> float:
     return min(1.0, timeout * 0.1)
 
 
-def _sdmx_deadline(timeout: float) -> float:
+def sdmx_deadline(timeout: float) -> float:
     """The work deadline of a request answered within `timeout` from now."""
     return time.monotonic() + max(0.0, timeout - _unwind_seconds(timeout))
 
@@ -272,7 +272,7 @@ def classify_definition_exception(exc: BaseException) -> ProblemSpec | None:
     return classify_register_exception(exc) or classify_mint_exception(exc)
 
 
-def _resolve_spec_requests(
+def resolve_spec_requests(
     *, spec_id: str, deps: DefinitionDeps
 ) -> tuple[StoredDefinition, Sequence[MaterialisationRequest]]:
     """Read a registered spec's served definition and rehydrate it.
@@ -281,7 +281,7 @@ def _resolve_spec_requests(
     """
     with phase("resolve"):
         stored = served_spec(spec_id=spec_id, deps=deps)
-        return stored, _rehydrate_stored(stored, deps=deps)
+        return stored, rehydrate_stored(stored, deps=deps)
 
 
 def _verify_posted_definition(*, spec_id: str, definition: CanonicalDefinition) -> None:
@@ -350,7 +350,7 @@ def _serve_spec_options(
         stored = head_read.stored
     else:
         with phase("resolve"):
-            served = _served_or_none(spec_id=spec_id, deps=deps, trace_id=trace_id)
+            served = served_or_none(spec_id=spec_id, deps=deps, trace_id=trace_id)
             if served is None:
                 if body is None:
                     raise SpecNotFound(id=spec_id)
@@ -385,7 +385,7 @@ def _resolve_spec_members(
     pointer-free form.
     """
     with phase("resolve"):
-        stored = _served_or_none(spec_id=spec_id, deps=deps, trace_id=None)
+        stored = served_or_none(spec_id=spec_id, deps=deps, trace_id=None)
         if stored is None and definition is None:
             raise SpecNotFound(id=spec_id)
         try:
@@ -518,10 +518,10 @@ def inline_definition_deps(deps: Deps, *, seconds: float) -> DefinitionDeps:
 
 def request_definition_deps(deps: Deps) -> DefinitionDeps:
     """`definition_deps` under a deadline `definition_timeout_seconds` from now."""
-    return definition_deps(deps, deadline=_sdmx_deadline(deps.settings.definition_timeout_seconds))
+    return definition_deps(deps, deadline=sdmx_deadline(deps.settings.definition_timeout_seconds))
 
 
-async def _run_retrieval[T](
+async def run_retrieval[T](
     executor: DoorExecutor,
     fn: Callable[..., T],
     /,
@@ -609,7 +609,7 @@ def _serve_spec_options_head(
     with phase("resolve"):
         if body is not None:
             _verify_posted_definition(spec_id=spec_id, definition=body.definition)
-        stored = _served_or_none(spec_id=spec_id, deps=deps, trace_id=trace_id)
+        stored = served_or_none(spec_id=spec_id, deps=deps, trace_id=trace_id)
     if stored is None:
         if body is None:
             raise SpecNotFound(id=spec_id)
@@ -642,7 +642,7 @@ async def _get_definition_impl(id: str, request: Request, *, deps: Deps) -> Resp
         # the move facts refill create the delivery offers runs before the response.
         async with joining_creates(call.timings):
             try:
-                head_answer = await _run_retrieval(
+                head_answer = await run_retrieval(
                     deps.read_executor,
                     _serve_spec_head,
                     deps=request_deps,
@@ -652,7 +652,7 @@ async def _get_definition_impl(id: str, request: Request, *, deps: Deps) -> Resp
                     trace_id=trace_id,
                 )
                 if isinstance(head_answer, HeadRead):
-                    manifest = await _run_retrieval(
+                    manifest = await run_retrieval(
                         deps.work_executor,
                         retaining(serve_spec, reader=deps.snapshot_reader, now=deps.now),
                         timings=call.timings,
@@ -722,7 +722,7 @@ async def _definition_options_impl(
     request_deps = request_definition_deps(deps)
     trace_id = get_trace_id()
     with door_call("definition_options", logger=logger) as call:
-        head_answer = await _run_retrieval(
+        head_answer = await run_retrieval(
             deps.read_executor,
             _serve_spec_options_head,
             deps=request_deps,
@@ -734,7 +734,7 @@ async def _definition_options_impl(
         envelope = (
             head_answer
             if isinstance(head_answer, OptionsEnvelope)
-            else await _run_retrieval(
+            else await run_retrieval(
                 deps.work_executor,
                 _serve_spec_options,
                 deps=request_deps,
@@ -761,7 +761,7 @@ async def _definition_members_impl(
     """Resolve members on the read executor. Nothing is materialised."""
     _refuse_query_keys(request, route="members")
     with door_call("definition_members", logger=logger) as call:
-        envelope = await _run_retrieval(
+        envelope = await run_retrieval(
             deps.read_executor,
             _serve_spec_members,
             timings=call.timings,
@@ -786,7 +786,7 @@ _RESOLUTION_EXCEPTION_TYPES: tuple[type[Exception], ...] = (
     # A composite identity's components are derived and resolved with its members
     # (`adapter.resolve_definition_members`). A composite reading one side's destinations
     # refuses while that side's population is unavailable, there and before its run reads
-    # (`serve._materialise_components`).
+    # (`serve.materialise_components`).
     CompositeUnservable,
     CompositeWindowUnsupported,
     DestinationUnclassifiedError,

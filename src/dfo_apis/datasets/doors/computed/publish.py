@@ -92,7 +92,7 @@ steps would be written with it, a first publish or one filling `steps: null`, is
 Other layers set row, column, and string-length limits. Accepted frames are
 permanent and eligible for pinned-tier retention.
 
-`_admit_publish_content_encoding` and `_admit_publish_body_size` run as
+`_admit_publish_content_encoding` and `admit_publish_body_size` run as
 middleware before the door reads the body. The first refuses any
 `Content-Encoding` other than `identity` (or none) and `gzip`. The second
 refuses missing or unparseable lengths, before parsing chunked bodies, and
@@ -116,13 +116,13 @@ caller class (`door_executor.ClassSeats`), taken without waiting: when none is f
 the door refuses with `service_unavailable` (503). The seat limits how many request bodies can be in flight
 in memory with nothing reserved. The door reads the body from the request's stream
 into its buffer, refuses a stream that runs past its `Content-Length` with
-`request_invalid` (400), and answers a body still arriving `_PUBLISH_READ_SECONDS`
+`request_invalid` (400), and answers a body still arriving `PUBLISH_READ_SECONDS`
 (30) after the seat was taken with retryable `service_unavailable` (503). A client
 disconnect during the read returns the 400 FastAPI gives one. Every outcome from the seat on,
 each of these refusals included, logs the door's `datasets.timings` line.
 
-The rest is one job on the seat's thread (`_publish_job`). It measures a gzip body
-by inflating it in steps of at most `_INFLATE_STEP_BYTES`, keeping nothing, and
+The rest is one job on the seat's thread (`publish_job`). It measures a gzip body
+by inflating it in steps of at most `INFLATE_STEP_BYTES`, keeping nothing, and
 refuses `over_ceiling` once the decoded size passes `publish_decoded_cap`, so a gzip
 bomb inflates one step past the cap at most. It then reserves `publish_charge` of the
 measured size on the byte ledger for the request's caller class
@@ -144,7 +144,7 @@ refuses `over_ceiling` (`publish_row_chars`) before it is decoded. Both count ch
 JSON: `count` the characters spanned, or one past `cap` when the bound was found first.
 The ledger sees only measured bytes, the reservation's grant labels the request's timings line,
 and the wait counts as `permit_wait_ms`. A body whose decoding or validation fails answers what
-FastAPI's body handling answers (`_BodyReader`). The decode runs on the seat's thread, and
+FastAPI's body handling answers (`BodyReader`). The decode runs on the seat's thread, and
 each member's scan and each slice's validation and build has the GIL for its call, so other
 requests can wait for one such call. Corrupt or truncated gzip data, or bytes after the gzip
 member, refuse with `PublishBodyEncodingInvalid`, `request_invalid`
@@ -223,10 +223,10 @@ from dfo_apis.datasets.analysis.published import (
     PublishResult,
     StoredFrame,
     StoredFrameHash,
-    _recipe_record,
-    _rows_over_ceiling,
     comparable_frame_copies,
+    published_recipe_record,
     record_published_frame,
+    rows_over_ceiling,
     store_published_frame,
 )
 from dfo_apis.datasets.analysis.recipes.forms import (
@@ -301,7 +301,7 @@ logger = logging.getLogger(__name__)
 # `fastapi._compat`: the route's body field, its validation and its missing-body error. These
 # three functions are the module's only use of them, and `tests/apis/datasets/
 # test_publish_content_encoding.py` runs them against the installed FastAPI.
-def _body_field_binding(field: ModelField) -> BodyParams:
+def body_field_binding(field: ModelField) -> BodyParams:
     """The model a validation refusal's pointer walks for the route's one unembedded body
     parameter `field`, as `dfo_data_tools.platform.web.app` binds it."""
     return BodyParams(
@@ -309,13 +309,13 @@ def _body_field_binding(field: ModelField) -> BodyParams:
     )
 
 
-def _validate_body_field(field: ModelField, body: Any) -> tuple[Any, list[Any]]:
+def validate_body_field(field: ModelField, body: Any) -> tuple[Any, list[Any]]:
     """`body` validated against `field` at the location `body`: the value and the errors."""
     value, errors = field.validate(body, {}, loc=("body",))
     return value, list(errors) if errors else []
 
 
-def _missing_body_error() -> Any:
+def missing_body_error() -> Any:
     """The error FastAPI raises for a required body that was not sent."""
     return get_missing_field_error(loc=("body",))
 
@@ -336,7 +336,7 @@ MAX_PUBLISH_BODY_BYTES = (
 
 # Most decoded bytes one `decompress` call returns, so inflating a gzip body
 # allocates at most this much past `publish_decoded_cap` before refusing.
-_INFLATE_STEP_BYTES = 1 << 20
+INFLATE_STEP_BYTES = 1 << 20
 
 # Most compressed bytes the decompressor is handed at once, so the unread tail it copies between
 # steps is at most this long.
@@ -344,7 +344,7 @@ _INFLATE_FEED_BYTES = 1 << 16
 
 # Longest a publish body may take to arrive once the door has a work seat for it, so a slow
 # sender can occupy a seat for at most this interval.
-_PUBLISH_READ_SECONDS = 30.0
+PUBLISH_READ_SECONDS = 30.0
 
 _PUBLISH_CONTENT_ENCODINGS = frozenset({"identity", "gzip"})
 
@@ -421,11 +421,11 @@ class PublishBodyRejected(Exception):
 
 
 class PublishBodyReadTimedOut(PublishBackpressure):
-    """The body was still arriving `_PUBLISH_READ_SECONDS` after the door took a work seat for
+    """The body was still arriving `PUBLISH_READ_SECONDS` after the door took a work seat for
     it. Maps to retryable `service_unavailable` (503), so the client resends the same bytes."""
 
     detail = (
-        f"the request body did not arrive within {_PUBLISH_READ_SECONDS:g} seconds of this "
+        f"the request body did not arrive within {PUBLISH_READ_SECONDS:g} seconds of this "
         "door taking a work seat for it; retry"
     )
 
@@ -442,7 +442,7 @@ def _refuse_recipe_form(*, spec_id: str, content_version: str, recipe: Recipe | 
     if recipe is None:
         return
     refused = form_refusal(
-        _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
+        published_recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
     )
     if refused is not None:
         raise refused
@@ -487,7 +487,7 @@ def publish_frame(
     _refuse_recipe_form(spec_id=spec_id, content_version=content_version, recipe=recipe)
 
     if len(rows) > ceiling:
-        raise _rows_over_ceiling(len(rows), ceiling=ceiling)
+        raise rows_over_ceiling(len(rows), ceiling=ceiling)
 
     try:
         with phase("build"):
@@ -616,7 +616,7 @@ _UTF8_PAST_BMP = re.compile(rb"[\xf0-\xff]")
 
 
 class _TextBytes:
-    """The most bytes the text `_BodyReader.decoded` decodes from a body takes a body byte, read
+    """The most bytes the text `BodyReader.decoded` decodes from a body takes a body byte, read
     from the body a piece at a time (`see`). A Python string takes one, two or four bytes a
     character, as its widest character needs. A UTF-8 body has at least one byte a character,
     so its text takes 1 a byte within Latin-1, 2 past it within the Basic Multilingual Plane,
@@ -679,11 +679,11 @@ def publish_decoded_cap(ledger: ByteLedger, *, caller: CallerClass) -> int:
     return min(MAX_PUBLISH_BODY_BYTES, room)
 
 
-def _publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
+def publish_body_over_cap(*, count: int, cap: int, measured: bool) -> OverCeilingError:
     """The `over_ceiling` refusal for a body past `publish_decoded_cap`. `count` is its
     `Content-Length`, or with `measured` the decoded bytes counted when inflation stopped. A
     `cap` below `MAX_PUBLISH_BODY_BYTES` is the room the caller's class cap leaves
-    (`publish_decoded_cap`, or the charge at the body's text width in `_publish_job`), so the
+    (`publish_decoded_cap`, or the charge at the body's text width in `publish_job`), so the
     refusal is for capacity (`ledger.CapacityOverCeiling`); at it, the body passes what any
     instance admits."""
     what = (
@@ -730,7 +730,7 @@ def _publish_row_too_long(*, row: int, chars: int, cap: int) -> OverCeilingError
     )
 
 
-def _admit_publish_body_size(
+def admit_publish_body_size(
     deps: DepsCell,
 ) -> Callable[[Request], ProblemSpec | None]:
     """The middleware check that refuses an unusable or oversized `Content-Length` before the
@@ -772,18 +772,18 @@ def _admit_publish_body_size(
         if content_length <= cap:
             return None
         return classify_publish_exception(
-            _publish_body_over_cap(count=content_length, cap=cap, measured=False)
+            publish_body_over_cap(count=content_length, cap=cap, measured=False)
         )
 
     return admit
 
 
-async def _read_sent(request: Request, *, content_length: int) -> bytearray:
+async def read_sent(request: Request, *, content_length: int) -> bytearray:
     """The body as sent, read from the request's stream into one buffer of `content_length`
     bytes, so the door has the body once and no `Request` keeps a copy of it.
 
     A stream that runs past `content_length` refuses `PublishBodyEncodingInvalid`. A body still
-    arriving after `_PUBLISH_READ_SECONDS` refuses with retryable `PublishBodyReadTimedOut`
+    arriving after `PUBLISH_READ_SECONDS` refuses with retryable `PublishBodyReadTimedOut`
     (503), so a slow sender can occupy its seat for at most that interval. A client disconnect during the
     read answers the 400 FastAPI gives one.
     """
@@ -791,7 +791,7 @@ async def _read_sent(request: Request, *, content_length: int) -> bytearray:
     received = 0
     try:
         with memoryview(buffer) as view:
-            async with asyncio.timeout(_PUBLISH_READ_SECONDS):
+            async with asyncio.timeout(PUBLISH_READ_SECONDS):
                 async for piece in request.stream():
                     if received + len(piece) > content_length:
                         raise PublishBodyEncodingInvalid(
@@ -809,7 +809,7 @@ async def _read_sent(request: Request, *, content_length: int) -> bytearray:
     return buffer
 
 
-def _inflate_gzip(
+def inflate_gzip(
     sent: bytes | bytearray,
     *,
     limit: int,
@@ -820,8 +820,8 @@ def _inflate_gzip(
     Without `keep` the bytes are counted and dropped, and the body returned is empty. `see`,
     when given, reads each decoded piece in order.
 
-    A body that decodes past `limit` refuses `over_ceiling` (`_publish_body_over_cap`) with the
-    bytes counted by then. Each `decompress` call returns at most `_INFLATE_STEP_BYTES`, so a
+    A body that decodes past `limit` refuses `over_ceiling` (`publish_body_over_cap`) with the
+    bytes counted by then. Each `decompress` call returns at most `INFLATE_STEP_BYTES`, so a
     body past `limit` allocates no more than `limit` plus one step before the refusal, and no
     more than one step without `keep`. Corrupt or truncated gzip data, or bytes after the
     member, refuse `PublishBodyEncodingInvalid`.
@@ -834,7 +834,7 @@ def _inflate_gzip(
         nonlocal inflated
         inflated += len(piece)
         if inflated > limit:
-            raise _publish_body_over_cap(count=inflated, cap=limit, measured=True)
+            raise publish_body_over_cap(count=inflated, cap=limit, measured=True)
         if see is not None:
             see(piece)
         if keep:
@@ -852,7 +852,7 @@ def _inflate_gzip(
             if not pending:
                 pending = view[fed : fed + _INFLATE_FEED_BYTES]
                 fed += len(pending)
-            take(decompressor.decompress(pending, _INFLATE_STEP_BYTES))
+            take(decompressor.decompress(pending, INFLATE_STEP_BYTES))
             pending = decompressor.unconsumed_tail
         if decompressor.eof and (pending or decompressor.unused_data or fed < len(view)):
             raise PublishBodyEncodingInvalid(
@@ -870,7 +870,7 @@ def _inflate_gzip(
 
 
 @dataclass(frozen=True)
-class _BodyReader:
+class BodyReader:
     """How FastAPI's body handling reads the route's declared body
     (`fastapi.routing.get_request_handler`): the route's body field and its content-type rule.
     """
@@ -882,14 +882,14 @@ class _BodyReader:
     def body_model(self) -> BodyParams:
         """The model a validation refusal's pointer walks, as `dfo_data_tools.platform.web.app` binds it for a
         route with one unembedded body parameter."""
-        return _body_field_binding(self.field)
+        return body_field_binding(self.field)
 
     def validate(self, body: object) -> tuple[Any, list[Any]]:
         """`body` validated against the route's body field: the value and the errors, a missing
         body's error for `None`."""
         if body is None:
-            return None, [_missing_body_error()]
-        return _validate_body_field(self.field, body)
+            return None, [missing_body_error()]
+        return validate_body_field(self.field, body)
 
     def decoded(
         self, holder: list[bytes | bytearray], *, content_type: str | None, ceiling: int
@@ -985,13 +985,13 @@ class _StoredPublish:
     request: PublishFrameRequest
 
 
-def _publish_job(
+def publish_job(
     sent: list[bytearray],
     *,
     caller: CallerClass,
     gzip: bool,
     content_type: str | None,
-    reader: _BodyReader,
+    reader: BodyReader,
     deps: Deps,
     state: _PublishDoorState,
     trace_id: str | None,
@@ -1021,7 +1021,7 @@ def _publish_job(
     text = _TextBytes()
     try:
         if gzip:
-            measured = _inflate_gzip(sent[0], limit=cap, keep=False, see=text.see)[0]
+            measured = inflate_gzip(sent[0], limit=cap, keep=False, see=text.see)[0]
         else:
             measured = len(sent[0])
             text.see(sent[0])
@@ -1035,7 +1035,7 @@ def _publish_job(
     if charge.bytes > class_cap:
         per_byte = publish_charge(1, text_bytes_per_byte=text.per_byte) - publish_charge(0)
         most = (class_cap - publish_charge(0)) // per_byte
-        raise _publish_body_over_cap(count=measured, cap=most, measured=True)
+        raise publish_body_over_cap(count=measured, cap=most, measured=True)
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(
@@ -1149,7 +1149,7 @@ def _publish_stored(
     gzip: bool,
     measured: int,
     content_type: str | None,
-    reader: _BodyReader,
+    reader: BodyReader,
     deps: Deps,
     state: _PublishDoorState,
 ) -> _StoredPublish:
@@ -1159,7 +1159,7 @@ def _publish_stored(
     frame once stored: what this returns has none of them."""
     body: bytes | bytearray = sent.pop()
     if gzip:
-        _, body = _inflate_gzip(body, limit=measured)
+        _, body = inflate_gzip(body, limit=measured)
     holder = [body]
     del body
     with phase("build"):
@@ -1175,7 +1175,7 @@ def _publish_stored(
         recipe=published.recipe,
     )
     if decoded.rows > state.ceiling:
-        raise _rows_over_ceiling(decoded.rows, ceiling=state.ceiling)
+        raise rows_over_ceiling(decoded.rows, ceiling=state.ceiling)
     if decoded.frame_error is not None:
         raise PublishFrameInvalid(
             category=decoded.frame_error.category, message=str(decoded.frame_error)
@@ -1209,10 +1209,10 @@ def _clear_frames(exc: BaseException) -> None:
 
 
 async def _serve_publish(
-    request: Request, *, state: _PublishDoorState, reader: _BodyReader
+    request: Request, *, state: _PublishDoorState, reader: BodyReader
 ) -> Response:
     """Admit and serve one publish in the module docstring's order: principal, seat and body
-    read on the event loop, then one job on the seat's thread (`_publish_job`). Every outcome
+    read on the event loop, then one job on the seat's thread (`publish_job`). Every outcome
     past the principal, a refused seat or body read included, logs the door's
     `datasets.timings` line (`timings.door_call`).
 
@@ -1233,9 +1233,9 @@ async def _serve_publish(
         sent: list[bytearray] = []
         try:
             content_length = int(request.headers["content-length"])
-            sent.append(await _read_sent(request, content_length=content_length))
+            sent.append(await read_sent(request, content_length=content_length))
             job = functools.partial(
-                _publish_job,
+                publish_job,
                 sent,
                 caller=caller,
                 gzip=_publish_content_encoding(request) == "gzip",
@@ -1290,13 +1290,13 @@ def _publish_route_class(state: _PublishDoorState) -> type[APIRoute]:
 
     The endpoint's declared body parameter documents the request schema and is the model a
     validation refusal's pointer walks (`dfo_data_tools.platform.web.app`). The handler validates the body
-    against that same field, as FastAPI would (`_BodyReader`).
+    against that same field, as FastAPI would (`BodyReader`).
     """
 
     class _PublishRoute(APIRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
             strict = self.strict_content_type
-            reader = _BodyReader(
+            reader = BodyReader(
                 field=self.dependant.body_params[0],
                 strict_content_type=(
                     strict.value if isinstance(strict, DefaultPlaceholder) else strict
@@ -1416,7 +1416,7 @@ def build_publish_door(
                 DatasetsStoreUnavailable("exemplar"),
             )
         },
-        middleware=(_admit_publish_content_encoding, _admit_publish_body_size(deps)),
+        middleware=(_admit_publish_content_encoding, admit_publish_body_size(deps)),
     )
 
 

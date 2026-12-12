@@ -42,8 +42,8 @@ from dfo_data_tools.platform.wire.problem import Alternative, Envelope, ProblemI
 from dfo_data_tools.platform.wire.schema_annotations import strip_schema_annotations
 
 # Exclude the self-referential token and deployment build from the hash.
-_EXEMPLAR_CAPABILITY_VERSION = "dset_exemplar_placeholder"
-_EXEMPLAR_BUILD = "dset-exemplar-build-placeholder"
+EXEMPLAR_CAPABILITY_VERSION = "dset_exemplar_placeholder"
+EXEMPLAR_BUILD = "dset-exemplar-build-placeholder"
 
 # The capability document does not include the website origin, so the import-time build
 # supplies a placeholder and the module loads without `DFO_PUBLIC_SITE_URL`.
@@ -51,13 +51,13 @@ _EXEMPLAR_SITE = PublicSiteSettings(public_site_url="https://exemplar.invalid")
 
 # Index-derived fields are pinned before hashing. `summability_declarations_live` stays
 # in the payload because it reports live behaviour, not index content.
-_EXEMPLAR_CODE_INDEX_STAMP = IndexStamp(
+EXEMPLAR_CODE_INDEX_STAMP = IndexStamp(
     graph_endpoint="",
     code_counts={},
     statvar_shape_counts={},
     content_hash="",
 )
-_EXEMPLAR_CODE_SYSTEM_DECLARATIONS: dict[str, CodeSystemDeclaration] = {}
+EXEMPLAR_CODE_SYSTEM_DECLARATIONS: dict[str, CodeSystemDeclaration] = {}
 _EXEMPLAR_CODE_INDEX: dict[str, object] = {
     "content_hash": "dset-exemplar-code-index-placeholder",
     "exported_at": "",
@@ -73,8 +73,8 @@ _EXEMPLAR_TRACE_ID = "0" * 32
 
 def _pin_deployment_identity_fields(document: Mapping[str, object]) -> dict[str, object]:
     pinned = dict(document)
-    pinned["capability_version"] = _EXEMPLAR_CAPABILITY_VERSION
-    pinned["build"] = _EXEMPLAR_BUILD
+    pinned["capability_version"] = EXEMPLAR_CAPABILITY_VERSION
+    pinned["build"] = EXEMPLAR_BUILD
     pinned["code_index"] = _EXEMPLAR_CODE_INDEX
     pinned["decode_code_systems"] = _EXEMPLAR_DECODE_CODE_SYSTEMS
     pinned["summable_axes"] = _EXEMPLAR_SUMMABLE_AXES
@@ -88,7 +88,7 @@ def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, obje
     to keep the output deterministic.
     """
     set_trace_id(_EXEMPLAR_TRACE_ID)
-    envelope = Envelope(catalogue=catalogue, capability_version=_EXEMPLAR_CAPABILITY_VERSION)
+    envelope = Envelope(catalogue=catalogue, capability_version=EXEMPLAR_CAPABILITY_VERSION)
     sorted_codes = sorted(catalogue)
     exemplars: dict[str, dict[str, object]] = {}
     for index, code in enumerate(sorted_codes):
@@ -119,7 +119,7 @@ def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, obje
     return exemplars
 
 
-def _compute_datasets_capability_version(
+def compute_datasets_capability_version(
     *,
     capability_document: Mapping[str, object] | None = None,
     code_catalogue: CodeCatalogue = DATASETS_CODE_CATALOGUE,
@@ -132,11 +132,11 @@ def _compute_datasets_capability_version(
     """
     if capability_document is None:
         capability_document = build_capabilities(
-            capability_version=_EXEMPLAR_CAPABILITY_VERSION,
-            build=_EXEMPLAR_BUILD,
-            code_index_stamp=_EXEMPLAR_CODE_INDEX_STAMP,
+            capability_version=EXEMPLAR_CAPABILITY_VERSION,
+            build=EXEMPLAR_BUILD,
+            code_index_stamp=EXEMPLAR_CODE_INDEX_STAMP,
             exported_at="",
-            declarations=_EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
+            declarations=EXEMPLAR_CODE_SYSTEM_DECLARATIONS,
             settings=DatasetsBuildSettings(site=_EXEMPLAR_SITE),
         ).model_dump(mode="json")
     if schema_document is None:
@@ -161,4 +161,4 @@ def _compute_datasets_capability_version(
 
 # This surface's `capability_version`, stamped on every datasets_api
 # response (see `dfo_data_tools.platform.web.app.create_app`'s per-surface envelope).
-DATASETS_CAPABILITY_VERSION: str = _compute_datasets_capability_version()
+DATASETS_CAPABILITY_VERSION: str = compute_datasets_capability_version()

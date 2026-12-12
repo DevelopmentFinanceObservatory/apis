@@ -33,10 +33,10 @@ from dfo_apis.datasets.versions.manifests.description_facts import (
     FIGURES_UNORDERED_EVENT,
     ROLE_VALUES_MAX,
     WARNING_DESTINATIONS,
-    _series_slices,
     bounded_text,
     frame_figures,
     series_facts,
+    series_slices,
     unit_from_cell,
 )
 from dfo_apis.datasets.versions.manifests.description_record import (
@@ -1307,7 +1307,7 @@ def test_figures_folded_over_series_slices_equal_one_pass_over_the_frame(
 
     assert figures == whole.finish().figures
     assert repr(figures) == repr(whole.finish().figures)
-    assert sum(part.num_rows for part in _series_slices(frame, rows=3)) == frame.num_rows
+    assert sum(part.num_rows for part in series_slices(frame, rows=3)) == frame.num_rows
 
 
 def test_a_publish_records_series_figures_equal_a_whole_frame_fold(
@@ -1373,7 +1373,7 @@ def test_series_slices_follow_group_runs_and_fold_as_a_whole_frame(
     monkeypatch.setattr(description_facts, "FIGURES_SLICE_ROWS", 3)
 
     with caplog.at_level("WARNING", logger=description_facts.logger.name):
-        actual = [part.num_rows for part in _series_slices(frame, rows=3)]
+        actual = [part.num_rows for part in series_slices(frame, rows=3)]
     warnings = [getattr(record, JSON_FIELDS_ATTR) for record in caplog.records]
     figures = frame_figures(frame, lineage=lineage)
 
@@ -2163,7 +2163,7 @@ def _dac2a_members(
 
     def read(role: str, total: str) -> Collection[str] | None:
         with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(analysis, "_policy_members", lambda ref: groups.get(ref, frozenset()))
+            patch.setattr(analysis, "policy_members", lambda ref: groups.get(ref, frozenset()))
             return members(role, total)
 
     return read
@@ -2340,7 +2340,7 @@ def test_only_party_totals_a_ranking_ranks_beside_their_members_raise_no_coverag
     holds."""
     step = _rank_step(rows, rank_by=rank_by, limit=limit, total_members=members)
 
-    caveats = description_steps._step_caveats([step])
+    caveats = description_steps.step_caveats([step])
 
     assert isinstance(step.left_out, list)
     assert sorted(gap.reason for gap in step.left_out) == reasons
@@ -2437,8 +2437,8 @@ def test_the_caveat_text_counts_the_totals_whose_counts_decide_the_coverage_gap(
         for counts in [(0, 0), (1, 0)]
     }
 
-    decides = description_steps._left_out_gap(step, counted[0, 0]) != (
-        description_steps._left_out_gap(step, counted[1, 0])
+    decides = description_steps.left_out_gap(step, counted[0, 0]) != (
+        description_steps.left_out_gap(step, counted[1, 0])
     )
 
     assert decides is (ranked_party_totals(step, [gap]) == [gap])

@@ -55,41 +55,41 @@ from dfo_apis.datasets.analysis.runner.verification import (
     verify_analysis,
 )
 from dfo_apis.datasets.doors.computed.analysis import (
-    _ANALYSIS_PATH,
-    _ANCHOR_PATH,
-    _SETTLE_POLL_SECONDS,
-    _VERIFY_HEADROOM,
+    ANALYSIS_PATH,
+    ANCHOR_PATH,
+    SETTLE_POLL_SECONDS,
+    VERIFY_HEADROOM,
     AnalysisBackpressure,
     AnalysisPendingBody,
     AnalysisReady,
     AnalysisVerified,
     AnchorAnswer,
+    AnchorKeyed,
+    Answering,
     CallerOverShare,
+    CallerShares,
+    Keyed,
+    Reservations,
     RunningAnalyses,
-    _admit_verify,
-    _anchor_job,
-    _anchor_key_job,
-    _AnchorKeyed,
-    _Answering,
-    _caller_share_key,
-    _CallerShares,
-    _Keyed,
-    _keyed,
-    _once_more_if_unreadable,
-    _pending,
-    _reads_newest,
-    _ready,
-    _refused,
-    _Reservations,
-    _SettlePlaces,
-    _share,
-    _unsettled,
-    _wants_summary,
+    SettlePlaces,
+    admit_verify,
     analysis_bounds,
     analysis_permit,
     analysis_stores,
+    anchor_job,
+    anchor_key_job,
+    caller_share,
+    caller_share_key,
     classify_analysis_exception,
+    keyed,
     logger,
+    once_more_if_unreadable,
+    pending_response,
+    reads_newest,
+    ready,
+    refused_response,
+    unsettled_pending,
+    wants_summary,
 )
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import ANALYSIS_BODY, ANCHOR_BODY
@@ -97,8 +97,8 @@ from dfo_apis.datasets.doors.headers import NO_STORE_HEADERS
 from dfo_apis.datasets.doors.minting.definition import (
     SERVING_EXCEPTION_EXEMPLARS,
     SERVING_EXCEPTION_TYPES,
-    _run_retrieval,
     definition_deps,
+    run_retrieval,
 )
 from dfo_apis.datasets.runtime.delivery import record_analysis
 from dfo_apis.datasets.runtime.timings import PhaseTimings, door_call
@@ -130,7 +130,7 @@ def verification_charge(current: Deps, deps: DefinitionDeps) -> VerificationChar
     return VerificationCharge(cap=class_cap(ledger), reserve=analysis_permit(current, deps))
 
 
-def _verify_job(
+def verify_job(
     *, deps: DefinitionDeps, current: Deps, body: AnalysisRequest, trace_id: str | None
 ) -> dict[str, Any]:
     """Verify `body` as the ledger's outside class (`ledger.admitting_as`), reserving every
@@ -164,7 +164,7 @@ def _verify_job(
     return AnalysisVerified.model_validate(verification.body()).model_dump(mode="json")
 
 
-def _key_job(
+def key_job(
     *,
     deps: DefinitionDeps,
     current: Deps,
@@ -172,14 +172,14 @@ def _key_job(
     trace_id: str | None,
     settled: Mapping[str, str],
     carried: CarriedReads,
-) -> _Keyed:
+) -> Keyed:
     """Key `body` (`analysis.prepare_analysis`) from records alone and read the answer stored
     under its key. Its roots resolve with renders deferred (`LiveRootSource` `defer_renders`),
     and a newest root reads the version `settled` names for its dataset, else the one its
     head's records serve, so keying renders nothing, reads no frame and no graph, does not use a
     ledger reservation and changes no version state (it writes a head read mark and
     may queue renewals and head checks). A head the records cannot serve is named in
-    `_Keyed.unsettled`, every one across the roots, for the settle stage. A `latest:
+    `Keyed.unsettled`, every one across the roots, for the settle stage. A `latest:
     "stored"` request's reads share each version's record, state and locations
     (`SharedVersionReads`): the roots' resolution, the stored answer's file check and the
     derived manifest of a hit read each once for each set of revoking ids. The sharing ends
@@ -190,7 +190,7 @@ def _key_job(
     that needs a render is."""
     with keying_holds_no_bytes():
         if body.latest != STORED:
-            return _keyed(
+            return keyed(
                 deps=deps,
                 current=current,
                 body=body,
@@ -200,7 +200,7 @@ def _key_job(
             )
         reads = SharedVersionReads(stamped_reader(current.snapshot_reader, deps.facts_stamp))
         try:
-            return _keyed(
+            return keyed(
                 deps=replace(deps, snapshot_reader=reads),
                 current=replace(current, snapshot_reader=reads),
                 body=body,
@@ -212,11 +212,11 @@ def _key_job(
             reads.close()
 
 
-def _analysis_job(
+def analysis_job(
     *,
     deps: DefinitionDeps,
     current: Deps,
-    keyed: _Keyed,
+    keyed: Keyed,
     trace_id: str | None,
     running: RunningAnalyses,
     carried: CarriedReads,
@@ -224,7 +224,7 @@ def _analysis_job(
     """Compute and store the keyed run, joining a run of its key this process is computing.
     The answer stored under the key since it was keyed answers in its place. A run keying
     could not prepare from records is prepared here, rendering what its roots need, its newest
-    roots reading the versions keying read (`_Keyed.versions`), so it reads no head, and
+    roots reading the versions keying read (`Keyed.versions`), so it reads no head, and
     marking its reads in the request's `carried`, so it marks no read keying marked. A run
     with a root that pins a file is prepared here again even when keying prepared it, so each
     pin is judged against the link the run reads (`RootPlanner.pinned_link`) and a link
@@ -248,7 +248,7 @@ def _analysis_job(
         answer = stored_answered(
             prepared,
             stores=stores,
-            summary=_wants_summary(body),
+            summary=wants_summary(body),
             on_hit=renew_on_hit(current),
         )
         if answer is None:
@@ -260,55 +260,55 @@ def _analysis_job(
                 permit=analysis_permit(current, deps),
                 trace_id=trace_id,
             )
-    return _ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
+    return ready(answer, body=body, prepared=prepared, current=current, code_index=deps.code_index)
 
 
 # The longest a request waits for a thread of the analysis key executor, as the shares door waits
 # for a slot. Warm keys take well under a second, so a burst of stored answers queues within it.
-_KEY_WAIT_SECONDS = 5.0
+KEY_WAIT_SECONDS = 5.0
 
 
 # The requests that may wait for each thread of the analysis key executor. One more refuses 503
 # at once, so the waits polling the executor's semaphore stay few.
-_KEY_QUEUE_PER_THREAD = 4
+KEY_QUEUE_PER_THREAD = 4
 
 
 # The longest a run with no stored answer, an anchor or a verification waits for an analysis
 # thread, and the requests that may wait for each one, so two readers that miss at once both
 # compute in turn within the bound.
-_RUN_WAIT_SECONDS = 5.0
+RUN_WAIT_SECONDS = 5.0
 
 
-_RUN_QUEUE_PER_THREAD = 4
+RUN_QUEUE_PER_THREAD = 4
 
 
 # The longest a request waits for a settle place (`analysis_settle_max_concurrency`), as long
 # as it waits for a keying thread, and how often it looks for one, as an executor's admission
 # polls (`door_executor.DoorExecutor.run`).
-_SETTLE_WAIT_SECONDS = 5.0
+SETTLE_WAIT_SECONDS = 5.0
 
 
-class _AnalysisRoutes:
+class AnalysisRoutes:
     """The door's two handlers over the surface's dependency cell."""
 
     def __init__(self, cell: DepsCell, *, running: RunningAnalyses) -> None:
         self._cell = cell
-        self._analysis_job = functools.partial(_analysis_job, running=running)
+        self._analysis_job = functools.partial(analysis_job, running=running)
         # The requests waiting for or with a thread of the analysis key executor, and of the
         # analysis executor for a run, an anchor or a verification. Read and written on the
         # event loop alone.
         self._keying = 0
         self._running = 0
         # The places available to settle jobs on the work executor (`analysis_settle_max_concurrency`).
-        self._settling = _SettlePlaces()
+        self._settling = SettlePlaces()
         # The same requests counted by caller, each caller to its share of the stage.
-        self._keying_shares = _CallerShares("keying")
-        self._running_shares = _CallerShares("computing")
-        self._reservations = _Reservations()
+        self._keying_shares = CallerShares("keying")
+        self._running_shares = CallerShares("computing")
+        self._reservations = Reservations()
 
     async def _run(
         self,
-        answering: _Answering,
+        answering: Answering,
         *,
         name: str,
         request: Request,
@@ -317,7 +317,7 @@ class _AnalysisRoutes:
         """Answer door `name` with `answering`. A door given `record` delivers: `record`
         records its answer for the call's `datasets.delivery` line."""
         current = self._cell.get()
-        caller = _caller_share_key(request, current, route=name)
+        caller = caller_share_key(request, current, route=name)
         deps = definition_deps(
             current, deadline=time.monotonic() + current.settings.analysis_timeout_seconds
         )
@@ -328,11 +328,11 @@ class _AnalysisRoutes:
                 try:
                     answer = await answering(current, deps, call.timings, caller)
                 except AnalysisPending as pending:
-                    outcome: JSONResponse = _pending(pending)
+                    outcome: JSONResponse = pending_response(pending)
                 except HeadsUnsettled as unsettled:
-                    outcome = _pending(_unsettled(unsettled, route=name))
+                    outcome = pending_response(unsettled_pending(unsettled, route=name))
                 except (AnalysisRefused, Refusal) as refused:
-                    outcome = _refused(refused)
+                    outcome = refused_response(refused)
                 else:
                     if record is not None:
                         record(answer)
@@ -355,12 +355,12 @@ class _AnalysisRoutes:
         **kwargs: object,
     ) -> Any:
         """Run `job` on a thread of the analysis executor, waiting for one up to
-        `_RUN_WAIT_SECONDS` or the deadline, with `_RUN_QUEUE_PER_THREAD` requests waiting per
+        `RUN_WAIT_SECONDS` or the deadline, with `RUN_QUEUE_PER_THREAD` requests waiting per
         thread, and refusing 503 past either bound or once a swap replaces the release the
         request bound. `caller` waits or has one of its share of the stage meanwhile. `headroom`
         is the threads that must stay free after `job` takes one. A
         `reserve` job, an anchor or a verification, has the threads it needs while it waits,
-        and a run waiting beside it leaves them free (`_Reservations`), so runs queued for
+        and a run waiting beside it leaves them free (`Reservations`), so runs queued for
         every thread never starve it.
 
         Raises:
@@ -369,13 +369,13 @@ class _AnalysisRoutes:
         """
         assert deps.deadline is not None
         executor = current.analysis_executor
-        share = _share(
+        share = caller_share(
             current.settings.analysis_max_per_caller,
             pool_size=executor.pool_size,
-            queue_per_thread=_RUN_QUEUE_PER_THREAD,
+            queue_per_thread=RUN_QUEUE_PER_THREAD,
         )
         with self._running_shares.hold(caller, share=share, timings=timings):
-            if self._running >= executor.pool_size * (1 + _RUN_QUEUE_PER_THREAD):
+            if self._running >= executor.pool_size * (1 + RUN_QUEUE_PER_THREAD):
                 raise AnalysisBackpressure()
             reservations = self._reservations
             token = reservations.add(1 + headroom) if reserve else None
@@ -387,13 +387,13 @@ class _AnalysisRoutes:
 
             self._running += 1
             try:
-                return await _run_retrieval(
+                return await run_retrieval(
                     executor,
                     started,
                     deps=deps,
                     timings=timings,
                     refuse=AnalysisBackpressure,
-                    wait_seconds=min(_RUN_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+                    wait_seconds=min(RUN_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
                     headroom=headroom if reserve else reservations.headroom,
                     keep_waiting=bound_release_served(),
                     timed_hop=True,
@@ -406,7 +406,7 @@ class _AnalysisRoutes:
                 if token is not None:
                     reservations.drop(token)
 
-    def _on_analysis_executor(self, job: Any, *, body: BaseModel, headroom: int = 0) -> _Answering:
+    def _on_analysis_executor(self, job: Any, *, body: BaseModel, headroom: int = 0) -> Answering:
         """Answer with `job`, a verification, on a thread of the analysis executor
         (`_on_analysis_thread`). `headroom` is the threads that must stay free after
         `job` takes one."""
@@ -428,7 +428,7 @@ class _AnalysisRoutes:
 
         return answering
 
-    async def _on_key_thread[K: _Keyed | _AnchorKeyed](
+    async def _on_key_thread[K: Keyed | AnchorKeyed](
         self,
         job: Callable[..., K],
         *,
@@ -440,8 +440,8 @@ class _AnalysisRoutes:
         settled: Mapping[str, str],
         carried: CarriedReads,
     ) -> K:
-        """Key `body` on a thread of the analysis key executor (`_key_job`, or
-        `_anchor_key_job` for an anchor), waiting for one as the module docstring says. The
+        """Key `body` on a thread of the analysis key executor (`key_job`, or
+        `anchor_key_job` for an anchor), waiting for one as the module docstring says. The
         caller has its keying share.
 
         Raises:
@@ -449,17 +449,17 @@ class _AnalysisRoutes:
         """
         assert deps.deadline is not None
         executor = current.analysis_key_executor
-        if self._keying >= executor.pool_size * (1 + _KEY_QUEUE_PER_THREAD):
+        if self._keying >= executor.pool_size * (1 + KEY_QUEUE_PER_THREAD):
             raise AnalysisBackpressure()
         self._keying += 1
         try:
-            return await _run_retrieval(
+            return await run_retrieval(
                 executor,
                 job,
                 deps=deps,
                 timings=timings,
                 refuse=AnalysisBackpressure,
-                wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+                wait_seconds=min(KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
                 keep_waiting=bound_release_served(),
                 timed_hop=True,
                 current=current,
@@ -471,7 +471,7 @@ class _AnalysisRoutes:
         finally:
             self._keying -= 1
 
-    async def _settled[K: _Keyed | _AnchorKeyed](
+    async def _settled[K: Keyed | AnchorKeyed](
         self,
         job: Callable[..., K],
         *,
@@ -498,10 +498,10 @@ class _AnalysisRoutes:
             AnalysisPending: A rebuild runs past the inline budget, every one named.
             HeadsUnsettled: The second key still names heads to settle.
         """
-        share = _share(
+        share = caller_share(
             current.settings.analysis_key_max_per_caller,
             pool_size=current.analysis_key_executor.pool_size,
-            queue_per_thread=_KEY_QUEUE_PER_THREAD,
+            queue_per_thread=KEY_QUEUE_PER_THREAD,
         )
         key = functools.partial(
             self._on_key_thread,
@@ -546,7 +546,7 @@ class _AnalysisRoutes:
         waits for a thread until it ends. The executor future's completion gives the place
         back, so a job still running after its request timed out keeps it, and a job never
         submitted gives it back at once. A request finding every place occupied polls for one, on
-        the event loop, for at most `_SETTLE_WAIT_SECONDS` and the request's deadline.
+        the event loop, for at most `SETTLE_WAIT_SECONDS` and the request's deadline.
 
         Raises:
             AnalysisBackpressure: No settle place, or no work-executor thread, came free.
@@ -555,19 +555,19 @@ class _AnalysisRoutes:
         assert deps.deadline is not None
         limit = current.settings.analysis_settle_max_concurrency
         waited_by = time.monotonic() + min(
-            _SETTLE_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())
+            SETTLE_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())
         )
         while not self._settling.take(limit):
             if time.monotonic() >= waited_by:
                 raise AnalysisBackpressure()
-            await asyncio.sleep(_SETTLE_POLL_SECONDS)
-        return await _run_retrieval(
+            await asyncio.sleep(SETTLE_POLL_SECONDS)
+        return await run_retrieval(
             current.work_executor,
             settle_heads,
             deps=deps,
             timings=timings,
             refuse=AnalysisBackpressure,
-            wait_seconds=min(_KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
+            wait_seconds=min(KEY_WAIT_SECONDS, max(0.0, deps.deadline - time.monotonic())),
             keep_waiting=bound_release_served(),
             timed_hop=True,
             on_done=self._settling.give,
@@ -576,7 +576,7 @@ class _AnalysisRoutes:
             unusable=unusable,
         )
 
-    def _keyed_run(self, body: AnalysisRequest) -> _Answering:
+    def _keyed_run(self, body: AnalysisRequest) -> Answering:
         """Key `body` and read its stored answer on the analysis key executor, settling the
         newest heads keying names on the work executor in between, then compute any other run
         on the analysis executor. A run that finds a newest root's stored frame unreadable
@@ -595,7 +595,7 @@ class _AnalysisRoutes:
 
             async def run(unusable: Mapping[str, str] | None) -> dict[str, Any]:
                 keyed = await self._settled(
-                    _key_job,
+                    key_job,
                     current=current,
                     deps=deps,
                     timings=timings,
@@ -618,7 +618,7 @@ class _AnalysisRoutes:
                     carried=carried,
                 )
 
-            return await _once_more_if_unreadable(run)
+            return await once_more_if_unreadable(run)
 
         return answering
 
@@ -631,9 +631,9 @@ class _AnalysisRoutes:
         `pending` while a root builds, or the refusal with its fix. With `verify`, compute it
         again at the versions its roots name, storing nothing, for the `verify` grant's holder."""
         if body.verify:
-            _admit_verify(request, self._cell.get().settings)
+            admit_verify(request, self._cell.get().settings)
             return await self._run(
-                self._on_analysis_executor(_verify_job, body=body, headroom=_VERIFY_HEADROOM),
+                self._on_analysis_executor(verify_job, body=body, headroom=VERIFY_HEADROOM),
                 name="analysis_verify",
                 request=request,
             )
@@ -641,8 +641,8 @@ class _AnalysisRoutes:
             self._keyed_run(body), name="analysis", request=request, record=record_analysis
         )
 
-    def _anchored(self, body: AnchorRequest) -> _Answering:
-        """Answer the anchor `body` on a thread of the analysis executor (`_anchor_job`). Its
+    def _anchored(self, body: AnchorRequest) -> Answering:
+        """Answer the anchor `body` on a thread of the analysis executor (`anchor_job`). Its
         populations are parsed first (`analysis.parsed_populations`), so populations that do not parse
         refuse before any root is resolved or head settled. An anchor with a newest root then
         settles its heads as a run does (`_settled`), so its analysis thread reads the versions
@@ -658,9 +658,9 @@ class _AnalysisRoutes:
 
             async def run(unusable: Mapping[str, str] | None) -> dict[str, Any]:
                 versions: Mapping[str, str] = {}
-                if _reads_newest(body):
+                if reads_newest(body):
                     keyed = await self._settled(
-                        _anchor_key_job,
+                        anchor_key_job,
                         current=current,
                         deps=deps,
                         timings=timings,
@@ -672,7 +672,7 @@ class _AnalysisRoutes:
                     )
                     versions = keyed.versions
                 return await self._on_analysis_thread(
-                    _anchor_job,
+                    anchor_job,
                     current=current,
                     deps=deps,
                     timings=timings,
@@ -684,7 +684,7 @@ class _AnalysisRoutes:
                     carried=carried,
                 )
 
-            return await _once_more_if_unreadable(run)
+            return await once_more_if_unreadable(run)
 
         return answering
 
@@ -701,10 +701,10 @@ class _AnalysisRoutes:
 def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorContribution:
     """Build the analysis door over the surface's dependency cell. `running` has the keys
     the process computes, shared with every other caller that runs a keyed analysis."""
-    routes = _AnalysisRoutes(deps, running=running)
+    routes = AnalysisRoutes(deps, running=running)
     router = APIRouter()
     router.add_api_route(
-        _ANALYSIS_PATH,
+        ANALYSIS_PATH,
         routes.post_analysis,
         methods=["POST"],
         name="post_analysis",
@@ -713,7 +713,7 @@ def build_analysis_door(*, deps: DepsCell, running: RunningAnalyses) -> DoorCont
         responses={202: {"model": AnalysisPendingBody}},
     )
     router.add_api_route(
-        _ANCHOR_PATH,
+        ANCHOR_PATH,
         routes.post_anchor,
         methods=["POST"],
         name="post_analysis_anchor",

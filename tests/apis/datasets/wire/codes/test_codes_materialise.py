@@ -8,7 +8,7 @@ import google.auth.exceptions
 import pytest
 
 from dfo_apis.datasets.wire.codes.materialise import (
-    _PERMANENT_SIGNING_FAILURE_CLASS_NAMES,
+    PERMANENT_SIGNING_FAILURE_CLASS_NAMES,
     signing_failure_is_permanent,
 )
 
@@ -34,7 +34,7 @@ from dfo_apis.datasets.wire.codes.materialise import (
         # `RefreshError`, and `google.auth._default`'s own ADC discovery
         # ends in `DefaultCredentialsError` when the metadata server is
         # unreachable -- neither name is in
-        # `_PERMANENT_SIGNING_FAILURE_CLASS_NAMES` for exactly this reason.
+        # `PERMANENT_SIGNING_FAILURE_CLASS_NAMES` for exactly this reason.
         ("RefreshError", None, False),
         ("DefaultCredentialsError", None, False),
         # An unrecognised class name, an unrecognised status code, and both
@@ -68,7 +68,7 @@ def test_signing_failure_is_permanent(
 
 def test_permanent_signing_failure_class_names_are_real_google_auth_exceptions():
     """Each allowlisted name must match a `google.auth.exceptions` class's `__qualname__`."""
-    for name in _PERMANENT_SIGNING_FAILURE_CLASS_NAMES:
+    for name in PERMANENT_SIGNING_FAILURE_CLASS_NAMES:
         cls = getattr(google.auth.exceptions, name, None)
         assert cls is not None, f"google.auth.exceptions has no attribute {name!r}"
         assert cls.__qualname__ == name

@@ -288,7 +288,7 @@ def test_a_worker_on_another_index_hands_the_sweep_back_then_fails_it_retryable(
     rig.run(serving="old+stamp+move_facts.6")
     unserved = rig.sweep()
     # A listing under the stamp resets it, and the worker that serves it lands.
-    move_facts_sweep._reset_at.clear()
+    move_facts_sweep.row_reset_at.clear()
     recover_sweep(rig.queue())
     rig.run()
 
@@ -726,7 +726,7 @@ def test_a_due_listing_resets_a_failed_sweep_once_an_hour_and_leaves_a_done_one_
     """The row's creation counts as its first reset, so the first restart waits the hour
     too."""
     clock = [0.0]
-    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(move_facts_sweep, "monotonic", lambda: clock[0])
 
     def wait(seconds: float) -> None:
         clock[0] += seconds
@@ -861,8 +861,8 @@ def test_a_listing_creates_the_sweep_a_full_backlog_refused_at_startup_once(
     )
 
     clock = iter([0.0, SWEEP_REFUSED_RETRY_SECONDS - 1, SWEEP_REFUSED_RETRY_SECONDS + 1])
-    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: next(clock))
-    move_facts_sweep._refused_at[_STAMP] = 0.0
+    monkeypatch.setattr(move_facts_sweep, "monotonic", lambda: next(clock))
+    move_facts_sweep.create_refused_at[_STAMP] = 0.0
 
     recover_sweep(rig.queue())
     recover_sweep(rig.queue())
@@ -901,7 +901,7 @@ def test_a_process_ensures_the_sweep_of_each_stamp_its_releases_serve(
     stop()
 
     # A swap forgets the stamps ensured before it, so a listing under the new one ensures it.
-    assert move_facts_sweep._ensured == {"swapped+stamp+move_facts.6"}
+    assert move_facts_sweep.ensured_stamps == {"swapped+stamp+move_facts.6"}
 
     assert rig.tasks.enqueued == [
         (sweep_operation_id(_STAMP), 0),
@@ -944,7 +944,7 @@ def test_a_create_a_store_failure_refused_is_tried_again_after_the_backoff(
     rig: _Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = [0.0]
-    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(move_facts_sweep, "monotonic", lambda: clock[0])
     creates: list[object] = []
     browned_out = [True]
     create_or_join = rig.store.create_or_join

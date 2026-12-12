@@ -179,7 +179,7 @@ class DatasetsNewestFrames:
             except AnalysisPending as pending:
                 return NewestPending(retry_after_s=pending.retry_after_s)
             except (RecipeNotMigrated, RecipeFrozen, RootRenderingUnreadable) as refused:
-                # Each is the recipe's verdict (`dfo_apis.datasets.analysis.runner.requests._recipe_roots`), a
+                # Each is the recipe's verdict (`dfo_apis.datasets.analysis.runner.requests.recipe_roots`), a
                 # stored state no retry inside the slot's wait changes.
                 return NewestUnreplayable(code=refused.code)
             member = answer["ref"]["members"][0]
@@ -231,7 +231,7 @@ class DatasetsNewestFrames:
         Raises:
             AnalysisPending: A root is still building, or another check computes the key.
             RecipeNotMigrated, RecipeFrozen, RootRenderingUnreadable: The recipe's verdict
-                refuses a run that stores its answer (`dfo_apis.datasets.analysis.runner.requests._recipe_roots`).
+                refuses a run that stores its answer (`dfo_apis.datasets.analysis.runner.requests.recipe_roots`).
         """
         request = AnalysisRequest(
             tree=DerivedRoot(spec_id=frame.spec_id, content_version=frame.content_version),

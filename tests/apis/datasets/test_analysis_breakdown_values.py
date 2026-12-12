@@ -109,7 +109,7 @@ def test_a_dcid_a_publisher_code_and_a_label_key_one_answer(
 
     assert first.json()["rows"] == 1
     assert [one.json() for one in again] == [first.json()] * 3
-    assert work["_evaluated"] == 0
+    assert work["evaluated"] == 0
     everything = _post(client, _aggregate(root, group_by=["recipient"]))
     assert everything.json()["frame_content_version"] != first.json()["frame_content_version"]
 

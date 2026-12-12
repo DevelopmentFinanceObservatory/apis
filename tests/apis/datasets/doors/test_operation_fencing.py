@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from dfo_apis.datasets.doors.meta import OperationFailed, _resolve_operation
+from dfo_apis.datasets.doors.meta import OperationFailed, resolve_operation
 from dfo_apis.datasets.doors.worker import runner as worker_module
 from dfo_apis.datasets.doors.worker.runner import RUN_DEADLINE_SECONDS, run_operation
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
@@ -156,7 +156,7 @@ class _CrashingTaskClient:
 
 
 def _poll(store: LiveOperationStore, operation_id: str, task_client, clock: _Clock):
-    return _resolve_operation(
+    return resolve_operation(
         operation_id=operation_id,
         operation_store=store,
         task_client=task_client,
@@ -224,7 +224,7 @@ def test_a_transient_failure_on_the_final_attempt_records_retryable() -> None:
 
     client = _client(operation_store=store, run_in_thread=run, max_attempts=5)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _raise_transient)
+        mp.setattr(worker_module, "resolve_spec_requests", _raise_transient)
         resp = client.post(
             _run_path(operation_id),
             json=_task_body(),

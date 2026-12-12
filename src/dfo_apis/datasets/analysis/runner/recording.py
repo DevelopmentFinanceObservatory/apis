@@ -34,7 +34,7 @@ from dfo_apis.datasets.analysis.runner.computing import (
     Computed,
     ComputedFacts,
     Permit,
-    _stored_minted_names,
+    stored_minted_names,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRecipeInvalid,
@@ -81,7 +81,7 @@ class _HeldFile:
         return None if recorded is None else mint_content_version(frame_sha256=recorded)
 
 
-def _held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
+def held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
     """The servable frame file (`render.frame_file_location`) of the recorded pair `ref`, or
     `None`. Servability is the derived read's (`read_servable_version`).
 
@@ -108,7 +108,7 @@ def _held_file(stores: AnalysisStores, ref: FrameRef) -> _HeldFile | None:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _StoredRead:
+class StoredRead:
     """One read of a pair's stored frame to compare it, planned from records with nothing:
     the pair's links, the frame hash its record has, the minted variables its output digest
     is taken over (`None` takes none), the `cv_` the caller matches first, the process's
@@ -131,7 +131,7 @@ def _stored_read(
     recorded: str | None,
     names: Mapping[str, str] | None,
     same_as: str | None,
-) -> _StoredRead:
+) -> StoredRead:
     """The read of the stored frame `links` have, priced before any is read. A frame1 copy past
     the process's decode bound is passed over unread and priced at nothing.
 
@@ -139,7 +139,7 @@ def _stored_read(
         CapacityOverCeiling: `bytes`, the read's price passes the caller's class cap.
     """
     frame1_max_bytes = Frame1DecodeSettings.from_env().frame1_decode_max_bytes
-    return _StoredRead(
+    return StoredRead(
         links=links,
         recorded=recorded,
         names=names,
@@ -153,7 +153,7 @@ def _stored_read(
     )
 
 
-def _read_stored(stores: AnalysisStores, read: _StoredRead) -> tuple[str | None, str | None]:
+def _read_stored(stores: AnalysisStores, read: StoredRead) -> tuple[str | None, str | None]:
     """The frame hash of the stored frame `read` plans, its recorded one when it has one
     (`render.stored_frame_sha256`), and its output digest over `read.names`, from one read of
     the frame (`render.linked_stored_frame`). The caller has a reservation of at least
@@ -208,24 +208,24 @@ def _stored_frame_read(
         return _read_stored(stores, read)[0]
 
 
-type _Compared = tuple[str | None, str | None] | _StoredRead
+type Compared = tuple[str | None, str | None] | StoredRead
 """A pair's frame `cv_` and output digest decided from records, or the read that decides them
-(`_compared_from_records`)."""
+(`compared_from_stored_records`)."""
 
 
-def _compared_from_records(
+def compared_from_stored_records(
     stores: AnalysisStores,
     ref: FrameRef,
     *,
     recorded: str | None,
     facts: ComputedFacts | None = None,
     same_as: str | None = None,
-) -> _Compared:
+) -> Compared:
     """The frame-grammar `cv_` of the frame the pair `ref` stores, by its frame hash as the
     publish door names it, `recorded` when its record has one, and, given the `facts` of a
     computation, its output digest, its minted variables named over the roots that
-    computation read (`_stored_minted_names`), when records decide them, else the one read of
-    its stored frame that does (`_StoredRead`). Reads records only.
+    computation read (`stored_minted_names`), when records decide them, else the one read of
+    its stored frame that does (`StoredRead`). Reads records only.
 
     The `cv_` is `None` when the pair has no hash to name its frame by. The output digest is
     `None` when the `cv_` is, when it is `same_as`, a `cv_` the caller matches first, or when
@@ -238,17 +238,17 @@ def _compared_from_records(
     recorded_cv = _content_version_of(recorded)
     if recorded_cv is not None and recorded_cv == same_as:
         return recorded_cv, None
-    names = None if facts is None else _stored_minted_names(stores, ref, facts)
+    names = None if facts is None else stored_minted_names(stores, ref, facts)
     if recorded_cv is not None and names is None:
         return recorded_cv, None
     links = stores.snapshot_reader.read_artifact_locations(ref.spec_id, ref.content_version)
     return _stored_read(stores, links, recorded=recorded, names=names, same_as=same_as)
 
 
-def _decided(stores: AnalysisStores, compared: _Compared) -> tuple[str | None, str | None]:
+def decided(stores: AnalysisStores, compared: Compared) -> tuple[str | None, str | None]:
     """The `cv_` and output digest `compared` gives, reading the stored frame it plans under
     the reservation the caller has."""
-    if not isinstance(compared, _StoredRead):
+    if not isinstance(compared, StoredRead):
         return compared
     sha256, digest = _read_stored(stores, compared)
     return _content_version_of(sha256), digest
@@ -263,22 +263,24 @@ def _stored_frame_facts(
     facts: ComputedFacts | None = None,
     same_as: str | None = None,
 ) -> tuple[str | None, str | None]:
-    """`_compared_from_records` decided, its read under `permit` of the read's price. The
+    """`compared_from_stored_records` decided, its read under `permit` of the read's price. The
     caller has nothing.
 
     Raises:
         As `_stored_read` and `_read_stored`, and `MintBackpressure` when the read's bytes are
         not free.
     """
-    compared = _compared_from_records(stores, ref, recorded=recorded, facts=facts, same_as=same_as)
-    if not isinstance(compared, _StoredRead):
+    compared = compared_from_stored_records(
+        stores, ref, recorded=recorded, facts=facts, same_as=same_as
+    )
+    if not isinstance(compared, StoredRead):
         return compared
     with permit(compared.price):
-        return _decided(stores, compared)
+        return decided(stores, compared)
 
 
 @dataclass(frozen=True)
-class _StoredFrame:
+class AnsweredFrame:
     """The frame a run answers: its pair, its frame file's digest, its frame-grammar `cv_`,
     whether the run published it, and the `normal_form_hash` and `replay_key` the pair's stored
     recipe records (`_held_hashes`)."""
@@ -291,7 +293,7 @@ class _StoredFrame:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Evaluated:
+class Evaluated:
     """What a run's reservation hands on once its frames are freed: the facts of its
     computation, its recipe, the step list its description record names (`described_steps`),
     and the canonical frame and frame file it stored at the evaluated pair, unrecorded
@@ -304,16 +306,16 @@ class _Evaluated:
     run_warnings: RunWarnings | None = None
 
 
-def _record_run(
-    evaluated: _Evaluated, stores: AnalysisStores, *, permit: Permit, trace_id: str | None
-) -> _StoredFrame:
+def record_run(
+    evaluated: Evaluated, stores: AnalysisStores, *, permit: Permit, trace_id: str | None
+) -> AnsweredFrame:
     """Record the frame `evaluated` stored and its recipe, with nothing, and return the frame
     a ref names: the frame at the evaluated pair when its file is servable, else the servable
     frame a recipe of the same replay key is stored under (`_replayed`), else the evaluated
     frame recorded at the evaluated pair (`doors.publish.record_published_frame`). The
     inventory rows the run's stores owe are written first. A frame stored already gains the
     recipe, which the store keeps once. The run's warnings, when it raised any
-    (`_Evaluated.run_warnings`), are stored beside the recipe under the pair and the run's
+    (`Evaluated.run_warnings`), are stored beside the recipe under the pair and the run's
     overlap policy. A stored frame is reused only when its content matches
     the evaluated frame's: at the evaluated pair its frame `cv_`. Root frames whose cells a
     render format rewrites are named apart (`analysis_roots.frame_ref_for`), so a stored frame of
@@ -355,7 +357,7 @@ def _record_run(
             )
         stored = replace(stored, inventory=())
     with phase("compare_stored"):
-        held = _held_file(stores, ref)
+        held = held_file(stores, ref)
         if held is not None:
             stored_cv, _ = _stored_frame_facts(
                 stores, ref, permit=permit, recorded=held.recorded_frame_sha256
@@ -382,7 +384,7 @@ def _record_run(
     def hashed(links: Sequence[StoredArtifactLocation]) -> str | None:
         return _stored_frame_read(stores, links, permit=permit)
 
-    def recorded_at(answered: tuple[FrameRef, str, str] | None) -> _StoredFrame:
+    def recorded_at(answered: tuple[FrameRef, str, str] | None) -> AnsweredFrame:
         if answered is not None:
             answered_ref, artifact_digest, answered_cv = answered
             with phase("recipe"):
@@ -395,7 +397,7 @@ def _record_run(
                 )
             if artifact_digest != stored.frame_file.artifact_digest:
                 _log_left_unlinked(stored, answered=answered_ref, artifact_digest=artifact_digest)
-            return _StoredFrame(
+            return AnsweredFrame(
                 ref=answered_ref,
                 artifact_digest=artifact_digest,
                 frame_content_version=answered_cv,
@@ -417,7 +419,7 @@ def _record_run(
             steps=evaluated.steps,
             enrichment=stores.enrichment,
         )
-        return _StoredFrame(
+        return AnsweredFrame(
             ref=ref,
             artifact_digest=published.artifact_digest,
             frame_content_version=frame_content_version,
@@ -460,7 +462,7 @@ def _record_run(
         ) from refused
 
 
-def _refuse_pins_without_basis(tree: Mapping[str, Any]) -> None:
+def refuse_pins_without_basis(tree: Mapping[str, Any]) -> None:
     """Refuse `tree` as `op_spec_invalid` when an op-spec pins a unit at constant prices that
     names no deflation basis (`recipe_store.pins_without_basis`), the pin the recipe store
     refuses as `FormFault.PIN_WITHOUT_BASIS`.
@@ -536,7 +538,7 @@ def _log_left_unlinked(stored: StoredFrame, *, answered: FrameRef, artifact_dige
     )
 
 
-def _run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
+def computed_run_warnings(computed: Computed | ComputedFacts) -> RunWarnings | None:
     """The warnings of `computed` under the overlap policy it evaluated with, or `None` when it
     raised none.
 
@@ -633,7 +635,7 @@ def _replayed(
     ref = FrameRef(spec_id=replayed.spec_id, content_version=replayed.content_version)
     if ref == facts.evaluation.ref:
         return None
-    held = _held_file(stores, ref)
+    held = held_file(stores, ref)
     run_cv = facts.frame_content_version
     if held is not None and held.recorded_content_version == run_cv:
         return ref, held.artifact_digest, run_cv

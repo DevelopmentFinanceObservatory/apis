@@ -364,7 +364,7 @@ def test_a_frame1_document_is_read_within_the_job_budget(
     _store_root(stores, AID, AID_V1, aid_frame())
     _store_root(stores, POPULATION, POPULATION_V1, population_frame())
     _analysed(stores, _PER_PERSON)
-    budget = frame1_backfill._job_budget_bytes()
+    budget = frame1_backfill.job_budget_bytes()
     bound = frame1_decode_fitting(budget)
     assert bound >= FRAME1_PAST_DECODE_CAP
     [(spec_id, content_version)] = upgrades.stored_recipe_pairs(stores.store)
@@ -497,7 +497,7 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
 
     def watched(read: Any) -> Any:
         def reading(*args: Any, **kwargs: Any) -> Any:
-            held_at_read.append(ledger._held.get() is not None)
+            held_at_read.append(ledger.held_reservation_var.get() is not None)
             frame = read(*args, **kwargs)
             if frame is not None:
                 alive.append(weakref.ref(frame))
@@ -574,11 +574,11 @@ def test_the_command_exits_non_zero_when_a_recipe_differs(
         seen["report"] = job.keywords["report"].name
         return 1
 
-    monkeypatch.setattr("dfo_apis.maintenance.upkeep._run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.descriptions._run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.frame1_backfill._run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.frame_facts_backfills._run_over_artifacts", run)
-    monkeypatch.setattr("dfo_apis.maintenance.recipes.upgrades._run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.upkeep.run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.descriptions.run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.frame1_backfill.run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.frame_facts_backfills.run_over_artifacts", run)
+    monkeypatch.setattr("dfo_apis.maintenance.recipes.upgrades.run_over_artifacts", run)
     report = tmp_path / "diff.jsonl"
 
     assert main(["diff-recipes", "--report", str(report)]) == 1
@@ -953,7 +953,7 @@ def test_a_summed_root_reads_the_file_of_the_sum_rule_its_frame_names(
         "columns": [_PURPOSE],
         "groupby": {"by": ["time_period"], "op": "sum"},
     }
-    rendering = artifact_rendering(MintOptions.model_validate(options), site=recipe_replay._NO_SITE)
+    rendering = artifact_rendering(MintOptions.model_validate(options), site=recipe_replay.NO_SITE)
     held_at = datetime(2026, 1, 1, tzinfo=UTC)
 
     def linked(rule: str | None, digest: str, age: timedelta) -> StoredArtifactLocation:
@@ -993,7 +993,7 @@ def test_a_summed_root_reads_the_file_of_the_sum_rule_its_frame_names(
         "options": options,
     }
 
-    read = recipe_replay._recorded_file(record, files)
+    read = recipe_replay.recorded_file(record, files)
 
     assert read is not None
     assert read.artifact_digest == ("b" if sum_rule is not None else "a") * 64
@@ -1224,7 +1224,7 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
     node = DerivedRoot.model_construct(spec_id=pair[0], content_version=pair[1])
     try:
         # The roots a run storing nothing expands the recipe over, as the runner reads them.
-        roots = analysis._recipe_roots(
+        roots = analysis.recipe_roots(
             node, body, stores_answer=False, refuse_unmigrated=True, pinned=True
         )
     except FrameUnavailable as unread:
@@ -1236,7 +1236,7 @@ def _located(stores: Stores, pair: tuple[str, str]) -> list[str]:
         except FrameUnavailable as unread:
             located.append(type(unread).__name__)
             continue
-        assert isinstance(resolved.source, recipe_replay._Located)
+        assert isinstance(resolved.source, recipe_replay.Located)
         located.append(resolved.source.location.artifact_digest)
     return located
 

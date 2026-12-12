@@ -160,14 +160,14 @@ def test_a_frame_the_recut_or_its_collapse_reproduces_sets_frame_summed(
     if frame_hash == "unrecorded":
         _clear(version_store, cut, "frame_sha256")
     decoded: list[object] = []
-    stored_frame = descriptions._stored_frame
+    stored_frame = descriptions.stored_frame
 
     def decoding(*args: Any, **kwargs: Any) -> object:
         decoded.append(args)
         return stored_frame(*args, **kwargs)
 
-    monkeypatch.setattr(descriptions, "_stored_frame", decoding)
-    monkeypatch.setattr(frame_facts_backfills, "_stored_frame", decoding)
+    monkeypatch.setattr(descriptions, "stored_frame", decoding)
+    monkeypatch.setattr(frame_facts_backfills, "stored_frame", decoding)
 
     frame_summed, counts = _backfilled(
         version_store,
@@ -248,7 +248,7 @@ def test_a_value_set_after_the_row_was_read_is_not_overwritten(
     version_store, artifact_store, cut = _recorded_without_frame_summed(
         ["recipient", "testAxis"], flow_summable=True
     )
-    matched = frame_facts_backfills._matched_frame_summed
+    matched = frame_facts_backfills.matched_frame_summed
 
     def written_meanwhile(*args: Any, **kwargs: Any) -> frame_facts_backfills.FrameSummedOutcome:
         with version_store.transaction() as tx:
@@ -258,7 +258,7 @@ def test_a_value_set_after_the_row_was_read_is_not_overwritten(
             )
         return matched(*args, **kwargs)
 
-    monkeypatch.setattr(frame_facts_backfills, "_matched_frame_summed", written_meanwhile)
+    monkeypatch.setattr(frame_facts_backfills, "matched_frame_summed", written_meanwhile)
 
     frame_summed, counts = _backfilled(
         version_store, artifact_store, cut, flow_summable=True, capsys=capsys

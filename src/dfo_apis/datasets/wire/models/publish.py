@@ -95,7 +95,7 @@ from pydantic import (
 )
 from pydantic_core import InitErrorDetails, PydanticCustomError
 
-from dfo_apis.datasets.wire.models.register import _require_schema_version_int
+from dfo_apis.datasets.wire.models.register import require_schema_version_int
 from dfo_data_tools.description.records.steps import (
     CONTINUE_SERIES_OP,
     MAX_COMPUTED_STEPS,
@@ -641,7 +641,7 @@ class PublishFrameRequest(BaseModel):
         default=1, description="contract schema version; exactly 1 for v1"
     )
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
 
     spec_id: str = Field(

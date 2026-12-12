@@ -85,7 +85,7 @@ class FoldDeadlinePassed(TimeoutError):
 
 
 class FrameSlice(Protocol):
-    """A slice of a canonical frame had as Arrow, such as `dfo_apis.datasets.render.collapse._FrameSlice`."""
+    """A slice of a canonical frame had as Arrow, such as `dfo_apis.datasets.render.collapse.FrameSlice`."""
 
     @property
     def table(self) -> pa.Table: ...
@@ -282,7 +282,7 @@ def collapse_codes(
     the whole decoded frame, with its checks, refusals and totals.
 
     The checks run in the order of the whole-table render
-    (`dfo_apis.datasets.render.reshape._reshape_groupby_collapse`): `refuse_stat_vars` over every row's `StatVar`, `splice`'s
+    (`dfo_apis.datasets.render.reshape.reshape_groupby_collapse`): `refuse_stat_vars` over every row's `StatVar`, `splice`'s
     structure, the `stat_var` stage, `splice`'s missing members, `after_first_stage`, then each
     later stage.
 

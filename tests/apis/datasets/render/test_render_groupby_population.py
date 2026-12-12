@@ -6,7 +6,7 @@ The fixtures use a synthetic `CodeIndex` with two summable axes.
 
 from __future__ import annotations
 
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -154,11 +154,11 @@ def test_zero_row_resolved_member_refuses_and_names_it():
     options = MintOptions(groupby=_single_axis_by())
 
     try:
-        _reshape(
+        reshape_frame(
             table,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=index,
             # `dcid:SV_malaria` never contributed a row (an entirely
             # zero-row resolved member), but the request still resolved it.
@@ -184,11 +184,11 @@ def test_without_the_zero_row_member_resolved_the_same_frame_passes():
     index = _index(statvars=(_statvar("SV_health", purpose=_PURPOSE_HEALTH.dcid),))
     options = MintOptions(groupby=_single_axis_by())
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         table,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=index,
         resolved_stat_var_refs=("dcid:SV_health",),
         provenance_refs=("p1",),
@@ -218,11 +218,11 @@ def test_two_index_gap_statvars_refuse_before_merging():
     options = MintOptions(groupby=_single_axis_by())
 
     try:
-        _reshape(
+        reshape_frame(
             table,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=index,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -258,11 +258,11 @@ def test_reviewer_repro_one_member_row_removed_refuses():
     options = MintOptions(groupby=_single_axis_by())
 
     try:
-        _reshape(
+        reshape_frame(
             table,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=index,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -299,11 +299,11 @@ def test_composition_two_rollups_passes_on_a_complete_frame():
     )
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         table,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_TWO_AXIS_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -338,11 +338,11 @@ def test_composition_two_rollups_refuses_when_a_wholly_absent_finer_cell_surface
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
     try:
-        _reshape(
+        reshape_frame(
             table,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_TWO_AXIS_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),

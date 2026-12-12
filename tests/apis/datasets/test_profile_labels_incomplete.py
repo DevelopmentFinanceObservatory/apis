@@ -6,7 +6,7 @@ whose read succeeds replaces the profile and clears the marker
 (`current._record_head_hit_derived`). A head whose version is marked rebuilds once per recheck
 window until a rebuild reads the labels (`current._labels_repair_due`). A write whose own read
 fails over a labelled record answers and keeps what the record holds
-(`manifest.recorded_output_options`, `serve._with_rebuilt_reads`)."""
+(`manifest.recorded_output_options`, `serve.with_rebuilt_reads`)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.admission.ledger import holding
-from dfo_apis.datasets.serving.reads.serve import _with_rebuilt_reads
+from dfo_apis.datasets.serving.reads.serve import with_rebuilt_reads
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.stores.dataset_records.snapshot import ManifestFacts
 from dfo_data_tools.datacommons.graph.errors import (
@@ -297,7 +297,7 @@ def test_a_rebuild_takes_the_profile_only_over_a_marked_one_with_its_labels_read
 ) -> None:
     """The record a write of a version on record carries keeps the stored profile and marker,
     unless the stored profile is marked and the rebuilt one's labels were read."""
-    facts = _with_rebuilt_reads(_facts(_STORED_PROFILE, stored), _facts(_REBUILT_PROFILE, rebuilt))
+    facts = with_rebuilt_reads(_facts(_STORED_PROFILE, stored), _facts(_REBUILT_PROFILE, rebuilt))
 
     assert (facts.output_profile, facts.labels_incomplete) == (profile, marker)
 
@@ -324,7 +324,7 @@ def test_a_rebuild_takes_its_reporter_verdict_over_the_stored_one(
     """A rebuild counts the frame's reporters again, under the policy its record is stamped
     with, so the record it writes carries that count in place of the stored reporter warning
     and keeps every other stored warning."""
-    facts = _with_rebuilt_reads(
+    facts = with_rebuilt_reads(
         replace(_facts(_STORED_PROFILE, None), warnings=stored),
         replace(_facts(_STORED_PROFILE, None), warnings=[_OTHER, *rebuilt]),
     )
@@ -353,7 +353,7 @@ def test_a_rebuild_that_replaces_the_trace_members_replaces_the_word_said_of_the
         _facts(rebuilt_profile, None), trace={"resolved_stat_vars": [{"ref": "dcid:A"}]}
     )
 
-    facts = _with_rebuilt_reads(stored, rebuilt)
+    facts = with_rebuilt_reads(stored, rebuilt)
 
     assert facts.trace["resolved_stat_vars"] == [{"ref": "dcid:A"}]
     assert facts.output_profile is not None
@@ -367,6 +367,6 @@ def test_a_rebuild_that_keeps_the_trace_members_keeps_the_stored_word() -> None:
     stored = _facts({**_STORED_PROFILE, "stat_vars_within_trace": True}, None)
     rebuilt = _facts({**_REBUILT_PROFILE, "stat_vars_within_trace": False}, None)
 
-    facts = _with_rebuilt_reads(stored, rebuilt)
+    facts = with_rebuilt_reads(stored, rebuilt)
 
     assert facts.output_profile == {**_STORED_PROFILE, "stat_vars_within_trace": True}

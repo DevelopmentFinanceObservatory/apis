@@ -96,57 +96,57 @@ CHOICE_RANKING = ("places_covered", "years_covered", "observation_count")
 """The ranking a deployment's default facet policy applies, in order."""
 
 
-_CHOOSE_SOURCE_OP = "choose_source"
+CHOOSE_SOURCE_OP = "choose_source"
 
 
-_CHOOSE_SOURCE_POLICY = "facet_default_by_coverage"
+CHOOSE_SOURCE_POLICY = "facet_default_by_coverage"
 
 
-_SUM_VARIABLES_OP = "sum_variables"
+SUM_VARIABLES_OP = "sum_variables"
 
 
-_SUM_VARIABLES_POLICY = "sum_family_members"
+SUM_VARIABLES_POLICY = "sum_family_members"
 
 
-_CONVERT_OP = "convert"
+CONVERT_OP = "convert"
 
 
-_CONVERT_POLICY = "convert_by_rate_and_deflator"
+CONVERT_POLICY = "convert_by_rate_and_deflator"
 
 
-_CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
+CONTINUE_SERIES_POLICY = "continue_with_source_estimates"
 
 
-_RETRIEVE_OP = "retrieve"
+RETRIEVE_OP = "retrieve"
 
 
-_COMBINED = "reporters_combined"
+COMBINED = "reporters_combined"
 
 
 # `dfo_data_tools.materialise.facets.facets` names this reason when a deployment's default policy picks one of
 # several candidates that disagree. An unopposed fallback is no choice.
-_CHOSEN_OVER_DISAGREEMENT = "most_observations_over_disagreement"
+CHOSEN_OVER_DISAGREEMENT = "most_observations_over_disagreement"
 
 
 # Conversion gaps a trace minted before conversions counted what they left out names only in
 # its warnings: a caveat points at the conversion, with no count.
-_CONVERSION_GAP_CODES = ("currency_unmapped_omitted", "deflator_missing_omitted")
+CONVERSION_GAP_CODES = ("currency_unmapped_omitted", "deflator_missing_omitted")
 
 
 MAX_SUMMED_NAMED = 64
 
 
-_MAX_CHOICE_OTHERS = 32
+MAX_CHOICE_OTHERS = 32
 
 
 _DCID_PREFIX = "dcid:"
 
 
-_YEARS_DIMENSION = "years"
+YEARS_DIMENSION = "years"
 
 
 # A collapse's frame names each code axis its groupby keeps `stat_var_<property>`.
-_AXIS_COLUMN_PREFIX = "stat_var_"
+AXIS_COLUMN_PREFIX = "stat_var_"
 
 
 # Each identity `shape` member a record keeps, and the graph property it names.
@@ -158,10 +158,10 @@ _SHAPE_PROPERTIES = {
 }
 
 
-_METHOD_STATUS_PACKAGE = "dfo_data_tools.indexes.source_facts"
+METHOD_STATUS_PACKAGE = "dfo_data_tools.indexes.source_facts"
 
 
-_METHOD_STATUS_FILE = "method_status.json"
+METHOD_STATUS_FILE = "method_status.json"
 
 
 ROLE_VALUES_MAX = 500
@@ -197,7 +197,7 @@ def variable_facts(
     `partial` when a variable with data is missing from the index.
     """
     identity = cast("Mapping[str, object]", definition["identity"])
-    resolved = _resolved(trace)
+    resolved = resolved_variables(trace)
     counts = [count for _, count in resolved]
     with_data = None if None in counts else sum(1 for count in counts if count)
     member_count = trace.get("family_member_count")
@@ -274,7 +274,7 @@ def minted_flow_family(
     """The flow family of a `spec_` version with `identity` and `trace` (`flow_family`), over
     the variables the trace resolved with data, or every resolved variable where it records
     no observation counts. `None` reads as `GENERIC_ROLE_WORDING`."""
-    resolved = _resolved(trace)
+    resolved = resolved_variables(trace)
     counts_known = all(count is not None for _, count in resolved)
     counted = [ref for ref, count in resolved if count or not counts_known]
     rows = [row for ref in counted if (row := code_index.statvar_by_dcid(ref)) is not None]
@@ -394,7 +394,7 @@ def role_dimensions(
     would change is left out, as the record cannot name it.
     """
     held = {figure.role: figure for figure in roles}
-    return [_role_dimension(held[role]) for role in _open_roles(identity, tuple(held))]
+    return [role_dimension(held[role]) for role in _open_roles(identity, tuple(held))]
 
 
 def _unread_role_dimensions(
@@ -424,12 +424,12 @@ def _open_roles(identity: Mapping[str, object], roles: tuple[str, ...]) -> list[
     return [role for role in ordered if bound.get(role) != 1]
 
 
-def _role_dimension(figure: RoleFigure) -> DimensionFacts:
+def role_dimension(figure: RoleFigure) -> DimensionFacts:
     ranked = sorted(figure.values, key=lambda value: (-value.variables, value.ref))
     kept = {
         ref: value.variables
         for value in ranked[:ROLE_VALUES_MAX]
-        if (ref := bounded_text(_bare(value.ref))) is not None
+        if (ref := bounded_text(bare(value.ref))) is not None
     }
     return DimensionFacts(
         property=figure.role,
@@ -474,14 +474,14 @@ def _dimensions(
     return dimensions
 
 
-def _resolved(trace: Mapping[str, object]) -> list[tuple[str, int | None]]:
+def resolved_variables(trace: Mapping[str, object]) -> list[tuple[str, int | None]]:
     """Each resolved variable's bare dcid and observation count, `None` where the trace
     records none."""
     entries = cast("Sequence[Mapping[str, object]]", trace.get("resolved_stat_vars", ()))
     resolved = []
     for entry in entries:
         count = entry.get("observation_count")
-        resolved.append((_bare(cast(str, entry["ref"])), count if isinstance(count, int) else None))
+        resolved.append((bare(cast(str, entry["ref"])), count if isinstance(count, int) else None))
     return resolved
 
 
@@ -507,7 +507,7 @@ def series_facts(
         ],
         by_source_unit=[
             SourceUnitCount(
-                source=None if count.source is None else bounded_text(_bare(count.source)),
+                source=None if count.source is None else bounded_text(bare(count.source)),
                 unit=unit_from_cell(count.unit),
                 series=count.series,
             )
@@ -533,7 +533,7 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     tables, an observation group and the estimates continuing it counting once under the continuations its
     `lineage` stores (`FrameLineage.continuations`), as Presentation groups them.
 
-    The statistics are computed over `_series_slices` of the frame and folded with no
+    The statistics are computed over `series_slices` of the frame and folded with no
     Parquet file, so one pass has at most one slice's rows in working memory; the numbers
     equal one pass over the whole frame. Two cases defeat the slicing: a frame in which a
     group appears in more than one run is folded in one pass (logged as
@@ -543,7 +543,7 @@ def frame_figures(frame: Frame, *, lineage: FrameLineage) -> SeriesFigures:
     return fold_series_figures(
         (
             compute_series_statistics_table(part)
-            for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
+            for part in series_slices(frame, rows=FIGURES_SLICE_ROWS)
         ),
         continuing=continued_series_of_entries(lineage.continuations),
     )
@@ -555,11 +555,11 @@ def frame_summary(frame: Frame) -> SeriesSummary:
     gives the numbers `frame_figures` gives under the lineage storing those continuations."""
     return summarise_series(
         compute_series_statistics_table(part)
-        for part in _series_slices(frame, rows=FIGURES_SLICE_ROWS)
+        for part in series_slices(frame, rows=FIGURES_SLICE_ROWS)
     )
 
 
-def _series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
+def series_slices(frame: Frame, *, rows: int) -> Iterator[Frame]:
     """`frame` in consecutive slices of at most `rows` rows, each cut where the
     `(stat_var, role cells)` group changes, so a group longer than `rows` is one slice.
 
@@ -619,7 +619,7 @@ def _group_starts(frame: Frame) -> np.ndarray | None:
     return np.concatenate((starts, [count]))
 
 
-def _period_count(table: pa.Table) -> int:
+def period_count(table: pa.Table) -> int:
     """How many distinct `time_period` cells `table` has, a null counting as one."""
     return pc.count_distinct(table.column(TIME_PERIOD_COLUMN), mode="all").as_py()
 
@@ -631,7 +631,7 @@ def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:
     if cell is None:
         return None
     if isinstance(cell, str):
-        ref = bounded_text(_bare(cell))
+        ref = bounded_text(bare(cell))
         return None if ref is None else SimpleUnit(ref=ref)
     if "numerator" in cell:
         return ComposedUnit(
@@ -642,10 +642,10 @@ def unit_from_cell(cell: str | Mapping[str, object] | None) -> Unit:
 
 def _unit_side(side: object) -> SimpleUnit | VariableSide:
     if isinstance(side, str):
-        return SimpleUnit(ref=bounded_text(_bare(side)) or _bare(side))
+        return SimpleUnit(ref=bounded_text(bare(side)) or bare(side))
     side = cast("Mapping[str, object]", side)
     if "stat_var" in side:
-        return VariableSide(stat_var=_bare(cast(str, side["stat_var"])))
+        return VariableSide(stat_var=bare(cast(str, side["stat_var"])))
     return SimpleUnit.model_validate(dict(side))
 
 
@@ -660,5 +660,5 @@ def bounded_text(value: object, *, limit: int = TEXT_MAX_LENGTH) -> str | None:
     return clipped(text, limit=limit)
 
 
-def _bare(ref: str) -> str:
+def bare(ref: str) -> str:
     return ref.removeprefix(_DCID_PREFIX)

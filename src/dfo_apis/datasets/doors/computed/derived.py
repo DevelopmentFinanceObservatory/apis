@@ -25,7 +25,7 @@ and `ocv_` content version, as a format 2 ref's member names it.
 - `GET /api/datasets/derived/{ops_id}/{ocv}/file?format=&bundle=&layout=` answers the frame's rows as
   a file (`derived.render_derived_file`), 200 with the bytes and a `Content-Disposition`
   naming the download, gzip-encoded for a client that accepts gzip when it is a CSV file of
-  at least 1,024 bytes (`_HeldFileResponse`). The query is the dataset file selector's (`doors.files.selector_options`)
+  at least 1,024 bytes (`HeldFileResponse`). The query is the dataset file selector's (`doors.files.selector_options`)
   with its defaults, a CSV bundle. A derived frame has one layout, the frame's, so `layout`
   takes only `frame`.
 
@@ -44,7 +44,7 @@ file and the digest link bind `datasets.files`, whose writer refusals the file a
 link read and sign on the read executor, and a file renders on the work executor under a
 ledger reservation that, once the render ends, keeps the bytes the send uses until the
 file is sent, and is given back when no slice is accepted for
-`DATASETS_DERIVED_SEND_STALL_SECONDS` (`_HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
+`DATASETS_DERIVED_SEND_STALL_SECONDS` (`HeldFileResponse`). `POST /api/datasets/analysis` with `include: ["manifest"]` embeds the
 manifest this door answers (`derived_manifest_model`).
 """
 
@@ -99,16 +99,16 @@ from dfo_apis.datasets.doors.examples import (
 )
 from dfo_apis.datasets.doors.headers import ARTIFACT_TIER_HEADER, no_store_headers
 from dfo_apis.datasets.doors.minting.definition import (
-    _run_retrieval,
-    _sdmx_deadline,
     request_definition_deps,
+    run_retrieval,
+    sdmx_deadline,
 )
 from dfo_apis.datasets.doors.stored.files import (
     REDIRECT_RESPONSE,
     SELECTOR_QUERY_PARAMETERS,
     ResolvedLink,
-    _renew,
     classify_files_exception,
+    renew,
     selector_options,
     signed_download_url,
 )
@@ -568,7 +568,7 @@ def renew_derived_link(
     *, id: str, content_version: str, digest: str, deps: DefinitionDeps, current: Deps
 ) -> tuple[ResolvedLink, str]:
     """Renew the digest's object, then resolve the link as `resolve_derived_link` does. The
-    object renews when it survives (`files._renew`), else the frame file is rendered again from
+    object renews when it survives (`files.renew`), else the frame file is rendered again from
     the stored frame (`derived.restore_frame_file`) under a ledger reservation, through a
     deferred view of the artefact store, and the same bytes are inventoried and linked once the
     reservation ends (`derived.link_frame_file`). A digest still not servable refuses
@@ -580,7 +580,7 @@ def renew_derived_link(
     stored = _read_link(id=id, content_version=content_version, digest=digest, deps=deps)
     if stored.servable_digest(digest) is None:
         clicked = next(loc for loc in stored.aged_out if loc.artifact_digest == digest)
-        if not _renew(clicked, deps=deps):
+        if not renew(clicked, deps=deps):
             reads = derived_reads(current)
             source = locate_derived_frame(spec_id=id, content_version=content_version, reads=reads)
             batch = InventoryBatch()
@@ -662,7 +662,7 @@ class _DerivedRoutes:
                 refuse=DerivedBackpressure,
             )
             if resolved is None:
-                resolved = await _run_retrieval(
+                resolved = await run_retrieval(
                     current.work_executor,
                     renew_derived_link,
                     deps=request_definition_deps(current),
@@ -703,7 +703,7 @@ class _DerivedRoutes:
                     content_version=content_version,
                     options=options,
                     current=current,
-                    deadline=_sdmx_deadline(current.settings.definition_timeout_seconds),
+                    deadline=sdmx_deadline(current.settings.definition_timeout_seconds),
                     then=functools.partial(_handed_to_send, accept_encoding=accept_encoding),
                 ),
                 refuse=DerivedBackpressure,
@@ -715,7 +715,7 @@ class _DerivedRoutes:
                 raise
         disposition = artifact_content_disposition(rendered.file_name)
         return call.delivered(
-            _HeldFileResponse(
+            HeldFileResponse(
                 rendered,
                 release=release,
                 headers={
@@ -728,19 +728,19 @@ class _DerivedRoutes:
         )
 
 
-# The bytes of a derived file handed to the server at once (`_HeldFileResponse`).
-_SEND_CHUNK_BYTES = 1 << 20
+# The bytes of a derived file handed to the server at once (`HeldFileResponse`).
+SEND_CHUNK_BYTES = 1 << 20
 
 # The smallest derived file sent gzip-encoded, as the platform's gzip layer judges a body.
-_GZIP_MINIMUM_BYTES = MINIMUM_SIZE
+GZIP_MINIMUM_BYTES = MINIMUM_SIZE
 
 SEND_STALLED = "datasets_derived_send_stalled"
 """The event of the line a derived file's send logs when it is cut off for want of a slice
-accepted in time (`_HeldFileResponse`)."""
+accepted in time (`HeldFileResponse`)."""
 
 SEND_CUT_OFF = "datasets_derived_send_cut_off"
 """The event of the line a derived file's send logs when a release swap cuts it off
-(`_HeldFileResponse`, `ledger.HandedBytes.on_cut_off`)."""
+(`HeldFileResponse`, `ledger.HandedBytes.on_cut_off`)."""
 
 
 class _SendStalled(Exception):
@@ -748,7 +748,7 @@ class _SendStalled(Exception):
     release swap cut the send off."""
 
 
-# The most bytes a gzip-encoded send's chunks (`_chunks`) need besides the file, measured with
+# The most bytes a gzip-encoded send's chunks (`chunks`) need besides the file, measured with
 # tracemalloc over incompressible 1 MiB slices at `COMPRESS_LEVEL`, the consumer keeping each
 # chunk until the next arrives: 3,784,499 bytes. They are the zlib state (268,384 bytes), the
 # compressed slice the consumer retains while the next is compressed, and the output blocks the
@@ -760,21 +760,21 @@ _GZIP_STREAM_BYTES = 3_932_160
 _STREAM_OVERHEAD_BYTES = 64 * 1024
 
 
-def _stream_bytes(*, gzip: bool) -> int:
-    """The most bytes `_chunks` needs beyond the file: `_GZIP_STREAM_BYTES` when it
+def stream_bytes(*, gzip: bool) -> int:
+    """The most bytes `chunks` needs beyond the file: `_GZIP_STREAM_BYTES` when it
     compresses, else two slices, the one the consumer still uses and the next one cut, and
     `_STREAM_OVERHEAD_BYTES`. `test_exports` measures both again."""
     if gzip:
         return _GZIP_STREAM_BYTES
-    return 2 * _SEND_CHUNK_BYTES + _STREAM_OVERHEAD_BYTES
+    return 2 * SEND_CHUNK_BYTES + _STREAM_OVERHEAD_BYTES
 
 
 def _send_bytes(file: DerivedFile, *, accept_encoding: str) -> int:
     """The bytes the send of `file` to a request that sent `accept_encoding` uses: the file,
-    what its chunks need beyond the file (`_stream_bytes`, gzip-encoded as `_gzips` decides), and one
+    what its chunks need beyond the file (`stream_bytes`, gzip-encoded as `_gzips` decides), and one
     slice the server retains."""
     gzip = bool(_gzips(file, accept_encoding=accept_encoding))
-    return len(file.data) + _stream_bytes(gzip=gzip) + _SEND_CHUNK_BYTES
+    return len(file.data) + stream_bytes(gzip=gzip) + SEND_CHUNK_BYTES
 
 
 def _handed_to_send(file: DerivedFile, *, accept_encoding: str) -> tuple[DerivedFile, HandedBytes]:
@@ -790,15 +790,15 @@ def _gzips(file: DerivedFile, *, accept_encoding: str) -> bool | None:
     """Whether `file` leaves gzip-encoded for a request that sent `accept_encoding`: `None`
     for a file the platform's gzip layer would never encode, a zip bundle, an Excel or a
     Parquet file, else whether the client accepts gzip and the file has at least
-    `_GZIP_MINIMUM_BYTES`. A CSV file that could leave encoded names `Accept-Encoding` in
+    `GZIP_MINIMUM_BYTES`. A CSV file that could leave encoded names `Accept-Encoding` in
     `Vary` either way."""
     if file.media_type.split(";", 1)[0].strip().lower() != "text/csv":
         return None
-    return accepts_gzip(accept_encoding) and len(file.data) >= _GZIP_MINIMUM_BYTES
+    return accepts_gzip(accept_encoding) and len(file.data) >= GZIP_MINIMUM_BYTES
 
 
-async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
-    """`file`'s bytes in slices of `_SEND_CHUNK_BYTES`, each compressed by one gzip stream
+async def chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
+    """`file`'s bytes in slices of `SEND_CHUNK_BYTES`, each compressed by one gzip stream
     (`COMPRESS_LEVEL`) when `gzip`, from a view of the file, so cutting a slice to compress
     copies nothing. An identity slice is a copy, so a layer that keeps a chunk keeps that slice
     and never the file. The generator has `file` alone, so the file is freed once it ends or
@@ -806,18 +806,18 @@ async def _chunks(file: DerivedFile, *, gzip: bool) -> AsyncIterator[bytes]:
     data = file.data
     stream = zlib.compressobj(COMPRESS_LEVEL, zlib.DEFLATED, 31) if gzip else None
     if stream is None:
-        for start in range(0, len(data), _SEND_CHUNK_BYTES):
-            yield data[start : start + _SEND_CHUNK_BYTES]
+        for start in range(0, len(data), SEND_CHUNK_BYTES):
+            yield data[start : start + SEND_CHUNK_BYTES]
         return
     view = memoryview(data)
-    for start in range(0, len(view), _SEND_CHUNK_BYTES):
-        if compressed := stream.compress(view[start : start + _SEND_CHUNK_BYTES]):
+    for start in range(0, len(view), SEND_CHUNK_BYTES):
+        if compressed := stream.compress(view[start : start + SEND_CHUNK_BYTES]):
             yield compressed
     yield stream.flush()
 
 
-class _HeldFileResponse(StreamingResponse):
-    """A derived file sent in slices of `_SEND_CHUNK_BYTES` under the ledger reservation its
+class HeldFileResponse(StreamingResponse):
+    """A derived file sent in slices of `SEND_CHUNK_BYTES` under the ledger reservation its
     render took, handed over and shrunk to what the send uses (`_send_bytes`): the file, the
     chunks being cut or compressed, and one slice the server retains. A CSV file whose client
     accepts gzip leaves gzip-encoded slice by slice (`_gzips`), with no `Content-Length`. Any
@@ -844,7 +844,7 @@ class _HeldFileResponse(StreamingResponse):
         encoding = {"content-encoding": "gzip"} if gzip else {"content-length": str(len(file.data))}
         vary = {} if gzip is None else {"vary": "Accept-Encoding"}
         super().__init__(
-            _chunks(file, gzip=bool(gzip)),
+            chunks(file, gzip=bool(gzip)),
             media_type=file.media_type,
             headers={**headers, **encoding, **vary},
         )

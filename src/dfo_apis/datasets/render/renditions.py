@@ -119,7 +119,7 @@ columns ships under a new value. A change to its cells for unchanged data and op
 selects it by."""
 
 
-_SUMMED_READ = MintOptions(
+SUMMED_READ = MintOptions(
     format="parquet",
     bundle=False,
     layout=FRAME_LAYOUT,
@@ -455,7 +455,7 @@ STATISTICS_MEDIA_TYPE = "application/vnd.apache.parquet"
 metadata identifies statistics with `{"statistics": "series"}`."""
 
 
-_STATISTICS_RENDERING: Mapping[str, object] = {STATISTICS_RENDERING_KEY: STATISTICS_RENDERING_VALUE}
+STATISTICS_RENDERING: Mapping[str, object] = {STATISTICS_RENDERING_KEY: STATISTICS_RENDERING_VALUE}
 """Fixed rendering key for series statistics, independent of request options."""
 
 

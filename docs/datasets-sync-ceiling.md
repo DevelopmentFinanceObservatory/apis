@@ -232,7 +232,7 @@ whose frame grows past the fold ceiling still refuses `over_ceiling` (`rows`) at
 its fetch.
 
 Each finished chunk adds to the running total in memory
-(`dfo_apis.datasets.doors.worker.runner._FencedProgress`), so a build with a ledger reservation writes
+(`dfo_apis.datasets.doors.worker.runner.FencedProgress`), so a build with a ledger reservation writes
 no record. A writer thread, started before the build and stopped after it, writes `rows_written`
 at once after a change and then at most every `PROGRESS_WRITE_SECONDS` (1.5 s, the shortest poll
 interval), and writes the final total after the build. A write the fence refuses cancels the run's

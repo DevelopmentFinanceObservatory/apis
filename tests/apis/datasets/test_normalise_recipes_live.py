@@ -179,7 +179,7 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
         return anchors(tree)
 
     monkeypatch.setattr(forms, "anchor_roots_of", refusing)
-    rewrite = normal_form._normalised_recipe
+    rewrite = normal_form.normalised_recipe
 
     def missing(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         found = rewrite(recipe, **kwargs)
@@ -188,7 +188,7 @@ def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
         # A rewrite missing a rule leaves the legacy `kind` column.
         return dataclasses.replace(found, recipe=recipe)
 
-    monkeypatch.setattr(normal_form, "_normalised_recipe", missing)
+    monkeypatch.setattr(normal_form, "normalised_recipe", missing)
 
 
 def _rows(stores: Stores) -> dict[tuple[str, str], dict[str, Any]]:
@@ -235,7 +235,7 @@ def _race(stores: Stores, monkeypatch: pytest.MonkeyPatch, route: LiveDatasetSto
     """Have the analysis route store the raced row's computation under its own pair, from its
     own connection and committed, while the sweep holds its transaction open, just before the
     sweep writes that row."""
-    write = upgrades._write_upgrade
+    write = upgrades.write_upgrade
 
     def raced(tx: Any, plan: Any, **kwargs: Any) -> Any:
         if (plan.spec_id, plan.content_version) == _RACED:
@@ -254,7 +254,7 @@ def _race(stores: Stores, monkeypatch: pytest.MonkeyPatch, route: LiveDatasetSto
                 )
         return write(tx, plan, **kwargs)
 
-    monkeypatch.setattr(upgrades, "_write_upgrade", raced)
+    monkeypatch.setattr(upgrades, "write_upgrade", raced)
 
 
 @pytest.mark.usefixtures("unreachable")
@@ -401,7 +401,7 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(
     _kind_recipe(stores, [_legacy_root(_PLACE, ["party_kind", "kind"])], pair=_NORMALISED)
     _kind_recipe(stores, [_legacy_root(_FLOW, ["kind"])], pair=_UNCHANGED)
     before = _rows(stores)
-    write = upgrades._write_upgrade
+    write = upgrades.write_upgrade
     calls: list[str] = []
 
     def failing(tx: Any, plan: Any, **kwargs: Any) -> Any:
@@ -410,7 +410,7 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(
             raise RuntimeError("the store went away")
         return write(tx, plan, **kwargs)
 
-    monkeypatch.setattr(upgrades, "_write_upgrade", failing)
+    monkeypatch.setattr(upgrades, "write_upgrade", failing)
 
     with pytest.raises(RuntimeError):
         _run(stores, runner_since=_RUNNER_SINCE)
@@ -537,7 +537,7 @@ def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
     and the real run then writes what the dry run reported."""
     _seed_written_and_current(stores)
     before = _rows(stores)
-    write = upgrades._write_upgrade
+    write = upgrades.write_upgrade
     refused: list[str | None] = []
     pool = _pool(size=1)
     other = LiveDatasetStore(connections=pool)
@@ -555,12 +555,12 @@ def test_a_dry_run_locks_no_stored_row_and_its_lines_are_the_real_runs(
             refused.append(extract_sqlstate(exc))
         return written
 
-    monkeypatch.setattr(upgrades, "_write_upgrade", probing)
+    monkeypatch.setattr(upgrades, "write_upgrade", probing)
     try:
         assert _run(stores, runner_since=_RUNNER_SINCE, dry_run=True) == 0
     finally:
         pool.close_all()
-    monkeypatch.setattr(upgrades, "_write_upgrade", write)
+    monkeypatch.setattr(upgrades, "write_upgrade", write)
     dry = _one(_lines(capsys), "datasets_recipes_normalised")
 
     assert refused == []

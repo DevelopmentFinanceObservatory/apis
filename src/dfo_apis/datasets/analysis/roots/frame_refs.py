@@ -135,7 +135,7 @@ def record_options(options: Mapping[str, Any], *, coverage: CoverageModel) -> di
     return resolved
 
 
-def _reads_file(options: Mapping[str, Any]) -> bool:
+def reads_file(options: Mapping[str, Any]) -> bool:
     """Whether a root read with `options` reads its rendering's frame-layout file, which one
     naming columns does, where one naming none reads its version's stored frame
     (`LiveRootSource._resolved`)."""

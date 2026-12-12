@@ -9,7 +9,7 @@ timeout itself and maps it to retryable 504. Cancelling a queued future releases
 running thread continues after request cancellation and has its permit until it returns, and
 each of its reads stops at the deadline.
 
-Every link identifies its frame in the transaction that writes it (`version_store._insert_artifact`).
+Every link identifies its frame in the transaction that writes it (`version_store.insert_artifact`).
 A mint that answers a manifest also records the frame name of each data artefact it lists before
 it answers (`dfo_apis.datasets.versions.storage.rendering_names.named`), on the work executor, whether it rendered the
 artefact, linked it under a version already on record, or served it from the store, so a file

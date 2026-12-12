@@ -20,7 +20,7 @@ call that asks for a rendering from the recorded version as it answers a head
    one transaction (`VersionRecordWriter.write_version`), then record the run and advance the
    head (`_record_run`).
 
-No graph read runs under the build charge but materialisation's graph reads (`_materialise_scoped`),
+No graph read runs under the build charge but materialisation's graph reads (`materialise_scoped`),
 whose SDMX and graph reads produce the rows the charge prices, the empty-probe refusal checks
 included. Group members materialise across `member_concurrency` workers. The materialise timing
 covers the full fan-out, and the build records output-profile CPU in a separate `Server-Timing`
@@ -95,8 +95,8 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
     PROFILE_LABELS_INCOMPLETE_MARKER,
     ServeDeps,
     WorkDeadlinePassed,
-    _persisted_state,
     logger,
+    persisted_state,
     refs_from_resolved_stat_vars,
 )
 from dfo_apis.datasets.versions.manifests.coverage import (
@@ -231,13 +231,13 @@ from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace, StatedFam
 from dfo_data_tools.materialise.vocabulary.window import Coverage, LatestYear, ReadSeries
 
 
-def _check_work_deadline(deps: ServeDeps, step: str) -> None:
+def check_work_deadline(deps: ServeDeps, step: str) -> None:
     """Raise `WorkDeadlinePassed` when `deps.work_deadline` has passed before `step`."""
     if deps.work_deadline is not None and time.monotonic() >= deps.work_deadline:
         raise WorkDeadlinePassed(f"the run's work deadline passed before {step}")
 
 
-def _prepared_now() -> datetime:
+def prepared_now() -> datetime:
     """The `prepared_at` a version gets at its first mint: now in UTC, to the second."""
     return utc_now().replace(microsecond=0)
 
@@ -290,7 +290,7 @@ class BuiltVersion(_BuildFacts):
     (`manifest.MintFacts`) keep `MaterialisationResult`'s names. `un_blocked` is the UN reads a
     plain identity's run recorded as unserved, and `component_runs` what a composite's
     component runs read (`_ComponentRun`). Each is `None` for the other kind of identity. The
-    origin reads of the describe stage take them (`_origin_findings`, `_component_findings`).
+    origin reads of the describe stage take them (`origin_findings`, `component_findings`).
     `frame_record` and `statistics_artifact` are the stored canonical frame and statistics, and
     `inventory` the inventory rows their writes owe, which the serve writes once the build's
     reservation ends (`VersionRecordWriter.write_inventory`). `output_profile` is the frame's
@@ -394,7 +394,7 @@ class DescribedVersion:
     the version is not on record, with no artefacts.
 
     `built`'s trace records the places its origin warnings name. `persisted` is the stored
-    version and its links when the caller's head names this version (`_persisted_state`), else
+    version and its links when the caller's head names this version (`persisted_state`), else
     `None`. `judged` is how complete the rows are, judged per source against the catalogue
     bound to the mint, with the `held_back` runs judged with it (`manifest.judged_record`),
     `None` when it could not be judged. `provenance_refs` are the provenance refs the rows
@@ -434,7 +434,7 @@ def _mint_citations(
 
 
 @dataclass(frozen=True)
-class _OriginFindings:
+class OriginFindings:
     """The origin warnings a materialisation's reads found (`dfo_apis.datasets.versions.manifests.origin`) and the
     places they name, which the trace records."""
 
@@ -442,12 +442,12 @@ class _OriginFindings:
     gaps: tuple[OriginGap, ...]
 
 
-_NO_ORIGIN_FINDINGS = _OriginFindings(warnings=(), gaps=())
+_NO_ORIGIN_FINDINGS = OriginFindings(warnings=(), gaps=())
 
 
 @dataclass(frozen=True)
 class _ComponentRun:
-    """What `_origin_findings` reads of one composite component's materialisation, kept until
+    """What `origin_findings` reads of one composite component's materialisation, kept until
     the call knows whether its version is on record. The run's frame is not kept."""
 
     identity: Mapping[str, object]
@@ -458,7 +458,7 @@ class _ComponentRun:
     un_blocked: UnBlockedPlaces
 
 
-def _materialise_scoped(
+def materialise_scoped(
     requests: Sequence[MaterialisationRequest],
     *,
     ceiling: int,
@@ -516,7 +516,7 @@ def _materialise_scoped(
     return result, un_blocked
 
 
-def _origin_findings(
+def origin_findings(
     requests: Sequence[MaterialisationRequest],
     *,
     probe_empty: bool,
@@ -527,7 +527,7 @@ def _origin_findings(
     deadline: float | None,
     coverage_index: CoverageIndex | None,
     code_index: CodeIndex,
-) -> _OriginFindings:
+) -> OriginFindings:
     """The withheld and UN-unavailable findings of a materialisation's reads, from its
     `probe_empty`, `coverage` and `default_scope`, made under the read scope in context, and
     the private providers a request's provider side leaves out of an official-finance measure, open,
@@ -543,7 +543,7 @@ def _origin_findings(
             deadline=deadline,
         )
     )
-    return _OriginFindings(
+    return OriginFindings(
         warnings=(() if withheld is None else (withheld[1],))
         + un_unavailable_warnings(un_blocked)
         + official_donors_warnings(requests, coverage_index=coverage_index, code_index=code_index),
@@ -551,7 +551,7 @@ def _origin_findings(
     )
 
 
-def _materialise_components(
+def materialise_components(
     requests: Sequence[MaterialisationRequest],
     *,
     components: Sequence[ComponentIdentity],
@@ -575,7 +575,7 @@ def _materialise_components(
     (`dfo_data_tools.materialise.run.composite.stacked_years`), and the composed frame's rows checked against
     `ceiling`. Composing reads no graph: its output profile is measured, and the describe stage
     reads its labels (`_labelled`). A run's origin findings are read only for a version not on
-    record (`_component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
+    record (`component_findings`). A component no request names, a spliced one whose periods the window does not reach, is
     left out. Raises `MaterialisationUsageError` without `coverage_index`, which a composite's
     years are read from, and `DestinationUnclassifiedError` before any read when a component
     reads a population `coverage_index` has a destination outside of, or cannot list the
@@ -651,21 +651,21 @@ def _materialise_components(
     return replace(composed, output_profile_seconds=seconds), tuple(runs)
 
 
-def _component_findings(
+def component_findings(
     runs: Sequence[_ComponentRun],
     *,
     graph: GraphReader,
     code_index: CodeIndex,
     deadline: float | None,
     coverage_index: CoverageIndex | None,
-) -> _OriginFindings:
+) -> OriginFindings:
     """The origin findings of a composite's component runs, each read under its component
     identity's pinned provenances, its warnings once each and its gaps in run order."""
     warnings: list[WarningModel] = []
     gaps: list[OriginGap] = []
     for run in runs:
         with pinned_provenance_scope(run.identity, code_index=code_index):
-            findings = _origin_findings(
+            findings = origin_findings(
                 run.requests,
                 probe_empty=run.probe_empty,
                 coverage=run.coverage,
@@ -678,7 +678,7 @@ def _component_findings(
             )
         warnings.extend(warning for warning in findings.warnings if warning not in warnings)
         gaps.extend(findings.gaps)
-    return _OriginFindings(warnings=tuple(warnings), gaps=tuple(gaps))
+    return OriginFindings(warnings=tuple(warnings), gaps=tuple(gaps))
 
 
 def build_version(
@@ -715,7 +715,7 @@ def build_version(
     Every read runs under the identity's pinned provenances
     (`adapter.pinned_provenance_scope`), so a pinned source is admitted before DFO
     precedence. A composite identity's requests materialise per component, each under its
-    component identity's pins, and compose into one frame (`_materialise_components`), and its
+    component identity's pins, and compose into one frame (`materialise_components`), and its
     rows include the composite's provenance. `precomputed_probe` serves a plain identity alone.
 
     The canonical frame streams into the store from every frame chunk, which counts the
@@ -728,7 +728,7 @@ def build_version(
     """
     components = composite_components(stored.identity, code_index=deps.code_index)
     materialise = partial(
-        _materialise_scoped,
+        materialise_scoped,
         sdmx=deps.sdmx,
         graph=deps.graph,
         materialiser_build=deps.materialiser_build,
@@ -748,7 +748,7 @@ def build_version(
                 requests, ceiling=ceiling, precomputed_probe=precomputed_probe
             )
     else:
-        result, runs = _materialise_components(
+        result, runs = materialise_components(
             requests,
             components=components,
             ceiling=ceiling,
@@ -763,11 +763,11 @@ def build_version(
     # Beside the SDMX rows the fetch read (`sdmx_rows`), so the timings line states how many of
     # the rows a build fetched it kept.
     count("build_rows_kept", result.coverage.rows)
-    _check_work_deadline(deps, "storing the canonical frame and the series statistics")
+    check_work_deadline(deps, "storing the canonical frame and the series statistics")
     batch = InventoryBatch()
     artifact_store = deps.artifact_store.deferred(batch)
     reporters = FramedReporters(deps.code_index)
-    frame_record = _store_canonical_frame(
+    frame_record = store_canonical_frame(
         result,
         frames=reporters.tap(result.frame_chunks()),
         subject_id=stored.spec_id,
@@ -808,7 +808,7 @@ def build_version(
     )
 
 
-def _store_canonical_frame(
+def store_canonical_frame(
     result: MaterialisationResult,
     *,
     frames: Iterable[Frame],
@@ -850,10 +850,10 @@ def describe_version(
     """Describe `built` for its record, with no reservation: read its output profile's
     labels (`_labelled`), a failed read giving a profile without them and its reason, so the
     version is recorded all the same, then read the stored version when
-    the caller's head names it (`head_content_version`, `_persisted_state`), the citation of
+    the caller's head names it (`head_content_version`, `persisted_state`), the citation of
     the sources its numbers come from (`manifest.source_refs_of`), with each source's
     documentation only when `documented` and the version is not on record, and the origin
-    findings of its reads when it is not on record (`_origin_findings`, `_component_findings`).
+    findings of its reads when it is not on record (`origin_findings`, `component_findings`).
     Then judge its rows (`manifest.judged_record`), count its year coverage
     (`manifest.year_coverage`), assemble its manifest with no artefacts, and read the labels
     its description record names (`version_descriptions.mint_describers`). Every graph read is
@@ -875,7 +875,7 @@ def describe_version(
         if labelled.component_runs is None
         else nullcontext()
     ):
-        persisted = _persisted_state(
+        persisted = persisted_state(
             deps.snapshot_reader,
             subject_id=stored.spec_id,
             content_version=labelled.content_version,
@@ -894,7 +894,7 @@ def describe_version(
         if persisted is not None:
             origin = _NO_ORIGIN_FINDINGS
         elif labelled.component_runs is not None:
-            origin = _component_findings(
+            origin = component_findings(
                 labelled.component_runs,
                 graph=deps.graph,
                 code_index=deps.code_index,
@@ -903,7 +903,7 @@ def describe_version(
             )
         else:
             assert labelled.un_blocked is not None
-            origin = _origin_findings(
+            origin = origin_findings(
                 requests,
                 probe_empty=labelled.probe_empty,
                 coverage=labelled.coverage,
@@ -931,7 +931,7 @@ def describe_version(
             artifacts=[],
             provenance_refs=citation_refs,
             source_citations=source_citations,
-            prepared_at=_prepared_now(),
+            prepared_at=prepared_now(),
             capability_version=deps.capability_version,
             materialiser_build=deps.materialiser_build,
             code_index=deps.code_index,
@@ -1034,7 +1034,7 @@ def serve_definition(
         coverage_index=coverage_index,
         head_content_version=expected_head.content_version if expected_head is not None else None,
     )
-    manifest = _record_version(described, deps=deps, trace_id=trace_id)
+    manifest = record_version(described, deps=deps, trace_id=trace_id)
     head = _record_run(
         described,
         deps=deps,
@@ -1063,7 +1063,7 @@ def _record_inventory(built: BuiltVersion, *, subject_id: str, deps: ServeDeps) 
             deps.version_writer.write_inventory(
                 built.inventory, subject_id=subject_id, content_version=built.content_version
             )
-    _check_work_deadline(deps, "describing the version")
+    check_work_deadline(deps, "describing the version")
 
 
 def _base_record(
@@ -1079,7 +1079,7 @@ def _base_record(
     call's judged record (`_judged_facts`), which the write stores on the version unless an
     older build judged it than the one that judged the stored record
     (`VersionRecordWriter.write_version`), and every stored body takes the reads this call's
-    build made of the frame again (`_with_rebuilt_reads`), which the write stores too unless
+    build made of the frame again (`with_rebuilt_reads`), which the write stores too unless
     the stored record was judged by a later build than this call's judgement, or this call
     judged none (`VersionWrite.judged_built_at`)."""
     judged = described.judged
@@ -1110,10 +1110,10 @@ def _base_record(
         )
         facts = replace(facts, coverage=coverage)
     assert isinstance(record.facts, ManifestFacts)
-    return replace(record, facts=_judged_facts(_with_rebuilt_reads(facts, record.facts), judged))
+    return replace(record, facts=_judged_facts(with_rebuilt_reads(facts, record.facts), judged))
 
 
-def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> ManifestFacts:
+def with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> ManifestFacts:
     """`stored` with what a build of the same frame reads again (`rebuilt`): the members its
     trace resolved (`resolved_stat_vars`) and the rows its coverage counts (`rows`), each where
     `rebuilt` states it, and `rebuilt`'s output profile and marker (`labels_incomplete`) only
@@ -1125,7 +1125,7 @@ def _with_rebuilt_reads(stored: ManifestFacts, rebuilt: ManifestFacts) -> Manife
     here (`version_store._refresh_labelled_profile`). The reporter verdict is `rebuilt`'s, in
     place of the stored one: the build counted the frame's reporters under the policy the
     record is stamped with, and the write stores the two together
-    (`version_store._refresh_reporter_verdict`).
+    (`version_store.refresh_reporter_verdict`).
 
     A kept profile takes `rebuilt`'s word on whether every `StatVar` of the frame is among the
     members (`OutputProfile.stat_vars_within_trace`) with those members, since the stored
@@ -1164,7 +1164,7 @@ def _judged_facts(facts: ManifestFacts, judged: JudgedIncompleteAfter | None) ->
     )
 
 
-def _record_version(
+def record_version(
     described: DescribedVersion, *, deps: ServeDeps, trace_id: str | None
 ) -> Manifest:
     """Write the version record of `described` and its canonical frame and statistics links in
@@ -1174,7 +1174,7 @@ def _record_version(
     or a concurrent first mint recorded it since, with the output options its stored profile
     offers (`recorded_output_options`)."""
     built = described.built
-    _check_work_deadline(deps, "recording the version")
+    check_work_deadline(deps, "recording the version")
     with phase("record"):
         written = deps.version_writer.write_version(
             VersionWrite(
@@ -1246,7 +1246,7 @@ def measured_derived_profile(
     )
 
 
-def _materialisation_record(
+def materialisation_record(
     described: DescribedVersion,
     *,
     deps: ServeDeps,
@@ -1289,7 +1289,7 @@ def _record_run(
     lost race keeps the run's row, leaves the head the winner wrote, and returns `None`. An invalid worker `deps.head_fence` raises `HeadFenceLost` before either write."""
     built = described.built
     with phase("head_advance"):
-        materialisation = _materialisation_record(
+        materialisation = materialisation_record(
             described,
             deps=deps,
             trigger=trigger,

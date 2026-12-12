@@ -729,16 +729,16 @@ def test_two_request_roots_needing_one_rendering_are_bounded_and_made_once() -> 
         (PlannedRoot(root=SpecRoot(spec_id=spec_id)), needed()),
     ]
 
-    verification._bounded(staged, cap=100)
+    verification.bounded(staged, cap=100)
 
     class Locating:
         def locate(self, root: ResolvedRoot) -> LocatedRoot:
             return LocatedRoot.of(root)
 
-    located = verification._made_in_memory(
+    located = verification.made_in_memory(
         staged,
         source=cast("analysis.RootSource", Locating()),
-        unavailable=verification._Unavailable(),
+        unavailable=verification.Unavailable(),
     )
     assert (len(located), len(reads)) == (2, 1)
 
@@ -835,7 +835,7 @@ def test_the_frame_an_old_trace_is_counted_from_is_read_under_a_reservation(
     distinct = version_facts.stored_frame_distinct
 
     def recorded(data: bytes, **kwargs: Any) -> list[object]:
-        held.append(ledger._held.get() is not None)
+        held.append(ledger.held_reservation_var.get() is not None)
         return distinct(data, **kwargs)
 
     monkeypatch.setattr(version_facts, "stored_frame_distinct", recorded)
@@ -924,14 +924,14 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
         code_index=_code_index_no_summable_axis() if cause == "refused_sum" else None
     )
     keyed: list[bool] = []
-    key_job = analysis_routes._key_job
+    key_job = analysis_routes.key_job
 
     def keying(**kwargs: Any) -> Any:
         result = key_job(**kwargs)
         keyed.append(result.prepared is not None)
         return result
 
-    monkeypatch.setattr(analysis_routes, "_key_job", keying)
+    monkeypatch.setattr(analysis_routes, "key_job", keying)
     tree = _aggregate(root, group_by=["recipient"])
     first = _post(client, tree)
     work = _count_work(monkeypatch)
@@ -940,7 +940,7 @@ def test_a_repeat_after_a_first_read_counted_or_refused_a_sum_keys_from_records(
     assert first.status_code == again.status_code, again.text
     assert again.status_code == (200 if cause == "old_trace" else 422), again.text
     assert keyed == [False, True]
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
     if cause == "old_trace":
         assert again.json() == first.json()
         assert work == Counter()
@@ -1055,7 +1055,7 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
     )
     client, _, root = _rig()
     keying = threading.local()
-    key_job = analysis_routes._key_job
+    key_job = analysis_routes.key_job
 
     def keyed(**kwargs: Any) -> Any:
         keying.on = True
@@ -1064,7 +1064,7 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
         finally:
             keying.on = False
 
-    monkeypatch.setattr(analysis_routes, "_key_job", keyed)
+    monkeypatch.setattr(analysis_routes, "key_job", keyed)
     needed: list[bool] = []
 
     class Needed(analysis.StatVarsNeeded):
@@ -1117,14 +1117,14 @@ def test_a_refused_sum_recorded_under_an_earlier_fold_is_folded_again(
     earlier refusal."""
     client, _, root = _rig(code_index=_code_index_no_summable_axis())
     keyed: list[bool] = []
-    key_job = analysis_routes._key_job
+    key_job = analysis_routes.key_job
 
     def keying(**kwargs: Any) -> Any:
         result = key_job(**kwargs)
         keyed.append(result.prepared is not None)
         return result
 
-    monkeypatch.setattr(analysis_routes, "_key_job", keying)
+    monkeypatch.setattr(analysis_routes, "key_job", keying)
     tree = _aggregate(root, group_by=["recipient"])
     assert _post(client, tree).status_code == 422
     change(monkeypatch)
@@ -1232,8 +1232,8 @@ def test_a_revoked_stale_head_reads_the_version_its_rebuild_serves(
             (root["spec_id"], root["content_version"], "takedown", "2026-01-01T00:00:00+00:00"),
         )
     body["text"] = _CSV_BODY.replace(",2020,1000,", ",2020,600,")
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-    monkeypatch.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "max_age", lambda head, *, deps: timedelta(0))
 
     fresh = _post(client, _aggregate(spec_root, group_by=["recipient"]))
     pinned = _post(client, _aggregate(root, group_by=["recipient"]))
@@ -1459,10 +1459,10 @@ def test_a_live_check_over_a_head_whose_frame_object_is_gone_rebuilds_it_and_ans
     monkeypatch.setattr(heads_heads, "serve_spec", serving)
     monkeypatch.setattr(definition, "serve_spec", serving)
     if rebuilt == "another_version":
-        settle = roots_heads._settled
+        settle = roots_heads.settled_version
         monkeypatch.setattr(
             roots_heads,
-            "_settled",
+            "settled_version",
             lambda *args, **kwargs: settle(*args, **kwargs) and "cv_" + "f" * 32,
         )
 
@@ -1613,9 +1613,9 @@ def _count_work(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
         return wrapped
 
     for module, name in (
-        (current, "_render_stored_rendering"),
-        (computing, "_evaluated"),
-        (runner_answers, "_evaluated"),
+        (current, "render_stored_rendering"),
+        (computing, "evaluated"),
+        (runner_answers, "evaluated"),
     ):
         monkeypatch.setattr(module, name, counted(name, getattr(module, name)))
     return work
@@ -1760,14 +1760,14 @@ def test_keying_reads_no_graph_and_takes_no_reservation_for_any_root(
     runs = _refusing_stage(
         monkeypatch,
         analysis_routes,
-        "_key_job",
+        "key_job",
         reads,
         graph="graph",
         materialise_ledger="ledger",
     )
 
     if stale:
-        monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+        monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
 
     body = {"tree": tree(root) if kind != "derived" else root, "latest": latest}
     first = client.post("/api/datasets/analysis", json=body)
@@ -1791,7 +1791,7 @@ def test_an_analysis_thread_keying_a_newest_root_reads_no_head(
     reads: list[str] = []
     # The door binds its analysis job when the app is built.
     runs = _refusing_stage(
-        monkeypatch, analysis_routes, "_analysis_job", reads, head_store="head_store"
+        monkeypatch, analysis_routes, "analysis_job", reads, head_store="head_store"
     )
     client, _, root = _rig()
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
@@ -1800,7 +1800,7 @@ def test_an_analysis_thread_keying_a_newest_root_reads_no_head(
 
     assert response.status_code == 200, response.text
     assert reads == []
-    assert runs == ["_analysis_job"]
+    assert runs == ["analysis_job"]
     (member,) = response.json()["ref"]["members"]
     (read,) = member["roots"]
     assert read["rendering"]["groupby"] == _SUMMED
@@ -1820,13 +1820,13 @@ def test_an_anchor_settles_a_stale_head_on_the_work_executor_and_its_thread_read
     keys = _refusing_stage(
         monkeypatch,
         analysis_routes,
-        "_anchor_key_job",
+        "anchor_key_job",
         reads,
         graph="graph",
         materialise_ledger="ledger",
     )
     anchors = _refusing_stage(
-        monkeypatch, analysis_routes, "_anchor_job", reads, head_store="head_store"
+        monkeypatch, analysis_routes, "anchor_job", reads, head_store="head_store"
     )
     settles: list[str] = []
     settle_heads = analysis_routes.settle_heads
@@ -1836,7 +1836,7 @@ def test_an_anchor_settles_a_stale_head_on_the_work_executor_and_its_thread_read
         return settle_heads(**kwargs)
 
     monkeypatch.setattr(analysis_routes, "settle_heads", settling)
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
     populations = [{"spec_id": root["spec_id"], "bindings": {}}]
 
     response = client.post(
@@ -1846,8 +1846,8 @@ def test_an_anchor_settles_a_stale_head_on_the_work_executor_and_its_thread_read
 
     assert response.status_code == 200, response.text
     assert reads == []
-    assert keys == ["_anchor_key_job", "_anchor_key_job"]
-    assert anchors == ["_anchor_job"]
+    assert keys == ["anchor_key_job", "anchor_key_job"]
+    assert anchors == ["anchor_job"]
     assert len(settles) == 1 and settles[0].startswith("datasets-work"), settles
     (version,) = response.json()["roots"]
     assert version["content_version"] == root["content_version"]
@@ -1862,7 +1862,7 @@ def test_an_anchor_over_invalid_populations_refuses_before_reading_a_head(
     a stale head is not settled."""
     client, _, root = _rig()
     spec_id = "spec_" + "f" * 32 if root_kind == "unknown" else root["spec_id"]
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
     settles: list[str] = []
     monkeypatch.setattr(
         analysis_routes, "settle_heads", lambda **kwargs: settles.append("settle") or {}
@@ -1889,12 +1889,12 @@ def test_a_head_no_stage_settled_answers_202_and_logs_it(
     read no version for it."""
     if stage == "analysis_thread":
         # The door binds its analysis job when the app is built.
-        job = analysis_routes._analysis_job
+        job = analysis_routes.analysis_job
 
         def forgetting(*, keyed: Any, **kwargs: Any) -> Any:
             return job(keyed=replace(keyed, versions={}), **kwargs)
 
-        monkeypatch.setattr(analysis_routes, "_analysis_job", forgetting)
+        monkeypatch.setattr(analysis_routes, "analysis_job", forgetting)
     client, _, root = _rig()
     spec_root = {"spec_id": root["spec_id"], "rendering": root["rendering"]}
     if stage == "second_key":
@@ -1941,7 +1941,7 @@ def test_a_request_over_three_stale_datasets_settles_them_in_one_job_and_one_202
     first, second, third = (
         {"spec_id": spec_id, "rendering": root["rendering"]} for spec_id in spec_ids
     )
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
     settle = roots_heads.settle_head
     settles: list[str] = []
 
@@ -1996,8 +1996,8 @@ def test_a_request_over_three_stale_datasets_rebuilds_one_inline_and_queues_the_
         spec_id, sidecar = _spec_id_and_sidecar(window=window)
         _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
         spec_ids.append(spec_id)
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-    monkeypatch.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "max_age", lambda head, *, deps: timedelta(0))
     materialised: list[str] = []
     serve = heads_heads.serve_spec
 
@@ -2048,11 +2048,11 @@ def test_a_request_over_a_kept_head_and_a_cold_one_rebuilds_the_cold_one_inline(
     spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
     spec_ids = [root["spec_id"], spec_id]
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-    max_age = head_freshness._max_age
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
+    max_age = head_freshness.max_age
     monkeypatch.setattr(
         head_freshness,
-        "_max_age",
+        "max_age",
         lambda head, *, deps: (
             timedelta(0) if head.subject_id == spec_ids[cold] else max_age(head, deps=deps)
         ),
@@ -2091,7 +2091,7 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     head would settle while another request's settle holds that place waits for it, and
     refuses retryable 503 once the wait, shortened to a fifth of a second, ends. It never
     reaches the work executor."""
-    monkeypatch.setattr(analysis_routes, "_SETTLE_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "SETTLE_WAIT_SECONDS", 0.2)
     client, _, root = _rig(
         settings=settings_with(
             DatasetsBuildSettings.from_env(), update={"analysis_settle_max_concurrency": 1}
@@ -2099,7 +2099,7 @@ def test_a_settle_past_the_settling_limit_waits_and_refuses_503(
     )
     spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
     entered, release = threading.Event(), threading.Event()
     settle_heads = analysis_routes.settle_heads
     settled: list[dict[str, str]] = []
@@ -2139,7 +2139,7 @@ def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
     answers 504 while the job runs on, and the job keeps the settle place until it ends: a
     second request meanwhile refuses retryable 503 and never reaches the work executor. Once
     the job ends, the place is free again."""
-    monkeypatch.setattr(analysis_routes, "_SETTLE_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "SETTLE_WAIT_SECONDS", 0.2)
     client, _, root = _rig(
         settings=settings_with(
             DatasetsBuildSettings.from_env(),
@@ -2148,7 +2148,7 @@ def test_a_settle_whose_request_timed_out_holds_its_place_until_its_job_ends(
     )
     spec_id, sidecar = _spec_id_and_sidecar(window=_ALL_WITH_PARTIAL)
     _mint(client, spec_id=spec_id, sidecar=sidecar, options=_BARE)
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
     release = threading.Event()
     settle_heads = analysis_routes.settle_heads
     settled: list[list[str]] = []
@@ -2205,8 +2205,8 @@ def test_a_repeated_spec_root_request_reads_the_version_a_moved_head_serves(
     body["text"] = _CSV_BODY.replace(",2020,1000,", ",2020,600,")
 
     standing = _post(client, tree)
-    monkeypatch.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-    monkeypatch.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
+    monkeypatch.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
+    monkeypatch.setattr(head_freshness, "max_age", lambda head, *, deps: timedelta(0))
     moved = _post(client, tree)
 
     assert standing.json() == first.json()
@@ -2278,7 +2278,7 @@ def test_two_mintings_of_one_dataset_version_each_read_their_own_recorded_sum(
 
     for name, repeat in repeats:
         assert repeat.json() == first[name].json(), name
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 @pytest.mark.parametrize("moved", ["code_index", "render_format", "sum_rule"])
@@ -2304,14 +2304,14 @@ def test_a_recorded_sum_is_read_again_only_under_the_stamp_it_was_rendered_under
         monkeypatch.setattr(versions_module, "SUM_RULE", "another_rule")
     work = _count_work(monkeypatch)
     moved = _post(client, tree)
-    renders_under_another_index = work["_render_stored_rendering"]
+    renders_under_another_index = work["render_stored_rendering"]
     work.clear()
     again = _post(client, tree)
 
     assert moved.status_code == again.status_code == 200, moved.text
     assert again.json()["frame_content_version"] == first.json()["frame_content_version"]
     assert renders_under_another_index == 1
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 def test_a_newest_recorded_sum_that_cannot_serve_renders_in_place_of_an_older_one(
@@ -2370,7 +2370,7 @@ def test_a_newest_recorded_sum_that_cannot_serve_renders_in_place_of_an_older_on
 
     assert again.status_code == 200, again.text
     assert again.json()["frame_content_version"] == recorded["content_version"]
-    assert work["_render_stored_rendering"] == 1
+    assert work["render_stored_rendering"] == 1
 
 
 _PROBE = {"x-dfo-principal": "probe-secret"}
@@ -2471,7 +2471,7 @@ def test_a_verification_past_the_root_row_bound_refuses_before_its_reservation(
     assert body["refusal_code"] == "over_ceiling", body
     assert body["refusal_reason"].startswith("analysis_root_rows: ")
     assert taken == []
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 @pytest.mark.parametrize("read", ["stat_vars", "sum"])
@@ -2602,7 +2602,7 @@ def test_a_verification_over_an_old_trace_root_under_two_word_sets_counts_what_e
 
     assert verified.status_code == 200, verified.text
     body = verified.json()
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
     if shape == "two_sums":
         assert body["refusal_code"] == "over_ceiling", body
         assert body["refusal_reason"].startswith("analysis_root_rows: ")
@@ -2784,7 +2784,7 @@ def test_a_root_read_from_a_file_and_revoked_as_it_is_read_is_named_unavailable(
 
     assert verified.status_code == 200, verified.text
     body = verified.json()
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
     assert body["outcome"] == "roots_unavailable", body
     assert body["frame_content_version"] is None
     assert [
@@ -3014,7 +3014,7 @@ def test_a_recorded_sum_whose_files_expired_is_rendered_again(
 
     assert again.status_code == 200, again.text
     assert again.json() == first.json()
-    assert work["_render_stored_rendering"] == 1
+    assert work["render_stored_rendering"] == 1
     if expired == "every_file":
         with store.transaction() as tx:
             renewals = {
@@ -3046,7 +3046,7 @@ def test_a_revoked_recorded_sum_is_passed_over_and_the_root_renders(
 
     assert again.status_code == 200, again.text
     assert again.json() == first.json()
-    assert work["_render_stored_rendering"] == 1
+    assert work["render_stored_rendering"] == 1
 
 
 def _moved_head_of_the_same_sum(
@@ -3063,8 +3063,8 @@ def _moved_head_of_the_same_sum(
     assert first.status_code == 200, first.text
     body["text"] = _SWAPPED_BODY
     with monkeypatch.context() as stale:
-        stale.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-        stale.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
+        stale.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
+        stale.setattr(head_freshness, "max_age", lambda head, *, deps: timedelta(0))
         moved = _post(client, _aggregate(spec_root, group_by=["recipient"]))
     assert moved.status_code == 200, moved.text
     recorded = _derived_version(store)
@@ -3263,7 +3263,7 @@ def test_a_sum_recorded_under_an_earlier_render_format_renders_once_with_code_ce
 
     work = _count_work(monkeypatch)
     renewed = posted(client, root)
-    renders = work["_render_stored_rendering"]
+    renders = work["render_stored_rendering"]
     work.clear()
     again = posted(client, root)
 
@@ -3514,14 +3514,14 @@ def test_the_run_the_next_key_and_a_verification_read_each_root_alike(
 
     monkeypatch.setattr(runner_answers, "request_key", keying)
     computed: list[list[bytes]] = []
-    evaluated = computing._evaluated_frames
+    evaluated = computing.evaluated_frames
 
     def evaluating(working: Any, roots: Any, *args: Any, **kwargs: Any) -> Any:
         computed.append(sorted(json.dumps(root.record, sort_keys=True).encode() for root in roots))
         return evaluated(working, roots, *args, **kwargs)
 
-    monkeypatch.setattr(computing, "_evaluated_frames", evaluating)
-    monkeypatch.setattr(verification, "_evaluated_frames", evaluating)
+    monkeypatch.setattr(computing, "evaluated_frames", evaluating)
+    monkeypatch.setattr(verification, "evaluated_frames", evaluating)
 
     ran = client.post("/api/datasets/analysis", json=body)
     run = keyed[-1]

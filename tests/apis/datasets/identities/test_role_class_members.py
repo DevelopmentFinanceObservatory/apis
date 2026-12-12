@@ -18,7 +18,7 @@ from dfo_apis.datasets.identities.adapter import (
     resolve_definition_members,
 )
 from dfo_apis.datasets.identities.surgery import open_roles_left_open
-from dfo_apis.datasets.serving.heads.kinds.spec_id import _check_own_roles, _resolve_members
+from dfo_apis.datasets.serving.heads.kinds.spec_id import check_own_roles, resolve_members
 from dfo_apis.datasets.wire.codes.materialise import (
     DefinitionNotReproducible,
     RoleSignatureIncompatible,
@@ -154,7 +154,7 @@ def test_a_scope_that_names_a_creditor_resolves_the_by_creditor_rows():
     graph = FakeMintGraphReader(arcs=_DEBT)
     scope = Scope(entities={"origin": ["country/CHN"], "destination": ["country/KEN"]})
 
-    shapes = _resolve_members(
+    shapes = resolve_members(
         _identity({"destination": ["country/KEN"]}),
         spec_id=_SPEC_ID,
         graph=graph,
@@ -175,7 +175,7 @@ def test_a_scope_binding_the_destination_keeps_an_open_origin_in_the_role_keys()
     scope = Scope(entities={"destination": ["country/GHA"]})
 
     assert open_roles_left_open(identity, scope.entities or {}) == ["origin"]
-    shapes = _resolve_members(
+    shapes = resolve_members(
         identity,
         spec_id=_SPEC_ID,
         graph=graph,
@@ -194,7 +194,7 @@ def test_an_open_role_the_scope_leaves_open_stays_soft():
     graph = FakeMintGraphReader(arcs={"Debt": _arcs(_RECIPIENT), "Debt_Line": _arcs(_PROVIDER)})
     identity = _identity({"destination": ["country/NGA"]}, open_roles=("origin",))
 
-    shapes = _resolve_members(
+    shapes = resolve_members(
         identity,
         spec_id=_SPEC_ID,
         graph=graph,
@@ -281,7 +281,7 @@ def test_an_identitys_own_roles_are_checked_against_its_own_role_class():
     deps = _Deps(_DEBT)
     identity = _identity({"destination": ["country/KEN"], "origin": ["country/CHN"]})
     scope = Scope(entities={"destination": ["country/KEN"]})
-    shapes = _resolve_members(
+    shapes = resolve_members(
         identity,
         spec_id=_SPEC_ID,
         graph=deps.graph,
@@ -292,7 +292,7 @@ def test_an_identitys_own_roles_are_checked_against_its_own_role_class():
     )
     assert [shape.stat_var for shape in shapes] == ["dcid:Debt"]
 
-    _check_own_roles(
+    check_own_roles(
         identity,
         spec_id=_SPEC_ID,
         scope=scope,
@@ -302,7 +302,7 @@ def test_an_identitys_own_roles_are_checked_against_its_own_role_class():
     )
 
     with pytest.raises(DefinitionNotReproducible):
-        _check_own_roles(
+        check_own_roles(
             _identity({"observationAbout": ["country/KEN"]}),
             spec_id=_SPEC_ID,
             scope=scope,
@@ -326,7 +326,7 @@ def test_a_place_less_identity_whose_root_sits_past_the_first_page_mints_under_a
     deps = _truncated_walk_deps(_root_and_gendered_arcs())
     identity = _unbound_gender_identity()
     scope = Scope(entities={"observationAbout": ["country/KEN"]})
-    shapes = _resolve_members(
+    shapes = resolve_members(
         identity,
         spec_id=_SPEC_ID,
         graph=deps.graph,
@@ -337,7 +337,7 @@ def test_a_place_less_identity_whose_root_sits_past_the_first_page_mints_under_a
     )
     walks = deps.graph.calls["node_subjects"]
 
-    _check_own_roles(
+    check_own_roles(
         identity,
         spec_id=_SPEC_ID,
         scope=scope,

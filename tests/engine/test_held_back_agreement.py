@@ -26,7 +26,7 @@ from pydantic import TypeAdapter
 
 from dfo_apis.datasets.identities.adapter import identity_requested_window
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
-from dfo_apis.datasets.versions.manifests.coverage import _window_holds, held_back_coverage
+from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, window_holds
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
 from dfo_data_tools.indexes.code_index.model.shared import get_index
@@ -361,7 +361,7 @@ def test_a_composite_window_serves_a_run_as_the_mint_of_its_identity_does(
     (searched,) = window_held_back(TypeAdapter(IdentityWindow).validate_python(window), [run])
 
     assert searched.served is served
-    assert (run.kind in minted.include and _window_holds(minted, run)) is served
+    assert (run.kind in minted.include and window_holds(minted, run)) is served
 
 
 def _composite_identity() -> dict:

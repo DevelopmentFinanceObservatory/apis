@@ -246,7 +246,7 @@ def test_progress_is_written_by_a_writer_thread_coalesced_and_last_after_the_bui
         writes.building = False
         return _stub_manifest()
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
     monkeypatch.setattr(worker_module, "serve_current", _chunked_serve)
     caller = threading.get_ident()
 
@@ -277,7 +277,7 @@ def test_non_final_transient_failure_releases_the_lease_and_raises(
 
     def _run():
         with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(worker_module, "_resolve_spec_requests", _raise_transient)
+            mp.setattr(worker_module, "resolve_spec_requests", _raise_transient)
             run_operation(
                 operation=operation,
                 deps=_deps(),
@@ -313,7 +313,7 @@ def test_a_transient_failure_on_a_row_that_moved_on_raises_superseded():
         raise ConnectionError("upstream SDMX call failed")
 
     with pytest.MonkeyPatch.context() as mp, pytest.raises(OperationSuperseded):
-        mp.setattr(worker_module, "_resolve_spec_requests", _fail_then_raise)
+        mp.setattr(worker_module, "resolve_spec_requests", _fail_then_raise)
         run_operation(
             operation=operation,
             deps=_deps(),
@@ -366,12 +366,12 @@ def test_a_run_past_its_work_deadline_releases_before_it_renders_or_uploads(
     operation = _claimed_operation(operation_store)
     monkeypatch.setattr(
         worker_module,
-        "_resolve_spec_requests",
+        "resolve_spec_requests",
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
     monkeypatch.setattr(
         serve_module,
-        "_materialise_scoped",
+        "materialise_scoped",
         lambda requests, **_: (
             SimpleNamespace(output_profile_seconds=0.0, coverage=SimpleNamespace(rows=0)),
             None,
@@ -420,7 +420,7 @@ def test_final_attempt_transient_failure_marks_failed_retryable(
         caplog.at_level(logging.WARNING, logger=worker_module.__name__),
         pytest.MonkeyPatch.context() as mp,
     ):
-        mp.setattr(worker_module, "_resolve_spec_requests", _raise_transient)
+        mp.setattr(worker_module, "resolve_spec_requests", _raise_transient)
         run_operation(
             operation=operation,
             deps=_deps(),
@@ -478,7 +478,7 @@ def test_run_operation_takes_one_coverage_snapshot_and_forwards_its_stamp_and_in
         return _STUB_STORED, []
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+        mp.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
         mp.setattr(worker_module, "serve_current", _capture_serve_current)
         run_operation(operation=operation, deps=deps, operation_store=operation_store)
 
@@ -513,7 +513,7 @@ def test_deterministic_failure_fails_regardless_of_final_attempt(failure, code):
         raise failure()
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _raise_deterministic)
+        mp.setattr(worker_module, "resolve_spec_requests", _raise_deterministic)
         run_operation(
             operation=operation,
             deps=_deps(),
@@ -550,7 +550,7 @@ def test_a_failure_whose_classification_raises_fails_the_row_with_internal_error
     def _unmapped(exc):
         raise LookupError("the code registry gives 'snapshot_revoked' the statuses []")
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _raise_revoked)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _raise_revoked)
     monkeypatch.setattr(worker_module, "classify_definition_exception", _unmapped)
     run_operation(
         operation=operation,
@@ -597,7 +597,7 @@ def test_a_definition_whose_members_changed_since_submission_fails_retryable_at_
         served.append(kwargs["resolve_requests"]())
         return _stub_manifest()
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _resolve)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _resolve)
     monkeypatch.setattr(
         worker_module, "sync_estimate", lambda requests, **_: Estimate(rows=1, requests=1)
     )
@@ -630,7 +630,7 @@ def test_a_member_walk_past_its_deadline_fails_retryable_so_a_resubmission_walks
         _resolve(identity, graph=FakeMintGraphReader(arcs=arcs), bounds=expired)
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _walk_past_deadline)
+        mp.setattr(worker_module, "resolve_spec_requests", _walk_past_deadline)
         run_operation(
             operation=operation,
             deps=_deps(),
@@ -735,7 +735,7 @@ def test_complete_returning_none_logs_an_error_naming_the_operation(
         return stub_manifest
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+        mp.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
         mp.setattr(worker_module, "serve_current", _serve_and_expire_out_from_under)
         with caplog.at_level(logging.ERROR):
             run_operation(
@@ -794,13 +794,13 @@ def test_a_fence_lost_mid_build_stops_the_build_within_the_write_interval_and_on
     interval = 0.2
     monkeypatch.setattr(worker_module, "PROGRESS_WRITE_SECONDS", interval)
     fenced = threading.Event()
-    cancel = worker_module._FencedProgress.cancel
+    cancel = worker_module.FencedProgress.cancel
 
     def cancelled(self) -> None:
         cancel(self)
         fenced.set()
 
-    monkeypatch.setattr(worker_module._FencedProgress, "cancel", cancelled)
+    monkeypatch.setattr(worker_module.FencedProgress, "cancel", cancelled)
     reclaimed_box: dict[str, Operation] = {}
     after_loss: list[int] = []
     stopped_after: list[float] = []
@@ -837,7 +837,7 @@ def test_a_fence_lost_mid_build_stops_the_build_within_the_write_interval_and_on
         after_loss.append(10)
         raise AssertionError("the refused progress write never stopped the build")
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
     monkeypatch.setattr(worker_module, "serve_current", _chunked_serve)
 
     with pytest.raises(OperationSuperseded):
@@ -876,7 +876,7 @@ def test_a_run_whose_attempt_was_reclaimed_before_it_started_writes_nothing(
     def _must_not_serve(*_, **__):
         raise AssertionError("a superseded attempt must not materialise")
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _resolve_then_lose_the_lease)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _resolve_then_lose_the_lease)
     monkeypatch.setattr(worker_module, "serve_current", _must_not_serve)
 
     with pytest.raises(OperationSuperseded):
@@ -959,7 +959,7 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
 
     monkeypatch.setattr(
         worker_module,
-        "_resolve_spec_requests",
+        "resolve_spec_requests",
         lambda *, spec_id, deps: (SimpleNamespace(spec_id=spec_id, identity={}), []),
     )
     built = SimpleNamespace(
@@ -971,10 +971,10 @@ def test_a_run_whose_attempt_is_reclaimed_after_its_version_write_leaves_the_hea
     monkeypatch.setattr(
         serve_module, "describe_version", lambda built, **_: SimpleNamespace(built=built)
     )
-    monkeypatch.setattr(serve_module, "_record_version", _write_then_lose_the_claim)
+    monkeypatch.setattr(serve_module, "record_version", _write_then_lose_the_claim)
     monkeypatch.setattr(
         serve_module,
-        "_materialisation_record",
+        "materialisation_record",
         lambda described, **_: materialisation_record(
             subject_id=_SUBJECT_ID, content_version="cv_stub", trigger="worker"
         ),
@@ -1029,7 +1029,7 @@ def test_run_re_estimates_at_execution_and_sizes_the_fetch_guard_from_it(
         captured["recorded"] = operation_store.get(operation.id)
         return _stub_manifest()
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
     monkeypatch.setattr(worker_module, "sync_estimate", _fresh_estimate)
     monkeypatch.setattr(worker_module, "serve_current", _capture_serve)
 
@@ -1063,7 +1063,7 @@ def test_a_composite_run_estimates_the_composed_frame(monkeypatch: pytest.Monkey
         return Estimate(rows=1, requests=1)
 
     monkeypatch.setattr(
-        worker_module, "_resolve_spec_requests", lambda *, spec_id, deps: (stored, [])
+        worker_module, "resolve_spec_requests", lambda *, spec_id, deps: (stored, [])
     )
     monkeypatch.setattr(worker_module, "sync_estimate", _estimate)
     monkeypatch.setattr(worker_module, "serve_current", lambda *_, **__: _stub_manifest())
@@ -1084,7 +1084,7 @@ def test_execution_estimate_over_the_async_ceiling_fails_over_ceiling_without_fe
     def _must_not_serve(*_, **__):
         raise AssertionError("an over-ceiling run must not materialise")
 
-    monkeypatch.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
     monkeypatch.setattr(
         worker_module,
         "sync_estimate",
@@ -1189,7 +1189,7 @@ def test_run_completes_only_when_the_requests_rendering_is_servable(
         return completed
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+        mp.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
         mp.setattr(worker_module, "serve_current", _serve)
         released = state == "pending"
         with pytest.raises(OperationTransientFailure) if released else contextlib.nullcontext():
@@ -1253,15 +1253,15 @@ def test_a_worker_run_at_one_place_reads_the_breadth_a_sync_mint_reads():
         )
 
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _resolve_served)
+        mp.setattr(worker_module, "resolve_spec_requests", _resolve_served)
         mp.setattr(heads_current, "serve_definition", _probing_serve_definition)
         # The stub version is in no store, so its rendering answers as the stub manifest.
-        mp.setattr(heads_current, "_minted_rendering", lambda _served, **_: _stub_manifest())
+        mp.setattr(heads_current, "minted_rendering", lambda _served, **_: _stub_manifest())
         # The stub manifest carries no trace to stamp or label.
         mp.setattr(heads_current, "stamp_trace", lambda manifest, **_: manifest)
         mp.setattr(head_freshness, "stamp_trace", lambda manifest, **_: manifest)
-        mp.setattr(head_freshness, "_labelled", lambda manifest, **_: manifest)
-        mp.setattr(heads_current, "_labelled", lambda manifest, **_: manifest)
+        mp.setattr(head_freshness, "labelled", lambda manifest, **_: manifest)
+        mp.setattr(heads_current, "labelled", lambda manifest, **_: manifest)
         run_operation(operation=operation, deps=deps, operation_store=operation_store)
 
     assert reads == [("Count_Person",)]
@@ -1304,7 +1304,7 @@ def test_a_run_that_materialised_a_version_renders_ahead_from_it_once_done(mater
 
     deps = _deps(_linked(_SUBJECT_ID, "cv_stub", _OPTIONS))
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(worker_module, "_resolve_spec_requests", _stub_resolve)
+        mp.setattr(worker_module, "resolve_spec_requests", _stub_resolve)
         mp.setattr(worker_module, "serve_current", _serve)
         mp.setattr(worker_module, "render_ahead", _render_ahead)
         run_operation(

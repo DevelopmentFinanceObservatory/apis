@@ -30,7 +30,7 @@ from dfo_apis.stores.artifacts.store import (
 def _fresh_process_credentials(monkeypatch):
     """Give each test its own ADC cache, so a test's stubbed `google.auth.default` is the one
     signing discovers."""
-    monkeypatch.setattr(signing, "_process_credentials", signing._ProcessCredentials())
+    monkeypatch.setattr(signing, "process_credentials", signing.ProcessCredentials())
 
 
 @pytest.fixture(autouse=True)

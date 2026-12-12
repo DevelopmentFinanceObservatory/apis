@@ -145,11 +145,11 @@ from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
 # A frame-layout file's rendering has no site setting, which only a bundle's names.
-_NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")
+NO_SITE = PublicSiteSettings(public_site_url="https://dfo.invalid")
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Located:
+class Located:
     """What `StoredRootSource.read` reads: a linked frame-layout file, or the stored frame."""
 
     location: StoredArtifactLocation
@@ -226,7 +226,7 @@ class StoredRootSource:
         options = read["options"]
         columns = options.get("columns") or ()
         if columns:
-            location = _recorded_file(read, servable)
+            location = recorded_file(read, servable)
             if location is None:
                 raise RootExpired(
                     spec_id=spec_id,
@@ -251,7 +251,7 @@ class StoredRootSource:
             record=record,
             rendering=root_rendering(options),
             rows=cast(int, facts.coverage["rows"]) if isinstance(facts, ManifestFacts) else None,
-            source=_Located(location=location, frame_layout=bool(columns)),
+            source=Located(location=location, frame_layout=bool(columns)),
         )
 
     def locate(self, root: ResolvedRoot) -> LocatedRoot:
@@ -262,7 +262,7 @@ class StoredRootSource:
             Frame1PastDecodeBound: `bytes`, for a frame1 document past the bound.
         """
         located = root.source
-        assert isinstance(located, _Located)
+        assert isinstance(located, Located)
         if located.frame_layout:
             return LocatedRoot.of(root)
         refuse_frame1_past_decode_bound(located.location, max_bytes=self.frame1_max_bytes)
@@ -272,7 +272,7 @@ class StoredRootSource:
 
     def read(self, root: LocatedRoot) -> Frame:
         located = root.source
-        assert isinstance(located, _Located)
+        assert isinstance(located, Located)
         data = self._bytes(
             located.location,
             spec_id=root.dataset.spec_id,
@@ -335,7 +335,7 @@ def _as_read(record: Mapping[str, Any]) -> dict[str, Any]:
     return {**record, "options": read_options(record)}
 
 
-def _recorded_file(
+def recorded_file(
     record: Mapping[str, Any], servable: Sequence[StoredArtifactLocation]
 ) -> StoredArtifactLocation | None:
     """The frame-layout file `record`, a root record as read (`_as_read`) with `columns`,
@@ -374,7 +374,7 @@ def _recorded_file(
             content_version=dataset.content_version,
             reason="its options state a file the runner does not read",
         )
-    wanted = artifact_rendering(MintOptions.model_validate(filled), site=_NO_SITE)
+    wanted = artifact_rendering(MintOptions.model_validate(filled), site=NO_SITE)
     if (artifact_digest := record.get("artifact_digest")) is not None:
         return next(
             (

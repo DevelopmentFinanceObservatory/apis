@@ -9,8 +9,8 @@ import dfo_frame_grammar
 import pytest
 
 from dfo_apis.datasets.render.reshape import (
-    _RenderReads,
-    _reshape,
+    RenderReads,
+    reshape_frame,
 )
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -143,11 +143,11 @@ def _enrichment() -> EnrichmentLookup:
 
 class TestFullCollapseMultiMember:
     def test_stat_var_restored_as_the_family_ref_and_every_decoded_column_gone(self):
-        result = _reshape(
+        result = reshape_frame(
             _TABLE,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -165,11 +165,11 @@ class TestFullCollapseMultiMember:
         assert sum(row[value_pos] for row in result.table.rows) == 22.0  # 10 + 5 + 7
 
     def test_contributing_count(self):
-        result = _reshape(
+        result = reshape_frame(
             _TABLE,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -181,11 +181,11 @@ class TestFullCollapseMultiMember:
         assert result.collapse.contributing_member_count == 3
 
     def test_the_collapsed_frame_is_grammar_valid_and_carries_the_family_ref(self):
-        result = _reshape(
+        result = reshape_frame(
             _TABLE,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -200,11 +200,11 @@ class TestFullCollapseMultiMember:
         assert all(row[0] == "dcid:spec_990600" for row in frame.rows)
 
     def test_content_version_is_minted_from_the_collapsed_frame_alone(self):
-        result = _reshape(
+        result = reshape_frame(
             _TABLE,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -217,11 +217,11 @@ class TestFullCollapseMultiMember:
 
     def test_more_than_one_contributor_with_no_subject_id_refuses(self):
         with pytest.raises(ValueError, match="subject_id"):
-            _reshape(
+            reshape_frame(
                 _TABLE,
                 options=_BY_NO_CRS_AXIS,
                 entity_columns=_ENTITY_COLUMNS,
-                reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+                reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
                 code_index=_INDEX,
                 resolved_stat_var_refs=(),
                 provenance_refs=("p1",),
@@ -236,11 +236,11 @@ class TestFullCollapseSoleContributor:
     )
 
     def test_stat_var_keeps_the_sole_members_own_dcid_and_no_warning_fires(self):
-        result = _reshape(
+        result = reshape_frame(
             self._SOLE_TABLE,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -254,11 +254,11 @@ class TestFullCollapseSoleContributor:
 
     def test_a_sole_contributor_needs_no_subject_id(self):
         # A sole contributor keeps its dcid and needs no family-ref fallback.
-        result = _reshape(
+        result = reshape_frame(
             self._SOLE_TABLE,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -278,11 +278,11 @@ class TestFullCollapseEmpty:
     _NO_ROWS = Table(columns=_TABLE_COLUMNS, rows=())
 
     def test_an_empty_full_collapse_names_the_family(self):
-        result = _reshape(
+        result = reshape_frame(
             self._NO_ROWS,
             options=_BY_NO_CRS_AXIS,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=("dcid:SV_A",),
             provenance_refs=("p1",),
@@ -297,11 +297,11 @@ class TestFullCollapseEmpty:
     def test_an_empty_full_collapse_with_no_subject_id_still_refuses(self):
         # Zero contributors require the family ref to stand in for `stat_var`.
         with pytest.raises(ValueError, match="subject_id"):
-            _reshape(
+            reshape_frame(
                 self._NO_ROWS,
                 options=_BY_NO_CRS_AXIS,
                 entity_columns=_ENTITY_COLUMNS,
-                reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+                reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
                 code_index=_INDEX,
                 resolved_stat_var_refs=("dcid:SV_A",),
                 provenance_refs=("p1",),

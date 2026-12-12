@@ -172,13 +172,13 @@ class _Rig:
         monkeypatch.setattr(analysis_door, "prepare_analysis", keyed)
         monkeypatch.setattr(analysis_routes, "prepare_analysis", keyed)
         self.renders = 0
-        render = current._render_stored_rendering
+        render = current.render_stored_rendering
 
         def counted(*args: Any, **kwargs: Any) -> Any:
             self.renders += 1
             return render(*args, **kwargs)
 
-        monkeypatch.setattr(current, "_render_stored_rendering", counted)
+        monkeypatch.setattr(current, "render_stored_rendering", counted)
 
     def pinned(self, step: dict[str, Any]) -> httpx.Response:
         """The 0.6.0 client's post: the cut version a head GET in the cut rendering answered,
@@ -408,7 +408,7 @@ def test_a_stored_miss_refuses_a_head_revoked_after_keying(
     `snapshot_revoked`, though keying read it live."""
     rig = _Rig(monkeypatch)
     rig.age_rendered_files()
-    key_job = analysis_routes._key_job
+    key_job = analysis_routes.key_job
 
     def keyed_then_revoked(**kwargs: Any) -> Any:
         keyed = key_job(**kwargs)
@@ -417,7 +417,7 @@ def test_a_stored_miss_refuses_a_head_revoked_after_keying(
         _revoke_head(rig, monkeypatch)
         return keyed
 
-    monkeypatch.setattr(analysis_routes, "_key_job", keyed_then_revoked)
+    monkeypatch.setattr(analysis_routes, "key_job", keyed_then_revoked)
     response = rig.stored(_UNSUMMED)
 
     assert response.status_code == 410, response.text
@@ -611,8 +611,8 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     request under `"stored"` then keys from those records, reading no frame, under the pinned
     request's key and answer."""
     rig = _Rig(monkeypatch)
-    monkeypatch.setattr(contributors, "_counts_recorded", lambda trace: False)
-    monkeypatch.setattr(version_facts, "_counts_recorded", lambda trace: False)
+    monkeypatch.setattr(contributors, "counts_recorded", lambda trace: False)
+    monkeypatch.setattr(version_facts, "counts_recorded", lambda trace: False)
     threads: list[str] = []
     read = version_facts.VersionFacts.stored_stat_vars
 

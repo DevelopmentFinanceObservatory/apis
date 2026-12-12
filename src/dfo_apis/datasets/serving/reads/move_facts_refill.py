@@ -214,7 +214,7 @@ READ_MARK_INTERVAL = timedelta(hours=1)
 writes a file's read at most once per interval, and the write keeps a row that records a read
 within it."""
 
-_READ_MARKS_MAX = 100_000
+READ_MARKS_MAX = 100_000
 """The most files whose last written read a process remembers; past it, the least recently
 marked is forgotten, so its next listing writes its read again."""
 
@@ -680,13 +680,13 @@ def offer_listed_reads(
     door that lists a version's files offers it beside `offer_served_refills`: each door that
     answers a manifest, through `deliver_manifest`, and an analysis root's read
     (`analysis_roots.LiveRootSource`). A file's read is offered at most once per
-    `READ_MARK_INTERVAL` a process (`_reads_to_mark`), so a door that lists a hot file offers
+    `READ_MARK_INTERVAL` a process (`reads_to_mark`), so a door that lists a hot file offers
     nothing in most requests. A job that outlives the response may wait for the process's
     next request to run. One a full pool refuses writes nothing, and its reads are forgotten,
     so the next listing offers them again."""
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return
-    read = _reads_to_mark(
+    read = reads_to_mark(
         deps,
         subject_id=subject_id,
         content_version=content_version,
@@ -709,34 +709,34 @@ def offer_listed_reads(
 # The files whose read this process last wrote (`mark_listed_read`), each with the monotonic
 # instant it offered the write, so a listing writes a file's read at most once per
 # `READ_MARK_INTERVAL`.
-_read_marks: OrderedDict[tuple[str, str, str], float] = OrderedDict()
+read_marks: OrderedDict[tuple[str, str, str], float] = OrderedDict()
 _read_marks_lock = threading.Lock()
-_monotonic = time.monotonic
+monotonic = time.monotonic
 
 
-def _reads_to_mark(
+def reads_to_mark(
     deps: RefillQueueDeps, *, subject_id: str, content_version: str, digests: Sequence[str]
 ) -> list[str]:
     """The digests of `digests`, files of `{subject_id, content_version}` a listing read, whose
     read this process has not offered to write within `READ_MARK_INTERVAL`, each remembered as
     offered now. None when `deps` records no reads. The memory is a least recently marked
-    cache of `_READ_MARKS_MAX` files, so each listing does constant work under the lock."""
+    cache of `READ_MARKS_MAX` files, so each listing does constant work under the lock."""
     if deps.version_lister is None or not digests:
         return []
-    now = _monotonic()
+    now = monotonic()
     interval = READ_MARK_INTERVAL.total_seconds()
     marked: list[str] = []
     with _read_marks_lock:
         for digest in dict.fromkeys(digests):
             key = (subject_id, content_version, digest)
-            at = _read_marks.get(key)
+            at = read_marks.get(key)
             if at is not None and now - at < interval:
                 continue
-            _read_marks[key] = now
-            _read_marks.move_to_end(key)
+            read_marks[key] = now
+            read_marks.move_to_end(key)
             marked.append(digest)
-        while len(_read_marks) > _READ_MARKS_MAX:
-            _read_marks.popitem(last=False)
+        while len(read_marks) > READ_MARKS_MAX:
+            read_marks.popitem(last=False)
     return marked
 
 
@@ -745,13 +745,13 @@ def _forget_reads(subject_id: str, content_version: str, digests: Iterable[str])
     run, so the next listing offers it again."""
     with _read_marks_lock:
         for digest in digests:
-            _read_marks.pop((subject_id, content_version, digest), None)
+            read_marks.pop((subject_id, content_version, digest), None)
 
 
 def forget_read_marks() -> None:
     """Forget every read this process wrote, as a new process starts."""
     with _read_marks_lock:
-        _read_marks.clear()
+        read_marks.clear()
 
 
 def mark_listed_read(
@@ -895,7 +895,7 @@ class FactsNamesUnread(FactsUnread):
     out, so the read says nothing of the file. A sweep fails its run on it."""
 
 
-def _refill_link(
+def refill_link(
     deps: DefinitionDeps, locations: list[StoredArtifactLocation], *, target: RefillTarget
 ) -> StoredArtifactLocation | None:
     """The link `target` names among `locations` when it still links the file `target` names,
@@ -946,7 +946,7 @@ def refill_move_facts(
     if subject_id.startswith(_DERIVED_SUBJECT_PREFIX):
         return RefillOutcome.NOTHING
     locations = list(deps.snapshot_reader.read_artifact_locations(subject_id, content_version))
-    location = _refill_link(deps, locations, target=target)
+    location = refill_link(deps, locations, target=target)
     if location is None:
         return RefillOutcome.NOTHING
     options = rendering_options(location.rendering, site=deps.settings.site)
@@ -1023,7 +1023,7 @@ def refill_move_facts(
                 if frame is None:
                     continue
                 _check_deadline(deadline, "the file's fetch")
-                data = _file_bytes(deps, locations, artifact_digest=location.artifact_digest)
+                data = file_bytes(deps, locations, artifact_digest=location.artifact_digest)
                 try:
                     read = (
                         None
@@ -1234,7 +1234,7 @@ def _refill_deadline(deps: DefinitionDeps) -> float:
     return ends if deps.work_deadline is None else min(ends, deps.work_deadline)
 
 
-def _file_bytes(
+def file_bytes(
     deps: DefinitionDeps, locations: Iterable[StoredArtifactLocation], *, artifact_digest: str
 ) -> bytes | None:
     """The bytes of `artifact_digest` from the first tier of its `locations`, the version's

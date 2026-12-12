@@ -257,7 +257,7 @@ def _plans_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
     def planned(self: LiveRootSource, root: Any, **kw: Any) -> Any:
         try:
             return self._planner.resolution(root, effects=[], **kw)
-        except plans._SettleNeeded as needed:
+        except plans.SettleNeeded as needed:
             return Needs(kind="head", served=needed.served)
 
     monkeypatch.setattr(LiveRootSource, "_planned", planned)
@@ -358,7 +358,7 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(analysis_routes, "verify_analysis", resolving)
 
     with pytest.raises(_Probed):
-        analysis_routes._verify_job(
+        analysis_routes.verify_job(
             deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
             current=SimpleNamespace(recipe_store=Unwired("recipes")),  # ty: ignore[invalid-argument-type]
             body=Unwired("body"),  # ty: ignore[invalid-argument-type]
@@ -621,7 +621,7 @@ def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_
         ),
     )
 
-    recorded = roots_rendering._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
+    recorded = roots_rendering.recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
 
     assert recorded == groups
     roots = [pricing.RootRead(rows=1, held=0, groups=recorded)]
@@ -1447,18 +1447,18 @@ def test_verify_reads_the_stored_frame_with_no_root_rendered_in_memory_alive(
         Tracked.__name__ = cls.__name__
         return Tracked
 
-    for name in ("_UnstoredFrameLayout", "_UnstoredFrame"):
+    for name in ("UnstoredFrameLayout", "UnstoredFrame"):
         monkeypatch.setattr(analysis_roots, name, tracked(getattr(analysis_roots, name)))
     monkeypatch.setattr(current, "UnstoredRendering", tracked(current.UnstoredRendering))
     reachable_at_read: list[int] = []
-    compared = verification._verified
+    compared = verification.verified
 
     def recorded(*args: Any, **kwargs: Any) -> Any:
         gc.collect()
         reachable_at_read.append(sum(ref() is not None for ref in alive))
         return compared(*args, **kwargs)
 
-    monkeypatch.setattr(verification, "_verified", recorded)
+    monkeypatch.setattr(verification, "verified", recorded)
     store = FakeVersionRecordDatasetStore()
     artifact_store = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(
@@ -1506,20 +1506,20 @@ def test_verify_reads_a_root_rendered_in_memory_under_the_reservation_it_was_ren
     between the render and the read."""
     rendered_under: list[object] = []
     read_under: list[object] = []
-    render = current._rendered_from_frame
+    render = current.rendered_from_frame
 
     def recorded_render(*args: Any, **kwargs: Any) -> Any:
-        rendered_under.append(ledger._held.get())
+        rendered_under.append(ledger.held_reservation_var.get())
         return render(*args, **kwargs)
 
     def recorded_read(read: Any) -> Any:
         def reading(*args: Any, **kwargs: Any) -> Any:
-            read_under.append(ledger._held.get())
+            read_under.append(ledger.held_reservation_var.get())
             return read(*args, **kwargs)
 
         return reading
 
-    monkeypatch.setattr(current, "_rendered_from_frame", recorded_render)
+    monkeypatch.setattr(current, "rendered_from_frame", recorded_render)
     for name in ("frame_from_frame_layout", "read_stored_frame"):
         monkeypatch.setattr(analysis_roots, name, recorded_read(getattr(analysis_roots, name)))
     store = FakeVersionRecordDatasetStore()
@@ -2125,7 +2125,7 @@ def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> N
     )
 
     held = [
-        roots_recorded._holds_earlier_format(
+        roots_recorded.holds_earlier_format(
             [_frame_file(key, rendering)], enrichment_digest=_DIGEST
         )
         for key in (*keys, stale, earlier)
@@ -2180,7 +2180,7 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
     )
     location = SimpleNamespace(media_type="application/vnd.apache.parquet", size_bytes=1)
     monkeypatch.setattr(source._version_facts, "stat_vars_frame", lambda *_: location)
-    monkeypatch.setattr(version_facts, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
+    monkeypatch.setattr(version_facts, "distinct_stat_vars", lambda *_, **__: ["A", "B"])
 
     assert source._version_facts.stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]
 
@@ -2223,11 +2223,11 @@ def test_two_planned_roots_of_one_request_root_needing_one_version_count_its_row
         PlannedRoot(root=root, path_words=frozenset({"year"})),
     ]
 
-    staged = verification._staged_roots(
+    staged = verification.staged_roots(
         planned,
         source=Needing(),  # ty: ignore[invalid-argument-type]
         trace_id=None,
-        unavailable=verification._Unavailable(),
+        unavailable=verification.Unavailable(),
         cap=10,
     )
 
@@ -2255,10 +2255,10 @@ def test_request_roots_needing_one_version_s_stat_vars_count_once_per_rendering(
 
     if refused:
         with pytest.raises(analysis.AnalysisTooLarge) as raised:
-            verification._bounded(staged, cap=10)
+            verification.bounded(staged, cap=10)
         assert raised.value.count == 12
     else:
-        verification._bounded(staged, cap=10)
+        verification.bounded(staged, cap=10)
 
 
 def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
@@ -2279,10 +2279,10 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
     )
 
     with pytest.raises(AssertionError, match=_CV):
-        verification._made_in_memory(
+        verification.made_in_memory(
             [(PlannedRoot(root=root, path_words=None), needed)],
             source=Rendering(),  # ty: ignore[invalid-argument-type]
-            unavailable=verification._Unavailable(),
+            unavailable=verification.Unavailable(),
         )
 
 
@@ -2311,7 +2311,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "8dc9d8cf9a7902967408cec2eb8c735cc87287db965d15ca2540f73a04504870",
+    9: "b554a40a44b9fcf689e0a7aaf3033a7c1db88b6192a711c76a078daf64621b5c",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.

@@ -177,11 +177,11 @@ def _in_memory(
     provenance_refs: Sequence[str] = ("dcid:CRS",),
 ) -> render.ReshapeResult:
     """`frame` reshaped as a table held as rows, with no frame slices to stream."""
-    return render._reshape(
+    return render.reshape_frame(
         frame,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=render._RenderReads(
+        reads=render.RenderReads(
             enrichment=EnrichmentLookup(FakeMintGraphReader()),
             parties=code_index.parties,
             known={},

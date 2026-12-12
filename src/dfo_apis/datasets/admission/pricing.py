@@ -48,7 +48,7 @@ Every holder keeps seven rules:
 
 Rule 3 has these exceptions, and no others:
 
-- Materialisation's SDMX and graph reads (`serve._materialise_scoped`), the empty-probe
+- Materialisation's SDMX and graph reads (`serve.materialise_scoped`), the empty-probe
   refusal checks included. They produce the rows the build charge prices and interleave with
   the fetch, so they cannot move.
 - Enrichment label reads inside `render.render_and_store`. The refs come from the frame being

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.identities.adapter import _requested_window
+from dfo_apis.datasets.identities.adapter import requested_window
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.run.served_rows import select_member_facets
@@ -100,7 +100,7 @@ def test_a_datasets_request_elects_and_reads_under_one_clamped_window(
         role_bindings={"observationAbout": [_PLACE]},
         declared_roles=("observationAbout",),
         facet_bindings={},
-        window=_requested_window(identity_window),
+        window=requested_window(identity_window),
     )
 
     selections = select_member_facets(

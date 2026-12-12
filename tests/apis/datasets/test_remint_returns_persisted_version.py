@@ -77,7 +77,7 @@ def clock(monkeypatch: pytest.MonkeyPatch) -> None:
     """Each mint's candidate `prepared_at` is an hour after the previous one's."""
     ticks = itertools.count()
     monkeypatch.setattr(
-        serve, "_prepared_now", lambda: _FIRST_PREPARED + timedelta(hours=next(ticks))
+        serve, "prepared_now", lambda: _FIRST_PREPARED + timedelta(hours=next(ticks))
     )
 
 
@@ -598,13 +598,13 @@ def test_a_write_that_loses_a_concurrent_insert_returns_the_winner_s_record(
         version_writer=writer,
     )
     granted: list[str | None] = []
-    label_grant = admission._label_grant
+    label_grant = admission.label_grant
 
     def granting(ledger: ByteLedger, reservation: Reservation) -> None:
         granted.append(reservation.kind)
         label_grant(ledger, reservation)
 
-    monkeypatch.setattr(admission, "_label_grant", granting)
+    monkeypatch.setattr(admission, "label_grant", granting)
 
     lost = loser.post("/api/datasets", json=_bundled(stat_vars))
 
@@ -739,7 +739,7 @@ def test_a_collapse_whose_base_a_concurrent_mint_wrote_first_takes_the_base_s_wa
     find, and both date the same. The write finds the base, records nothing rendered, and the
     call renders the collapse again from the stored base, so the collapsed version warns as the
     base on record does."""
-    monkeypatch.setattr(serve, "_prepared_now", lambda: _FIRST_PREPARED)
+    monkeypatch.setattr(serve, "prepared_now", lambda: _FIRST_PREPARED)
     _title, detail, severity = DATASETS_WARNING_CATALOGUE["un_system_unavailable"]
 
     def unavailable_at(place: str) -> None:

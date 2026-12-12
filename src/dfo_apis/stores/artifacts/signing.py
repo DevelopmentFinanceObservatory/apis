@@ -84,7 +84,7 @@ class _ServiceAccountCredentials(Protocol):
     def refresh(self, request: _GoogleAuthRequest) -> None: ...
 
 
-class _ProcessCredentials:
+class ProcessCredentials:
     """This process's ADC, discovered on first use and refreshed only when invalid.
 
     `google.auth` reports a credential invalid when it has no token or the token is
@@ -105,7 +105,7 @@ class _ProcessCredentials:
             return self._credentials
 
 
-_process_credentials = _ProcessCredentials()
+process_credentials = ProcessCredentials()
 
 
 def sign_get_url(
@@ -153,7 +153,7 @@ def sign_get_url(
     error_class_name: str | None = None
     error_status_code: int | None = None
     try:
-        credentials = _process_credentials.current()
+        credentials = process_credentials.current()
         blob = client.bucket(bucket).blob(object_name)
         return blob.generate_signed_url(
             version="v4",

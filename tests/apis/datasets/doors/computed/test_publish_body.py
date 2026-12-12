@@ -19,7 +19,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 
 from dfo_apis.datasets.doors.computed import publish_body
-from dfo_apis.datasets.doors.computed.publish import _BodyReader, publish_charge
+from dfo_apis.datasets.doors.computed.publish import BodyReader, publish_charge
 from dfo_apis.datasets.wire.models.publish import MAX_ROWS, PublishFrameRequest
 from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 from dfo_data_tools.platform.wire.validation import validation_problem
@@ -27,7 +27,7 @@ from dfo_data_tools.platform.wire.validation import validation_problem
 _CEILING = 40
 
 
-def _reader() -> _BodyReader:
+def _reader() -> BodyReader:
     router = APIRouter()
 
     @router.post("/publish")
@@ -36,7 +36,7 @@ def _reader() -> _BodyReader:
 
     [route] = router.routes
     assert isinstance(route, APIRoute)
-    return _BodyReader(field=route.dependant.body_params[0], strict_content_type=True)
+    return BodyReader(field=route.dependant.body_params[0], strict_content_type=True)
 
 
 _READER = _reader()
@@ -70,7 +70,7 @@ def _whole_body(sent: bytes) -> tuple[object, ...]:
 
 
 def _sliced(sent: bytes) -> tuple[object, ...]:
-    """The outcome of the door's decoder (`_BodyReader.decoded`)."""
+    """The outcome of the door's decoder (`BodyReader.decoded`)."""
     try:
         decoded = _READER.decoded([sent], content_type="application/json", ceiling=_CEILING)
     except HTTPException:
@@ -321,7 +321,7 @@ def test_the_decoder_holds_no_more_than_one_slice_of_rows(
     once, and the frame holds every row."""
     monkeypatch.setattr(publish_body, "ROW_SLICE_ROWS", 64)
     monkeypatch.setattr(publish_body, "ROW_SLICE_CHARS", 1 << 30)
-    scan = publish_body._scan
+    scan = publish_body.scan
 
     def counting_scan(text: str, at: int) -> tuple[object, int]:
         value, end = scan(text, at)
@@ -329,7 +329,7 @@ def test_the_decoder_holds_no_more_than_one_slice_of_rows(
             return _CountedRow(value), end
         return value, end
 
-    monkeypatch.setattr(publish_body, "_scan", counting_scan)
+    monkeypatch.setattr(publish_body, "scan", counting_scan)
     _CountedRow.alive = _CountedRow.most = 0
     rows = [
         {"stat_var": f"dcid:V{index}", "time_period": "2000", "value": index, "provider": "p"}
@@ -362,14 +362,14 @@ def test_members_other_than_rows_past_their_bound_refuse_before_they_decode(
     """The members other than `rows` may span `MEMBERS_MAX_CHARS` characters together. One
     character past it refuses `over_ceiling` before the member that passes it is scanned; at it
     the body decodes and the model refuses the member."""
-    scan = publish_body._scan
+    scan = publish_body.scan
     scanned: list[int] = []
 
     def recording_scan(text: str, at: int) -> tuple[object, int]:
         scanned.append(at)
         return scan(text, at)
 
-    monkeypatch.setattr(publish_body, "_scan", recording_scan)
+    monkeypatch.setattr(publish_body, "scan", recording_scan)
     if member == "top-level-array":
         others = 0
         prefix = "["
@@ -425,14 +425,14 @@ def test_a_row_past_its_bound_refuses_before_it_decodes(
     characters, and one shaped as it allows within `ROW_MAX_CHARS`, the widest row the schema
     admits. One character past its bound refuses `over_ceiling` with the scanner never started
     on the row; at it the row decodes and the model refuses it."""
-    scan = publish_body._scan
+    scan = publish_body.scan
     scanned: list[int] = []
 
     def recording_scan(text: str, at: int) -> tuple[object, int]:
         scanned.append(at)
         return scan(text, at)
 
-    monkeypatch.setattr(publish_body, "_scan", recording_scan)
+    monkeypatch.setattr(publish_body, "scan", recording_scan)
     placeholder = '"ROW"'
     document = json.dumps(_members([*_rows(2), "ROW"]))
     start = document.index(placeholder)
@@ -465,14 +465,14 @@ def test_a_slice_of_two_or_more_rows_spans_no_more_than_its_bound(
     monkeypatch.setattr(publish_body, "ROW_SLICE_ROWS", 1_000)
     monkeypatch.setattr(publish_body, "ROW_SLICE_CHARS", 1_000)
     spans: list[tuple[int, int]] = []
-    slice_rows = publish_body._Rows._slice
+    slice_rows = publish_body.Rows._slice
 
     def recording_slice(rows: Any) -> None:
         pending = rows._pending
         spans.append((len(pending), sum(len(json.dumps(row)) + 2 for row in pending) - 2))
         slice_rows(rows)
 
-    monkeypatch.setattr(publish_body._Rows, "_slice", recording_slice)
+    monkeypatch.setattr(publish_body.Rows, "_slice", recording_slice)
     rows = [_row(index, recipient="country/" + "K" * (index * 37 % 1_000)) for index in range(40)]
 
     decoded = _READER.decoded(
@@ -542,13 +542,13 @@ def test_a_shaped_row_decodes_within_its_stated_bytes(name: str) -> None:
     `SHAPED_ROW_BYTES_PER_CHAR` a character, nor than `SHAPED_ROW_OBJECT_BYTES` and four bytes
     a character, the bounds `SLICE_DECODED_MAX_BYTES` is computed from."""
     row = _shaped_rows()[name]
-    shaped = publish_body._ROW_SHAPE.match(row)
+    shaped = publish_body.ROW_SHAPE.match(row)
     assert shaped is not None and shaped.end() == len(row)
     chars = len(row) + 1
 
     tracemalloc.start()
     try:
-        decoded = publish_body._scan(row, 0)
+        decoded = publish_body.scan(row, 0)
         held, _ = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()

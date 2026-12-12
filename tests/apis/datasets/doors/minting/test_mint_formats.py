@@ -202,7 +202,7 @@ def test_excel_limit_refuses_a_mint_whose_frame_breaches_the_cell_character_cap(
 
 def test_parquet_size_bound_refuses_a_mint_whose_written_output_exceeds_its_bound(monkeypatch):
     monkeypatch.setitem(
-        render_module._FORMAT_WRITERS, "parquet", functools.partial(write_parquet, size_bound=1)
+        render_module.FORMAT_WRITERS, "parquet", functools.partial(write_parquet, size_bound=1)
     )
     client = _client(artifact_store=FakeArtifactStore())
 

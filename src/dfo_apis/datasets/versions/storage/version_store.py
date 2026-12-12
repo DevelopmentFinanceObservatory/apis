@@ -7,7 +7,7 @@ reads the column. The writer keeps filling it for any image that decodes version
 Version inserts use `ON CONFLICT DO NOTHING`, so records are immutable and retries are idempotent.
 Two facts a version stored before versions had them are filled once, by a later write of the
 same version: a published frame's `continuations` (`_write_description`), and the year members
-and member nouns of a dataset version's `coverage` (`_fill_year_coverage`). A later write of a
+and member nouns of a dataset version's `coverage` (`fill_year_coverage`). A later write of a
 version, dataset or computed, also replaces its judged record, the `incomplete_after` and a
 dataset version's `coverage.held_back` runs judged with it, with the one that write judged,
 unless an older catalogue build judged it than the stored one's (`_refresh_judged_record`), and
@@ -48,7 +48,7 @@ does. `read_frame_stat_vars`, `record_frame_stat_vars`, `read_sum_refused` and
 already there.
 
 An artefact link keeps its digest while that digest is servable, and a new rendering under
-the same key replaces it once it is not (`_insert_artifact`). A link under a derived version
+the same key replaces it once it is not (`insert_artifact`). A link under a derived version
 records every raw head a write of its version was rendered from
 (`datasets.version_artifact_head`), with the code index and render format the last such write
 rendered it under (`versions.rendering_stamp`).
@@ -164,7 +164,7 @@ def rendering_key(rendering: Mapping[str, object]) -> str:
     )
 
 
-def _json_key(keyed: Mapping[str, object]) -> str:
+def json_key(keyed: Mapping[str, object]) -> str:
     canonical = json.dumps(dict(keyed), sort_keys=True, default=str)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -214,8 +214,8 @@ def rendering_key_under(
     if sum_rule is not None and sums(rendering):
         salted["sum_rule"] = sum_rule
     if len(salted) == 1:
-        return _json_key(dict(rendering))
-    return _json_key(salted)
+        return json_key(dict(rendering))
+    return json_key(salted)
 
 
 def current_rendering_keys(
@@ -238,7 +238,7 @@ _VERSION_LINK_LOCK_CLASS = 0x4446_4F4C  # "DFOL" packed into an int4
 
 def lock_version_links(tx: Transaction, *, subject_id: str, content_version: str) -> None:
     """Serialise this transaction with every other link write, pin reference write, coverage
-    fill (`_fill_year_coverage`) and party-kind backfill
+    fill (`fill_year_coverage`) and party-kind backfill
     (`maintenance.run_backfill_party_kind_coverage`) for one version, until it ends.
 
     Run the advisory lock in a separate statement before the guarded write. Under READ COMMITTED the next
@@ -281,7 +281,7 @@ def insert_move_facts(
 
 
 class ArtifactLinkMissing(Exception):
-    """The link `_insert_artifact` only upserted is not there inside its transaction. The
+    """The link `insert_artifact` only upserted is not there inside its transaction. The
     store broke its contract, so a retry cannot help: it propagates as raised, not as
     `DatasetsStoreUnavailable`, and answers 500."""
 
@@ -292,7 +292,7 @@ class ArtifactLinkMissing(Exception):
         )
 
 
-def _insert_artifact(
+def insert_artifact(
     tx: Transaction,
     *,
     subject_id: str,
@@ -415,7 +415,7 @@ def _insert_link_name(
     link's enrichment digest, the `enrichment_stamp` its manifest entry states, unless that is
     `NO_PARTY_ROLE`. The first link or mint to write a name dates it.
 
-    `_insert_artifact` runs with the version's link lock acquired (`lock_version_links`) here, and the mint
+    `insert_artifact` runs with the version's link lock acquired (`lock_version_links`) here, and the mint
     and poll repair (`LiveVersionRecordWriter.record_rendering_names`) takes the lock of every
     version it names before it inserts, so every writer acquires that version lock
     first and the name rows of one version are written by one transaction at a time."""
@@ -464,7 +464,7 @@ def _insert_version(
     (`_refresh_rebuilt_reads`). A version already on record whose profile's labels were not
     read takes `record`'s profile when its labels were (`_refresh_labelled_profile`), and one
     whose reporter verdict was counted under another overlap policy, or none, takes
-    `record`'s verdict and policy stamp (`_refresh_reporter_verdict`)."""
+    `record`'s verdict and policy stamp (`refresh_reporter_verdict`)."""
     inserted_row = tx.fetch_one(
         _INSERT_VERSION_SQL,
         (
@@ -484,7 +484,7 @@ def _insert_version(
         ),
     )
     for artifact in record.artifacts:
-        _insert_artifact(
+        insert_artifact(
             tx,
             subject_id=record.subject_id,
             content_version=record.content_version,
@@ -495,17 +495,17 @@ def _insert_version(
         )
     created = inserted_row is not None
     if not created:
-        _fill_year_coverage(tx, record)
+        fill_year_coverage(tx, record)
         _refresh_judged_record(tx, record)
         _refresh_rebuilt_reads(tx, record, judged_built_at=judged_built_at)
         _refresh_labelled_profile(tx, record)
-        _refresh_reporter_verdict(tx, record)
+        refresh_reporter_verdict(tx, record)
     if record.describer is not None:
         _record_description(tx, record, created=created, now=now)
     return created
 
 
-def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
+def refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
     """Store the reporter verdict `record` counted, its `reporters_summed` or
     `reporters_combined` warning or none, with the key of the overlap policy it was counted
     under (`VersionRecord.reporter_policy_key`), on its version, already on record, when the
@@ -515,7 +515,7 @@ def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
     `warnings` column and in the `warnings` of `immutable_body` (`with_verdict_in_place`), and
     the stamp is written with it, so the two never disagree. A record including no key counted
     no verdict and changes nothing. It runs under the version's link lock, as
-    `_fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
+    `fill_year_coverage` does, and reads the row `FOR UPDATE`, so a warnings rewrite another
     writer commits meanwhile is read and kept rather than written over."""
     facts = record.facts
     if record.reporter_policy_key is None or not isinstance(facts, ManifestFacts):
@@ -550,7 +550,7 @@ def _refresh_reporter_verdict(tx: Transaction, record: VersionRecord) -> None:
     )
 
 
-def _fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
+def fill_year_coverage(tx: Transaction, record: VersionRecord) -> None:
     """Store `record`'s `coverage` on its version, already on record, when the stored one was
     never counted (`year_coverage_counted`) and `record`'s was. The column and the `coverage`
     of `immutable_body` take it whole: the two describe one frame, so they differ only in
@@ -606,8 +606,8 @@ def _refresh_judged_record(tx: Transaction, record: VersionRecord) -> None:
     the stored record standing, so an instance still bound to the previous build during a
     rollout, or a republish that read an input's older judgement, cannot undo a newer one; a
     write judged by the same or a later build replaces it. The `coverage` column and the
-    `coverage` of `immutable_body` take the refreshed coverage whole, as `_fill_year_coverage`
-    writes them. It runs under the version's link lock, as `_fill_year_coverage` does.
+    `coverage` of `immutable_body` take the refreshed coverage whole, as `fill_year_coverage`
+    writes them. It runs under the version's link lock, as `fill_year_coverage` does.
     """
     facts = record.facts
     if facts.incomplete_after is None:
@@ -671,7 +671,7 @@ def _refresh_rebuilt_reads(
     them for (`current.plan_stored_render`) once its version is rebuilt. The `trace` and
     `coverage` columns and the same keys of `immutable_body` take the refreshed values, and
     every other key is kept as it stands, under the version's link lock, as
-    `_fill_year_coverage` writes them. A version that takes `record`'s members takes, in its
+    `fill_year_coverage` writes them. A version that takes `record`'s members takes, in its
     stored output profile, `record`'s word on whether every `StatVar` of the frame is among them
     (`manifest.with_stat_vars_within_trace`), since the stored word was said of the members
     they replace.
@@ -741,7 +741,7 @@ def _refresh_labelled_profile(tx: Transaction, record: VersionRecord) -> None:
     profile's labels were not read (`ManifestFacts.labels_incomplete`) and `record`'s were, and
     clear the stored marker. The `output_profile` column and the `output_profile` of
     `immutable_body` take the profile, and every other key of the body is kept as it stands,
-    under the version's link lock, as `_fill_year_coverage` writes them. A stored profile with
+    under the version's link lock, as `fill_year_coverage` writes them. A stored profile with
     no marker is never replaced, and a `record` whose labels were not read either changes
     nothing, so only a read of the labels moves a profile. The frame is the same, so the
     profiles differ only in what the graph read gives.
@@ -983,7 +983,7 @@ class LiveVersionRecordWriter:
         linked: str | None = None
         try:
             with self._store.transaction() as tx:
-                linked = _insert_artifact(
+                linked = insert_artifact(
                     tx,
                     subject_id=subject_id,
                     content_version=content_version,
@@ -1038,7 +1038,7 @@ class LiveVersionRecordWriter:
         """See `VersionRecordWriter.store_derived_facts`. The record is upserted as the row of
         the stamp it names in `datasets.move_facts`, with `manifest_models.DERIVED_JUDGED`,
         while the version links the file, read under `lock_version_links`, which every link
-        write takes (`_insert_artifact`), and returned as the row has it after this write."""
+        write takes (`insert_artifact`), and returned as the row has it after this write."""
         stamp = str(move_facts["stamp"])
         failure: str | None = None
         sqlstate: str | None = None
@@ -1132,7 +1132,7 @@ class LiveVersionRecordWriter:
         sqlstate: str | None = None
         try:
             with self._store.transaction() as tx:
-                _insert_artifact(
+                insert_artifact(
                     tx,
                     subject_id=subject_id,
                     content_version=content_version,

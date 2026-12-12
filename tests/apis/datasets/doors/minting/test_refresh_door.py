@@ -996,7 +996,7 @@ def test_a_rendering_the_rebuilt_head_cannot_make_refuses(monkeypatch: pytest.Mo
     `rendering_not_recorded`."""
     shared = _one_contributor_rig(_CUT_MINT, _CUT_SUMMED_MINT)
     _move_to(shared, _MEMBER_A_ROW.replace(",1000,", ",3000,"))
-    real = refresh_module._rendering_frame
+    real = refresh_module.rendering_frame
     summed_cut = MintingOptions(
         groupby=GroupbyOptions.model_validate(_GROUPBY), without_party_totals=True
     )
@@ -1004,7 +1004,7 @@ def test_a_rendering_the_rebuilt_head_cannot_make_refuses(monkeypatch: pytest.Mo
     def cannot_make_the_summed_cut(**kwargs):
         return None if kwargs["minting"] == summed_cut else real(**kwargs)
 
-    monkeypatch.setattr(refresh_module, "_rendering_frame", cannot_make_the_summed_cut)
+    monkeypatch.setattr(refresh_module, "rendering_frame", cannot_make_the_summed_cut)
     sdmx_requests = len(shared.rig.sdmx_requests)
 
     resp = shared.rig.refresh(spec_id=shared.spec_id, content_version=shared.base_content_version)
@@ -1033,7 +1033,7 @@ def test_a_head_linking_every_rendering_still_makes_each_one(
     summed_cut = MintingOptions(
         groupby=GroupbyOptions.model_validate(_GROUPBY), without_party_totals=True
     )
-    real = refresh_module._rendering_frame
+    real = refresh_module.rendering_frame
 
     def the_summed_cut_makes_another_frame(**kwargs):
         frame = real(**kwargs)
@@ -1043,7 +1043,7 @@ def test_a_head_linking_every_rendering_still_makes_each_one(
             frame, manifest=frame.manifest.model_copy(update={"content_version": "cv_other"})
         )
 
-    monkeypatch.setattr(refresh_module, "_rendering_frame", the_summed_cut_makes_another_frame)
+    monkeypatch.setattr(refresh_module, "rendering_frame", the_summed_cut_makes_another_frame)
     named = {"spec_id": shared.spec_id, "content_version": shared.base_content_version}
 
     resp = shared.rig.refresh(**named)
@@ -1078,7 +1078,7 @@ def test_a_rebuild_to_the_named_frame_that_cannot_make_its_renderings_refuses(
     refuses `rendering_not_recorded` as a rendering the rebuild cannot make."""
     shared = _one_contributor_rig(_CUT_MINT, _CUT_SUMMED_MINT)
     shared.rig.expire_frame(spec_id=shared.spec_id, content_version=shared.base_content_version)
-    monkeypatch.setattr(refresh_module, "_rendering_frame", lambda **kwargs: None)
+    monkeypatch.setattr(refresh_module, "rendering_frame", lambda **kwargs: None)
     named = {"spec_id": shared.spec_id, "content_version": shared.base_content_version}
     raised = _raised_refusals(monkeypatch)
 
@@ -1134,10 +1134,10 @@ def test_a_servable_head_that_cannot_make_the_groupby_of_a_plain_frame_refuses_a
     spec_id, sidecar = collapse_fixture._spec_id_and_sidecar()
     collapse_fixture._mint(shared.rig.client, spec_id=spec_id, sidecar=sidecar, options=_PLAIN_MINT)
     assert shared.rig.head_store.head_for(spec_id).content_version != shared.base_content_version
-    real = refresh_module._rendering_frame
+    real = refresh_module.rendering_frame
     monkeypatch.setattr(
         refresh_module,
-        "_rendering_frame",
+        "rendering_frame",
         lambda **kwargs: None if kwargs["minting"] == _SUMMED else real(**kwargs),
     )
     sdmx_requests = len(shared.rig.sdmx_requests)
@@ -1160,10 +1160,10 @@ def test_a_rebuilt_plain_frame_that_cannot_make_the_groupby_refuses(
     shared = _one_contributor_rig(_PLAIN_MINT, _SUMMED_MINT)
     shared.rig.expire_frame(spec_id=shared.spec_id, content_version=shared.base_content_version)
     _move_to(shared, _MEMBER_A_ROW.replace(",1000,", ",3000,"))
-    real = refresh_module._rendering_frame
+    real = refresh_module.rendering_frame
     monkeypatch.setattr(
         refresh_module,
-        "_rendering_frame",
+        "rendering_frame",
         lambda **kwargs: None if kwargs["minting"] == _SUMMED else real(**kwargs),
     )
     sdmx_requests = len(shared.rig.sdmx_requests)
@@ -1187,7 +1187,7 @@ def test_renderings_that_agree_on_a_frame_the_rebuild_did_not_serve_refuse(
     shared.rig.body["text"] = collapse_fixture._CSV_HEADER + _MEMBER_A_ROW.replace(
         ",1000,", ",3000,"
     )
-    real = refresh_module._agreed_frame
+    real = refresh_module.agreed_frame
     calls: list[str] = []
 
     def agreed_on_the_old_head(**kwargs):
@@ -1196,7 +1196,7 @@ def test_renderings_that_agree_on_a_frame_the_rebuild_did_not_serve_refuse(
             return None
         return real(**{**kwargs, "head_content_version": shared.base_content_version})
 
-    monkeypatch.setattr(refresh_module, "_agreed_frame", agreed_on_the_old_head)
+    monkeypatch.setattr(refresh_module, "agreed_frame", agreed_on_the_old_head)
 
     resp = shared.rig.refresh(spec_id=shared.spec_id, content_version=shared.base_content_version)
 
@@ -1344,29 +1344,29 @@ def test_a_rebuild_checks_the_renderings_again_at_the_version_it_materialised(
         "year_coverage_counted",
         lambda coverage: False if next(uncounted, False) else real_counted(coverage),
     )
-    real_materialise = heads_current._materialise_and_record
+    real_materialise = heads_current.materialise_and_record
 
     def on_swapped_flows(*args, **kwargs):
         rig.body["text"] = _cut_family_body(functools.partial(_flows_value, swapped=True))
         return real_materialise(*args, **kwargs)
 
-    monkeypatch.setattr(heads_current, "_materialise_and_record", on_swapped_flows)
+    monkeypatch.setattr(heads_current, "materialise_and_record", on_swapped_flows)
     summed_cut = MintingOptions(
         groupby=GroupbyOptions.model_validate(_KEEPS_TEST_AXIS), without_party_totals=True
     )
-    real_frame = refresh_module._rendering_frame
+    real_frame = refresh_module.rendering_frame
     served: list[str] = []
 
     def the_cut_leaves_rows_out_at_a_new_head(**kwargs):
         frame = real_frame(**kwargs)
         if kwargs["minting"] == summed_cut and kwargs["head_content_version"] != agreed_head:
             # The summed cut of the rebuilt data is another frame: the head's raw one stands in.
-            return refresh_module._servable_frame(
+            return refresh_module.servable_frame(
                 spec_id=spec_id, content_version=kwargs["head_content_version"], deps=kwargs["deps"]
             )
         return frame
 
-    monkeypatch.setattr(refresh_module, "_rendering_frame", the_cut_leaves_rows_out_at_a_new_head)
+    monkeypatch.setattr(refresh_module, "rendering_frame", the_cut_leaves_rows_out_at_a_new_head)
     real_serve_spec = refresh_module.serve_spec
 
     def recording_serve_spec(**kwargs):
@@ -1576,14 +1576,14 @@ def _counted_renders(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def _counted_real_renders(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The version each render from a stored frame (`current._render_stored_rendering`) renders
     from, in call order. A `head_rendering` that finds its file linked renders nothing."""
-    real = current_module._render_stored_rendering
+    real = current_module.render_stored_rendering
     renders: list[str] = []
 
     def counting(**kwargs):
         renders.append(kwargs["content_version"])
         return real(**kwargs)
 
-    monkeypatch.setattr(current_module, "_render_stored_rendering", counting)
+    monkeypatch.setattr(current_module, "render_stored_rendering", counting)
     return renders
 
 
@@ -2342,7 +2342,7 @@ def test_a_second_head_read_finds_the_collapse_the_first_read_made(
     groupby = GroupbyOptions.model_validate(_KEEPS_TEST_AXIS)
     summed_cut = MintingOptions(groupby=groupby, without_party_totals=True)
     rendered = _record_head_renderings(monkeypatch)
-    real_frame = refresh_module._rendering_frame
+    real_frame = refresh_module.rendering_frame
     summed_cut_calls: list[int] = []
 
     def first_summed_cut_unmade(**kwargs):
@@ -2355,8 +2355,8 @@ def test_a_second_head_read_finds_the_collapse_the_first_read_made(
     def backlog_full(*args, **kwargs):
         raise OperationBacklogFull(in_flight=20, limit=20)
 
-    monkeypatch.setattr(refresh_module, "_rendering_frame", first_summed_cut_unmade)
-    monkeypatch.setattr(heads_current, "_materialise_and_record", backlog_full)
+    monkeypatch.setattr(refresh_module, "rendering_frame", first_summed_cut_unmade)
+    monkeypatch.setattr(heads_current, "materialise_and_record", backlog_full)
 
     resp = rig.refresh(spec_id=spec_id, content_version=relinked.named)
 
@@ -2388,7 +2388,7 @@ def test_a_rebuild_replaces_the_version_a_head_read_made_from_the_same_head(
     head = rig.head_store.head_for(spec_id).content_version
     groupby = MintingOptions(groupby=GroupbyOptions.model_validate(_KEEPS_TEST_AXIS))
     summed_cut = MintingOptions(groupby=groupby.groupby, without_party_totals=True)
-    real_frame = refresh_module._rendering_frame
+    real_frame = refresh_module.rendering_frame
     first_read: list[MintingOptions] = []
 
     def first_read_makes_another_version(**kwargs):
@@ -2402,12 +2402,12 @@ def test_a_rebuild_replaces_the_version_a_head_read_made_from_the_same_head(
             kwargs["derived"].add(
                 base_content_version=head, minting=groupby, content_version=relinked.relinked_base
             )
-            return refresh_module._servable_frame(
+            return refresh_module.servable_frame(
                 spec_id=spec_id, content_version=relinked.relinked_base, deps=kwargs["deps"]
             )
         return real_frame(**kwargs)
 
-    monkeypatch.setattr(refresh_module, "_rendering_frame", first_read_makes_another_version)
+    monkeypatch.setattr(refresh_module, "rendering_frame", first_read_makes_another_version)
 
     resp = rig.refresh(spec_id=spec_id, content_version=relinked.named)
 
@@ -2860,7 +2860,7 @@ def test_callers_waiting_on_a_rebuild_find_the_rendering_it_made_linked(
     renders = _count_materialise_slots(monkeypatch)
     waiting: list[int] = []
     woke = threading.Event()
-    real_wait = admission_module._sliced_wait
+    real_wait = admission_module.sliced_wait
 
     def counted_wait(*args, **kwargs):
         waiting.append(1)
@@ -2869,7 +2869,7 @@ def test_callers_waiting_on_a_rebuild_find_the_rendering_it_made_linked(
         finally:
             woke.set()
 
-    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
+    monkeypatch.setattr(admission_module, "sliced_wait", counted_wait)
     real_render = current_module.render_and_store
 
     def slow_first_render(*args, **kwargs):
@@ -2929,13 +2929,13 @@ def test_a_caller_needing_no_rendering_answers_once_the_head_advances(
     held = _held_rebuild(monkeypatch, work_max_concurrency=7)
     plain, rig = held.plain, held.plain.rig
     waiting: list[int] = []
-    real_wait = admission_module._sliced_wait
+    real_wait = admission_module.sliced_wait
 
     def counted_wait(*args, **kwargs):
         waiting.append(1)
         return real_wait(*args, **kwargs)
 
-    monkeypatch.setattr(admission_module, "_sliced_wait", counted_wait)
+    monkeypatch.setattr(admission_module, "sliced_wait", counted_wait)
     render_queued, ledger_freed = threading.Event(), threading.Event()
     real_slot = current_module.bounded_materialise_slot
 

@@ -16,7 +16,7 @@ from dfo_apis.datasets.doors.minting.register import RegistryBackpressure, build
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import NullOperationStore
 from dfo_apis.datasets.wire.models.register import RegisterRequest
-from dfo_apis.stores.specs.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
+from dfo_apis.stores.specs.identity import MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import IDENTITY_COLLISION_QUARANTINED_MARKER, LiveSpecRegistry
 from tests.apis.datasets._app_factories import make_client
@@ -203,7 +203,7 @@ def test_driver_exception_never_leaks_through_the_composed_platform_app(
 
 def test_identity_document_over_the_byte_cap_refuses_request_invalid() -> None:
     client = make_client(registry=LiveSpecRegistry(store=FakeDatasetStore()))
-    over_cap_identity = identity_of_encoded_size(encoded_bytes=_MAX_IDENTITY_DOCUMENT_BYTES + 1)
+    over_cap_identity = identity_of_encoded_size(encoded_bytes=MAX_IDENTITY_DOCUMENT_BYTES + 1)
 
     resp = client.post(
         "/api/datasets/register",

@@ -423,7 +423,7 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
     `analysis_roots.frame_ref_for` names apart from the stored run's. Its minted rows name
     `ref`, as a minting step's rows name its pair, and its shape and summary name `ref` and that
     frame's `cv_`, which the list returned collects."""
-    evaluated = computing._evaluated
+    evaluated = computing.evaluated
     moved_cvs: list[str] = []
 
     def elsewhere(*args, **kwargs):
@@ -449,8 +449,8 @@ def _computed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> list[str]
         )
         return dataclasses.replace(computed, evaluation=moved)
 
-    monkeypatch.setattr(computing, "_evaluated", elsewhere)
-    monkeypatch.setattr(answers, "_evaluated", elsewhere)
+    monkeypatch.setattr(computing, "evaluated", elsewhere)
+    monkeypatch.setattr(answers, "evaluated", elsewhere)
     return moved_cvs
 
 
@@ -461,7 +461,7 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
     and another output digest."""
     if ref is not None:
         _computed_under(monkeypatch, ref)
-    evaluated = computing._evaluated
+    evaluated = computing.evaluated
     apart_cvs: list[str] = []
 
     def apart(*args, **kwargs):
@@ -478,8 +478,8 @@ def _computed_apart(monkeypatch: pytest.MonkeyPatch, ref: FrameRef | None = None
         )
         return dataclasses.replace(computed, evaluation=moved, output_digest="out_" + "0" * 32)
 
-    monkeypatch.setattr(computing, "_evaluated", apart)
-    monkeypatch.setattr(answers, "_evaluated", apart)
+    monkeypatch.setattr(computing, "evaluated", apart)
+    monkeypatch.setattr(answers, "evaluated", apart)
     return apart_cvs
 
 
@@ -650,15 +650,15 @@ def test_a_replayed_pair_recording_the_runs_frame_hash_answers_from_its_record(
     stores = Stores()
     first = _run(stores, _PER_PERSON)
     stored = first.evaluation.ref
-    evaluated = computing._evaluated
+    evaluated = computing.evaluated
 
     def renamed(*args, **kwargs):
         computed = evaluated(*args, **kwargs)
         moved = dataclasses.replace(computed.evaluation, ref=_ELSEWHERE)
         return dataclasses.replace(computed, evaluation=moved)
 
-    monkeypatch.setattr(computing, "_evaluated", renamed)
-    monkeypatch.setattr(answers, "_evaluated", renamed)
+    monkeypatch.setattr(computing, "evaluated", renamed)
+    monkeypatch.setattr(answers, "evaluated", renamed)
     decoded = _counted_decodes(monkeypatch)
 
     again = _run(stores, _PER_PERSON)
@@ -985,12 +985,12 @@ def test_a_recipe_the_store_refuses_from_the_runner_answers_500_logged_with_its_
 ) -> None:
     """The runner writes its recipes in the canonical form, so the store refusing one is a
     fault of the runner: a 500 logged with the faults, and no version written."""
-    built = answers._recipe
+    built = answers.evaluation_recipe
 
     def unhashed(*args, **kwargs) -> publish_models.Recipe:
         return built(*args, **kwargs).model_copy(update={"replay_key": "rpk_" + "0" * 32})
 
-    monkeypatch.setattr(answers, "_recipe", unhashed)
+    monkeypatch.setattr(answers, "evaluation_recipe", unhashed)
     stores = Stores()
 
     with caplog.at_level(logging.ERROR), pytest.raises(AnalysisRecipeInvalid) as raised:

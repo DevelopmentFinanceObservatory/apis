@@ -33,9 +33,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from dfo_apis.datasets.analysis.roots.plans import (
-    _RENDERED_ANEW_RETRY_AFTER_S,
-    _HeadSettledAgain,
-    _SettleNeeded,
+    RENDERED_ANEW_RETRY_AFTER_S,
+    HeadSettledAgain,
+    SettleNeeded,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
@@ -63,7 +63,7 @@ __all__ = [
 ]
 
 
-def _settled(
+def settled_version(
     served: StoredDefinition,
     *,
     deps: DefinitionDeps,
@@ -108,7 +108,7 @@ def settle_heads(
     unusable: Mapping[str, str] | None = None,
 ) -> dict[str, str]:
     """The dataset version each newest dataset `heads` names reads, each head settled in turn
-    (`_settled`), for a request keyed by a source given `settled` (`HeadsUnsettled`). `heads`
+    (`settled_version`), for a request keyed by a source given `settled` (`HeadsUnsettled`). `heads`
     maps each served id to an id a root posted it under. The posted id is resolved again here,
     and each version is filed under the served id that resolution names, the definition it
     settled, so a registry change since keying files no version under a definition it was
@@ -152,7 +152,7 @@ def settle_heads(
     for index in [*kept, *cold[len(inline) :], *inline]:
         stored = served[index]
         try:
-            settled[stored.spec_id] = _settled(
+            settled[stored.spec_id] = settled_version(
                 stored,
                 deps=deps,
                 trace_id=trace_id,
@@ -206,9 +206,9 @@ class RequestHeads:
         return dict(self._versions)
 
     def settle(self, served: StoredDefinition, *, trace_id: str | None) -> None:
-        """Settle the head of `served` on this thread (`_settled`) and keep the version it
+        """Settle the head of `served` on this thread (`settled_version`) and keep the version it
         names for its served id."""
-        self._versions[served.spec_id] = _settled(served, deps=self._deps, trace_id=trace_id)
+        self._versions[served.spec_id] = settled_version(served, deps=self._deps, trace_id=trace_id)
 
     def stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
         """The head of `root`'s dataset under `latest: "stored"`
@@ -266,7 +266,7 @@ class RequestHeads:
 
         Raises:
             HeadsUnsettled: Given `settled`, the head's records cannot serve it.
-            _SettleNeeded: Given no `settled`, only a settle names it (`Needs`, `head`).
+            SettleNeeded: Given no `settled`, only a settle names it (`Needs`, `head`).
         """
         version = self._versions.get(served.spec_id)
         if version is None:
@@ -274,7 +274,7 @@ class RequestHeads:
         if version is None and not self._settles:
             raise HeadsUnsettled({served.spec_id: posted})
         if version is None:
-            raise _SettleNeeded(served)
+            raise SettleNeeded(served)
         self._versions[served.spec_id] = version
         return version
 
@@ -300,11 +300,11 @@ class RequestHeads:
         `refuse_unreadable`. Any other version returns, for the caller's refusal.
 
         Raises:
-            _HeadSettledAgain: The head was settled again at the same version.
+            HeadSettledAgain: The head was settled again at the same version.
             AnalysisPending: The head settled again names another version, with no operation
-                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `_settled`.
+                and `RENDERED_ANEW_RETRY_AFTER_S`, or as `settled_version`.
             HeadFrameUnreadable: As `refuse_unreadable`.
-            RefreshRebuildFailed: As `_settled`.
+            RefreshRebuildFailed: As `settled_version`.
         """
         if (
             self._versions.get(spec_id) != content_version
@@ -315,12 +315,12 @@ class RequestHeads:
             return
         self._settled_again.add(spec_id)
         served = served_spec(spec_id=spec_id, deps=self._deps, trace_id=trace_id)
-        settled = _settled(
+        settled = settled_version(
             served, deps=self._deps, trace_id=trace_id, unusable=location.artifact_digest
         )
         if settled != content_version:
-            raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
-        raise _HeadSettledAgain(spec_id)
+            raise AnalysisPending(operations=(), retry_after_s=RENDERED_ANEW_RETRY_AFTER_S)
+        raise HeadSettledAgain(spec_id)
 
     def refuse_unreadable(
         self,

@@ -832,9 +832,9 @@ def test_a_refill_whose_deadline_passes_mid_file_reads_no_later_row_group(
     def timed_out_after(self: pq.ParquetFile, *args: Any, **kwargs: Any) -> Any:
         group = read_row_group(self, *args, **kwargs)
         read.append((self.num_row_groups, group.column_names))
-        monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: math.inf)
-        monkeypatch.setattr(render, "_monotonic", lambda: math.inf)
-        monkeypatch.setattr(streaming, "_monotonic", lambda: math.inf)
+        monkeypatch.setattr(render_render_and_store, "monotonic", lambda: math.inf)
+        monkeypatch.setattr(render, "monotonic", lambda: math.inf)
+        monkeypatch.setattr(streaming, "monotonic", lambda: math.inf)
         return group
 
     monkeypatch.setattr(pq.ParquetFile, "read_row_group", timed_out_after)
@@ -1424,7 +1424,7 @@ _PARTY_KIND_FILE = artifact_rendering(
     MintOptions.model_validate(
         {"format": "parquet", "layout": "frame", "bundle": False, "columns": ["donor_party_kind"]}
     ),
-    site=recipe_replay._NO_SITE,
+    site=recipe_replay.NO_SITE,
 )
 _SERVING_DIGEST = "d" * 64
 _FILE_DIGEST = "sha256:" + "f" * 64
@@ -1464,7 +1464,7 @@ def test_a_party_kind_file_is_refilled_under_either_current_key(
     )
     reader = SimpleNamespace(read_artifact_locations=lambda *_: [link])
     deps = SimpleNamespace(
-        settings=SimpleNamespace(site=recipe_replay._NO_SITE),
+        settings=SimpleNamespace(site=recipe_replay.NO_SITE),
         operation_store=object(),
         snapshot_reader=reader,
     )
@@ -1489,7 +1489,7 @@ def test_a_party_kind_file_is_refilled_under_either_current_key(
     worker = SimpleNamespace(code_index=SimpleNamespace(enrichment_digest=_SERVING_DIGEST))
 
     assert queued == [link.rendering_key]
-    assert move_facts_refill._refill_link(cast(Any, worker), [link], target=target) is link
+    assert move_facts_refill.refill_link(cast(Any, worker), [link], target=target) is link
 
 
 class _SwappedReleases(IndexServingRelease):
@@ -1751,13 +1751,13 @@ def test_a_flow_frame_file_whose_facts_stamp_moved_regains_its_facts_through_the
 def _file_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """The digests the refill's reads of a file's bytes ask for, from the call on."""
     reads: list[str] = []
-    real = move_facts_refill._file_bytes
+    real = move_facts_refill.file_bytes
 
     def spy(deps: Any, locations: Any, *, artifact_digest: str) -> bytes | None:
         reads.append(artifact_digest)
         return real(deps, locations, artifact_digest=artifact_digest)
 
-    monkeypatch.setattr(move_facts_refill, "_file_bytes", spy)
+    monkeypatch.setattr(move_facts_refill, "file_bytes", spy)
     return reads
 
 
@@ -1951,7 +1951,7 @@ def test_every_listing_of_a_frame_file_records_its_read_once_an_hour_a_process(
 
     monkeypatch.setattr(LiveVersionLister, "mark_files_read", recorded)
     now = [0.0]
-    monkeypatch.setattr(move_facts_refill, "_monotonic", lambda: now[0])
+    monkeypatch.setattr(move_facts_refill, "monotonic", lambda: now[0])
     client, _operations, _tasks, _releases, _later, (minted, _deps) = _flow_frame_rig(monkeypatch)
     spec_id, content_version = minted["definition"]["spec_id"], minted["content_version"]
     digest = _frame_entry(minted)["artifact_digest"]
@@ -2080,13 +2080,13 @@ def test_a_door_reads_only_the_serving_stamp_s_rows_of_a_file(
         )
     root = tree["inputs"]["data"]
     asked: list[object] = []
-    rows_of = snapshot_module._move_facts_rows
+    rows_of = snapshot_module.move_facts_rows
 
     def recorded(tx: Any, **kwargs: Any) -> Any:
         asked.append(kwargs["stamp"])
         return rows_of(tx, **kwargs)
 
-    monkeypatch.setattr(snapshot_module, "_move_facts_rows", recorded)
+    monkeypatch.setattr(snapshot_module, "move_facts_rows", recorded)
 
     snapshot = client.get(f"/api/datasets/{root['spec_id']}/{root['content_version']}")
     analysed = _post(client, tree)
@@ -2201,16 +2201,16 @@ def test_the_read_marks_a_process_remembers_are_bounded(monkeypatch: pytest.Monk
     """Past `_READ_MARKS_MAX` the least recently marked file is forgotten, so the memory stays
     bounded however few of its marks are an hour old."""
     move_facts_refill.forget_read_marks()
-    monkeypatch.setattr(move_facts_refill, "_READ_MARKS_MAX", 3)
+    monkeypatch.setattr(move_facts_refill, "READ_MARKS_MAX", 3)
     deps = cast("Any", SimpleNamespace(version_lister=object()))
 
     def mark(subject_id: str) -> list[str]:
-        return move_facts_refill._reads_to_mark(
+        return move_facts_refill.reads_to_mark(
             deps, subject_id=subject_id, content_version="cv_1", digests=["sha256:a"]
         )
 
     first = [mark(f"spec_{index}") for index in range(5)]
-    remembered = len(move_facts_refill._read_marks)
+    remembered = len(move_facts_refill.read_marks)
 
     assert first == [["sha256:a"]] * 5
     assert remembered == 3
@@ -2225,7 +2225,7 @@ def test_a_process_offers_a_stamp_s_sweep_recovery_at_most_once_a_minute(
     _operations, _tasks, deps, minted, artifact, later = _due_listing(monkeypatch)
     move_facts_sweep.forget_ensured_stamps()
     clock = [0.0]
-    monkeypatch.setattr(move_facts_sweep, "_monotonic", lambda: clock[0])
+    monkeypatch.setattr(move_facts_sweep, "monotonic", lambda: clock[0])
     recovered: list[str] = []
     monkeypatch.setattr(
         move_facts_refill, "recover_sweep", lambda queue: recovered.append(queue.facts_stamp)

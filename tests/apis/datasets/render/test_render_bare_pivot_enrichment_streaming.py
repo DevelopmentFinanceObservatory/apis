@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
-from dfo_apis.datasets.render.streaming import _stream_bare_pivot
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
+from dfo_apis.datasets.render.streaming import stream_bare_pivot
 from dfo_apis.datasets.wire.models.mint import MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.materialise.output.reshape import Table
@@ -43,13 +43,11 @@ def _chunks(bounds: list[int]) -> list[Table]:
 
 def _whole():
     whole_table = Table(columns=_COLUMNS, rows=_ROWS)
-    return _reshape(
+    return reshape_frame(
         whole_table,
         options=_options(),
         entity_columns=("recipient",),
-        reads=_RenderReads(
-            enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None
-        ),
+        reads=RenderReads(enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None),
         code_index=None,
         resolved_stat_var_refs=(),
         provenance_refs=(),
@@ -58,13 +56,11 @@ def _whole():
 
 
 def _streamed(bounds: list[int]):
-    return _stream_bare_pivot(
+    return stream_bare_pivot(
         iter(_chunks(bounds)),
         options=_options(),
         entity_columns=("recipient",),
-        reads=_RenderReads(
-            enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None
-        ),
+        reads=RenderReads(enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None),
         code_index=None,
         resolved_stat_var_refs=(),
         provenance_refs=(),
@@ -123,7 +119,7 @@ def _provider_pivot(
 ) -> list[dict[str, object]]:
     """The warnings of a streamed bare pivot of `rows`, a provider per row and a dataset per
     column."""
-    streamed = _stream_bare_pivot(
+    streamed = stream_bare_pivot(
         iter((Table(columns=_PARTY_COLUMNS, rows=tuple(rows)),)),
         options=MintOptions(
             format="csv",
@@ -132,7 +128,7 @@ def _provider_pivot(
             pivot=PivotOptions(index="financingProvider", columns="provenance"),
         ),
         entity_columns=("financingProvider",),
-        reads=_RenderReads(
+        reads=RenderReads(
             enrichment=EnrichmentLookup(_GRAPH), parties=_PARTIES, known={}, deadline=None
         ),
         code_index=None,

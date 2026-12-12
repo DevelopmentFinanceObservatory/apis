@@ -45,7 +45,7 @@ _REFS = tuple(f"dcid:SV_{at}" for at in range(6))
 _RENDERING = Rendering(column_types={"value": "number"})
 
 
-def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> collapse._FrameSlice:
+def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> collapse.FrameSlice:
     """A slice of a seeded frame over `_REFS`, units structured and plain. With `null_refs`
     some `stat_var` cells are null, which a slice trusts and the lookup reads as a miss."""
     rng = random.Random(seed)
@@ -71,7 +71,7 @@ def _seeded_slice(seed: int, rows: int, *, null_refs: bool) -> collapse._FrameSl
             None if rng.random() < 0.1 else ref for ref in table.column("stat_var").to_pylist()
         ]
         table = table.set_column(0, "stat_var", pa.array(cells, pa.string()))
-    return collapse._FrameSlice(columns=frame.columns, table=table)
+    return collapse.FrameSlice(columns=frame.columns, table=table)
 
 
 def _seeded_lookup(seed: int, code_systems: tuple[str, ...]) -> dict[str, dict[str, str]]:
@@ -109,7 +109,7 @@ def test_an_arrow_decode_gives_the_rows_warnings_and_files_of_the_row_decode(
     requests = tuple(("stat_var", code_system) for code_system in _CODE_SYSTEMS[:systems])
     lookup = _seeded_lookup(seed, _CODE_SYSTEMS[:systems])
 
-    decoded = render._decode_in_arrow(
+    decoded = render.decode_in_arrow(
         table, plan=render.DecodePlan(requests=requests, lookup=lookup)
     )
     rows, warnings = decode_columns(table, requests=requests, lookup=lookup)
@@ -117,7 +117,7 @@ def test_an_arrow_decode_gives_the_rows_warnings_and_files_of_the_row_decode(
     assert decoded is not None
     arrow, arrow_warnings = decoded
     assert isinstance(arrow, ArrowRows)
-    assert not isinstance(arrow, collapse._FrameSlice)
+    assert not isinstance(arrow, collapse.FrameSlice)
     assert (arrow.columns, arrow.rows) == (rows.columns, rows.rows)
     assert arrow_warnings == warnings
     assert _digest(write_parquet, arrow) == _digest(write_parquet, rows)
@@ -135,7 +135,7 @@ def test_an_arrow_decode_refuses_what_the_row_decode_refuses(requests):
     with pytest.raises(MaterialisationUsageError) as row_refusal:
         decode_columns(table, requests=requests, lookup={})
     with pytest.raises(MaterialisationUsageError) as arrow_refusal:
-        render._decode_in_arrow(table, plan=render.DecodePlan(requests=requests, lookup={}))
+        render.decode_in_arrow(table, plan=render.DecodePlan(requests=requests, lookup={}))
 
     assert str(arrow_refusal.value) == str(row_refusal.value)
 
@@ -147,10 +147,10 @@ def test_a_decoded_name_that_repeats_a_column_leaves_the_decode_to_the_rows():
         ("stat_var", "stat_var_crsPurpose", "time_period", "value", "unit"),
         [("dcid:SV_0", "country/KEN", "2020", 1.0, "USDollar")],
     )
-    table = collapse._FrameSlice(columns=frame.columns, table=frame.table)
+    table = collapse.FrameSlice(columns=frame.columns, table=frame.table)
     plan = render.DecodePlan(requests=(("stat_var", "crsPurpose"),), lookup={})
 
-    assert render._decode_in_arrow(table, plan=plan) is None
+    assert render.decode_in_arrow(table, plan=plan) is None
 
 
 _PURPOSE = CodeSystemDeclaration(
@@ -251,7 +251,7 @@ def test_a_frame_file_render_decodes_in_arrow_to_the_bytes_and_warnings_of_the_r
         patch.setattr(Frame, "rows", property(barred))
         arrow = _render_frame_file(fmt)
     with monkeypatch.context() as patch:
-        patch.setattr(render, "_decode_in_arrow", lambda *_args, **_kwargs: None)
+        patch.setattr(render, "decode_in_arrow", lambda *_args, **_kwargs: None)
         rows = _render_frame_file(fmt)
 
     assert arrow.artifact.artifact_digest == rows.artifact.artifact_digest

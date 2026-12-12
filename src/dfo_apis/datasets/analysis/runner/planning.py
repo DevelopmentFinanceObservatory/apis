@@ -37,12 +37,12 @@ from dfo_apis.datasets.analysis.recipes.forms import (
 )
 from dfo_apis.datasets.analysis.recipes.root_options import DatasetRoot, RootRendering
 from dfo_apis.datasets.analysis.runner.requests import (
-    _ANCHOR_ROOTS,
-    _PRIMARY_SLOT,
-    _ROLLING,
-    _SLOTS,
+    ANCHOR_ROOTS,
     PLACE_COLUMN,
     PLACE_ROLE_WORD,
+    PRIMARY_SLOT,
+    ROLLING,
+    SLOTS,
     STAT_VAR_PREFIX,
     AnalysisTooLarge,
     DerivedRoot,
@@ -55,10 +55,10 @@ from dfo_apis.datasets.analysis.runner.requests import (
     SeveralMembers,
     SpecRoot,
     StepNode,
-    _recipe_roots,
     _RefMember,
     _RefRendering,
     logger,
+    recipe_roots,
 )
 from dfo_apis.datasets.versions.manifests.description_facts import MAX_SUMMED_NAMED
 from dfo_apis.datasets.wire.models.publish import (
@@ -87,10 +87,10 @@ __all__ = [
 class PlannedRoot:
     """A root of the working tree. `path_words` are the column words the steps over it name on
     its side, set only on a root the request states with no `groupby` under a step other than
-    `filter` (`_path_words`, `_plan_node`), so a stored recipe's roots, a stated groupby and a
+    `filter` (`_path_words`, `plan_node`), so a stored recipe's roots, a stated groupby and a
     root under filters alone are read as stated. `codes`, set only beside `path_words`, maps a
     code system to the code dcids the `filter` steps between the root and the nearest step
-    above it that is no `filter` keep on its `stat_var_<axis>` column (`_Plan.planned`), the
+    above it that is no `filter` keep on its `stat_var_<axis>` column (`Plan.planned`), the
     `groupby.codes` selection an implied sum keeping that axis reads with
     (`analysis_roots.implied_groupby`)."""
 
@@ -106,7 +106,7 @@ type _Selection = Mapping[str, frozenset[str]] | None
 
 
 @dataclass(kw_only=True)
-class _Plan:
+class Plan:
     """The tree with every root numbered by its first reach, derived roots expanded. Nodes are
     counted as the walk reaches them, so a tree past `max_nodes` refuses at the first node over
     it, before the rest is expanded or any further recipe is read. A root reached under two
@@ -115,12 +115,12 @@ class _Plan:
     max_nodes: int
     rolling_tree: bool = False
     # Whether the run stores its answer, so it expands `Replayable` recipes, and `Settleable`
-    # ones only with `refuse_unmigrated_recipes` off (`_recipe_roots`).
+    # ones only with `refuse_unmigrated_recipes` off (`recipe_roots`).
     stores_answer: bool = False
     # Whether such a run refuses a `Settleable` recipe (`AnalysisBounds`).
     refuse_unmigrated_recipes: bool = False
     # Whether a run storing nothing pins each expanded root to the file its record names, as
-    # archived replay reads a recipe (`_recipe_roots`).
+    # archived replay reads a recipe (`recipe_roots`).
     pinned_records: bool = False
     # Whether a sum the planner infers reads a selection at all (`AnalysisBounds`).
     sum_selected_codes: bool = False
@@ -135,7 +135,7 @@ class _Plan:
     stated_population: bool = False
     # The dataset pair of each root an expanded recipe marks `RENDERING_SHARED`, once each in
     # the order met: roots whose recorded options may be another request's, which only a run
-    # storing nothing reads (`_recipe_roots`).
+    # storing nothing reads (`recipe_roots`).
     shared: dict[tuple[str, str], None] = field(default_factory=dict)
 
     def count(self) -> None:
@@ -236,7 +236,7 @@ def _path_words(step: StepNode) -> dict[str, set[str]]:
     verb's primary slot, an entity binding's keys on its slot, a pairing's keys on one side
     and its values on the other, and a join's `join_keys` on its other side too when it states
     no `right_keys`."""
-    data_slot, other_slot = _SLOTS[step.verb]
+    data_slot, other_slot = SLOTS[step.verb]
     paired = step.inputs.other is not None
     side_of = {data_slot: "data", other_slot: "other"} if paired else {}
 
@@ -246,19 +246,19 @@ def _path_words(step: StepNode) -> dict[str, set[str]]:
     words: dict[str, set[str]] = {"data": set(), "other": set()}
     arguments = step.arguments
     for name in _COLUMN_LISTS:
-        words[side(_PRIMARY_SLOT)] |= _words(arguments.get(name))
+        words[side(PRIMARY_SLOT)] |= _words(arguments.get(name))
     for name, slot in (
-        ("left_entity", _PRIMARY_SLOT),
+        ("left_entity", PRIMARY_SLOT),
         ("right_entity", "right_frame_ref"),
-        ("numerator_entity", _PRIMARY_SLOT),
+        ("numerator_entity", PRIMARY_SLOT),
         ("denominator_entity", "denominator_frame_ref"),
     ):
         if isinstance(binding := arguments.get(name), dict):
             words[side(slot)] |= set(binding)
     for name, left in (
         ("on", data_slot),
-        ("denominator_by", _PRIMARY_SLOT),
-        ("right_keys", _PRIMARY_SLOT),
+        ("denominator_by", PRIMARY_SLOT),
+        ("right_keys", PRIMARY_SLOT),
     ):
         pairs = arguments.get(name)
         if isinstance(pairs, list):
@@ -270,7 +270,7 @@ def _path_words(step: StepNode) -> dict[str, set[str]]:
     predicates = arguments.get("predicates")
     for predicate in predicates if isinstance(predicates, list) else ():
         if isinstance(predicate, dict):
-            words[side(_PRIMARY_SLOT)] |= _words(predicate.get("column"))
+            words[side(PRIMARY_SLOT)] |= _words(predicate.get("column"))
     if step.verb is Verb.JOIN and not arguments.get("right_keys"):
         # With no `right_keys`, each `join_keys` column keys both sides under its name.
         words[side(other_slot)] |= _words(arguments.get("join_keys"))
@@ -312,12 +312,12 @@ def _is_rolling_step(arguments: Mapping[str, Any], *, verb: Verb) -> bool:
     """
     if states_relative_year(arguments, verb=verb):
         return True
-    if isinstance(arguments.get(_ROLLING), Mapping):
+    if isinstance(arguments.get(ROLLING), Mapping):
         return True
     predicates = arguments.get("predicates")
     return isinstance(predicates, list) and any(
         isinstance(predicate, Mapping)
-        and rolling_ref(predicate.get(_ROLLING), at=f"predicates.{index}.rolling") is not None
+        and rolling_ref(predicate.get(ROLLING), at=f"predicates.{index}.rolling") is not None
         for index, predicate in enumerate(predicates)
     )
 
@@ -326,7 +326,7 @@ def _working_rolling(node: Mapping[str, Any]) -> bool:
     """Whether the derived working node `node`, an expanded op-spec or a request step, has a
     rolling period."""
     if "op_spec" in node:
-        return isinstance(node["op_spec"]["parameters"].get(_ROLLING), Mapping)
+        return isinstance(node["op_spec"]["parameters"].get(ROLLING), Mapping)
     step: StepNode = node["step"]
     return _is_rolling_step(step.arguments, verb=step.verb)
 
@@ -343,7 +343,7 @@ def _unanchored_working(node: Mapping[str, Any]) -> Mapping[str, Any]:
     """The working node `node` with no `anchor_roots` on it or below it."""
     if "root" in node:
         return node
-    out = {key: value for key, value in node.items() if key != _ANCHOR_ROOTS}
+    out = {key: value for key, value in node.items() if key != ANCHOR_ROOTS}
     out["inputs"] = {slot: _unanchored_working(child) for slot, child in node["inputs"].items()}
     return out
 
@@ -354,14 +354,14 @@ def _anchors_read(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Mappin
     rolling path the nearest node's below the top. Every other `anchor_roots` is removed."""
     if "root" in node:
         return node
-    stated = node.get(_ANCHOR_ROOTS)
+    stated = node.get(ANCHOR_ROOTS)
     if stated and (top or rolled or _holds_working_rolling(node)):
         return {
             **node,
             "inputs": {slot: _unanchored_working(child) for slot, child in node["inputs"].items()},
         }
     rolled = rolled or _working_rolling(node)
-    out = {key: value for key, value in node.items() if key != _ANCHOR_ROOTS}
+    out = {key: value for key, value in node.items() if key != ANCHOR_ROOTS}
     out["inputs"] = {
         slot: _anchors_read(child, top=False, rolled=rolled)
         for slot, child in node["inputs"].items()
@@ -369,14 +369,14 @@ def _anchors_read(node: Mapping[str, Any], *, top: bool, rolled: bool) -> Mappin
     return out
 
 
-def _read_anchors_only(
+def read_anchors_only(
     working: dict[str, Any], roots: Sequence[PlannedRoot]
 ) -> tuple[dict[str, Any], list[PlannedRoot]]:
     """`working` keeping only the `anchor_roots` the anchor rule reads (`_anchors_read`), and
     the planned roots it still reaches, renumbered in their planned order, so a root only a
     dropped anchor named is never resolved and no run waits on its build."""
     kept = dict(_anchors_read(working, top=True, rolled=False))
-    reached = sorted(set(_roots_under(kept)))
+    reached = sorted(set(roots_under(kept)))
     if len(reached) == len(roots):
         return kept, list(roots)
     renumbered = {old: new for new, old in enumerate(reached)}
@@ -385,8 +385,8 @@ def _read_anchors_only(
         if "root" in node:
             return {**node, "root": renumbered[node["root"]]}
         out = {**node, "inputs": {slot: renumber(child) for slot, child in node["inputs"].items()}}
-        if _ANCHOR_ROOTS in node:
-            out[_ANCHOR_ROOTS] = [renumber(anchor) for anchor in node[_ANCHOR_ROOTS]]
+        if ANCHOR_ROOTS in node:
+            out[ANCHOR_ROOTS] = [renumber(anchor) for anchor in node[ANCHOR_ROOTS]]
         return out
 
     return renumber(kept), [roots[index] for index in reached]
@@ -394,8 +394,8 @@ def _read_anchors_only(
 
 def _states_population(parameters: Mapping[str, Any]) -> bool:
     """Whether `parameters`' rolling overlay states the `population` its latest period is
-    counted over, which the runner otherwise fills from the tree (`_fill_populations`)."""
-    overlay = parameters.get(_ROLLING)
+    counted over, which the runner otherwise fills from the tree (`fill_populations`)."""
+    overlay = parameters.get(ROLLING)
     return isinstance(overlay, Mapping) and "population" in overlay
 
 
@@ -430,9 +430,9 @@ def _kept_codes(step: StepNode, codes: CodeIndex | None, held: _Selection) -> _S
     return kept
 
 
-def _plan_node(
+def plan_node(
     node: Node,
-    plan: _Plan,
+    plan: Plan,
     *,
     source: RootSource,
     verb: str,
@@ -462,7 +462,7 @@ def _plan_node(
     `filter` starts it afresh for its inputs, so a filter above a step that reduces or
     reshapes the rows selects nothing below it. `rolled` is whether a rolling step is above
     `node` (`_is_rolling_step`), whose latest period may read every row of the roots under it
-    (`_Plan.planned`)."""
+    (`Plan.planned`)."""
     match node:
         case StepNode():
             plan.count()
@@ -481,7 +481,7 @@ def _plan_node(
                 _kept_codes(sent, source.code_index, selection) if node.verb is Verb.FILTER else {}
             )
             inputs = {
-                "data": _plan_node(
+                "data": plan_node(
                     node.inputs.data,
                     plan,
                     source=source,
@@ -496,7 +496,7 @@ def _plan_node(
             }
             if node.inputs.other is not None:
                 inherited = path_words if node.verb in _SYMMETRIC else frozenset()
-                inputs["other"] = _plan_node(
+                inputs["other"] = plan_node(
                     node.inputs.other,
                     plan,
                     source=source,
@@ -515,7 +515,7 @@ def _plan_node(
                 raise SeveralMembers(
                     verb=str(verb), side=side, spec_ids=[m.spec.spec_id for m in members]
                 )
-            return _plan_node(
+            return plan_node(
                 _member_root(members[0]),
                 plan,
                 source=source,
@@ -535,14 +535,14 @@ def _plan_node(
                     content_version=node.content_version,
                     reason="no recipe is stored for it",
                 )
-            roots = _recipe_roots(
+            roots = recipe_roots(
                 node,
                 stored,
                 stores_answer=plan.stores_answer,
                 refuse_unmigrated=plan.refuse_unmigrated_recipes,
                 pinned=plan.pinned_records,
             )
-            # `_recipe_roots` read every root record as naming a dataset pair.
+            # `recipe_roots` read every root record as naming a dataset pair.
             for record in stored["roots"]:
                 if record.get(RENDERING_SHARED) is True:
                     dataset = record["dataset"]
@@ -558,12 +558,12 @@ def _plan_node(
             )
 
 
-def _expand(tree: Mapping[str, Any], roots: Sequence[DatasetRoot], plan: _Plan) -> dict[str, Any]:
+def _expand(tree: Mapping[str, Any], roots: Sequence[DatasetRoot], plan: Plan) -> dict[str, Any]:
     """A stored recipe's `tree` as working nodes over `roots`, the dataset root each of its
-    root records names (`_recipe_roots`). Under `plan.rolling_tree` each rolling overlay
+    root records names (`recipe_roots`). Under `plan.rolling_tree` each rolling overlay
     follows the larger tree (`_follow_tree`) and the stored `anchor_roots` are dropped, so the
     period is taken over that tree. Filter values stay as stored, and are matched to the frames
-    read once they are read (`_Engine.matched`)."""
+    read once they are read (`Engine.matched`)."""
     if "root" in tree:
         return plan.root(roots[tree["root"]])
     plan.count()
@@ -576,8 +576,8 @@ def _expand(tree: Mapping[str, Any], roots: Sequence[DatasetRoot], plan: _Plan) 
         "op_spec": {"verb": op_spec["verb"], "parameters": parameters},
         "inputs": {slot: _expand(child, roots, plan) for slot, child in tree["inputs"].items()},
     }
-    if (anchors := tree.get(_ANCHOR_ROOTS)) and not plan.rolling_tree:
-        expanded[_ANCHOR_ROOTS] = [_expand(root, roots, plan) for root in anchors]
+    if (anchors := tree.get(ANCHOR_ROOTS)) and not plan.rolling_tree:
+        expanded[ANCHOR_ROOTS] = [_expand(root, roots, plan) for root in anchors]
     return expanded
 
 
@@ -715,7 +715,7 @@ class _Sides:
         if not isinstance(word, str):
             return word
         return column_for(
-            word, self.by_slot.get(slot, self.by_slot[_PRIMARY_SLOT]), parameter=parameter
+            word, self.by_slot.get(slot, self.by_slot[PRIMARY_SLOT]), parameter=parameter
         )
 
     def names(self, slot: str, words: object, *, parameter: str) -> object:
@@ -741,16 +741,16 @@ class _Sides:
 
 def _translated(verb: Verb, arguments: Mapping[str, Any], sides: _Sides) -> dict[str, Any]:
     """`arguments` with every column named in the caller's vocabulary named by its column."""
-    data_slot, other_slot = _SLOTS[verb]
+    data_slot, other_slot = SLOTS[verb]
     other = other_slot or data_slot
     out = copy.deepcopy(dict(arguments))
     for name in _COLUMN_LISTS:
         if name in out:
-            out[name] = sides.names(_PRIMARY_SLOT, out[name], parameter=name)
+            out[name] = sides.names(PRIMARY_SLOT, out[name], parameter=name)
     for name, slot in (
-        ("left_entity", _PRIMARY_SLOT),
+        ("left_entity", PRIMARY_SLOT),
         ("right_entity", "right_frame_ref"),
-        ("numerator_entity", _PRIMARY_SLOT),
+        ("numerator_entity", PRIMARY_SLOT),
         ("denominator_entity", "denominator_frame_ref"),
     ):
         if name in out:
@@ -761,11 +761,11 @@ def _translated(verb: Verb, arguments: Mapping[str, Any], sides: _Sides) -> dict
             _keyed(verb, out)
     for name in ("denominator_by", "right_keys"):
         if name in out:
-            out[name] = sides.pairing(_PRIMARY_SLOT, other, out[name], parameter=name)
+            out[name] = sides.pairing(PRIMARY_SLOT, other, out[name], parameter=name)
     for predicate in out.get("predicates") or ():
         if isinstance(predicate, dict) and "column" in predicate:
             predicate["column"] = sides.name(
-                _PRIMARY_SLOT, predicate["column"], parameter="predicates"
+                PRIMARY_SLOT, predicate["column"], parameter="predicates"
             )
     return out
 
@@ -809,12 +809,12 @@ def _follow_tree(parameters: dict[str, Any]) -> None:
     mirror of `_lift_rolling` for an op-spec already lifted."""
     for holder, key, _ in list(rolling_places(parameters)):
         holder[key] = None
-    if isinstance(overlay := parameters.get(_ROLLING), dict):
+    if isinstance(overlay := parameters.get(ROLLING), dict):
         overlay.pop("population", None)
 
 
 @dataclass(kw_only=True)
-class _Engine:
+class Engine:
     """The working tree turned to the engine's tree over the read root frames. `codes` is the
     code index a stored op-spec's filter values resolve through (`matched`)."""
 
@@ -832,7 +832,7 @@ class _Engine:
             elif node["op_spec"]["verb"] == Verb.COMPARE and "right_frame_ref" in inputs:
                 node = inputs["right_frame_ref"]
             else:
-                node = inputs[_PRIMARY_SLOT]
+                node = inputs[PRIMARY_SLOT]
         return role_columns(self.frames[node["root"]])
 
     def matched(self, node: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -879,7 +879,7 @@ class _Engine:
     def held(self, node: Mapping[str, Any], column: str) -> set[object]:
         """The values of `column` in the root frames under `node` that have it."""
         held: set[object] = set()
-        for index in _roots_under(node):
+        for index in roots_under(node):
             frame = self.frames[index]
             if column in frame.columns:
                 held.update(frame.table.column(column).unique().to_pylist())
@@ -888,7 +888,7 @@ class _Engine:
     def tree(self, node: Mapping[str, Any]) -> dict[str, Any]:
         if "root" in node:
             return {"root": node["root"]}
-        anchors = {_ANCHOR_ROOTS: node[_ANCHOR_ROOTS]} if _ANCHOR_ROOTS in node else {}
+        anchors = {ANCHOR_ROOTS: node[ANCHOR_ROOTS]} if ANCHOR_ROOTS in node else {}
         if "op_spec" in node:
             # A stored op-spec has every literal filled, so a null one is a period
             # `_follow_tree` left to fill.
@@ -901,13 +901,13 @@ class _Engine:
                 **anchors,
             }
         step: StepNode = node["step"]
-        data_slot, other_slot = _SLOTS[step.verb]
+        data_slot, other_slot = SLOTS[step.verb]
         inputs = node["inputs"]
         if "other" in inputs and other_slot is None:
             raise AnalysisRefused(
                 EngineRefusal.op_spec_invalid(detail=f"{step.verb} takes no other input")
             )
-        slots = {data_slot if "other" in inputs else _PRIMARY_SLOT: inputs["data"]}
+        slots = {data_slot if "other" in inputs else PRIMARY_SLOT: inputs["data"]}
         if "other" in inputs:
             assert other_slot is not None
             slots[other_slot] = inputs["other"]
@@ -923,16 +923,16 @@ class _Engine:
         }
 
 
-def _roots_under(node: Mapping[str, Any]) -> Iterator[int]:
+def roots_under(node: Mapping[str, Any]) -> Iterator[int]:
     """The root indices of the working tree `node`, its anchor roots included."""
     if "root" in node:
         yield node["root"]
         return
-    for child in (*node["inputs"].values(), *node.get(_ANCHOR_ROOTS, ())):
-        yield from _roots_under(child)
+    for child in (*node["inputs"].values(), *node.get(ANCHOR_ROOTS, ())):
+        yield from roots_under(child)
 
 
-def _renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[int]]:
+def renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[int]]:
     """`tree` with its roots numbered in the order a depth-first walk first reaches them,
     slots in `recipe.input_slots` order and then a node's anchor roots, and the old index of
     each new one."""
@@ -944,11 +944,11 @@ def _renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[
                 order.append(node["root"])
             return {"root": order.index(node["root"])}
         inputs = node["inputs"]
-        ordered = [_PRIMARY_SLOT, *sorted(slot for slot in inputs if slot != _PRIMARY_SLOT)]
+        ordered = [PRIMARY_SLOT, *sorted(slot for slot in inputs if slot != PRIMARY_SLOT)]
         walked = {slot: walk(inputs[slot]) for slot in ordered if slot in inputs}
         renumbered = {"op_spec": node["op_spec"], "inputs": walked}
-        if _ANCHOR_ROOTS in node:
-            renumbered[_ANCHOR_ROOTS] = [walk(root) for root in node[_ANCHOR_ROOTS]]
+        if ANCHOR_ROOTS in node:
+            renumbered[ANCHOR_ROOTS] = [walk(root) for root in node[ANCHOR_ROOTS]]
         return renumbered
 
     renumbered = walk(tree)
@@ -956,15 +956,15 @@ def _renumbered(tree: dict[str, Any], count: int) -> tuple[dict[str, Any], list[
     return renumbered, order
 
 
-def _fill_populations(
+def fill_populations(
     tree: dict[str, Any], records: Sequence[Mapping[str, Any]], frames: Sequence[Frame]
 ) -> None:
     """Set the populations of every rolling overlay that states none, from the tree."""
     missing = [
-        node["op_spec"]["parameters"][_ROLLING]
+        node["op_spec"]["parameters"][ROLLING]
         for node in derived_nodes(tree)
-        if isinstance(node["op_spec"]["parameters"].get(_ROLLING), dict)
-        and "population" not in node["op_spec"]["parameters"][_ROLLING]
+        if isinstance(node["op_spec"]["parameters"].get(ROLLING), dict)
+        and "population" not in node["op_spec"]["parameters"][ROLLING]
     ]
     if not missing:
         return
@@ -984,10 +984,10 @@ def _fill_populations(
         overlay["population"] = populations
 
 
-_POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
+POPULATIONS: TypeAdapter[Populations] = TypeAdapter(Populations)
 
 
-def _fill_literals(tree: Mapping[str, Any], period: str) -> None:
+def fill_literals(tree: Mapping[str, Any], period: str) -> None:
     """Set each period left to fill to the latest `period` at its rolling reference's offset
     (`dfo_analysis_engine.run.calls.rolling_ref`). A null period no rolling reference states is
     left for the engine to refuse.
@@ -1010,7 +1010,7 @@ def _fill_literals(tree: Mapping[str, Any], period: str) -> None:
 
     for node in derived_nodes(tree):
         parameters = node["op_spec"]["parameters"]
-        overlay = parameters.get(_ROLLING)
+        overlay = parameters.get(ROLLING)
         for bound in WINDOW_BOUNDS:
             if (
                 parameters.get(bound, "") is None
@@ -1024,18 +1024,18 @@ def _fill_literals(tree: Mapping[str, Any], period: str) -> None:
             if (
                 isinstance(predicate, Mapping)
                 and predicate.get("value", "") is None
-                and (reference := rolling_ref(predicate.get(_ROLLING), at=at)) is not None
+                and (reference := rolling_ref(predicate.get(ROLLING), at=at)) is not None
             ):
                 predicate["value"] = shifted(reference)
 
 
-def _recipe_body(
+def recipe_body(
     evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
 ) -> Mapping[str, Any]:
     """The `tree`, `roots` and `execution_identity` of the recipe of `evaluation` over
     `roots`, in the canonical form every stored recipe takes (`recipe_store.canonical_recipe`):
     the evaluated tree already is, its anchors placed (`_evaluated_tree`) and its roots
-    numbered (`_renumbered`) by the same rule."""
+    numbered (`renumbered`) by the same rule."""
     return canonical_recipe(
         {
             "tree": evaluation.tree,
@@ -1045,12 +1045,12 @@ def _recipe_body(
     )
 
 
-def _recipe_hashes(
+def evaluation_recipe_hashes(
     evaluation: Evaluation | EvaluationFacts, roots: Sequence[ResolvedRoot]
 ) -> dict[str, str]:
     """The `normal_form_hash` and `replay_key` of the recipe of `evaluation` over `roots`
     (`recipe_store.recipe_hashes`)."""
-    normal_hash, key = recipe_hashes(_recipe_body(evaluation, roots))
+    normal_hash, key = recipe_hashes(recipe_body(evaluation, roots))
     return {"normal_form_hash": normal_hash, "replay_key": key}
 
 
@@ -1076,7 +1076,7 @@ def _caller_side(
     return _CALLER_SIDES[engine_side]
 
 
-def _compact_bytes(value: object) -> int:
+def compact_bytes(value: object) -> int:
     """The UTF-8 bytes of `value`'s compact JSON, as `Recipe` measures a recipe."""
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
 
@@ -1102,7 +1102,7 @@ def left_out_of(evaluation: Evaluation, *, max_bytes: int | None = None) -> Reci
         room = max_bytes
         for count, one in enumerate(kept):
             # Each observation group after the first adds its separating comma.
-            room -= _compact_bytes(one.model_dump(mode="json")) + (1 if count else 0)
+            room -= compact_bytes(one.model_dump(mode="json")) + (1 if count else 0)
             if room < 0:
                 kept = kept[:count]
                 break

@@ -15,8 +15,8 @@ from uuid import uuid4
 import pytest
 
 from dfo_apis.datasets.versions.storage.version_store import (
-    _fill_year_coverage,
-    _refresh_reporter_verdict,
+    fill_year_coverage,
+    refresh_reporter_verdict,
 )
 from dfo_apis.maintenance.upkeep import run_rewrite_warnings
 from dfo_apis.stores.database.pool import ConnectionPool
@@ -261,7 +261,7 @@ class _RewriteAfterRead:
 
 
 def test_a_coverage_fill_keeps_a_warning_rewrite_committed_after_its_read(live_store, capsys):
-    """`_fill_year_coverage` reads the stored coverage, then writes the counted one. A rewrite
+    """`fill_year_coverage` reads the stored coverage, then writes the counted one. A rewrite
     that rewrites the row's warnings in between keeps its rewrite in the body as in the column:
     the fill sets the body's `coverage` alone."""
     subject = f"spec_fill_{uuid4().hex}"
@@ -284,7 +284,7 @@ def test_a_coverage_fill_keeps_a_warning_rewrite_committed_after_its_read(live_s
     try:
         rewriting = LiveDatasetStore(connections=pool)
         with live_store.transaction() as tx:
-            _fill_year_coverage(_RewriteAfterRead(tx, rewriting=rewriting, capsys=capsys), record)
+            fill_year_coverage(_RewriteAfterRead(tx, rewriting=rewriting, capsys=capsys), record)
     finally:
         pool.close_all()
 
@@ -419,7 +419,7 @@ def _wait_for_a_lock_wait(live_store, *, seconds: float = 30.0) -> None:
 
 
 def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(live_store):
-    """A rewrite of a row's warnings holds the row while a mint's `_refresh_reporter_verdict`
+    """A rewrite of a row's warnings holds the row while a mint's `refresh_reporter_verdict`
     reads it. The refresh waits for the rewrite to commit and reads the rewritten warnings, so
     it writes its verdict beside the rewrite in the column and the body, and the rewrite is
     kept."""
@@ -444,7 +444,7 @@ def test_a_reporter_verdict_refresh_keeps_a_warning_rewrite_committed_under_it(l
     def refresh() -> None:
         try:
             with live_store.transaction() as tx:
-                _refresh_reporter_verdict(tx, record)
+                refresh_reporter_verdict(tx, record)
         except BaseException as exc:  # Carried to the test thread, which asserts on it.
             failures.append(exc)
 

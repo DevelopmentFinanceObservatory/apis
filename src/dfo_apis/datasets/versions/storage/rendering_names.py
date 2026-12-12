@@ -1,7 +1,7 @@
 """Repair the frame names of files linked before `datasets.rendering_name` existed.
 
 Every link identifies the frame read from its file in the transaction that writes it
-(`version_store._insert_artifact`, `version_store._insert_link_name`, `frame_name.link_name`),
+(`version_store.insert_artifact`, `version_store._insert_link_name`, `frame_name.link_name`),
 with the digest that transaction leaves linked and the link's enrichment stamp, so a file is
 never linked without its name. The first link or mint to write a name dates it.
 

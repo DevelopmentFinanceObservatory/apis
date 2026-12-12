@@ -335,7 +335,7 @@ _REF_KEY = "ref"
 @dataclass
 class _RoleCells:
     """What one role's pass read of a frame whose observation-group columns are `columns`, one Arrow
-    table per chunk, each column text (`_cell_keys`): `totals`, the distinct cells of the total
+    table per chunk, each column text (`cell_keys`): `totals`, the distinct cells of the total
     rows, each with its total ref, and `others`, the distinct cells in which the role contains
     another party, a null cell included."""
 
@@ -346,7 +346,7 @@ class _RoleCells:
 
     def read(self, chunk: Frame, *, total: pa.ChunkedArray | None) -> None:
         """Add `chunk`'s cells, whose rows `total` marks as total rows (`None` marking none)."""
-        keys = _cell_keys(chunk.table, self.columns)
+        keys = cell_keys(chunk.table, self.columns)
         others = keys if total is None else keys.filter(pc.invert(total))
         self.others.append(_distinct_rows(others))
         if total is not None:
@@ -354,7 +354,7 @@ class _RoleCells:
             self.totals.append(_distinct_rows(refs.filter(total)))
 
 
-def _cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
+def cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
     """The cell of each row of `table`, as text: its `time_period` (null when not text), its
     provenance (null for a table without the column), and each observation group column of `columns`
     (`_text_column`), named by its index."""
@@ -372,7 +372,7 @@ def _cell_keys(table: pa.Table, columns: Sequence[str]) -> pa.Table:
 
 
 def _series_key(at: int) -> str:
-    """The name of observation-group column `at` in `_cell_keys`."""
+    """The name of observation-group column `at` in `cell_keys`."""
     return f"series_{at}"
 
 

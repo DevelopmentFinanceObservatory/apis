@@ -66,13 +66,13 @@ class _FakeConnection:
 
 @pytest.fixture(autouse=True)
 def _reset_provider_singleton(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(provider, "_pool", None)
-    monkeypatch.setattr(provider, "_connector", None)
-    monkeypatch.setattr(provider, "_borrowers", 0)
+    monkeypatch.setattr(provider, "pool", None)
+    monkeypatch.setattr(provider, "connector", None)
+    monkeypatch.setattr(provider, "borrowers", 0)
     yield
-    monkeypatch.setattr(provider, "_pool", None)
-    monkeypatch.setattr(provider, "_connector", None)
-    monkeypatch.setattr(provider, "_borrowers", 0)
+    monkeypatch.setattr(provider, "pool", None)
+    monkeypatch.setattr(provider, "connector", None)
+    monkeypatch.setattr(provider, "borrowers", 0)
 
 
 def _build_fully_live_app(monkeypatch: pytest.MonkeyPatch):
@@ -120,7 +120,7 @@ def test_the_surface_releases_its_one_pool_borrow_after_a_register_in_flight_fin
         worker_done.append(time.monotonic())
 
     with TestClient(app):
-        pool = provider._pool
+        pool = provider.pool
         assert pool is not None
         worker = threading.Thread(target=_register_worker, args=(pool,))
         worker.start()

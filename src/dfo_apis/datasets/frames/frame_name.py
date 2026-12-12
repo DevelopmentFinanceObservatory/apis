@@ -15,7 +15,7 @@ from the options. So `link_name` reads those members of the file's complete rend
 observation-group statistics name no frame.
 
 This module imports nothing from the render or store modules, so `version_store` names each link
-in the transaction that writes it (`version_store._insert_artifact`).
+in the transaction that writes it (`version_store.insert_artifact`).
 """
 
 from __future__ import annotations

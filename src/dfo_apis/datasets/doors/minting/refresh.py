@@ -28,7 +28,7 @@ and a party-totals cut that leaves nothing out have no separate version: their f
 linked under the raw version. Renderings that produce the same rows share one version, so a
 version can be recorded under several renderings: a raw version under the plain rendering and
 such files, a derived version under a groupby and a groupby with a cut that left nothing out.
-The refresh makes each of them from the head with the current code index (`_rendering_frame`)
+The refresh makes each of them from the head with the current code index (`rendering_frame`)
 and answers with the one frame they make, linking a file of each under it, so the caller's
 frame is that frame whichever rendering it was made as. Once they differ it refuses
 `rendering_not_recorded` (422). A head whose stored frame has expired, so that a rendering
@@ -117,8 +117,8 @@ from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.doors.minting.definition import (
     SERVING_EXCEPTION_EXEMPLARS,
     SERVING_EXCEPTION_TYPES,
-    _run_retrieval,
     request_definition_deps,
+    run_retrieval,
 )
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
@@ -367,7 +367,7 @@ class _Frame:
         return self.manifest.content_version
 
 
-def _servable_frame(*, spec_id: str, content_version: str, deps: DefinitionDeps) -> _Frame | None:
+def servable_frame(*, spec_id: str, content_version: str, deps: DefinitionDeps) -> _Frame | None:
     """The stored frame at `content_version`, or `None` when no servable stored frame file is
     linked under it. Presentation loads a frame from that file, so an expired one makes the
     frame unloadable there (`missing_rendering`)."""
@@ -382,7 +382,7 @@ def _servable_frame(*, spec_id: str, content_version: str, deps: DefinitionDeps)
     )
 
 
-def _rendering_frame(
+def rendering_frame(
     *,
     spec_id: str,
     head_content_version: str,
@@ -394,7 +394,7 @@ def _rendering_frame(
 ) -> _Frame | None:
     """The stored frame of the `minting` rendering under the head, or of the plain rendering
     when `minting` is `None`, answered only while its stored frame file is servable
-    (`_servable_frame`). The plain frame is the head. A derived rendering is the derived version
+    (`servable_frame`). The plain frame is the head. A derived rendering is the derived version
     on record under the head (`derived`); with none on record, or with that version's frame file
     expired, the rendering is made from the head's stored frame, as a head-hit groupby read makes
     it. A version on record whose record identifies the head as its base replays the party-totals cut
@@ -405,11 +405,11 @@ def _rendering_frame(
     that leaves the frame unchanged is linked under the head. `None` sends the caller to a
     rebuild: the head's frame file has expired or cannot render it."""
     if minting is None:
-        return _servable_frame(spec_id=spec_id, content_version=head_content_version, deps=deps)
+        return servable_frame(spec_id=spec_id, content_version=head_content_version, deps=deps)
     recorded = derived.recorded(base_content_version=head_content_version, minting=minting)
     recorded_cut = None
     if recorded is not None:
-        stored = _servable_frame(spec_id=spec_id, content_version=recorded, deps=deps)
+        stored = servable_frame(spec_id=spec_id, content_version=recorded, deps=deps)
         if stored is not None:
             return stored
         version = deps.snapshot_reader.read_version(spec_id, recorded)
@@ -434,7 +434,7 @@ def _rendering_frame(
             minting=minting,
             content_version=rendered.content_version,
         )
-    return _servable_frame(spec_id=spec_id, content_version=rendered.content_version, deps=deps)
+    return servable_frame(spec_id=spec_id, content_version=rendered.content_version, deps=deps)
 
 
 def _records_every(
@@ -459,7 +459,7 @@ def _records_every(
     )
 
 
-def _agreed_frame(
+def agreed_frame(
     *,
     spec_id: str,
     content_version: str,
@@ -473,7 +473,7 @@ def _agreed_frame(
 ) -> _Frame | None:
     """The stored frame every rendering `rendering` is recorded under makes from the head, with
     a file of each linked under it, or `None` when one of them cannot be made from the head's
-    frame (`_rendering_frame`), which sends the caller to a rebuild. `content_version` is the
+    frame (`rendering_frame`), which sends the caller to a rebuild. `content_version` is the
     named frame's, and `rebuilt` says the head is the raw version this call's rebuild
     materialised.
 
@@ -496,7 +496,7 @@ def _agreed_frame(
     renderings = rendering.renderings
 
     def frame_of(minting: MintingOptions | None) -> _Frame | None:
-        return _rendering_frame(
+        return rendering_frame(
             spec_id=spec_id,
             head_content_version=head_content_version,
             minting=minting,
@@ -601,14 +601,14 @@ def answer_frame_refresh(
         named=content_version if named_spec_id == spec_id else None,
         deps=deps,
     )
-    # The (head, version) pairs `_agreed_frame` found every rendering makes from that head, so
+    # The (head, version) pairs `agreed_frame` found every rendering makes from that head, so
     # `_answer` checks only a frame no head read agreed on at the head it was served from.
     agreed: set[tuple[str, str]] = set()
 
     def _agreed(
         head_content_version: str, coverage_snapshot: CoverageSnapshot, *, rebuilt: bool = False
     ) -> _Frame | None:
-        frame = _agreed_frame(
+        frame = agreed_frame(
             spec_id=spec_id,
             content_version=content_version,
             head_content_version=head_content_version,
@@ -637,7 +637,7 @@ def answer_frame_refresh(
         ):
             # Case 1 of the rule: the named raw version is the head, and a file of the minting
             # is linked under it.
-            stored = _servable_frame(spec_id=spec_id, content_version=content_version, deps=deps)
+            stored = servable_frame(spec_id=spec_id, content_version=content_version, deps=deps)
             if stored is not None:
                 return stored.manifest
         # A head read after another caller's rebuild sees what that rebuild recorded.
@@ -745,7 +745,7 @@ def build_refresh_door(
             raise FrameNotRefreshable(spec_id=body.spec_id)
         current = deps.get()
         with door_call("frame_refresh", logger=logger) as call:
-            answer = await _run_retrieval(
+            answer = await run_retrieval(
                 current.work_executor,
                 answer_frame_refresh,
                 deps=request_definition_deps(current),

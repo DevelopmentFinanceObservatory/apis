@@ -12,11 +12,11 @@ import pytest
 
 from dfo_apis.datasets.frames.query_options import QueryOptionsInvalid
 from dfo_apis.datasets.render.reshape import (
+    RenderReads,
     ReshapeResult,
-    _RenderReads,
-    _reshape,
-    _reslice_chunks,
     check_options_supported,
+    reshape_frame,
+    reslice_chunks,
 )
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -163,12 +163,12 @@ def _reshape_with(
     """`table` reshaped whole, or `chunked` as the one frame slice a streamed render cuts from
     its frame."""
     if chunked:
-        (table,) = _reslice_chunks([frame_of_rows(table.columns, table.rows)])
-    return _reshape(
+        (table,) = reslice_chunks([frame_of_rows(table.columns, table.rows)])
+    return reshape_frame(
         table,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(
+        reads=RenderReads(
             enrichment=EnrichmentLookup(FakeMintGraphReader()),
             parties={},
             known={},

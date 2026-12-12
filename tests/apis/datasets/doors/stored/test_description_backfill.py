@@ -457,7 +457,7 @@ def test_a_record_of_a_later_schema_is_neither_queued_nor_replaced(
         )
     capsys.readouterr()
 
-    assert descriptions._unrecorded_versions(store) == []
+    assert descriptions.unrecorded_versions(store) == []
     assert _backfill(store) == 0
 
     with store.transaction() as tx:
@@ -1233,8 +1233,8 @@ def test_a_collapse_whose_base_failed_waits_for_a_run_that_backfills_the_base(
 @pytest.mark.parametrize(
     ("task", "run"),
     [
-        ("backfill-descriptions", "_backfill_descriptions"),
-        ("backfill-frame-summed", "_backfill_frame_summed"),
+        ("backfill-descriptions", "backfill_descriptions"),
+        ("backfill-frame-summed", "backfill_frame_summed"),
     ],
 )
 def test_the_maintenance_job_dispatches_a_backfill(

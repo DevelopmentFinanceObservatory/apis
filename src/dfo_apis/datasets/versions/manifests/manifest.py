@@ -54,11 +54,11 @@ from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.manifests.coverage import (
     MintFacts,
-    _stale_diagnostics,
     citation_diagnostics,
     coverage_model,
     logger,
     merged_warnings,
+    stale_diagnostics,
     warning_model,
     with_reporter_verdict,
 )
@@ -360,7 +360,7 @@ def citation_healed_from(
     return citation.model_copy(update={"sources": sources})
 
 
-def _code_index_stamp_entry(code_index: CodeIndex) -> dict[str, object]:
+def code_index_stamp_entry(code_index: CodeIndex) -> dict[str, object]:
     """Returns the three code-index stamp fields included in the trace. `exported_at` is the
     bound release's read time, the index's lineage."""
     return {
@@ -405,7 +405,7 @@ def assemble_manifest(
 
     trace = replace(
         materialisation.trace,
-        code_index_stamp=_code_index_stamp_entry(code_index),
+        code_index_stamp=code_index_stamp_entry(code_index),
         origin_catalogue_build_id=catalogue_build_id(),
     ).to_dict()
     definition = DefinitionModel(
@@ -436,7 +436,7 @@ def assemble_manifest(
         citation=citation,
         trace=trace,
         warnings=warnings,
-        diagnostics=[*citation_diagnostics_, *_stale_diagnostics()],
+        diagnostics=[*citation_diagnostics_, *stale_diagnostics()],
         artifacts=list(artifacts),
         # The statistics artefact is in `artifacts`. This field includes only its count.
         series_count=materialisation.series_statistics.series_count,

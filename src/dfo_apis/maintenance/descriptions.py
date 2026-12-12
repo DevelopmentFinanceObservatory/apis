@@ -47,7 +47,7 @@ from dfo_apis.datasets.wire.records.lineage_continuations import (
     lineage_inputs,
 )
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable, read_stored_frame
-from dfo_apis.maintenance.upkeep import _run_over_artifacts
+from dfo_apis.maintenance.upkeep import run_over_artifacts
 from dfo_apis.maintenance.warning_backfill import (
     Readers,
     emit_nothing_backfilled,
@@ -110,7 +110,7 @@ if TYPE_CHECKING:
 BACKFILL_DESCRIPTIONS_BUDGET = timedelta(minutes=45)
 
 
-def _clears_on_retry(exc: BaseException) -> bool:
+def clears_on_retry(exc: BaseException) -> bool:
     """Whether a later run can get past `exc`. Only these can: the store unreachable (a broken
     connection, `default_is_broken`), its pool exhausted, a SQLSTATE `store_failure_is_permanent`
     treats as transient, the artefact inventory's lookup failing in the store
@@ -131,7 +131,7 @@ def _clears_on_retry(exc: BaseException) -> bool:
 _RECORD_SCAN_PAGE = 500
 
 
-def _unrecorded_versions(store: DatasetStore) -> list[tuple[str, str, datetime]]:
+def unrecorded_versions(store: DatasetStore) -> list[tuple[str, str, datetime]]:
     """`(subject_id, content_version, recorded_at)` of every dataset or frame version row that
     has no description record, or one that fails validation, those that collapse no other
     version first, each group recorded last first."""
@@ -191,7 +191,7 @@ def _invalid_record_versions(store: DatasetStore) -> list[Mapping[str, object]]:
         after = (str(page[-1]["subject_id"]), str(page[-1]["content_version"]))
 
 
-def _held_bytes(
+def held_bytes(
     artifact_store: ArtifactStore, location: StoredArtifactLocation | None
 ) -> bytes | None:
     """The bytes at `location`, or `None` when there is none or its object is gone. Any other
@@ -260,13 +260,13 @@ def _statistics_row(entry: Mapping[str, object]) -> dict[str, object]:
     }
 
 
-def _stored_frame(
+def stored_frame(
     artifact_store: ArtifactStore, servable: Sequence[StoredArtifactLocation]
 ) -> Frame | None:
     """The version's stored frame, its canonical frame or its frame1 document, while a tier
     has it."""
     location = stored_frame_location(servable)
-    data = _held_bytes(artifact_store, location)
+    data = held_bytes(artifact_store, location)
     if location is None or data is None:
         return None
     return read_stored_frame(data, media_type=location.media_type, digest=location.artifact_digest)
@@ -344,7 +344,7 @@ def run_backfill_descriptions(
     once `budget` has passed, emit the counts, and return the number of versions that failed
     transiently when it read none, else 0.
 
-    A version fails transiently when a later run can get past its failure (`_clears_on_retry`):
+    A version fails transiently when a later run can get past its failure (`clears_on_retry`):
     the store or the artefact store unreachable, timing out or overloaded. Every other failure
     is permanent: building its record raises, or a stored row or object it reads is damaged.
     Each failure is logged with its traceback, and the
@@ -356,7 +356,7 @@ def run_backfill_descriptions(
     reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
     deadline = now() + budget
     run_backfill_continuations(store=store, deadline=deadline, now=now)
-    versions = _unrecorded_versions(store)
+    versions = unrecorded_versions(store)
     backfilled = failed = transient = read = remaining = 0
     for position, (subject_id, content_version, recorded_at) in enumerate(versions):
         if now() >= deadline:
@@ -382,9 +382,9 @@ def run_backfill_descriptions(
             servable = select_servable_locations(state.locations, now=backfilled_at)
             statistics = frame = None
             if isinstance(state.version.facts, FrameLineage):
-                frame = _stored_frame(artifact_store, servable)
+                frame = stored_frame(artifact_store, servable)
             else:
-                data = _held_bytes(
+                data = held_bytes(
                     artifact_store,
                     next((loc for loc in servable if is_statistics_rendering(loc.rendering)), None),
                 )
@@ -415,7 +415,7 @@ def run_backfill_descriptions(
             # One version that fails is skipped. The run continues so every other version is
             # backfilled.
             failed += 1
-            outage = _clears_on_retry(exc)
+            outage = clears_on_retry(exc)
             if outage:
                 transient += 1
             emit(
@@ -477,10 +477,10 @@ def _base_record(store: DatasetStore, version: StoredVersion) -> DescriptionReco
         )
 
 
-def _backfill_descriptions() -> int:
+def backfill_descriptions() -> int:
     # The run reads one code index, the served graph release's.
     with bound_served_release(get_release_service()):
-        return _run_over_artifacts(
+        return run_over_artifacts(
             "backfill-descriptions", partial(run_backfill_descriptions, code_index=get_index())
         )
 
@@ -496,7 +496,7 @@ class WarningBackfillSettings(BaseSettings):
     sdmx_timeout_seconds: int = Field(default=90, ge=1)
 
 
-def _backfill_warnings(dry_run: bool) -> int:
+def backfill_warnings(dry_run: bool) -> int:
     """Run `warning_backfill.run_backfill_warnings` over the rows it rewrites, and with
     `dry_run` the rows in the new format. With none it opens no release and builds no client."""
     deadline = utc_now() + BACKFILL_DESCRIPTIONS_BUDGET
@@ -557,7 +557,7 @@ def _backfill_warnings(dry_run: bool) -> int:
                 dry_run=dry_run,
                 deadline=deadline,
                 now=utc_now,
-                clears_on_retry=_clears_on_retry,
+                clears_on_retry=clears_on_retry,
             )
     finally:
         close_shared_pool()
@@ -713,7 +713,7 @@ def _mint_title(record: DescriptionRecord, code_index: CodeIndex) -> str | None:
     return mint_title(untitled, labels=labels, code_index=code_index)
 
 
-def _backfill_within_sets(apply: bool) -> int:
+def backfill_within_sets(apply: bool) -> int:
     # The run reads one code index, the served graph release's.
     with bound_served_release(get_release_service()):
         store = LiveDatasetStore(connections=shared_pool())
@@ -858,7 +858,7 @@ def _card_words(payload: Mapping[str, object]) -> dict[str, str | None]:
     }
 
 
-def _remint_card_descriptions(apply: bool, every: bool) -> int:
+def remint_card_descriptions(apply: bool, every: bool) -> int:
     # Presentation is another surface's store, so its modules load for this task alone.
     from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry

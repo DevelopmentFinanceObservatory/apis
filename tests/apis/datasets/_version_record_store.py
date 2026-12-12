@@ -14,7 +14,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime
 
-from dfo_apis.datasets.versions.storage.version_lister import _ROLE_COLUMNS_SQL
+from dfo_apis.datasets.versions.storage.version_lister import ROLE_COLUMNS_SQL
 from dfo_apis.datasets.wire.records.versions import MaterialisationRecord, Trigger
 from dfo_apis.stores.database.bounds import DEFAULT_TRANSACTION_BOUNDS
 from dfo_apis.stores.database.clock import utc_now
@@ -288,7 +288,7 @@ CREATE TABLE datasets.subject_head (
 
 
 def _role_columns(output_profile: str | None) -> str | None:
-    """SQLite's stand-in for the `jsonb_path_query_array` of `_ROLE_COLUMNS_SQL`: the names of
+    """SQLite's stand-in for the `jsonb_path_query_array` of `ROLE_COLUMNS_SQL`: the names of
     the profile's columns of kind `role`, as a JSON array."""
     if output_profile is None:
         return None
@@ -330,7 +330,7 @@ _JSONB_REMOVE = re.compile(r"(\w+) - '(\w+)' AS \1")
 
 
 def _to_sqlite(sql: str) -> str:
-    sql = sql.replace(_ROLE_COLUMNS_SQL, "role_columns(output_profile) AS role_columns")
+    sql = sql.replace(ROLE_COLUMNS_SQL, "role_columns(output_profile) AS role_columns")
     # SQLite runs one writer at a time, so a row lock has nothing to add.
     sql = sql.removesuffix(" FOR UPDATE")
     sql = _JSONB_REPLACE.sub(r"json_replace(\1, '$.\2', json(%s))", sql)

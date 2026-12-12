@@ -193,7 +193,7 @@ def _inside(monkeypatch: pytest.MonkeyPatch, module: object, name: str, holder: 
 @pytest.fixture(autouse=True)
 def _tag_held_readers(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tag the holders whose graph reads a reservation may run under (`_HELD_READERS`)."""
-    _inside(monkeypatch, serve, "_materialise_scoped", "materialise")
+    _inside(monkeypatch, serve, "materialise_scoped", "materialise")
     _inside(monkeypatch, current, "render_and_store", "render")
     _inside(monkeypatch, observations_door, "_snapshot_observations", "observations")
 
@@ -289,7 +289,7 @@ def test_every_graph_read_under_a_reservation_is_materialisation_or_render_enric
 ):
     """A bundle first mint, a re-mint of a version on record, a write that loses a concurrent
     first mint, a render refusal and a first-mint groupby collapse each read the graph while
-    they hold a reservation only inside materialisation (`serve._materialise_scoped`) or a
+    they hold a reservation only inside materialisation (`serve.materialise_scoped`) or a
     render's enrichment (`render.render_and_store`), and every label read of a build's output
     profile holds nothing. Each also reads the graph holding nothing, to describe the version
     or to read its labels. An enrichment lookup counts as a read
@@ -450,7 +450,7 @@ def test_a_build_s_frame_is_freed_when_its_slot_exits(
     freed: list[bool] = []
     materialise, store_frame, slot = (
         serve.materialise_group,
-        serve._store_canonical_frame,
+        serve.store_canonical_frame,
         serve.bounded_materialise_slot,
     )
 
@@ -472,7 +472,7 @@ def test_a_build_s_frame_is_freed_when_its_slot_exits(
         freed.append(all(frame() is None for frame in frames))
 
     monkeypatch.setattr(serve, "materialise_group", watched_materialise)
-    monkeypatch.setattr(serve, "_store_canonical_frame", watched_store)
+    monkeypatch.setattr(serve, "store_canonical_frame", watched_store)
     monkeypatch.setattr(serve, "bounded_materialise_slot", watched_slot)
     stat_vars = ["dcid:FreedFrame"]
     client, _ = _client(version_store=version_store, stat_vars=stat_vars, arcs=_arcs(stat_vars))
@@ -900,15 +900,15 @@ class _AnalysisScenarios:
 def _renamed_under(monkeypatch: pytest.MonkeyPatch, ref: FrameRef) -> None:
     """Make every later run compute the frame it computes now under the pair `ref`, as one
     whose root a later derivation of `analysis_roots.frame_ref_for` names apart does."""
-    evaluated = computing._evaluated
+    evaluated = computing.evaluated
 
     def renamed(*args, **kwargs):
         computed = evaluated(*args, **kwargs)
         moved = dataclasses.replace(computed.evaluation, ref=ref)
         return dataclasses.replace(computed, evaluation=moved)
 
-    monkeypatch.setattr(computing, "_evaluated", renamed)
-    monkeypatch.setattr(answers, "_evaluated", renamed)
+    monkeypatch.setattr(computing, "evaluated", renamed)
+    monkeypatch.setattr(answers, "evaluated", renamed)
 
 
 def _answered(response) -> tuple[int, object]:
@@ -1050,7 +1050,7 @@ def test_what_an_analysis_run_hands_on_from_its_slot_holds_no_frame():
     `analysis.AnalysisResult` name no type that holds a frame's rows, in any field or any field
     of the dataclasses their fields name, while `analysis.Computed` does."""
     computed = _held_types(computing.Computed, seen=set())
-    for handed in (recording._Evaluated, analysis.AnalysisResult):
+    for handed in (recording.Evaluated, analysis.AnalysisResult):
         held = _held_types(handed, seen=set()) - {handed}
         assert set(_FRAME_HOLDERS) & held == set(), handed
     assert Frame in computed

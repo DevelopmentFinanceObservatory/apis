@@ -211,13 +211,13 @@ def write_frame_recipe(
     recipe are the stored row's.
     """
     return recipe_store.write_recipe(
-        _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe),
+        published_recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe),
         route="recipe",
         run_warnings=run_warnings,
     )
 
 
-def _recipe_record(*, spec_id: str, content_version: str, recipe: Recipe) -> RecipeRecord:
+def published_recipe_record(*, spec_id: str, content_version: str, recipe: Recipe) -> RecipeRecord:
     """The record `write_frame_recipe` stores for `recipe` under the frame's pair."""
     return RecipeRecord(
         spec_id=spec_id,
@@ -228,7 +228,7 @@ def _recipe_record(*, spec_id: str, content_version: str, recipe: Recipe) -> Rec
     )
 
 
-def _rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:
+def rows_over_ceiling(count: int, *, ceiling: int) -> OverCeilingError:
     """The `over_ceiling` refusal of a frame of `count` rows, more than `ceiling`."""
     detail = (
         f"published frame has {count} rows, exceeding the sync materialisation ceiling of "
@@ -284,7 +284,7 @@ def store_published_frame(
             text of a converted or composed unit (`dfo_data_tools.materialise.output.unit_cells.shared_unit_key`).
     """
     if frame.num_rows > ceiling:
-        raise _rows_over_ceiling(frame.num_rows, ceiling=ceiling)
+        raise rows_over_ceiling(frame.num_rows, ceiling=ceiling)
 
     unit_column = frame.table.column(UNIT_COLUMN)
     shared = shared_unit_key(
@@ -404,7 +404,9 @@ def record_published_frame(
     recipe_record = (
         None
         if recipe is None
-        else _recipe_record(spec_id=spec_id, content_version=content_version, recipe=recipe)
+        else published_recipe_record(
+            spec_id=spec_id, content_version=content_version, recipe=recipe
+        )
     )
     if stored.inventory:
         with phase("record"):

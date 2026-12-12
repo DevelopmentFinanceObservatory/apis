@@ -162,14 +162,16 @@ class AskAboveCap(ValueError):
 
 def held_reservation() -> Reservation | None:
     """The reservation in the current context, or `None`."""
-    return _held.get()
+    return held_reservation_var.get()
 
 
-_held: ContextVar[Reservation | None] = ContextVar("datasets_ledger_reservation", default=None)
+held_reservation_var: ContextVar[Reservation | None] = ContextVar(
+    "datasets_ledger_reservation", default=None
+)
 
 
 @dataclass(eq=False)
-class _Waiter:
+class Waiter:
     ask: int
     caller: CallerClass
     exclusive: bool
@@ -345,7 +347,7 @@ class Reservation:
             self.ledger._shrink(self, kept)
 
     def __enter__(self) -> Self:
-        self._token = _held.set(self)
+        self._token = held_reservation_var.set(self)
         return self
 
     def __exit__(
@@ -356,7 +358,7 @@ class Reservation:
     ) -> None:
         try:
             if self._token is not None:
-                _held.reset(self._token)
+                held_reservation_var.reset(self._token)
         finally:
             if self._handed is None:
                 self.release()
@@ -368,7 +370,7 @@ def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
     """`Reservation.hand_over` of the reservation in the current context, keeping `keep` bytes, or
     bytes that give back nothing and are never cut off where it has none, as on a process
     with no ledger."""
-    reservation = _held.get()
+    reservation = held_reservation_var.get()
     if reservation is None:
         return HandedBytes()
     return reservation.hand_over(owner, keep=keep)
@@ -376,7 +378,7 @@ def hand_over_held(owner: object, *, keep: int) -> HandedBytes:
 
 def holding() -> bool:
     """Whether the current context has a ledger reservation."""
-    return _held.get() is not None
+    return held_reservation_var.get() is not None
 
 
 class ByteLedger:
@@ -426,7 +428,7 @@ class ByteLedger:
         self._holders = 0
         self._non_studio_holders = 0
         self._exclusive_held = False
-        self._queue: deque[_Waiter] = deque()
+        self._queue: deque[Waiter] = deque()
         # Bytes handed over and not given back (`Reservation.hand_over`), and the release
         # swaps queued or with the ledger (`exclusive`).
         self._handing: set[HandedBytes] = set()
@@ -591,7 +593,7 @@ class ByteLedger:
             self._swaps -= 1
         reservation._released = True
 
-    def _fits(self, waiter: _Waiter) -> bool:
+    def _fits(self, waiter: Waiter) -> bool:
         """Whether `waiter` can be granted now. Called with the lock already acquired."""
         if self._exclusive_held or self._holders >= self.most_holders:
             return False
@@ -619,7 +621,7 @@ class ByteLedger:
             self._held[CallerClass.background] + ask <= self._caps[CallerClass.background]
         )
 
-    def _take(self, waiter: _Waiter) -> None:
+    def _take(self, waiter: Waiter) -> None:
         waiter.granted = True
         self._holders += 1
         if waiter.caller is not CallerClass.studio:
@@ -697,8 +699,8 @@ class ByteLedger:
         self._held[caller] -= returned
         self._handing.discard(handed)
 
-    def _waiter(self, ask: int, caller: CallerClass) -> _Waiter:
-        held = _held.get()
+    def _waiter(self, ask: int, caller: CallerClass) -> Waiter:
+        held = held_reservation_var.get()
         if held is not None and held.ledger is self:
             # The ledger does not track owners by thread, so this ask could wait forever
             # for the current reservation to release its bytes. A holder never grows (`admission.bounded_materialise_slot`).
@@ -708,9 +710,9 @@ class ByteLedger:
                 f"an ask of {ask} bytes is above the {caller} class's cap of "
                 f"{self._caps[caller]} bytes"
             )
-        return _Waiter(ask=ask, caller=caller, exclusive=False)
+        return Waiter(ask=ask, caller=caller, exclusive=False)
 
-    def _reservation(self, waiter: _Waiter) -> Reservation:
+    def _reservation(self, waiter: Waiter) -> Reservation:
         return Reservation(
             ledger=self,
             ask=waiter.ask,
@@ -822,7 +824,7 @@ class ByteLedger:
         return self._reservation(waiter) if self._settle(waiter) else None
 
     @staticmethod
-    def _await_grant(waiter: _Waiter, timeout: float | None) -> bool:
+    def _await_grant(waiter: Waiter, timeout: float | None) -> bool:
         """Block outside the lock until `waiter` is granted or `timeout` seconds pass (`None`
         waits as long as it takes), and return whether it was granted."""
         try:
@@ -831,7 +833,7 @@ class ByteLedger:
             return False
         return True
 
-    def _set_lift(self, waiter: _Waiter, *, lifted: bool) -> None:
+    def _set_lift(self, waiter: Waiter, *, lifted: bool) -> None:
         """Move `waiter`, still waiting, to the Studio class in its place in the queue, or back
         to its class, and grant what that frees as the section ends. Its ask is within its
         class's cap, so within Studio's, the whole budget. A granted waiter keeps its
@@ -842,7 +844,7 @@ class ByteLedger:
             self._lift_class(waiter, lifted=lifted)
 
     @staticmethod
-    def _lift_class(waiter: _Waiter, *, lifted: bool) -> None:
+    def _lift_class(waiter: Waiter, *, lifted: bool) -> None:
         """Charge `waiter` to Studio, or back to the class it asked as. Called with the lock
         or before `waiter` is queued."""
         if lifted:
@@ -852,7 +854,7 @@ class ByteLedger:
         elif waiter.lifted_from is not None:
             waiter.caller, waiter.lifted_from = waiter.lifted_from, None
 
-    def _settle(self, waiter: _Waiter) -> bool:
+    def _settle(self, waiter: Waiter) -> bool:
         """Whether `waiter` ends its wait granted. One that was not leaves the queue, and the
         asks it blocked may go."""
         with self._section():
@@ -861,7 +863,7 @@ class ByteLedger:
             self._queue.remove(waiter)
             return False
 
-    def _withdraw(self, waiter: _Waiter) -> None:
+    def _withdraw(self, waiter: Waiter) -> None:
         """Take `waiter` out of the queue, giving back the bytes it was granted meanwhile."""
         with self._section():
             if not waiter.granted:
@@ -892,7 +894,7 @@ class ByteLedger:
         Raises:
             RuntimeError: The thread is inside the ledger (`reserve`).
         """
-        waiter = _Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
+        waiter = Waiter(ask=self.budget, caller=CallerClass.studio, exclusive=True)
         with self._section():
             self._swaps += 1
             self._queue.append(waiter)

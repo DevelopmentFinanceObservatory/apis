@@ -796,15 +796,15 @@ def test_each_distinct_object_is_read_once_with_at_most_object_checks_reads_at_a
 
     def stored(
         datasets: object, *, spec_id: str, content_version: str, now: datetime
-    ) -> references._ObjectCheck:
-        return references._ObjectCheck(
+    ) -> references.ObjectCheck:
+        return references.ObjectCheck(
             bucket="working",
             object_name=f"frame_{int(spec_id.removeprefix('spec_')) % 3}",
             held=FrameReferenceDisposition.SERVED,
             gone=FrameReferenceDisposition.ARTIFACT_EXPIRED,
         )
 
-    monkeypatch.setattr(references, "_stored_disposition", stored)
+    monkeypatch.setattr(references, "stored_disposition", stored)
     lock = threading.Lock()
     together = threading.Barrier(2, timeout=5)
     reads: list[str] = []
@@ -946,7 +946,7 @@ def _wired(
     monkeypatch.setattr(upkeep, "close_shared_pool", lambda: None)
     monkeypatch.setattr(presentation_provider, "shared_pool", lambda: "presentation")
     monkeypatch.setattr(presentation_provider, "close_shared_pool", lambda: None)
-    monkeypatch.setattr(references, "_artifact_objects", lambda: gcs_object_held(stores.gcs))
+    monkeypatch.setattr(references, "artifact_objects", lambda: gcs_object_held(stores.gcs))
     stores_by_pool = {"datasets": stores.store, "presentation": presentation}
     monkeypatch.setattr(
         descriptions, "LiveDatasetStore", lambda *, connections: stores_by_pool[connections]
@@ -1020,7 +1020,7 @@ def test_a_gs_out_writes_the_whole_list_to_a_new_object(
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
     _wired(monkeypatch, stores, presentation)
     gcs = FakeGCSClient()
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
 
     code = main(
         [
@@ -1056,7 +1056,7 @@ def test_a_gs_write_that_fails_exits_2(
     _wired(monkeypatch, stores, presentation)
     gcs = FakeGCSClient()
     gcs.bucket("working-bucket").raise_on_next_upload = failure
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
 
     assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
 
@@ -1071,7 +1071,7 @@ def test_a_gs_out_never_overwrites_an_earlier_list(monkeypatch: pytest.MonkeyPat
     _wired(monkeypatch, stores, presentation)
     gcs = FakeGCSClient()
     gcs.bucket("working-bucket").objects[_LIST] = b"earlier"
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
 
     assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
 
@@ -1087,7 +1087,7 @@ def test_a_gs_object_holding_the_same_list_stands_as_the_write(
     presentation.state.component_revisions["cmp_a"] = [_revision(1, pairs["served"])]
     _wired(monkeypatch, stores, presentation)
     gcs = FakeGCSClient()
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
     uri = f"gs://working-bucket/{_LIST}"
     assert main(["list-frame-references", "--out", uri]) == 0
     landed = gcs.bucket("working-bucket").objects[_LIST]
@@ -1108,7 +1108,7 @@ def test_a_defect_exits_2_with_its_class_and_traceback(
     def defect(*args: object, **kwargs: object) -> None:
         raise ZeroDivisionError("a defect")
 
-    monkeypatch.setattr(references, "_stored_disposition", defect)
+    monkeypatch.setattr(references, "stored_disposition", defect)
 
     assert main(["list-frame-references"]) == 2
 
@@ -1126,7 +1126,7 @@ def test_a_store_failure_writes_no_gs_object(monkeypatch: pytest.MonkeyPatch):
     stores, _, _ = _rig()
     _wired(monkeypatch, stores, cast(FakePresentationStore, _UnreachableStore()))
     gcs = FakeGCSClient()
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
 
     assert main(["list-frame-references", "--out", f"gs://working-bucket/{_LIST}"]) == 2
 
@@ -1486,7 +1486,7 @@ def _held_accepts(monkeypatch: pytest.MonkeyPatch, held: bytes) -> tuple[FakeGCS
     gcs = FakeGCSClient()
     bucket = gcs.bucket("pinned-bucket")
     bucket.blob(_ACCEPTS_OBJECT).upload_from_string(held)
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
     return gcs, f"{_ACCEPTS_UNPINNED}#{bucket.generations[_ACCEPTS_OBJECT]}"
 
 
@@ -1540,7 +1540,7 @@ def test_the_gate_accepts_the_union_of_its_environment_and_its_object(
         def no_client() -> object:
             raise AssertionError("an unset URI reads no object")
 
-        monkeypatch.setattr(references, "_storage_client", no_client)
+        monkeypatch.setattr(references, "storage_client", no_client)
     else:
         _, uri = _held_accepts(monkeypatch, held.encode())
 
@@ -1590,7 +1590,7 @@ def test_an_unreadable_or_unpinned_accepts_object_fails_the_gate_closed(
 ):
     stores, presentation, _ = _rig(current=True)
     gcs = FakeGCSClient()
-    monkeypatch.setattr(references, "_storage_client", lambda: gcs)
+    monkeypatch.setattr(references, "storage_client", lambda: gcs)
 
     assert _gate(monkeypatch, stores, presentation, None, uri) == 2
 

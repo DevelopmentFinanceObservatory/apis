@@ -231,7 +231,7 @@ def citation_diagnostics(citation: CitationModel) -> tuple[DiagnosticModel, ...]
     )
 
 
-def _stale_diagnostics() -> tuple[DiagnosticModel, ...]:
+def stale_diagnostics() -> tuple[DiagnosticModel, ...]:
     """`origin_catalogue_stale` when the catalogue bound to this request is past its staleness
     limit (`dfo_apis.datasets.versions.manifests.origin.stale_warnings`)."""
     return tuple(
@@ -549,7 +549,7 @@ def held_back_coverage(
         _stated_run(
             result,
             run=run,
-            served=run.kind in window.include and _window_holds(window, run),
+            served=run.kind in window.include and window_holds(window, run),
             catalogue=catalogue,
         )
         for run in result.held_runs
@@ -584,7 +584,7 @@ def _stated_run(
     ).model_dump(mode="json")
 
 
-def _window_holds(window: RequestedWindow, run: HeldRun) -> bool:
+def window_holds(window: RequestedWindow, run: HeldRun) -> bool:
     """Whether a read of `window` has a year of `run`: every date, `latest` (which serves
     each observation group's newest year, including an excluded run's newest year when the window opts in), or a range
     sharing a year with it."""

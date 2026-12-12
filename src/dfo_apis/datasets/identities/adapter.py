@@ -513,9 +513,9 @@ def to_materialisation_request(
 def identity_requested_window(
     identity: Mapping[str, object], *, clock_year: int | None = None
 ) -> RequestedWindow:
-    """The window a request reads for `identity`'s `requested_window` (`_requested_window`),
+    """The window a request reads for `identity`'s `requested_window` (`requested_window`),
     an open end closed at `clock_year`, the current year when None."""
-    return _requested_window(
+    return requested_window(
         cast("Mapping[str, object]", identity.get("requested_window", {"kind": "all"})),
         clock_year=clock_year,
     )
@@ -787,7 +787,7 @@ def _require_currency_role(role: str, *, shape: StatVarShape) -> None:
         ) from exc
 
 
-def _requested_window(
+def requested_window(
     window: Mapping[str, object], *, clock_year: int | None = None
 ) -> RequestedWindow:
     """The window a request reads for an identity's `requested_window`: a range with no end

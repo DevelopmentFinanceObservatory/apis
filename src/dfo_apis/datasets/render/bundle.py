@@ -17,7 +17,7 @@ import pyarrow as pa
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.output_options import movable_totals_roles
 from dfo_apis.datasets.identities.adapter import pinned_member_ref
-from dfo_apis.datasets.render.collapse import _STAT_VAR_REF_PREFIX
+from dfo_apis.datasets.render.collapse import STAT_VAR_REF_PREFIX
 from dfo_apis.datasets.render.renditions import (
     DATA_LAYOUT_VERSION,
     FRAME_LAYOUT,
@@ -26,10 +26,10 @@ from dfo_apis.datasets.render.renditions import (
     is_canonical_frame_rendering,
 )
 from dfo_apis.datasets.render.reshape import (
-    _FORMAT_WRITERS,
-    _ZIP_FIXED_DATE_TIME,
-    _known_labels,
-    _RenderReads,
+    FORMAT_WRITERS,
+    ZIP_FIXED_DATE_TIME,
+    RenderReads,
+    known_labels,
 )
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key
@@ -91,7 +91,7 @@ from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageErr
 from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 
 
-def _sources(
+def bundle_sources(
     provenance_refs: Sequence[str], citations: Mapping[str, CitationSource]
 ) -> tuple[SourceProvenance, ...]:
     """The distinct sources of `provenance_refs`, in first-seen order."""
@@ -114,7 +114,7 @@ def cited_source_names(
     """The distinct cited names of `provenance_refs` in first-seen order. A ref the citation
     lacks stands as its name. A version's bundle headings and download file names derive
     from these names."""
-    return _source_names(_sources(provenance_refs, citations))
+    return _source_names(bundle_sources(provenance_refs, citations))
 
 
 def stored_artifact_file_name(
@@ -274,7 +274,7 @@ def states_rendered_move_facts(rendering: Mapping[str, object]) -> bool:
     )
 
 
-def _data_paths(
+def data_paths(
     member_sources: Sequence[Sequence[SourceProvenance]], *, format_: str
 ) -> tuple[str, ...]:
     """Each member's data file path, `data/<slug>.<format>`, slugged from its sources with
@@ -330,7 +330,7 @@ def _member_provenance(
 
 @dataclass(frozen=True)
 class _TotalsFile:
-    """A bundle's second CSV data file, with the total rows (`_TotalRows`): its path, the
+    """A bundle's second CSV data file, with the total rows (`TotalRows`): its path, the
     written file, its scan and the first table written, which types its schema."""
 
     path: str
@@ -345,7 +345,7 @@ def _totals_path(data_path: str) -> str:
     return f"{stem}-totals.{extension}"
 
 
-def _write_data(
+def write_data(
     chunks: Iterable[Table],
     *,
     options: MintOptions,
@@ -354,7 +354,7 @@ def _write_data(
     totals: Callable[[], Iterable[Table]] | None,
     observe: Callable[[pa.Table], None] | None = None,
 ) -> WrittenArtifact:
-    """Writes one data file in `options.format` with its writer in `_FORMAT_WRITERS`, the one
+    """Writes one data file in `options.format` with its writer in `FORMAT_WRITERS`, the one
     dispatch. An XLSX file writes `totals`, called once its data sheet is written, on its second
     sheet (`formats.write_excel`). A Parquet file calls `observe` with each row group's Arrow
     table (`formats.write_parquet`). The CSV writer takes neither."""
@@ -363,12 +363,12 @@ def _write_data(
         extras["totals"] = totals
     elif options.format == "parquet":
         extras["observe"] = observe
-    return _FORMAT_WRITERS[options.format](chunks, rendering=rendering, sink=sink, **extras)
+    return FORMAT_WRITERS[options.format](chunks, rendering=rendering, sink=sink, **extras)
 
 
-def _write_totals_entry(
+def write_totals_entry(
     zf: zipfile.ZipFile,
-    totals: _TotalRows,
+    totals: TotalRows,
     *,
     data_path: str,
     rendering: Rendering,
@@ -380,7 +380,7 @@ def _write_totals_entry(
         return None
     path = _totals_path(data_path)
     with zf.open(
-        zipfile.ZipInfo(path, date_time=_ZIP_FIXED_DATE_TIME), mode="w", force_zip64=True
+        zipfile.ZipInfo(path, date_time=ZIP_FIXED_DATE_TIME), mode="w", force_zip64=True
     ) as entry:
         written = write_csv(scan.observe(totals.tables()), rendering=rendering, sink=entry)
     return _TotalsFile(path=path, written=written, scan=scan, frame=totals.first)
@@ -389,7 +389,7 @@ def _write_totals_entry(
 _OBSERVATION_DESCRIPTION = "One row per observation."
 
 
-def _members(
+def bundle_members(
     *,
     spec_id: str,
     written: WrittenArtifact,
@@ -400,12 +400,12 @@ def _members(
     scan: TableScan,
     options: MintOptions,
     code_index: CodeIndex | None,
-    totals: _TotalRows | None,
+    totals: TotalRows | None,
     totals_file: _TotalsFile | None,
     composites: tuple[CompositeNote, ...] = (),
 ) -> tuple[MemberProvenance, ...]:
     """The bundle's members: the data file, then the totals file when the total rows are
-    written as one (`_write_totals_entry`). Each description indicates where the total rows are,
+    written as one (`write_totals_entry`). Each description indicates where the total rows are,
     and the data file's says when it has no row because every row is a total. An XLSX file
     has both sheets, so when its data sheet has no row the totals sheet's first table
     types its schema."""
@@ -457,7 +457,7 @@ def _members(
 
 
 def _data_description(
-    options: MintOptions, *, scan: TableScan, totals: _TotalRows | None, totals_path: str | None
+    options: MintOptions, *, scan: TableScan, totals: TotalRows | None, totals_path: str | None
 ) -> str | None:
     """What one row of the data file has, `None` for a pivot, which spreads observations
     across columns. With total rows set apart, it names where they are: `totals_path` for a
@@ -484,7 +484,7 @@ def _data_description(
     )
 
 
-def _table_scan(
+def table_scan(
     role_columns: Sequence[str], *, options: MintOptions, code_index: CodeIndex | None
 ) -> TableScan:
     """A scan of one data file written under `options`, told the pivot that shaped it and the
@@ -504,7 +504,7 @@ def _table_scan(
     )
 
 
-def _refuse_composite_without_index(
+def refuse_composite_without_index(
     provenance_refs: Sequence[str], *, code_index: CodeIndex | None
 ) -> None:
     """Raise `MaterialisationUsageError` when `provenance_refs` name a declared composite
@@ -519,13 +519,13 @@ def _refuse_composite_without_index(
         )
 
 
-def _codes(
+def scanned_codes_table(
     scans: Sequence[TableScan],
     *,
     citations: Mapping[str, CitationSource],
     family: tuple[str, str] | None,
     code_index: CodeIndex | None,
-    reads: _RenderReads,
+    reads: RenderReads,
 ) -> BundleCodes:
     """The codes table of the scanned files. Cited sources take their cited names, a collapsed
     family's `(ref, label)` takes its label, and an axis code, in a cell or a pivot heading,
@@ -533,7 +533,7 @@ def _codes(
     graph identifies every other code through the
     render's `reads`, so the read shares the render's deadline and makes none after a failed
     name read."""
-    known = _known_labels(citations, family, code_index=code_index)
+    known = known_labels(citations, family, code_index=code_index)
     if code_index is not None:
         for scan in scans:
             codes = [code for column in scan.axis_kinds for code in scan.codes(column)]
@@ -545,14 +545,14 @@ def _codes(
     return bundle_codes(scans, known_labels=known, lookup=reads.lookup)
 
 
-def _family(
+def family(
     stat_var_ref: str | None, *, subject_id: str, subject_label: str | None
 ) -> tuple[str, str] | None:
     """The `(ref, label)` of `stat_var_ref`, the ref a collapse writes in `stat_var`, when it is
     the summed family's ref, `None` when it is absent or a member's ref, or without a label."""
     if stat_var_ref is None or subject_label is None:
         return None
-    if stat_var_ref != f"{_STAT_VAR_REF_PREFIX}{subject_id}":
+    if stat_var_ref != f"{STAT_VAR_REF_PREFIX}{subject_id}":
         return None
     return stat_var_ref, subject_label
 
@@ -573,7 +573,7 @@ def _site_replayable(spec: Mapping[str, object]) -> bool:
     return pinned_member_ref(cast("Mapping[str, object]", spec.get("identity", {}))) is None
 
 
-def _bundle_context(
+def bundle_context(
     *,
     spec: Mapping[str, object],
     content_version: str,
@@ -613,7 +613,7 @@ def _bundle_context(
     )
 
 
-def _store_artifact(
+def store_artifact(
     *,
     data: bytes,
     media_type: str,
@@ -633,7 +633,7 @@ def _store_artifact(
             exc.subject_id = subject_id
             exc.content_version = content_version
             raise
-    return _commit_stored(
+    return commit_stored(
         stored,
         media_type=media_type,
         rendering=rendering,
@@ -642,7 +642,7 @@ def _store_artifact(
     )
 
 
-def _commit_stored(
+def commit_stored(
     stored: StoredArtifact,
     *,
     media_type: str,
@@ -668,7 +668,7 @@ def _commit_stored(
     )
 
 
-def _axis_labels(code_index: CodeIndex | None) -> dict[str, dict[str, str]]:
+def axis_labels(code_index: CodeIndex | None) -> dict[str, dict[str, str]]:
     """Each declared code system's `{code dcid: label}`, the lookup a long output's axis label
     columns read (`dfo_data_tools.materialise.output.projection.plan_long_projection`)."""
     if code_index is None:
@@ -680,7 +680,7 @@ def _axis_labels(code_index: CodeIndex | None) -> dict[str, dict[str, str]]:
     return labels
 
 
-def _native_price_basis(
+def native_price_basis(
     code_index: CodeIndex | None,
     *,
     resolved_stat_var_refs: Sequence[str],
@@ -695,7 +695,7 @@ def _native_price_basis(
     shape_basis = PRICES_BY_QUALIFIER.get(shape_qualifier) if shape_qualifier else None
     if code_index is None:
         return lambda _stat_var: shape_basis
-    by_bare = {ref.removeprefix(_STAT_VAR_REF_PREFIX): ref for ref in resolved_stat_var_refs}
+    by_bare = {ref.removeprefix(STAT_VAR_REF_PREFIX): ref for ref in resolved_stat_var_refs}
     by_ref: dict[object, PriceBasis | None] = {
         by_bare[row.dcid]: PRICES_BY_QUALIFIER.get(row.measurement_qualifier or "")
         for row in code_index.statvars
@@ -707,14 +707,14 @@ def _native_price_basis(
 
 
 _TOTALS_SPOOL_MEMORY_BYTES = 16 * 1024 * 1024
-"""Total rows held in memory before `_TotalRows` moves them to a temporary file."""
+"""Total rows held in memory before `TotalRows` moves them to a temporary file."""
 
 
 _TOTALS_FORMATS = frozenset(("csv", "xlsx"))
 """The formats whose long output keeps total rows out of its main table."""
 
 
-class _TotalRows:
+class TotalRows:
     """The total rows a long CSV or XLSX render keeps out of its main table
     (`dfo_data_tools.materialise.output.projection.split_totals`): the rows where one of `roles` has a party of
     kind `total`, its `<role>_kind` cell reading `total` or `whole total`. Parties and
@@ -750,7 +750,7 @@ class _TotalRows:
         entity_columns: Sequence[str],
         parties: Mapping[str, PartyRow],
         datasets: Collection[str],
-    ) -> _TotalRows | None:
+    ) -> TotalRows | None:
         """The total rows of a render under `options`, or `None` for a format outside
         `_TOTALS_FORMATS`, a pivot, or a definition with no role that can have a total, read
         over the code index's `parties` and the provenances the definition read, `datasets`."""

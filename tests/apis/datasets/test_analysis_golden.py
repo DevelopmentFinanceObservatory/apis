@@ -13,7 +13,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.analysis.runner.answers import run_analysis
 from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
-from dfo_apis.maintenance.frame1_backfill import _job_budget_bytes
+from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import cases, recorded_facts, replay_case
 from dfo_apis.maintenance.recipes.replay import StoredRootSource
 from dfo_apis.maintenance.recipes.upgrades import run_record_recipe_golden
@@ -115,7 +115,7 @@ def test_a_root_past_the_decode_bound_is_skipped_before_any_root_is_read(
     with stores.store.transaction() as tx:
         tx.execute(
             "UPDATE datasets.artifact_inventory SET size_bytes = %s WHERE artifact_digest = %s",
-            (frame1_decode_fitting(_job_budget_bytes()) + 1, digest),
+            (frame1_decode_fitting(job_budget_bytes()) + 1, digest),
         )
     requested = spy_on_requests(monkeypatch, stores.artifact_store, digest=digest)
 

@@ -24,7 +24,7 @@ from pydantic import (
     model_validator,
 )
 
-from dfo_apis.datasets.wire.models.register import CanonicalDefinition, _require_schema_version_int
+from dfo_apis.datasets.wire.models.register import CanonicalDefinition, require_schema_version_int
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from dfo_data_tools.platform.wire.response_model import is_none
 from dfo_data_tools.platform.wire.validation import refusal_with_alternatives
@@ -673,7 +673,7 @@ class DefinitionOptionsRequest(BaseModel):
 
     schema_version: Literal[1] = 1
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     definition: CanonicalDefinition
 
@@ -691,7 +691,7 @@ class DefinitionMembersRequest(BaseModel):
 
     schema_version: Literal[1] = 1
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     definition: CanonicalDefinition | None = None
 
@@ -703,7 +703,7 @@ class MintRequest(BaseModel):
 
     schema_version: Literal[1] = 1
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     input: MintInput
     options: MintOptions = Field(default_factory=MintOptions)

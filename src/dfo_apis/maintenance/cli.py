@@ -739,41 +739,41 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from dfo_apis.maintenance.descriptions import (
-    _backfill_descriptions,
-    _backfill_warnings,
-    _backfill_within_sets,
-    _remint_card_descriptions,
+    backfill_descriptions,
+    backfill_warnings,
+    backfill_within_sets,
+    remint_card_descriptions,
 )
-from dfo_apis.maintenance.frame1_backfill import _backfill_frame1
+from dfo_apis.maintenance.frame1_backfill import backfill_frame1
 from dfo_apis.maintenance.frame_facts_backfills import (
-    _backfill_frame_summed,
-    _backfill_party_kind_coverage,
-    _backfill_reporters_combined,
+    backfill_frame_summed,
+    backfill_party_kind_coverage,
+    backfill_reporters_combined,
 )
 from dfo_apis.maintenance.recipes.golden import DEFAULT_MAX_BYTES
 from dfo_apis.maintenance.recipes.restore import (
-    _accept_flag,
-    _basis_flag,
-    _normalise_recipes,
-    _pair_flag,
-    _restore_recipes,
-    _runner_since,
-    _shared_flag,
+    accept_flag,
+    basis_flag,
+    normalise_recipes,
+    pair_flag,
+    restore_recipes,
+    runner_since,
+    shared_flag,
 )
-from dfo_apis.maintenance.recipes.upgrades import _diff_recipes, _record_recipe_golden
+from dfo_apis.maintenance.recipes.upgrades import diff_recipes, record_recipe_golden
 from dfo_apis.maintenance.references import (
     FrameReferenceDisposition,
-    _list_frame_references,
-    _reference_gate,
-    _take_down_share,
+    list_frame_references,
+    reference_gate,
+    take_down_share,
 )
-from dfo_apis.maintenance.render_ahead import _render_ahead
+from dfo_apis.maintenance.render_ahead import render_ahead_command
 from dfo_apis.maintenance.upkeep import (
-    _age_operations,
-    _rewrite_warnings,
-    _settle,
-    _sweep,
-    _sweep_copy_claims,
+    age_operations,
+    rewrite_warnings,
+    settle,
+    sweep_command,
+    sweep_copy_claims_command,
 )
 
 
@@ -782,15 +782,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     tasks = parser.add_subparsers(dest="task", required=True)
     tasks.add_parser(
         "sweep", help="report orphaned and missing artifact objects per tier"
-    ).set_defaults(run=_sweep)
+    ).set_defaults(run=sweep_command)
     tasks.add_parser(
         "sweep-export-claims",
         help="settle the pin claims of exports and pins past their lease, refunding where no copy stands",
-    ).set_defaults(run=_sweep_copy_claims)
+    ).set_defaults(run=sweep_copy_claims_command)
     tasks.add_parser(
         "age-operations",
         help="fail abandoned operations and delete done and failed ones past their retention",
-    ).set_defaults(run=_age_operations)
+    ).set_defaults(run=age_operations)
     frame1 = tasks.add_parser(
         "backfill-frame1",
         help="link a canonical frame for every version a frame1 copy could serve once its "
@@ -799,30 +799,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     frame1_mode = frame1.add_mutually_exclusive_group()
     frame1_mode.add_argument("--dry-run", action="store_true")
     frame1_mode.add_argument("--verify", action="store_true")
-    frame1.set_defaults(run=_backfill_frame1)
+    frame1.set_defaults(run=backfill_frame1)
     tasks.add_parser(
         "settle", help="label raw pin principals and count version rows holding no facts"
-    ).set_defaults(run=_settle)
+    ).set_defaults(run=settle)
     tasks.add_parser(
         "rewrite-warnings",
         help="rewrite stored warnings in an old format",
-    ).set_defaults(run=_rewrite_warnings)
+    ).set_defaults(run=rewrite_warnings)
     tasks.add_parser(
         "backfill-descriptions",
         help="write a description record for every version made before records existed",
-    ).set_defaults(run=_backfill_descriptions)
+    ).set_defaults(run=backfill_descriptions)
     warnings = tasks.add_parser(
         "backfill-warnings",
         help="rewrite stored member sentences into the counts and fields a mint writes",
     )
     warnings.add_argument("--dry-run", action="store_true")
-    warnings.set_defaults(run=_backfill_warnings)
+    warnings.set_defaults(run=backfill_warnings)
     within_sets = tasks.add_parser(
         "backfill-within-sets",
         help="list, or with --apply fill, the sets records made before sets were recorded lack",
     )
     within_sets.add_argument("--apply", action="store_true")
-    within_sets.set_defaults(run=_backfill_within_sets)
+    within_sets.set_defaults(run=backfill_within_sets)
     remint = tasks.add_parser(
         "remint-card-descriptions",
         help=(
@@ -832,29 +832,29 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     remint.add_argument("--apply", action="store_true")
     remint.add_argument("--all", action="store_true", dest="every")
-    remint.set_defaults(run=_remint_card_descriptions)
+    remint.set_defaults(run=remint_card_descriptions)
     tasks.add_parser(
         "backfill-frame-summed",
         help="record whether each derived version recorded without it stores its collapse",
-    ).set_defaults(run=_backfill_frame_summed)
+    ).set_defaults(run=backfill_frame_summed)
     party_kind = tasks.add_parser(
         "backfill-party-kind-coverage",
         help="count each output profile's party_kind coverage again for each row's dataset",
     )
     party_kind.add_argument("--dry-run", action="store_true")
-    party_kind.set_defaults(run=_backfill_party_kind_coverage)
+    party_kind.set_defaults(run=backfill_party_kind_coverage)
     reporters = tasks.add_parser(
         "backfill-reporters-combined",
         help="warn reporters_combined on each version recorded before versions counted reporters",
     )
     reporters.add_argument("--dry-run", action="store_true")
-    reporters.set_defaults(run=_backfill_reporters_combined)
+    reporters.set_defaults(run=backfill_reporters_combined)
     diff = tasks.add_parser(
         "diff-recipes",
         help="compute every stored recipe again on its own roots and compare its output",
     )
     diff.add_argument("--report", type=Path, default=Path("recipe-diff.jsonl"))
-    diff.set_defaults(run=_diff_recipes)
+    diff.set_defaults(run=diff_recipes)
     golden = tasks.add_parser(
         "record-recipe-golden",
         help="write readable recipes with their root and output frames as golden cases",
@@ -863,7 +863,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     golden.add_argument("--limit", type=int, default=50)
     golden.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
     golden.add_argument("--origin", default="dfo-dev")
-    golden.set_defaults(run=_record_recipe_golden)
+    golden.set_defaults(run=record_recipe_golden)
     normalise = tasks.add_parser(
         "normalise-recipes",
         help=(
@@ -883,13 +883,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     normalise.add_argument(
         "--runner-since",
-        type=_runner_since,
+        type=runner_since,
         required=True,
         help="when the analysis route first wrote a recipe here, with its UTC offset",
     )
     normalise.add_argument(
         "--basis",
-        type=_basis_flag,
+        type=basis_flag,
         action="append",
         default=[],
         metavar="SPEC_ID@CONTENT_VERSION[:PIN]=BASIS",
@@ -900,7 +900,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     normalise.add_argument(
         "--shared",
-        type=_shared_flag,
+        type=shared_flag,
         action="append",
         default=[],
         metavar="SPEC_ID@CONTENT_VERSION=true|false",
@@ -911,7 +911,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     normalise.add_argument(
         "--accept",
-        type=_accept_flag,
+        type=accept_flag,
         action="append",
         default=[],
         metavar="SPEC_ID@CONTENT_VERSION",
@@ -928,7 +928,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "period is taken over, leaving its stored frame under another period"
         ),
     )
-    normalise.set_defaults(run=_normalise_recipes)
+    normalise.set_defaults(run=normalise_recipes)
     restore = tasks.add_parser(
         "restore-recipes",
         help=(
@@ -944,7 +944,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     restore.add_argument(
         "--pair",
-        type=_pair_flag,
+        type=pair_flag,
         default=None,
         metavar="SPEC_ID@CONTENT_VERSION",
         help="restore this row of the run alone",
@@ -954,11 +954,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="restore a row though it changed since the run",
     )
-    restore.set_defaults(run=_restore_recipes)
+    restore.set_defaults(run=restore_recipes)
     tasks.add_parser(
         "render-ahead",
         help="render from each dataset's head the sums and cuts analysis roots read recently",
-    ).set_defaults(run=_render_ahead)
+    ).set_defaults(run=render_ahead_command)
     references = tasks.add_parser(
         "list-frame-references",
         help=(
@@ -985,7 +985,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         metavar="PATH_OR_GS_URI",
         help="write the lines to this new local file or new gs://bucket/object in place of stdout",
     )
-    references.set_defaults(run=_list_frame_references)
+    references.set_defaults(run=list_frame_references)
     # No argument: the job runs this task alone and reads its exceptions from its
     # definition, so an execution without overrides can run nothing else.
     tasks.add_parser(
@@ -995,12 +995,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             "REFERENCE_GATE_ACCEPTS_URI names hold, then "
             "refuse any recipe row no sweep has settled; reads both databases, writes nothing"
         ),
-    ).set_defaults(run=_reference_gate)
+    ).set_defaults(run=reference_gate)
     take_down = tasks.add_parser(
         "take-down-share", help="take a share down as its owner's delete does, with no token"
     )
     take_down.add_argument("share_id")
-    take_down.set_defaults(run=_take_down_share)
+    take_down.set_defaults(run=take_down_share)
     args = parser.parse_args(argv)
     options = {key: value for key, value in vars(args).items() if key not in ("task", "run")}
     return args.run(**options)

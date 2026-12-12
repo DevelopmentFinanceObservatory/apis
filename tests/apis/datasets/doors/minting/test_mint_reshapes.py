@@ -378,8 +378,8 @@ def test_column_unknown_refuses_when_pivot_names_a_column_the_frame_lacks():
 
 
 def test_pivot_over_column_cap_refuses_when_the_output_width_exceeds_the_cap(monkeypatch):
-    monkeypatch.setattr(render_module, "_column_cap", lambda format: 2)
-    monkeypatch.setattr(streaming, "_column_cap", lambda format: 2)
+    monkeypatch.setattr(render_module, "column_cap", lambda format: 2)
+    monkeypatch.setattr(streaming, "column_cap", lambda format: 2)
     client = _client()
     body = _body(pivot={"index": "recipient", "columns": "time_period"})
 

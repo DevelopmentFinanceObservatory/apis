@@ -11,21 +11,21 @@ import pyarrow.compute as pc
 
 from dfo_analysis_engine.kernel.columnar import named_reporters
 from dfo_apis.datasets.frames.groupby import (
-    _CODES_COLUMN,
-    _PROVENANCE_COLUMN,
-    _STAT_VAR_COLUMN,
-    _TOTAL_COLUMN,
-    _aligned,
-    _assert_held_within_filed,
-    _bare_dcid,
-    _counted,
-    _counts,
-    _distinct_stat_vars,
-    _held,
-    _leading_year,
-    _role_column,
-    _row_codes,
-    _summed,
+    CODES_COLUMN,
+    SERIES_PROVENANCE_COLUMN,
+    STAT_VAR_COLUMN,
+    TOTAL_COLUMN,
+    aligned,
+    assert_held_within_filed,
+    bare_dcid,
+    counts,
+    distinct_stat_vars,
+    filed_counts,
+    held_stat_vars,
+    leading_year,
+    role_column,
+    row_codes,
+    summed,
 )
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError
@@ -185,14 +185,14 @@ class ReporterCheck:
         codes = pa.array([self._codes(ref) for ref in refs], pa.string()).take(positions)
         noted = (
             cells.select(list(self.cell_columns))
-            .append_column(_CODES_COLUMN, codes)
-            .append_column(_STAT_VAR_COLUMN, stat_vars)
+            .append_column(CODES_COLUMN, codes)
+            .append_column(STAT_VAR_COLUMN, stat_vars)
             .append_column(_REPORTER_COLUMN, reporters)
             .filter(selected)
         )
         self._parts.append(
             noted.group_by(
-                [*self.cell_columns, _CODES_COLUMN, _STAT_VAR_COLUMN, _REPORTER_COLUMN],
+                [*self.cell_columns, CODES_COLUMN, STAT_VAR_COLUMN, _REPORTER_COLUMN],
                 use_threads=False,
             ).aggregate([])
         )
@@ -203,7 +203,7 @@ class ReporterCheck:
         if not self._parts:
             return 0
         noted = pa.concat_tables(self._parts, promote_options="default")
-        totals = _row_codes(noted, [*self.cell_columns, _CODES_COLUMN])
+        totals = row_codes(noted, [*self.cell_columns, CODES_COLUMN])
         reporters = noted.column(_REPORTER_COLUMN)
         aggregation: tuple[str, Literal["count_distinct"], pc.CountOptions] = (
             _REPORTER_COLUMN,
@@ -211,8 +211,8 @@ class ReporterCheck:
             pc.CountOptions(mode="only_valid"),
         )
         per_total = (
-            pa.table({_TOTAL_COLUMN: totals, _REPORTER_COLUMN: reporters})
-            .group_by(_TOTAL_COLUMN, use_threads=False)
+            pa.table({TOTAL_COLUMN: totals, _REPORTER_COLUMN: reporters})
+            .group_by(TOTAL_COLUMN, use_threads=False)
             .aggregate([aggregation])
         )
         mixing = per_total.filter(
@@ -223,7 +223,7 @@ class ReporterCheck:
                     pa.scalar(2, pa.int64()),
                 ),
             )
-        ).column(_TOTAL_COLUMN)
+        ).column(TOTAL_COLUMN)
         if len(mixing) == 0:
             return 0
         summed = reporters.filter(pc.is_in(totals, value_set=mixing.combine_chunks()))
@@ -257,13 +257,13 @@ class ReporterCheck:
             return
         noted = pa.concat_tables(self._parts, promote_options="default")
         noted = noted.append_column(
-            _TOTAL_COLUMN, _row_codes(noted, [*self.cell_columns, _CODES_COLUMN])
+            TOTAL_COLUMN, row_codes(noted, [*self.cell_columns, CODES_COLUMN])
         )
         short = self._short_totals(noted)
         if short is None:
             return
         rows = self._with_years(
-            noted.filter(pc.is_in(noted.column(_TOTAL_COLUMN), value_set=short.column(0)))
+            noted.filter(pc.is_in(noted.column(TOTAL_COLUMN), value_set=short.column(0)))
         )
         located = None if self._coverage is None else self._locate(self._coverage.index(), rows)
         if located is not None:
@@ -273,18 +273,18 @@ class ReporterCheck:
 
     def _short_totals(self, noted: pa.Table) -> pa.Table | None:
         """The totals in `noted` with fewer distinct expected statistical variables than their codes
-        expect: `_TOTAL_COLUMN`, then the count of distinct expected statistical variables in each total
+        expect: `TOTAL_COLUMN`, then the count of distinct expected statistical variables in each total
         (`observed`) and the count its codes expect (`expected`). None when no total is
         short."""
-        pair_columns = [_CODES_COLUMN, _STAT_VAR_COLUMN]
+        pair_columns = [CODES_COLUMN, STAT_VAR_COLUMN]
         pairs = [(codes, ref) for codes, refs in self._expected.items() for ref in refs]
         expected_pairs = pa.table(
             {
-                _CODES_COLUMN: pa.array([codes for codes, _ in pairs], pa.string()),
-                _STAT_VAR_COLUMN: pa.array([ref for _, ref in pairs], pa.string()),
+                CODES_COLUMN: pa.array([codes for codes, _ in pairs], pa.string()),
+                STAT_VAR_COLUMN: pa.array([ref for _, ref in pairs], pa.string()),
             }
         )
-        pair_codes = _row_codes(
+        pair_codes = row_codes(
             pa.concat_tables(
                 [noted.select(pair_columns).cast(expected_pairs.schema), expected_pairs]
             ),
@@ -296,7 +296,7 @@ class ReporterCheck:
         expected_count = pa.array(
             [len(self._expected[codes]) for codes in codes_order], pa.int64()
         ).take(
-            pc.index_in(noted.column(_CODES_COLUMN), value_set=pa.array(codes_order, pa.string()))
+            pc.index_in(noted.column(CODES_COLUMN), value_set=pa.array(codes_order, pa.string()))
         )
         member = pc.if_else(expected_pair, pair_codes.slice(0, rows), pa.scalar(None, pa.int64()))
         counted: tuple[str, Literal["count_distinct"], pc.CountOptions] = (
@@ -308,14 +308,14 @@ class ReporterCheck:
         per_total = (
             pa.table(
                 {
-                    _TOTAL_COLUMN: noted.column(_TOTAL_COLUMN),
+                    TOTAL_COLUMN: noted.column(TOTAL_COLUMN),
                     "member": member,
                     "expected": expected_count,
                 }
             )
-            .group_by(_TOTAL_COLUMN, use_threads=False)
+            .group_by(TOTAL_COLUMN, use_threads=False)
             .aggregate([counted, highest])
-            .rename_columns([_TOTAL_COLUMN, "observed", "expected"])
+            .rename_columns([TOTAL_COLUMN, "observed", "expected"])
         )
         short = per_total.filter(
             cast(
@@ -326,11 +326,11 @@ class ReporterCheck:
         return short if short.num_rows else None
 
     def _with_years(self, rows: pa.Table) -> pa.Table:
-        """`rows` with the year each row's cell begins in (`_leading_year`), each distinct
+        """`rows` with the year each row's cell begins in (`leading_year`), each distinct
         period read once."""
         periods = rows.column(self.cell_columns[-1]).combine_chunks()
         distinct = pc.unique(periods)
-        years = pa.array([_leading_year(period) for period in distinct.to_pylist()], pa.int64())
+        years = pa.array([leading_year(period) for period in distinct.to_pylist()], pa.int64())
         return rows.append_column(
             _YEAR_COLUMN, years.take(pc.index_in(periods, value_set=distinct))
         )
@@ -343,7 +343,7 @@ class ReporterCheck:
         columns those names map (`_part_key`). One `CoverageIndex.series_filers` read per part
         counts the part's filers at each key and names the filers of the totals' observed
         statistical variables at theirs. Parts have disjoint statistical variables, so their counts add."""
-        by_variable = {_bare_dcid(ref): ref for refs in self._expected.values() for ref in refs}
+        by_variable = {bare_dcid(ref): ref for refs in self._expected.values() for ref in refs}
         covered = {v: index.role_names.get(v) for v in by_variable if index.covers(v)}
         names = {v: found for v, found in covered.items() if found is not None}
         group_ids = {codes: group for group, codes in enumerate(self._expected)}
@@ -358,9 +358,9 @@ class ReporterCheck:
             key_columns, bound, open_roles = self._part_key(found, rows)
             refs = pa.array([by_variable[v] for v in variables], pa.string())
             queries = (
-                rows.filter(pc.is_in(rows.column(_STAT_VAR_COLUMN), value_set=refs))
-                .select([_TOTAL_COLUMN, _STAT_VAR_COLUMN, *key_columns])
-                .group_by([_TOTAL_COLUMN, _STAT_VAR_COLUMN, *key_columns], use_threads=False)
+                rows.filter(pc.is_in(rows.column(STAT_VAR_COLUMN), value_set=refs))
+                .select([TOTAL_COLUMN, STAT_VAR_COLUMN, *key_columns])
+                .group_by([TOTAL_COLUMN, STAT_VAR_COLUMN, *key_columns], use_threads=False)
                 .aggregate([])
             )
             counted = index.series_filers(
@@ -371,7 +371,7 @@ class ReporterCheck:
                 observed=self._observed_series(queries, found),
             )
             counts = counted.counts
-            key = [*key_columns, _CODES_COLUMN]
+            key = [*key_columns, CODES_COLUMN]
             count_keys = pa.table(
                 {
                     **{
@@ -381,16 +381,16 @@ class ReporterCheck:
                         )
                         for column in key_columns
                     },
-                    _CODES_COLUMN: codes_by_group.take(counts.column("group")),
+                    CODES_COLUMN: codes_by_group.take(counts.column("group")),
                 }
             )
-            series = _row_codes(
+            series = row_codes(
                 pa.concat_tables([totals.select(key), count_keys], promote_options="default"), key
             )
             at_totals = pa.table(
                 {
                     _SERIES_COLUMN: series.slice(totals.num_rows),
-                    _PROVENANCE_COLUMN: counts.column(_PROVENANCE_COLUMN),
+                    SERIES_PROVENANCE_COLUMN: counts.column(SERIES_PROVENANCE_COLUMN),
                     "filed": counts.column("series"),
                     "key_filed": counts.column("key_series"),
                 }
@@ -398,40 +398,42 @@ class ReporterCheck:
                 pa.table(
                     {
                         _SERIES_COLUMN: series.slice(0, totals.num_rows),
-                        _TOTAL_COLUMN: totals.column(_TOTAL_COLUMN),
+                        TOTAL_COLUMN: totals.column(TOTAL_COLUMN),
                     }
                 ),
                 keys=_SERIES_COLUMN,
                 join_type="inner",
             )
-            filers.append(_counted(at_totals, [_TOTAL_COLUMN, _PROVENANCE_COLUMN], "filed"))
+            filers.append(
+                filed_counts(at_totals, [TOTAL_COLUMN, SERIES_PROVENANCE_COLUMN], "filed")
+            )
             # Every filer's row of one total and part includes the part's one count.
             highest: tuple[str, Literal["max"], None] = ("key_filed", "max", None)
             any_filer.append(
-                _counted(
-                    at_totals.group_by(_TOTAL_COLUMN, use_threads=False).aggregate([highest]),
-                    [_TOTAL_COLUMN],
+                filed_counts(
+                    at_totals.group_by(TOTAL_COLUMN, use_threads=False).aggregate([highest]),
+                    [TOTAL_COLUMN],
                     "key_filed_max",
                 )
             )
             observed = counted.observed.column("observed")
             held = pa.table(
                 {
-                    _TOTAL_COLUMN: queries.column(_TOTAL_COLUMN).take(observed),
-                    _STAT_VAR_COLUMN: queries.column(_STAT_VAR_COLUMN).take(observed),
-                    _PROVENANCE_COLUMN: counted.observed.column(_PROVENANCE_COLUMN),
+                    TOTAL_COLUMN: queries.column(TOTAL_COLUMN).take(observed),
+                    STAT_VAR_COLUMN: queries.column(STAT_VAR_COLUMN).take(observed),
+                    SERIES_PROVENANCE_COLUMN: counted.observed.column(SERIES_PROVENANCE_COLUMN),
                 }
             )
-            filers.append(_held(held, [_TOTAL_COLUMN, _PROVENANCE_COLUMN]))
-            any_filer.append(_held(held, [_TOTAL_COLUMN]))
+            filers.append(held_stat_vars(held, [TOTAL_COLUMN, SERIES_PROVENANCE_COLUMN]))
+            any_filer.append(held_stat_vars(held, [TOTAL_COLUMN]))
         return _Located(
             index=index,
             refs=by_variable,
             names=names,
             unlocatable=frozenset(by_variable[v] for v, found in covered.items() if found is None),
             rows=rows,
-            filers=_summed(filers, [_TOTAL_COLUMN, _PROVENANCE_COLUMN]),
-            any_filer=_summed(any_filer, [_TOTAL_COLUMN]),
+            filers=summed(filers, [TOTAL_COLUMN, SERIES_PROVENANCE_COLUMN]),
+            any_filer=summed(any_filer, [TOTAL_COLUMN]),
         )
 
     def _part_key(
@@ -448,7 +450,7 @@ class ReporterCheck:
         open_roles: list[Role] = []
         roles: tuple[Role, ...] = ("donor", "recipient")
         for role in roles:
-            column = _role_column(names, role)
+            column = role_column(names, role)
             if column is None:
                 bound[role] = frozenset({ABSENT_ENTITY})
             elif column in role_columns:
@@ -465,10 +467,10 @@ class ReporterCheck:
         columns, as `CoverageIndex.series_filers` reads `observed`: the bare dcid, and each
         role's cell value, `ABSENT_ENTITY` for a role the `StatVar` lacks, null for an open
         role."""
-        refs = queries.column(_STAT_VAR_COLUMN).combine_chunks()
+        refs = queries.column(STAT_VAR_COLUMN).combine_chunks()
         distinct = pc.unique(refs)
         bare = pa.array(
-            [_bare_dcid(ref) for ref in cast("list[str]", distinct.to_pylist())], pa.string()
+            [bare_dcid(ref) for ref in cast("list[str]", distinct.to_pylist())], pa.string()
         )
         roles: dict[str, pa.Array | pa.ChunkedArray] = {}
         for role in ("donor", "recipient"):
@@ -504,20 +506,20 @@ class ReporterCheck:
             ],
             pa.bool_(),
         )
-        codes = _row_codes(
+        codes = row_codes(
             pa.concat_tables([table.select(keys), pairs], promote_options="default"), keys
         )
         rows = table.num_rows
         return verdicts.take(pc.index_in(codes.slice(0, rows), value_set=codes.slice(rows)))
 
     def _totals(self, rows: pa.Table) -> pa.Table:
-        """One row per short total of `rows`: its cell columns, `_TOTAL_COLUMN`,
+        """One row per short total of `rows`: its cell columns, `TOTAL_COLUMN`,
         `_YEAR_COLUMN`, codes and, once located, `_SERIES_COLUMN`."""
         columns = [
             *self.cell_columns,
-            _TOTAL_COLUMN,
+            TOTAL_COLUMN,
             _YEAR_COLUMN,
-            _CODES_COLUMN,
+            CODES_COLUMN,
             *([_SERIES_COLUMN] if _SERIES_COLUMN in rows.column_names else []),
         ]
         return rows.select(columns).group_by(columns, use_threads=False).aggregate([])
@@ -526,16 +528,16 @@ class ReporterCheck:
         """One row per short total and filer filing an expected `StatVar` at the total's key
         that the total lacks: the `_totals` columns and `provenance`. The table has the
         short totals times their filers, whatever the count of expected statistical variables."""
-        filed = _counts(located.filers.column("filed"))
-        held = _counts(located.filers.column("held"))
-        _assert_held_within_filed(located.filers, filed, held)
+        filed = counts(located.filers.column("filed"))
+        held = counts(located.filers.column("held"))
+        assert_held_within_filed(located.filers, filed, held)
         absences = located.filers.filter(pa.array(filed > held))
         totals = self._totals(located.rows)
         at = pc.index_in(
-            absences.column(_TOTAL_COLUMN), value_set=totals.column(_TOTAL_COLUMN).combine_chunks()
+            absences.column(TOTAL_COLUMN), value_set=totals.column(TOTAL_COLUMN).combine_chunks()
         )
         return totals.take(at).append_column(
-            _PROVENANCE_COLUMN, absences.column(_PROVENANCE_COLUMN)
+            SERIES_PROVENANCE_COLUMN, absences.column(SERIES_PROVENANCE_COLUMN)
         )
 
     def _refuse_unlocatable(self, located: _Located) -> None:
@@ -547,23 +549,23 @@ class ReporterCheck:
         counts = {codes: len(refs & located.unlocatable) for codes, refs in self._expected.items()}
         totals = self._totals(located.rows)
         expected = np.array(
-            [counts[c] for c in cast("list[str]", totals.column(_CODES_COLUMN).to_pylist())],
+            [counts[c] for c in cast("list[str]", totals.column(CODES_COLUMN).to_pylist())],
             dtype=np.int64,
         )
         held = (
             located.rows.filter(
-                pc.is_in(located.rows.column(_STAT_VAR_COLUMN), value_set=unlocatable)
+                pc.is_in(located.rows.column(STAT_VAR_COLUMN), value_set=unlocatable)
             )
-            .group_by(_TOTAL_COLUMN, use_threads=False)
-            .aggregate([_distinct_stat_vars()])
-            .rename_columns([_TOTAL_COLUMN, "held"])
+            .group_by(TOTAL_COLUMN, use_threads=False)
+            .aggregate([distinct_stat_vars()])
+            .rename_columns([TOTAL_COLUMN, "held"])
         )
-        missing = expected - _aligned(totals.column(_TOTAL_COLUMN), held, _TOTAL_COLUMN, "held")
+        missing = expected - aligned(totals.column(TOTAL_COLUMN), held, TOTAL_COLUMN, "held")
         if not (missing > 0).any():
             return
-        (row,) = _python_rows(totals.filter(pa.array(missing > 0)).slice(0, 1))
+        (row,) = python_rows(totals.filter(pa.array(missing > 0)).slice(0, 1))
         absent = (
-            self._expected.get(cast(str, row[_CODES_COLUMN]), set()) & located.unlocatable
+            self._expected.get(cast(str, row[CODES_COLUMN]), set()) & located.unlocatable
         ) - self._observed_refs(located.rows, row)
         raise self._refusal(self._first_absent(absent, row), row)
 
@@ -574,25 +576,26 @@ class ReporterCheck:
         is unknown."""
         absences = self._filed_absences(located)
         assert self._coverage is not None
-        unnamed = pc.is_null(absences.column(_PROVENANCE_COLUMN))
+        unnamed = pc.is_null(absences.column(SERIES_PROVENANCE_COLUMN))
         scope = self._coverage.scope
         if scope is not None:
             in_scope = pc.is_in(
-                absences.column(_PROVENANCE_COLUMN), value_set=pa.array(sorted(scope), pa.string())
+                absences.column(SERIES_PROVENANCE_COLUMN),
+                value_set=pa.array(sorted(scope), pa.string()),
             )
             absences = absences.filter(cast("pa.BooleanArray", pc.or_(unnamed, in_scope)))
-            unnamed = pc.is_null(absences.column(_PROVENANCE_COLUMN))
+            unnamed = pc.is_null(absences.column(SERIES_PROVENANCE_COLUMN))
         if absences.num_rows == 0:
             return
-        unread = pc.invert(self._read_zero(absences, _PROVENANCE_COLUMN))
+        unread = pc.invert(self._read_zero(absences, SERIES_PROVENANCE_COLUMN))
         unknown = absences.filter(cast("pa.BooleanArray", pc.or_(unnamed, unread)))
         if unknown.num_rows == 0:
             return
         order: list[tuple[str, Literal["ascending", "descending"]]] = [
-            (column, "ascending") for column in (*self.cell_columns, _PROVENANCE_COLUMN)
+            (column, "ascending") for column in (*self.cell_columns, SERIES_PROVENANCE_COLUMN)
         ]
-        (row,) = _python_rows(unknown.sort_by(order).slice(0, 1))
-        provenance = row[_PROVENANCE_COLUMN]
+        (row,) = python_rows(unknown.sort_by(order).slice(0, 1))
+        provenance = row[SERIES_PROVENANCE_COLUMN]
         observed = self._observed_refs(located.rows, row)
         absent = {
             ref
@@ -605,21 +608,21 @@ class ReporterCheck:
         """Refuse the first short total missing an expected `StatVar` no filer files at its key,
         when a reporting organisation of the total's rows has no data in its year."""
         totals = self._totals(rows)
-        total_codes = totals.column(_TOTAL_COLUMN)
-        missing = _aligned(total_codes, short, _TOTAL_COLUMN, "expected") - _aligned(
-            total_codes, short, _TOTAL_COLUMN, "observed"
+        total_codes = totals.column(TOTAL_COLUMN)
+        missing = aligned(total_codes, short, TOTAL_COLUMN, "expected") - aligned(
+            total_codes, short, TOTAL_COLUMN, "observed"
         )
         if located is not None:
-            filed = _aligned(total_codes, located.any_filer, _TOTAL_COLUMN, "filed")
-            held = _aligned(total_codes, located.any_filer, _TOTAL_COLUMN, "held")
-            _assert_held_within_filed(totals, filed, held)
+            filed = aligned(total_codes, located.any_filer, TOTAL_COLUMN, "filed")
+            held = aligned(total_codes, located.any_filer, TOTAL_COLUMN, "held")
+            assert_held_within_filed(totals, filed, held)
             missing -= filed - held
-        unfiled = totals.filter(pa.array(missing > 0)).column(_TOTAL_COLUMN)
+        unfiled = totals.filter(pa.array(missing > 0)).column(TOTAL_COLUMN)
         if len(unfiled) == 0:
             return
-        reporter_columns = [_TOTAL_COLUMN, _REPORTER_COLUMN, _YEAR_COLUMN]
+        reporter_columns = [TOTAL_COLUMN, _REPORTER_COLUMN, _YEAR_COLUMN]
         reporters = (
-            rows.filter(pc.is_in(rows.column(_TOTAL_COLUMN), value_set=unfiled.combine_chunks()))
+            rows.filter(pc.is_in(rows.column(TOTAL_COLUMN), value_set=unfiled.combine_chunks()))
             .select(reporter_columns)
             .group_by(reporter_columns, use_threads=False)
             .aggregate([])
@@ -627,11 +630,11 @@ class ReporterCheck:
         unknown = reporters.filter(pc.invert(self._read_zero(reporters, _REPORTER_COLUMN)))
         if unknown.num_rows == 0:
             return
-        total = pc.min(unknown.column(_TOTAL_COLUMN))
-        (row,) = _python_rows(totals.filter(pc.equal(totals.column(_TOTAL_COLUMN), total)))
+        total = pc.min(unknown.column(TOTAL_COLUMN))
+        (row,) = python_rows(totals.filter(pc.equal(totals.column(TOTAL_COLUMN), total)))
         filed_refs = set() if located is None else set(self._filed_at(located, row))
         absent = (
-            self._expected.get(cast(str, row[_CODES_COLUMN]), set())
+            self._expected.get(cast(str, row[CODES_COLUMN]), set())
             - self._observed_refs(rows, row)
             - filed_refs
         )
@@ -642,7 +645,7 @@ class ReporterCheck:
         found. The counts and this read of the total agree by construction."""
         cell = {column: row[column] for column in self.cell_columns}
         assert absent, (
-            f"the short total {cell!r} with codes {row[_CODES_COLUMN]!r} counted a missing "
+            f"the short total {cell!r} with codes {row[CODES_COLUMN]!r} counted a missing "
             "member that a read of that total alone does not find"
         )
         return min(absent)
@@ -650,16 +653,16 @@ class ReporterCheck:
     def _observed_refs(self, rows: pa.Table, total: Mapping[str, object]) -> set[str]:
         """The statistical variables of `rows` in the short total `total`."""
         held = rows.filter(
-            pc.equal(rows.column(_TOTAL_COLUMN), pa.scalar(total[_TOTAL_COLUMN], pa.int64()))
+            pc.equal(rows.column(TOTAL_COLUMN), pa.scalar(total[TOTAL_COLUMN], pa.int64()))
         )
-        return set(cast("list[str]", held.column(_STAT_VAR_COLUMN).to_pylist()))
+        return set(cast("list[str]", held.column(STAT_VAR_COLUMN).to_pylist()))
 
     def _filed_at(
         self, located: _Located, total: Mapping[str, object]
     ) -> dict[str, set[str | None]]:
         """The filers of each expected `StatVar` of the short total `total`'s codes at its key,
         read for that key alone: member provenances, and null for a facet naming none."""
-        codes = total[_CODES_COLUMN]
+        codes = total[CODES_COLUMN]
         parts: dict[RoleNames, list[str]] = {}
         for variable, found in located.names.items():
             if self._codes(located.refs[variable]) == codes:
@@ -669,7 +672,7 @@ class ReporterCheck:
         for found, variables in parts.items():
             bound: dict[Role, frozenset[str]] = {}
             for role in roles:
-                column = _role_column(found, role)
+                column = role_column(found, role)
                 if column is None:
                     bound[role] = frozenset({ABSENT_ENTITY})
                 elif column in self.cell_columns:
@@ -678,7 +681,7 @@ class ReporterCheck:
             held = located.index.series_provenances(variables=variables, bound=bound)
             for variable, provenance in zip(
                 cast("list[str]", held.column("variable").to_pylist()),
-                cast("list[str | None]", held.column(_PROVENANCE_COLUMN).to_pylist()),  # ty: ignore[redundant-cast]  # SUM_FOLD_VERSION pins this code
+                cast("list[str | None]", held.column(SERIES_PROVENANCE_COLUMN).to_pylist()),  # ty: ignore[redundant-cast]  # SUM_FOLD_VERSION pins this code
                 strict=True,
             ):
                 if provenance is None or provenance in self._member_provenances:
@@ -688,10 +691,10 @@ class ReporterCheck:
     def _refusal(self, member: str, row: Mapping[str, object]) -> RollupNotSummableError:
         cell = {column: row[column] for column in self.cell_columns}
         return RollupNotSummableError(
-            f"groupby axis {_STAT_VAR_COLUMN!r} refused: expected member {member!r} "
+            f"groupby axis {STAT_VAR_COLUMN!r} refused: expected member {member!r} "
             f"never appears in the cell {cell!r}, and its reporting organisation holds no "
             "observation in that year, so its absence there is unknown rather than zero",
-            axis=_STAT_VAR_COLUMN,
+            axis=STAT_VAR_COLUMN,
             precondition="missing_members",
         )
 
@@ -706,6 +709,6 @@ class ReporterCheck:
         return all(codes.get(axis) in kept for axis, kept in self._selection.items())
 
 
-def _python_rows(table: pa.Table) -> list[dict[str, object]]:
+def python_rows(table: pa.Table) -> list[dict[str, object]]:
     """`table`'s rows as Python dicts, the one place `ReporterCheck` reads rows into Python."""
     return table.to_pylist()

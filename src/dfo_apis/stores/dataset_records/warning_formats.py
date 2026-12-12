@@ -84,7 +84,7 @@ _HOLDS_OLD_FORMAT = (
     "WHERE w ->> 'message' ~ f.pattern)"
 )
 
-_OLD_FORMAT_ROWS = (
+OLD_FORMAT_ROWS = (
     f"SELECT count(*) AS count FROM datasets.version_record AS v WHERE {_HOLDS_OLD_FORMAT}"
 )
 
@@ -194,7 +194,7 @@ def count_old_format_rows(tx: Transaction, *, bounds: TransactionBounds) -> int:
     # A statement_timeout of 0 turns the timeout off, so the bound is at least 1 ms.
     timeout_ms = max(1, int(count_timeout(bounds) / timedelta(milliseconds=1)))
     tx.execute(f"SET LOCAL statement_timeout = '{timeout_ms}ms'")
-    row = tx.fetch_one(_OLD_FORMAT_ROWS, _formats())
+    row = tx.fetch_one(OLD_FORMAT_ROWS, _formats())
     # `count(*)` without `GROUP BY` returns exactly one row.
     assert row is not None
     return int(cast(int, row["count"]))

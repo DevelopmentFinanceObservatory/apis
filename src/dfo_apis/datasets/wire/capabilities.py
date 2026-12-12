@@ -43,11 +43,11 @@ _MINT_INPUT_KINDS: tuple[str, ...] = ("spec_id", "statvar_set")
 
 # The mint door renders CSV, XLSX, and Parquet. Bundle is a Frictionless Data Package delivery
 # mode published beside those formats.
-_LIVE_RENDERING_FORMATS: frozenset[str] = frozenset({"csv", "xlsx", "parquet"})
+LIVE_RENDERING_FORMATS: frozenset[str] = frozenset({"csv", "xlsx", "parquet"})
 _RENDERING_FORMATS: tuple[str, ...] = ("csv", "xlsx", "parquet")
 
 # The subset of `dfo_data_tools.materialise.output.reshape.SUPPORTED_ENRICHMENTS` enabled here.
-# `dfo_apis.datasets.render.reshape._reshape` maps a qualified
+# `dfo_apis.datasets.render.reshape.reshape_frame` maps a qualified
 # `{entity_column}_{field}` token whose `field` falls in
 # `SUPPORTED_ENRICHMENTS - ENABLED_ENRICHMENTS` to `capability_unavailable`
 # once `dfo_data_tools.materialise.output.pivot.parse_column_tokens` has parsed it as an
@@ -310,7 +310,7 @@ def build_capabilities(
             for kind in _MINT_INPUT_KINDS
         ],
         formats=[
-            CapabilityFormat(name=fmt, live=fmt in _LIVE_RENDERING_FORMATS)
+            CapabilityFormat(name=fmt, live=fmt in LIVE_RENDERING_FORMATS)
             for fmt in _RENDERING_FORMATS
         ],
         bundle_active=True,

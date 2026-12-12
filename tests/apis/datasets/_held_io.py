@@ -21,7 +21,7 @@ import pytest
 from starlette.types import Send
 
 from dfo_apis.datasets.admission.ledger import HandedBytes, Reservation, holding
-from dfo_apis.datasets.doors.computed.derived import _HeldFileResponse
+from dfo_apis.datasets.doors.computed.derived import HeldFileResponse
 from tests.apis.datasets._version_record_store import (
     FakeVersionRecordDatasetStore,
     _VersionRecordFakeTransaction,
@@ -42,7 +42,7 @@ _STORE_READ = ("inventory.py", "get_location")
 # own record of hand-overs, so a value a context keeps from an earlier test counts for nothing.
 _handed_here: ContextVar[HandedBytes | None] = ContextVar("held_io_handed", default=None)
 
-# The bytes the task's send holds (`_HeldFileResponse.stream_response`) while it runs.
+# The bytes the task's send holds (`HeldFileResponse.stream_response`) while it runs.
 _sending: ContextVar[HandedBytes | None] = ContextVar("held_io_sending", default=None)
 
 
@@ -88,7 +88,7 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     handed: list[HandedBytes] = []
     hand_over = Reservation.hand_over
     give_back = HandedBytes.__call__
-    stream_response = _HeldFileResponse.stream_response
+    stream_response = HeldFileResponse.stream_response
 
     def handing_over(self: Reservation, owner: object, *, keep: int) -> HandedBytes:
         bytes_ = hand_over(self, owner, keep=keep)
@@ -101,7 +101,7 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         if _handed_here.get() is self:
             _handed_here.set(None)
 
-    async def sending(self: _HeldFileResponse, send: Send) -> None:
+    async def sending(self: HeldFileResponse, send: Send) -> None:
         token = _sending.set(self._release)
         try:
             await stream_response(self, send)
@@ -128,5 +128,5 @@ def refuse_held_transactions(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(FakeVersionRecordDatasetStore, "transaction", refusing)
     monkeypatch.setattr(Reservation, "hand_over", handing_over)
     monkeypatch.setattr(HandedBytes, "__call__", giving_back)
-    monkeypatch.setattr(_HeldFileResponse, "stream_response", sending)
+    monkeypatch.setattr(HeldFileResponse, "stream_response", sending)
     return refused

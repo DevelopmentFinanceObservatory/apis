@@ -26,8 +26,8 @@ from dfo_apis.datasets.versions.storage.description_store import LiveDescription
 from dfo_apis.datasets.wire.warnings import reporters_combined_message
 from dfo_apis.maintenance.frame_facts_backfills import (
     ReportersCombinedOutcome,
-    _frame_reporters,
-    _Transfer,
+    Transfer,
+    frame_reporters,
     run_backfill_reporters_combined,
 )
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
@@ -724,9 +724,9 @@ def test_a_frame_whose_record_counts_no_rows_is_judged_by_its_size_before_any_fe
     )
     assert location is not None
     rig.artifacts.refusing = past_budget
-    transfer = _Transfer()
+    transfer = Transfer()
 
-    found = _frame_reporters(
+    found = frame_reporters(
         location,
         artifact_store=rig.artifacts,
         overlapping=overlapping_reporters(_ledger_code_index(_APART, absent_zero=True)),

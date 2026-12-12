@@ -105,7 +105,7 @@ _ROLLING = "rolling"
 
 
 # The members of a stored recipe body its two hashes fill.
-_HASH_MEMBERS = ("normal_form_hash", "replay_key")
+HASH_MEMBERS = ("normal_form_hash", "replay_key")
 
 
 def canonical_tree(tree: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -162,7 +162,7 @@ def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     if "root" in canonical:
         return body
     order: list[int] = []
-    numbered = _numbered(canonical, order)
+    numbered = numbered_roots(canonical, order)
     if _ANCHOR_ROOTS in numbered:
         anchors = numbered[_ANCHOR_ROOTS]
         if not tree.get(_ANCHOR_ROOTS):
@@ -182,7 +182,7 @@ def canonical_recipe(body: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**body, "tree": numbered, "roots": ordered}
 
 
-def _numbered(node: Mapping[str, Any], order: list[int]) -> dict[str, Any]:
+def numbered_roots(node: Mapping[str, Any], order: list[int]) -> dict[str, Any]:
     """`node` with each root numbered by where a depth-first walk first reaches it, appending
     each old index to `order` as it is reached."""
     if "root" in node:
@@ -193,10 +193,10 @@ def _numbered(node: Mapping[str, Any], order: list[int]) -> dict[str, Any]:
     slots = [_PRIMARY_SLOT, *sorted(slot for slot in inputs if slot != _PRIMARY_SLOT)]
     numbered = {
         **node,
-        "inputs": {slot: _numbered(inputs[slot], order) for slot in slots if slot in inputs},
+        "inputs": {slot: numbered_roots(inputs[slot], order) for slot in slots if slot in inputs},
     }
     if _ANCHOR_ROOTS in node:
-        numbered[_ANCHOR_ROOTS] = [_numbered(root, order) for root in node[_ANCHOR_ROOTS]]
+        numbered[_ANCHOR_ROOTS] = [numbered_roots(root, order) for root in node[_ANCHOR_ROOTS]]
     return numbered
 
 
@@ -382,7 +382,7 @@ def names_same_recipe(
     """Whether the stored recipe body `stored`, whose row has `stored_hashes`, and `record`
     name one recipe: each body reproduces its hashes, and the two hash alike in the
     form the runner stores, its roots that are one root merged and then canonical
-    (`_runner_form`, `recipe_hashes`). That is the
+    (`runner_form`, `recipe_hashes`). That is the
     equivalence a repeat write already rests on, so display members, `left_out` and root
     record members the hashes leave out do not count, and a body whose hashes it does not
     give itself stays divergent. The test is symmetric: a canonical write meets a row stored
@@ -398,8 +398,8 @@ def names_same_recipe(
         incoming = cast("Mapping[str, Any]", record.body)
         if recipe_hashes(incoming) != (record.normal_form_hash, record.replay_key):
             return False
-        stored_form = _runner_form(stored)
-        incoming_form = _runner_form(incoming)
+        stored_form = runner_form(stored)
+        incoming_form = runner_form(incoming)
         return recipe_hashes(stored_form) == recipe_hashes(incoming_form) and _pins_agree(
             stored_form, incoming_form
         )
@@ -428,7 +428,7 @@ def _pins_agree(stored: Mapping[str, Any], incoming: Mapping[str, Any]) -> bool:
     )
 
 
-def _runner_form(body: Mapping[str, Any]) -> Mapping[str, Any]:
+def runner_form(body: Mapping[str, Any]) -> Mapping[str, Any]:
     """The recipe `body` as the analysis runner stores it: its roots that are one root made
     one (`merged_recipe`), then in canonical form (`canonical_recipe`), its top node's anchor
     roots in walk order. Anchor roots name the set of roots a period is taken over, and a

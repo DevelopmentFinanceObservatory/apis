@@ -32,7 +32,7 @@ from dfo_analysis_engine.verbs import aggregate
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.vocabulary import sums
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import ReshapeResult, _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, ReshapeResult, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.declarations import CRS, DATASETS
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -77,20 +77,20 @@ def reshape(
         first, frame_chunks = cast(Table, whole), None
     else:
         chunks = [
-            render._frame_rows(columns, table.slice(start, slice_rows))
+            render.frame_rows(columns, table.slice(start, slice_rows))
             for start in range(0, max(table.num_rows, 1), slice_rows)
         ]
         first = chunks[0]
         frame_chunks = (
             iter(chunks)
             if fold_max_rows is None
-            else render._within_fold_ceiling(iter(chunks), cap=fold_max_rows)
+            else render.within_fold_ceiling(iter(chunks), cap=fold_max_rows)
         )
-    return _reshape(
+    return reshape_frame(
         first,
         options=mint,
         entity_columns=entity_columns,
-        reads=_RenderReads(
+        reads=RenderReads(
             enrichment=EnrichmentLookup(FakeMintGraphReader()), parties={}, known={}, deadline=None
         ),
         code_index=index,
@@ -500,16 +500,16 @@ def test_a_malformed_slice_before_the_crossing_slice_refuses_the_ceiling_first(c
         malformed.column(method).cast(pa.large_string()),
     )
     chunks = [
-        render._frame_rows(columns, part)
+        render.frame_rows(columns, part)
         for part in (table.slice(0, 1), malformed, table.slice(2, 1), table.slice(3, 1))
     ]
 
     with pytest.raises((MaterialisationError, FrameError)) as refused:
-        _reshape(
+        reshape_frame(
             chunks[0],
             options=options(["time_period"]),
             entity_columns=_ROLES,
-            reads=_RenderReads(
+            reads=RenderReads(
                 enrichment=EnrichmentLookup(FakeMintGraphReader()),
                 parties={},
                 known={},
@@ -519,7 +519,7 @@ def test_a_malformed_slice_before_the_crossing_slice_refuses_the_ceiling_first(c
             resolved_stat_var_refs=tuple(row[0] for row in rows),
             provenance_refs=(CRS,),
             subject_id="spec_codes",
-            frame_chunks=render._within_fold_ceiling(iter(chunks), cap=cap),
+            frame_chunks=render.within_fold_ceiling(iter(chunks), cap=cap),
             pivot_max_output_cells=5_000_000,
         )
 
@@ -570,13 +570,13 @@ def test_a_slice_lacking_a_splice_cell_column_refuses_the_ceiling_first(
     ]
     table = frame(rows).table.drop_columns(["financingRecipient"])
     columns = tuple(table.column_names)
-    chunks = [render._frame_rows(columns, table.slice(at, 1)) for at in range(4)]
+    chunks = [render.frame_rows(columns, table.slice(at, 1)) for at in range(4)]
 
     with pytest.raises(refusal):
         groupby_codes.collapse_codes(
             cast(
                 "Iterable[groupby_codes.FrameSlice]",
-                render._within_fold_ceiling(iter(chunks), cap=cap),
+                render.within_fold_ceiling(iter(chunks), cap=cap),
             ),
             axes=("stat_var",),
             summable_axes=frozenset({"stat_var"}),

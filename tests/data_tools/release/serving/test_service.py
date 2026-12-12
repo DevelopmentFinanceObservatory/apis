@@ -36,7 +36,7 @@ from dfo_apis.datasets.doors.worker.app import RUN_ROUTE_PATH, build_worker_app
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.serving.operations.store import LiveOperationStore
-from dfo_apis.datasets.versions.manifests.manifest import _code_index_stamp_entry
+from dfo_apis.datasets.versions.manifests.manifest import code_index_stamp_entry
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.binding.release import ReleaseNotBound, bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import (
@@ -1061,7 +1061,7 @@ class TestViewReuse:
             assert release.exported_at == exported_at
             with bound_release(release):
                 document = json.loads(documents.capabilities(get_index()).identity)
-                trace_stamp = _code_index_stamp_entry(get_index())
+                trace_stamp = code_index_stamp_entry(get_index())
             assert document["code_index"]["exported_at"] == exported_at
             assert trace_stamp["exported_at"] == exported_at
 

@@ -158,7 +158,7 @@ from dfo_data_tools.release.serving.service import ReleaseService, get_release_s
 logger = logging.getLogger(__name__)
 
 # The clock the run's work deadline is counted on.
-_monotonic = time.monotonic
+monotonic = time.monotonic
 
 WORKER_PLACE_SCOPE_MEMO_NAME = "datasets_worker.default_place_scope"
 """The default-scope memo's registration name on the shared graph generation."""
@@ -166,7 +166,7 @@ WORKER_PLACE_SCOPE_MEMO_NAME = "datasets_worker.default_place_scope"
 RUN_ROUTE_PATH = "/internal/datasets/operations/{operation_id}/run"
 
 
-def _live_deps_factory(
+def live_deps_factory(
     *,
     store: DatasetStore,
     graph: GraphReader,
@@ -495,7 +495,7 @@ def build_worker_app(
                     # Parsed now, so a missing or malformed index fails startup.
                     with bound_served_release(_release):
                         get_index()
-                    _deps_for_index = _live_deps_factory(
+                    _deps_for_index = live_deps_factory(
                         store=store,
                         graph=graph,
                         sdmx=sdmx,
@@ -684,7 +684,7 @@ def build_worker_app(
             # The claim records whether a later run is due, which decides whether a poll past
             # the lease fails the row or waits for that run: none is once this is the task's
             # last delivery or the submission's claims reach the cap.
-            claim_started = _monotonic()
+            claim_started = monotonic()
             operation = _operation_store.claim(
                 operation_id,
                 submission_count=submission_count,

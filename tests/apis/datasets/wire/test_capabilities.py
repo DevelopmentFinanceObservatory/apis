@@ -8,8 +8,8 @@ import dfo_apis.datasets.render.reshape as render_module
 from dfo_analysis_engine.identity import execution_identity
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.wire.capabilities import (
-    _LIVE_RENDERING_FORMATS,
     ENABLED_ENRICHMENTS,
+    LIVE_RENDERING_FORMATS,
     DatasetsCapabilities,
     build_capabilities,
 )
@@ -94,7 +94,7 @@ class TestMintDoorLivenessMatchesWhatActuallyDispatches:
 
     def test_live_rendering_formats_matches_the_render_dispatch_table(self):
         # Compare the hand-maintained set with the actual render dispatch table.
-        assert frozenset(render_module._FORMAT_WRITERS) == _LIVE_RENDERING_FORMATS
+        assert frozenset(render_module.FORMAT_WRITERS) == LIVE_RENDERING_FORMATS
 
     def test_bundle_is_live_pinning_is_not(self):
         document = _capabilities()

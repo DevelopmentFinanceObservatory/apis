@@ -19,7 +19,7 @@ from dfo_apis.datasets.serving.operations.submit import OperationSubmitted
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
     HeadLoader,
-    _head_family,
+    head_family,
     logger,
     stamp_trace,
 )
@@ -64,10 +64,10 @@ class HeadRead:
 
     stored: StoredDefinition
     head: SubjectHead | None
-    verdict: _Freshness | None = None
+    verdict: Freshness | None = None
 
 
-def _rebuild_mark(head: SubjectHead | None) -> tuple[str, datetime] | None:
+def rebuild_mark(head: SubjectHead | None) -> tuple[str, datetime] | None:
     """What a rebuild writes to a head and a confirmation leaves alone."""
     return None if head is None else (head.content_version, head.materialised_at)
 
@@ -106,7 +106,7 @@ def _donor_membership_moved(head: SubjectHead) -> bool:
     return unstamped_donor_membership(head.dependencies)
 
 
-def _max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
+def max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
     """The age past which `head` rebuilds: `head_imported_data_max_age_seconds` for a head
     keyed on the bound release's import, `head_max_age` for any other."""
     if _head_import(head) is not None and bound_release_or_none() is not None:
@@ -114,7 +114,7 @@ def _max_age(head: SubjectHead, *, deps: DefinitionDeps) -> timedelta:
     return deps.head_max_age
 
 
-def _head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+def head_is_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
     """Whether `head` was confirmed inside the recheck window and the import it is keyed
     on, if any, is still the bound release's."""
     return now - head.confirmed_at < deps.head_recheck_interval and not _import_replaced(head)
@@ -130,12 +130,12 @@ def _labels_repair_due(head: SubjectHead, *, now: datetime, deps: DefinitionDeps
     return bool(head.labels_incomplete) and now - head.materialised_at >= deps.head_recheck_interval
 
 
-def _head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
-    """Whether `head` serves by its recheck window alone (`_head_is_fresh`) with no label
+def head_serves_fresh(head: SubjectHead, *, now: datetime, deps: DefinitionDeps) -> bool:
+    """Whether `head` serves by its recheck window alone (`head_is_fresh`) with no label
     repair due (`_labels_repair_due`) and its provider membership current
     (`_donor_membership_moved`)."""
     return (
-        _head_is_fresh(head, now=now, deps=deps)
+        head_is_fresh(head, now=now, deps=deps)
         and not _labels_repair_due(head, now=now, deps=deps)
         and not _donor_membership_moved(head)
     )
@@ -241,14 +241,14 @@ def _catalogue_unkeys(head: SubjectHead, requests: Sequence[MaterialisationReque
 
 
 @dataclass(frozen=True)
-class _Freshness:
+class Freshness:
     """A head freshness verdict: the head to serve, or `None` and why the call rebuilds."""
 
     head: SubjectHead | None
     rebuild_reason: str | None = None
 
 
-def _judge_head(
+def judge_head(
     head: SubjectHead | None,
     *,
     stored: StoredDefinition,
@@ -256,14 +256,14 @@ def _judge_head(
     now: datetime,
     deps: DefinitionDeps,
     coverage: CoverageIndex,
-) -> _Freshness:
+) -> Freshness:
     """Whether `head`, the head of the served definition `stored`, is current (`serve_current`'s
     head rule). A head whose version serves its `latest` members at different years
     (`_serves_mixed_latest_years`) rebuilds under `latest_years`, and one read under another
     provider membership (`_donor_membership_moved`) under `donor_membership`, fresh or not, as
     `stored_head_servable` refuses both. A head keyed on an import the bound release does not include rebuilds, and so
     does one the bound catalogue would key on none now (`_catalogue_unkeys`). A head past the
-    recheck window and younger than its maximum age (`_max_age`) whose fingerprint matches is
+    recheck window and younger than its maximum age (`max_age`) whose fingerprint matches is
     confirmed, and the verdict serves the head the confirmation wrote,
     or the head a concurrent update left. The confirmation writes the family the check resolved
     under the serving basis. The fingerprint read and its election from
@@ -273,31 +273,31 @@ def _judge_head(
     fresh or not, with no fingerprint read."""
     subject_id = stored.spec_id
     if head is None:
-        return _Freshness(head=None, rebuild_reason=_NO_HEAD)
+        return Freshness(head=None, rebuild_reason=_NO_HEAD)
     if _serves_mixed_latest_years(head):
-        return _Freshness(head=None, rebuild_reason=_LATEST_YEARS)
+        return Freshness(head=None, rebuild_reason=_LATEST_YEARS)
     if _donor_membership_moved(head):
-        return _Freshness(head=None, rebuild_reason=_DONOR_MEMBERSHIP)
-    if _head_serves_fresh(head, now=now, deps=deps):
-        return _Freshness(head=head)
+        return Freshness(head=None, rebuild_reason=_DONOR_MEMBERSHIP)
+    if head_serves_fresh(head, now=now, deps=deps):
+        return Freshness(head=head)
     if _import_replaced(head):
-        return _Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
-    if now - head.materialised_at >= _max_age(head, deps=deps):
-        return _Freshness(head=None, rebuild_reason=_MAX_AGE)
+        return Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
+    if now - head.materialised_at >= max_age(head, deps=deps):
+        return Freshness(head=None, rebuild_reason=_MAX_AGE)
     if _labels_repair_due(head, now=now, deps=deps):
-        return _Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
+        return Freshness(head=None, rebuild_reason=_LABELS_INCOMPLETE)
     with (
         definition_read_scope(stored.identity, code_index=deps.code_index),
         phase("fingerprint"),
     ):
         resolved = requests()
         if _catalogue_unkeys(head, resolved):
-            return _Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
+            return Freshness(head=None, rebuild_reason=_IMPORTED_DATA)
         changes = _fingerprint_changes(
             head, resolved, graph=deps.graph, coverage=coverage, code_index=deps.code_index
         )
     if changes:
-        return _Freshness(head=None, rebuild_reason=",".join(changes))
+        return Freshness(head=None, rebuild_reason=",".join(changes))
     written = deps.head_store.confirm_head(
         subject_id=subject_id,
         content_version=head.content_version,
@@ -307,11 +307,11 @@ def _judge_head(
     # A concurrent update won. Serve its head.
     winner = written if written is not None else deps.head_store.read_head(subject_id)
     if winner is None:
-        return _Freshness(head=None, rebuild_reason=_NO_HEAD)
-    return _Freshness(head=winner)
+        return Freshness(head=None, rebuild_reason=_NO_HEAD)
+    return Freshness(head=winner)
 
 
-def _serve_head(
+def serve_head(
     served_head: SubjectHead,
     *,
     subject_id: str,
@@ -344,13 +344,13 @@ def _serve_head(
         )
     if manifest is None:
         return _UNSERVABLE
-    if _year_coverage_uncounted(manifest):
+    if year_coverage_uncounted(manifest):
         return _YEAR_COVERAGE
     return stamp_trace(
         manifest,
         served_from="head",
         confirmed_at=served_head.confirmed_at,
-        family=_head_family(
+        family=head_family(
             served_head,
             basis=family_basis(deps),
         ),
@@ -358,7 +358,7 @@ def _serve_head(
     )
 
 
-def _year_coverage_uncounted(manifest: Manifest) -> bool:
+def year_coverage_uncounted(manifest: Manifest) -> bool:
     """Whether `manifest` is a frame of one year whose year coverage was never counted
     (`year_coverage_counted`), which a head rebuilds once to count."""
     window = manifest.coverage.window or {}
@@ -380,8 +380,8 @@ _SERVE_COUNTS = (
 )
 
 
-def _serve_judged_head(
-    verdict: _Freshness,
+def serve_judged_head(
+    verdict: Freshness,
     *,
     subject_id: str,
     deps: DefinitionDeps,
@@ -391,10 +391,10 @@ def _serve_judged_head(
     load_head: HeadLoader | None,
     revoked_under: Sequence[str],
 ) -> Manifest | str:
-    """`_serve_head` on the head `verdict` serves, or the reason the call rebuilds."""
+    """`serve_head` on the head `verdict` serves, or the reason the call rebuilds."""
     if verdict.head is None:
         return cast(str, verdict.rebuild_reason)
-    return _serve_head(
+    return serve_head(
         verdict.head,
         subject_id=subject_id,
         deps=deps,
@@ -406,7 +406,7 @@ def _serve_judged_head(
     )
 
 
-def _labelled(manifest: Manifest, *, trigger: Trigger) -> Manifest:
+def labelled(manifest: Manifest, *, trigger: Trigger) -> Manifest:
     label("trigger", trigger)
     label("served_from", cast(str, manifest.trace["served_from"]))
     # Start every count, so a serve that did not send any request logs zero.
@@ -435,9 +435,9 @@ def serve_fresh_head(
         coverage_snapshot = deps.coverage.snapshot()
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    if head is None or not _head_serves_fresh(head, now=deps.now(), deps=deps):
+    if head is None or not head_serves_fresh(head, now=deps.now(), deps=deps):
         return HeadRead(stored=stored, head=head)
-    served = _serve_head(
+    served = serve_head(
         head,
         subject_id=stored.spec_id,
         deps=deps,
@@ -450,7 +450,7 @@ def serve_fresh_head(
     )
     if isinstance(served, str):
         return HeadRead(stored=stored, head=head)
-    return _labelled(served, trigger=trigger)
+    return labelled(served, trigger=trigger)
 
 
 @dataclass(frozen=True)
@@ -482,7 +482,7 @@ def serve_stored_head(
     younger than the time the create is given, `stale` when it could not be recorded or its task
     is still not created after that time (`head_check_state`). The read records the check's
     row, and the door joins the create before its response leaves. No head, a replaced import, a
-    head past that ceiling, a missing rendering, an uncounted year coverage (`_serve_head`), or
+    head past that ceiling, a missing rendering, an uncounted year coverage (`serve_head`), or
     a check that failed for good hand the call to the work executor, as `serve_fresh_head` does,
     so the refusal that ended the check reaches the caller. It reads no graph, renders nothing,
     and materialises nothing.
@@ -499,8 +499,8 @@ def serve_stored_head(
         serve_stale_max_age=timedelta(seconds=deps.settings.head_serve_stale_max_age_seconds),
     ):
         return HeadRead(stored=stored, head=head)
-    fresh = _head_is_fresh(head, now=now, deps=deps)
-    served = _serve_head(
+    fresh = head_is_fresh(head, now=now, deps=deps)
+    served = serve_head(
         head,
         subject_id=stored.spec_id,
         deps=deps,
@@ -527,7 +527,7 @@ def serve_stored_head(
             return HeadRead(stored=stored, head=head)
         freshness = check
     label("freshness", freshness)
-    return StoredHeadAnswer(manifest=_labelled(served, trigger=trigger), freshness=freshness)
+    return StoredHeadAnswer(manifest=labelled(served, trigger=trigger), freshness=freshness)
 
 
 @dataclass(frozen=True)
@@ -556,7 +556,7 @@ def stored_head_version(
 
     One difference from the GET is deliberate: a head whose version is a frame of one year
     whose year coverage was never counted serves as it stands, where the GET rebuilds it once
-    (`_serve_head`'s `_YEAR_COVERAGE`). That rebuild counts the coverage on the version it
+    (`serve_head`'s `_YEAR_COVERAGE`). That rebuild counts the coverage on the version it
     makes, the same version, so the version a root reads and its key do not change.
 
     A head keyed on the bound release's import whose `head_imported_data_max_age_seconds`
@@ -590,7 +590,7 @@ def stored_head_version(
         serve_stale_max_age=timedelta(seconds=deps.settings.head_serve_stale_max_age_seconds),
     ):
         raise OperationSubmitted(operation=queue())
-    fresh = _head_is_fresh(head, now=now, deps=deps)
+    fresh = head_is_fresh(head, now=now, deps=deps)
     # The version's existence and revocation, as `load_stored` checks them, with no manifest,
     # which no caller here reads.
     with phase("snapshot_state"):

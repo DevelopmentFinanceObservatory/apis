@@ -127,7 +127,7 @@ raises at once (`admission.keying_holds_no_bytes`), and the run is keyed on its 
 thread, where the slot may wait, so a full ledger never has a keying thread. That thread records on the
 version's records the statistical variables it counts from a stored frame for a trace that counts none, and
 a sum the datasets door refuses, so keying reads both from records from then on. An anchor with a newest root is
-resolved and settled the same way (`_anchor_key_job`) before it takes an analysis thread. A
+resolved and settled the same way (`anchor_key_job`) before it takes an analysis thread. A
 head still unsettled where a root reads it, after the second key or on an analysis thread, as
 when a registry change moves a posted id to another served definition between stages, answers
 the pending body with no operations and `Retry-After` 5 and logs one
@@ -140,7 +140,7 @@ or its deadline with `_RUN_QUEUE_PER_THREAD` runs waiting per thread, refusing r
 `service_unavailable` (503) at either bound or on a release swap, and computes the key it was
 given, keying nothing again. An anchor and a verification wait for a thread under the same
 bounds and queue, and while one waits every waiting run leaves free the threads it needs
-(`_Reservations`), so runs queued for every thread never starve it. A key another request of
+(`Reservations`), so runs queued for every thread never starve it. A key another request of
 this process is computing answers the pending body, 202
 with `Retry-After` 5 and no operations, so a retry after a timeout joins the one run and later
 finds its answer stored. A run that has its key reads the stored answer again before it
@@ -263,8 +263,8 @@ from dfo_data_tools.platform.wire.response_model import is_none
 
 logger = logging.getLogger(__name__)
 
-_ANALYSIS_PATH = "/api/datasets/analysis"
-_ANCHOR_PATH = "/api/datasets/analysis/anchor"
+ANALYSIS_PATH = "/api/datasets/analysis"
+ANCHOR_PATH = "/api/datasets/analysis/anchor"
 _ENVELOPE = Envelope(catalogue=CODE_CATALOG, capability_version=DATASETS_CAPABILITY_VERSION)
 _CORRECT = RetryMode.CORRECT_AND_RETRY.value
 
@@ -489,7 +489,7 @@ class AnchorAnswer(BaseModel):
     )
 
 
-def _refused(exc: Exception) -> JSONResponse:
+def refused_response(exc: Exception) -> JSONResponse:
     """The problem document of an analysis refusal (`classify_analysis_exception`), with its
     retry mode and fix when the route names them (`_REFUSED`). The route renders it outside
     the platform's exception handler, so it logs the line the problem names."""
@@ -525,7 +525,7 @@ def _refused(exc: Exception) -> JSONResponse:
     )
 
 
-def _pending(pending: AnalysisPending) -> JSONResponse:
+def pending_response(pending: AnalysisPending) -> JSONResponse:
     body = AnalysisPendingBody(
         retry_after_s=pending.retry_after_s, operations=list(pending.operations)
     )
@@ -536,7 +536,7 @@ def _pending(pending: AnalysisPending) -> JSONResponse:
     )
 
 
-def _unsettled(unsettled: HeadsUnsettled, *, route: str) -> AnalysisPending:
+def unsettled_pending(unsettled: HeadsUnsettled, *, route: str) -> AnalysisPending:
     """The pending answer of a request whose newest heads stayed unsettled after the settle
     stage, or that reached a head no stage settled, as when a registry change moved a posted
     id to another served definition in between: no operations and `_JOIN_RETRY_AFTER_S`, so a
@@ -561,7 +561,7 @@ def _unsettled(unsettled: HeadsUnsettled, *, route: str) -> AnalysisPending:
 _UNRESOLVED_CALLER = "unresolved"
 
 
-def _caller_share_key(request: Request, deps: Deps, *, route: str) -> str:
+def caller_share_key(request: Request, deps: Deps, *, route: str) -> str:
     """Log the caller of `request` and return the key its share counts under. A caller the
     service cannot name logs as unresolved and counts under `_UNRESOLVED_CALLER`."""
     try:
@@ -672,10 +672,10 @@ class RunningAnalyses:
 
 
 # The analysis threads a `verify` request leaves free for runs and anchors.
-_VERIFY_HEADROOM = 1
+VERIFY_HEADROOM = 1
 
 
-def _admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
+def admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
     """Admit a `verify` request from the caller with the `verify` grant alone.
 
     Raises:
@@ -685,7 +685,7 @@ def _admit_verify(request: Request, settings: DatasetsBuildSettings) -> None:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Keyed:
+class Keyed:
     """A run keyed on the analysis key executor: the source that resolved its roots, which
     the run reads them through, and the prepared run, or the stored answer of its key. A run
     whose roots cannot be keyed from records has neither: `unsettled` names the newest
@@ -702,12 +702,12 @@ class _Keyed:
     unsettled: Mapping[str, str] = field(default_factory=dict)
 
 
-def _wants_summary(body: AnalysisRequest) -> bool:
+def wants_summary(body: AnalysisRequest) -> bool:
     """Whether `body`'s 200 includes `summary`: always without `include`, else when named."""
     return body.include is None or "summary" in body.include
 
 
-def _ready(
+def ready(
     answer: Answered,
     *,
     body: AnalysisRequest,
@@ -727,7 +727,7 @@ def _ready(
         SnapshotNotFound, SnapshotRevoked, ArtifactExpired: As the derived manifest route.
     """
     ready = dict(answer.body)
-    if not _wants_summary(body):
+    if not wants_summary(body):
         ready.pop("summary", None)
     if body.latest == STORED:
         ready["resolved_roots"] = [
@@ -753,7 +753,7 @@ def _ready(
         return AnalysisReady.model_validate(ready).model_dump(mode="json")
 
 
-def _keyed(
+def keyed(
     *,
     deps: DefinitionDeps,
     current: Deps,
@@ -761,7 +761,7 @@ def _keyed(
     trace_id: str | None,
     settled: Mapping[str, str],
     carried: CarriedReads,
-) -> _Keyed:
+) -> Keyed:
     """`_key_job` over the stores `deps` and `current` read, marking reads in `carried`."""
     source = LiveRootSource(
         deps=deps,
@@ -775,7 +775,7 @@ def _keyed(
             body, source=source, bounds=analysis_bounds(current), trace_id=trace_id
         )
     except HeadsUnsettled as unsettled:
-        return _Keyed(
+        return Keyed(
             body=body,
             source=None,
             prepared=None,
@@ -784,7 +784,7 @@ def _keyed(
             unsettled=unsettled.heads,
         )
     except (RenderNeeded, SlotWhileKeying):
-        return _Keyed(
+        return Keyed(
             body=body,
             source=None,
             prepared=None,
@@ -794,32 +794,32 @@ def _keyed(
     answer = stored_answered(
         prepared,
         stores=analysis_stores(current, deps=deps),
-        summary=_wants_summary(body),
+        summary=wants_summary(body),
         on_hit=renew_on_hit(current),
     )
-    return _Keyed(
+    return Keyed(
         body=body,
         source=source,
         prepared=prepared,
         versions=source.versions,
         answer=None
         if answer is None
-        else _ready(
+        else ready(
             answer, body=body, prepared=prepared, current=current, code_index=deps.code_index
         ),
     )
 
 
 @dataclass(frozen=True, kw_only=True)
-class _AnchorKeyed:
+class AnchorKeyed:
     """An anchor's roots resolved from records on the analysis key executor: `versions` and
-    `unsettled` as `_Keyed`'s."""
+    `unsettled` as `Keyed`'s."""
 
     versions: Mapping[str, str]
     unsettled: Mapping[str, str]
 
 
-def _reads_newest(body: AnchorRequest) -> bool:
+def reads_newest(body: AnchorRequest) -> bool:
     """Whether a root of `body` reads its dataset's newest version: a Spec root, or any root
     under `latest: true`. Under `latest: "stored"` every root reads its stored head."""
     if body.latest == STORED:
@@ -827,7 +827,7 @@ def _reads_newest(body: AnchorRequest) -> bool:
     return body.latest is True or any(isinstance(root, SpecRoot) for root in body.roots)
 
 
-def _anchor_key_job(
+def anchor_key_job(
     *,
     deps: DefinitionDeps,
     current: Deps,
@@ -835,7 +835,7 @@ def _anchor_key_job(
     trace_id: str | None,
     settled: Mapping[str, str],
     carried: CarriedReads,
-) -> _AnchorKeyed:
+) -> AnchorKeyed:
     """Resolve `body`'s roots from records, as `_key_job` resolves a run's, for the version
     each newest dataset reads and the heads that need settling first. A root that needs a
     frame read to resolve, or reaches a ledger slot (`admission.keying_holds_no_bytes`), is
@@ -857,13 +857,13 @@ def _anchor_key_job(
                 trace_id=trace_id,
             )
     except HeadsUnsettled as unsettled:
-        return _AnchorKeyed(versions=source.versions, unsettled=unsettled.heads)
+        return AnchorKeyed(versions=source.versions, unsettled=unsettled.heads)
     except (RenderNeeded, SlotWhileKeying):
         pass
-    return _AnchorKeyed(versions=source.versions, unsettled={})
+    return AnchorKeyed(versions=source.versions, unsettled={})
 
 
-def _anchor_job(
+def anchor_job(
     *,
     deps: DefinitionDeps,
     current: Deps,
@@ -906,7 +906,7 @@ _REFUSED = (
 )
 
 
-async def _once_more_if_unreadable(
+async def once_more_if_unreadable(
     run: Callable[[Mapping[str, str] | None], Awaitable[dict[str, Any]]],
 ) -> dict[str, Any]:
     """`run(None)`, or, when it finds a newest root's stored frame unreadable
@@ -922,10 +922,10 @@ async def _once_more_if_unreadable(
         return await run({unreadable.spec_id: unreadable.artifact_digest})
 
 
-_SETTLE_POLL_SECONDS = 0.02
+SETTLE_POLL_SECONDS = 0.02
 
 
-class _SettlePlaces:
+class SettlePlaces:
     """The settle places in use on an instance. A request takes one on the event loop, and the
     executor future's done callback gives it back, on the worker thread or the event loop."""
 
@@ -948,7 +948,7 @@ class _SettlePlaces:
             self._held -= 1
 
 
-class _CallerShares:
+class CallerShares:
     """The requests each caller has in one stage of the door, waiting for or with a thread.
     Read and written on the event loop alone, as the stage's count is. A caller with
     none has no entry, so the map has only callers with requests in flight."""
@@ -982,7 +982,7 @@ class _CallerShares:
                 del self._held[caller]
 
 
-def _share(setting: int | None, *, pool_size: int, queue_per_thread: int) -> int:
+def caller_share(setting: int | None, *, pool_size: int, queue_per_thread: int) -> int:
     """A caller's share of a stage: `setting`, else half the stage's in-flight bound, at
     least 1."""
     if setting is not None:
@@ -990,7 +990,7 @@ def _share(setting: int | None, *, pool_size: int, queue_per_thread: int) -> int
     return max(1, pool_size * (1 + queue_per_thread) // 2)
 
 
-class _Reservations:
+class Reservations:
     """The analysis threads each waiting anchor or verification needs free, so a run waiting
     beside it leaves them free (`_AnalysisRoutes._on_analysis_thread`). Written from the event
     loop and from the job as it starts on its thread."""
@@ -1019,7 +1019,7 @@ class _Reservations:
 
 # What a door answers with: the request's `Deps`, its retrieval view, the call's timings and the
 # caller's share key in, the answer body out.
-type _Answering = Callable[[Deps, DefinitionDeps, PhaseTimings, str], Awaitable[dict[str, Any]]]
+type Answering = Callable[[Deps, DefinitionDeps, PhaseTimings, str], Awaitable[dict[str, Any]]]
 
 
 __all__ = [

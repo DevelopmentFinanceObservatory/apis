@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 
-def _require_schema_version_int(value: object) -> object:
+def require_schema_version_int(value: object) -> object:
     """Rejects booleans and floats before Pydantic coerces them to `1`.
 
     A `Literal[1]` validator receives the raw value only in `mode="before"`. This check stays
@@ -38,7 +38,7 @@ class CanonicalDefinition(BaseModel):
         description="the wire version this definition was written under"
     )
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     spec_id: str = Field(description="the caller-supplied spec_id this definition must hash to")
     identity: dict[str, Any] = Field(
@@ -58,7 +58,7 @@ class RegisterRequest(BaseModel):
 
     schema_version: Literal[1] = Field(description="contract schema version; exactly 1 for v1")
     _validate_schema_version = field_validator("schema_version", mode="before")(
-        _require_schema_version_int
+        require_schema_version_int
     )
     definition: CanonicalDefinition = Field(description="the canonical definition to register")
 

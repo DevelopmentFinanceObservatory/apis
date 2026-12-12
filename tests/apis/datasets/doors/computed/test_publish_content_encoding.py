@@ -49,10 +49,10 @@ from dfo_apis.datasets.analysis.published import (
 )
 from dfo_apis.datasets.doors.computed import publish, publish_body
 from dfo_apis.datasets.doors.computed.publish import (
-    _INFLATE_STEP_BYTES,
+    INFLATE_STEP_BYTES,
     PublishBodyEncodingInvalid,
-    _publish_body_over_cap,
     build_publish_door,
+    publish_body_over_cap,
     publish_charge,
     publish_decoded_cap,
 )
@@ -224,7 +224,7 @@ def inflations(monkeypatch: pytest.MonkeyPatch) -> list[object]:
 def _zero_bomb(decoded_bytes: int) -> bytes:
     """Gzip `decoded_bytes` zero bytes without holding them, about 1,000 to 1 compressed."""
     compressor = zlib.compressobj(level=9, wbits=31)
-    step = b"\0" * _INFLATE_STEP_BYTES
+    step = b"\0" * INFLATE_STEP_BYTES
     parts = [compressor.compress(step) for _ in range(decoded_bytes // len(step))]
     parts.append(compressor.flush())
     return b"".join(parts)
@@ -363,7 +363,7 @@ def test_gzip_bomb_refuses_without_decoding_past_the_bound(
 ) -> None:
     """A body that inflates 256-fold past the bound stops within one step of it and refuses
     `over_ceiling` at the bound, counting the bytes decoded when it stopped."""
-    limit = 2 * _INFLATE_STEP_BYTES
+    limit = 2 * INFLATE_STEP_BYTES
     decoded_size = 256 * limit
     bomb = _zero_bomb(decoded_size)
     assert len(bomb) < limit  # passes the Content-Length check, so only inflation can refuse
@@ -395,14 +395,14 @@ def test_gzip_bomb_refuses_without_decoding_past_the_bound(
 
     [decompressor] = decompressors
     assert body["count"] == decompressor.decoded
-    assert limit < decompressor.decoded <= limit + _INFLATE_STEP_BYTES
-    assert decompressor.largest_piece <= _INFLATE_STEP_BYTES
+    assert limit < decompressor.decoded <= limit + INFLATE_STEP_BYTES
+    assert decompressor.largest_piece <= INFLATE_STEP_BYTES
     assert decompressor.decoded * 64 < decoded_size
 
 
 def test_gzip_body_at_exactly_the_bound_is_decoded(monkeypatch: pytest.MonkeyPatch) -> None:
     """The bound is inclusive: a body decoding to exactly the limit reaches JSON decoding."""
-    limit = 2 * _INFLATE_STEP_BYTES
+    limit = 2 * INFLATE_STEP_BYTES
     monkeypatch.setattr(publish, "MAX_PUBLISH_BODY_BYTES", limit)
     client = _client()
     body = _body_bytes()
@@ -637,10 +637,10 @@ def test_trailing_bytes_after_a_member_larger_than_one_step_refuse(
             error=zlib.error,
         ),
     )
-    sent = gzip.compress(b"x" * (_INFLATE_STEP_BYTES + 1)) + b"trailing"
+    sent = gzip.compress(b"x" * (INFLATE_STEP_BYTES + 1)) + b"trailing"
 
     with pytest.raises(PublishBodyEncodingInvalid, match="after the end of its gzip"):
-        publish._inflate_gzip(sent, limit=4 * _INFLATE_STEP_BYTES)
+        publish.inflate_gzip(sent, limit=4 * INFLATE_STEP_BYTES)
 
 
 _KIB = 1024
@@ -755,7 +755,7 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
     seat, and keeps no more than the measured size."""
     decoded = _body_bytes()
     seen: list[tuple[bool, int, dict[CallerClass, int], dict[CallerClass, int]]] = []
-    inflate = publish._inflate_gzip
+    inflate = publish.inflate_gzip
     client, deps = _client_and_deps()
 
     def watched_inflate(body: bytes, *, limit: int, keep: bool = True, see=None):
@@ -769,7 +769,7 @@ def test_a_gzip_publish_keeps_inflated_bytes_only_inside_its_reservation(
         )
         return inflate(body, limit=limit, keep=keep, see=see)
 
-    monkeypatch.setattr(publish, "_inflate_gzip", watched_inflate)
+    monkeypatch.setattr(publish, "inflate_gzip", watched_inflate)
 
     response = client.post(
         _PUBLISH_ROUTE, content=gzip.compress(decoded), headers={**_GZIP, **_AUTH_HEADERS}
@@ -960,7 +960,7 @@ def test_a_publish_refused_by_its_class_cap_is_refused_for_capacity() -> None:
 
     room = publish.MAX_PUBLISH_BODY_BYTES - 1
     refused = {
-        cap: _publish_body_over_cap(count=cap + 1, cap=cap, measured=True)
+        cap: publish_body_over_cap(count=cap + 1, cap=cap, measured=True)
         for cap in (room, publish.MAX_PUBLISH_BODY_BYTES)
     }
     assert isinstance(refused[room], CapacityOverCeiling)
@@ -1357,7 +1357,7 @@ def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
     sent, status = _FAILED_BODIES[fails_in]
     tracked: list[weakref.ref[object]] = []
     at_release: list[tuple[list[bool], list[str]]] = []
-    walk, decode, leave = publish_body._walk_body, publish.decode_publish_body, Reservation.__exit__
+    walk, decode, leave = publish_body.walk_body, publish.decode_publish_body, Reservation.__exit__
 
     def tracking_walk(text: str, *, ceiling: int) -> tuple[object, object, int]:
         top, rows, start = walk(text, ceiling=ceiling)
@@ -1382,7 +1382,7 @@ def test_a_failed_publish_frees_its_body_before_its_bytes_go_back(
         )
         leave(self, exc_type, exc, tb)
 
-    monkeypatch.setattr(publish_body, "_walk_body", tracking_walk)
+    monkeypatch.setattr(publish_body, "walk_body", tracking_walk)
     monkeypatch.setattr(publish, "decode_publish_body", tracking_decode)
     _stub_publish(monkeypatch, store=failing_publish)
     monkeypatch.setattr(Reservation, "__exit__", checking_exit)
@@ -1403,13 +1403,13 @@ def test_measuring_a_gzip_body_copies_no_more_than_one_slice_of_it() -> None:
 
     tracemalloc.start()
     try:
-        measured, kept = publish._inflate_gzip(sent, limit=16 * _MIB, keep=False)
+        measured, kept = publish.inflate_gzip(sent, limit=16 * _MIB, keep=False)
         _, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
 
     assert (measured, kept) == (8 * _MIB, b"")
-    assert peak < 2 * _INFLATE_STEP_BYTES, peak
+    assert peak < 2 * INFLATE_STEP_BYTES, peak
 
 
 def test_a_publish_body_is_read_into_one_buffer_of_its_length() -> None:
@@ -1428,7 +1428,7 @@ def test_a_publish_body_is_read_into_one_buffer_of_its_length() -> None:
     scope = {"type": "http", "method": "POST", "path": _PUBLISH_ROUTE, "headers": []}
 
     async def read() -> bytearray:
-        return await publish._read_sent(Request(scope, receive), content_length=content_length)
+        return await publish.read_sent(Request(scope, receive), content_length=content_length)
 
     tracemalloc.start()
     try:
@@ -1493,7 +1493,7 @@ def test_a_publish_body_still_arriving_at_the_read_deadline_refuses_retryable(
     """A sender that stops partway through its body is answered retryable
     `service_unavailable` at the read deadline, its seat comes free, and the refusal logs the
     publish door's `datasets.timings` line."""
-    monkeypatch.setattr(publish, "_PUBLISH_READ_SECONDS", 0.05)
+    monkeypatch.setattr(publish, "PUBLISH_READ_SECONDS", 0.05)
     client, deps = _client_and_deps()
     body = _body_bytes()
     messages: list[Message] = [{"type": "http.request", "body": body[:20], "more_body": True}]
@@ -1545,7 +1545,7 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
     decoded = _body_bytes()
     sent = gzip.compress(decoded)
     inflating, finish = threading.Event(), threading.Event()
-    inflate = publish._inflate_gzip
+    inflate = publish.inflate_gzip
 
     def stalled_inflate(body: bytes, *, limit: int, keep: bool = True, see=None):
         if keep:
@@ -1553,7 +1553,7 @@ def test_a_cancelled_publish_keeps_its_bytes_until_its_job_returns(
             assert finish.wait(10)
         return inflate(body, limit=limit, keep=keep, see=see)
 
-    monkeypatch.setattr(publish, "_inflate_gzip", stalled_inflate)
+    monkeypatch.setattr(publish, "inflate_gzip", stalled_inflate)
     _stub_publish(monkeypatch)
 
     async def scenario() -> dict[CallerClass, int]:
@@ -1600,7 +1600,7 @@ def test_a_failed_publish_empties_the_list_that_held_its_body(
         lists.append(sent)
         raise published.PublishBytesDiverge(spec_id="ops_abc123", content_version="ocv_abc123")
 
-    monkeypatch.setattr(publish, "_publish_job", failing_job)
+    monkeypatch.setattr(publish, "publish_job", failing_job)
 
     response = _client().post(_PUBLISH_ROUTE, content=_body_bytes(), headers=_AUTH_HEADERS)
 
@@ -1620,19 +1620,19 @@ def test_the_fastapi_adapter_reads_the_installed_fastapi() -> None:
     [route] = router.routes
     field = route.dependant.body_params[0]  # type: ignore[attr-defined]
 
-    value, errors = publish._validate_body_field(field, json.loads(_body_bytes()))
+    value, errors = publish.validate_body_field(field, json.loads(_body_bytes()))
     assert errors == []
     assert isinstance(value, PublishFrameRequest)
 
-    _, errors = publish._validate_body_field(field, {})
+    _, errors = publish.validate_body_field(field, {})
     assert errors
     assert all(error["loc"][0] == "body" for error in errors)
 
-    binding = publish._body_field_binding(field)
+    binding = publish.body_field_binding(field)
     assert field.alias in binding.by_name
     assert binding.embedded is False
 
-    assert publish._missing_body_error()["loc"] == ("body",)
+    assert publish.missing_body_error()["loc"] == ("body",)
 
 
 def test_the_event_loop_serves_other_requests_while_a_publish_parses(

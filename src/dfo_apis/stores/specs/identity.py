@@ -14,7 +14,7 @@ from dfo_spec_kit import identity
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 
 # The adapter receives parsed values, so it enforces the kit's 65,536-byte cap on compact JSON.
-_MAX_IDENTITY_DOCUMENT_BYTES = 65_536
+MAX_IDENTITY_DOCUMENT_BYTES = 65_536
 
 
 def _refuse_bound_open_axes(projection: dict[str, object]) -> None:
@@ -62,11 +62,11 @@ def recompute_identity(identity_definition: object) -> RecomputedIdentity:
     compact = json.dumps(identity_definition, separators=(",", ":"), ensure_ascii=False).encode(
         "utf-8"
     )
-    if len(compact) > _MAX_IDENTITY_DOCUMENT_BYTES:
+    if len(compact) > MAX_IDENTITY_DOCUMENT_BYTES:
         raise identity.IdentityError(
             "input_limit_exceeded",
             f"identity document is {len(compact)} bytes, exceeding the maximum of "
-            f"{_MAX_IDENTITY_DOCUMENT_BYTES}",
+            f"{MAX_IDENTITY_DOCUMENT_BYTES}",
         )
 
     projection = identity.build_projection(identity_definition)

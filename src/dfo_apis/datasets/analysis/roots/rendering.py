@@ -13,7 +13,7 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.derived import root_rendering
 from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_for, requests_kinds
-from dfo_apis.datasets.analysis.roots.plans import _FrameLayoutFile, logger
+from dfo_apis.datasets.analysis.roots.plans import FrameLayoutFile, logger
 from dfo_apis.datasets.analysis.runner.requests import ResolvedRoot, RootPin, role_scope_of
 from dfo_apis.datasets.frames.groupby import recorded_stat_var_bound
 from dfo_apis.datasets.serving.reads.move_facts_refill import refill_due
@@ -32,7 +32,7 @@ from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 
-def _log_rendered_anew(root: ResolvedRoot, rendered: ResolvedRoot) -> None:
+def log_rendered_anew(root: ResolvedRoot, rendered: ResolvedRoot) -> None:
     """Log one `datasets_analysis_root_rendered_anew` line: a root resolved from records
     rendered another frame than the one it was keyed on."""
     logger.warning(
@@ -72,7 +72,7 @@ def summed_count(
     return count if count > 1 else 0
 
 
-def _trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDeclaration | None:
+def trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDeclaration | None:
     """The declared composite a version's `trace` names as its one provenance selection
     (`dfo_data_tools.materialise.run.composite`), else `None`."""
     refs = {
@@ -84,7 +84,7 @@ def _trace_composite(index: CodeIndex, trace: Mapping[str, Any]) -> CompositeDec
     return index.composite(ref) if isinstance(ref, str) else None
 
 
-def _listed_base(options: Mapping[str, Any], base: str) -> str | None:
+def listed_base(options: Mapping[str, Any], base: str) -> str | None:
     """The dataset version a root read with `options` names as its rendering's base: `base`,
     the version a groupby sums, for a sum of every `StatVar`, which keeps the dataset's periods
     and entities. A party-totals cut, and a sum whose groupby selects `codes`, can each leave a
@@ -96,7 +96,7 @@ def _listed_base(options: Mapping[str, Any], base: str) -> str | None:
     return base
 
 
-def _with_summed(root: ResolvedRoot, count: int, named: Sequence[str]) -> ResolvedRoot:
+def with_summed(root: ResolvedRoot, count: int, named: Sequence[str]) -> ResolvedRoot:
     """`root` with the `count` statistical variables its groupby summed, `named` as far as its trace names
     them."""
     if not count:
@@ -104,7 +104,7 @@ def _with_summed(root: ResolvedRoot, count: int, named: Sequence[str]) -> Resolv
     return replace(root, summed_count=count, stat_vars_summed=tuple(named))
 
 
-def _rendered_count(manifest: Manifest) -> int | None:
+def rendered_count(manifest: Manifest) -> int | None:
     """The count of statistical variables with rows the renderer summed into a groupby rendering, as the
     `stat_vars_summed` warning a version stored while collapses raised one includes, `None`
     when it includes none."""
@@ -129,11 +129,11 @@ def root_reporters_summed(warnings: Sequence[WarningModel]) -> bool:
     return any(warning.code == REPORTERS_SUMMED for warning in warnings)
 
 
-def _pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
+def pinned_handle(root: ResolvedRoot, pin: RootPin | None) -> ResolvedRoot:
     """`root` with its file stamped with `pin`, where it reads the frame-layout file its pin
     names (`RootPlan.pin_linked`), so `LiveRootSource.read` fetches no other file under the
     pin."""
-    if pin is None or not isinstance(root.source, _FrameLayoutFile):
+    if pin is None or not isinstance(root.source, FrameLayoutFile):
         return root
     return replace(root, source=replace(root.source, pin=pin.artifact_digest))
 
@@ -173,7 +173,7 @@ def resolved_root(
     `base_content_version`. It includes the move facts of `artifact`, else `move_facts`, the
     version's (`carried_facts`). Including none, its facts are unread when `artifact`'s link may
     yet be refilled (`refill_due`), else as `facts_unread` says of the links `move_facts` came
-    from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`_recorded_groups`). It
+    from (`ResolvedRoot.facts_unread`). It bounds `groups` groups (`recorded_groups`). It
     includes `reporters_summed` when its version warns that its sum added the rows of several
     reporting organisations (`root_reporters_summed`), and its rows come from the datasets the
     version's `trace` names (`trace_datasets`), over the parties its `identity` covers
@@ -220,7 +220,7 @@ def resolved_root(
     )
 
 
-def _recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int | None:
+def recorded_groups(manifest: Manifest, *, profile: OutputProfile | None) -> int | None:
     """The most groups `manifest`'s version records (`pricing.recorded_groups`): its coverage
     dimensions and the statistical variables its frame has as its stored output `profile` and trace bound
     them (`groupby.recorded_stat_var_bound`), the trace's count only where the profile records

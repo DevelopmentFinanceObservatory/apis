@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from functools import partial
 
-from dfo_apis.datasets.analysis.roots.plans import _Effect
+from dfo_apis.datasets.analysis.roots.plans import Effect
 from dfo_apis.datasets.render.bundle import states_rendered_move_facts
 from dfo_apis.datasets.serving.heads.render_ahead import mark_recorded_read, mark_root_read
 from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
@@ -28,7 +28,7 @@ from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 
 
 class ReadEffects:
-    """The writes one source's reads make, each an `_Effect` the request applies once
+    """The writes one source's reads make, each an `Effect` the request applies once
     (`CarriedReads`): a root read marked for render ahead, a recorded read whose rendering is
     not served, a file renewed, a move facts refill offered, and the read of listed files
     offered. A verification (`render` false) writes nothing."""
@@ -39,7 +39,7 @@ class ReadEffects:
 
     def read_marked(
         self, spec_id: str, content_version: str, manifest: Manifest | None
-    ) -> tuple[_Effect, ...]:
+    ) -> tuple[Effect, ...]:
         """The record of a read of the rendering `manifest` lists as made from the dataset
         version `content_version`, which a render ahead reads (`render_ahead.mark_root_read`).
         A rendering that minted no separate version, and none at all, record nothing, and a
@@ -49,7 +49,7 @@ class ReadEffects:
             return ()
         deps = self._deps
         return (
-            _Effect(
+            Effect(
                 key=(
                     "read",
                     spec_id,
@@ -74,7 +74,7 @@ class ReadEffects:
         content_version: str,
         recorded: HeadVersion,
         keys: Sequence[str],
-    ) -> tuple[_Effect, ...]:
+    ) -> tuple[Effect, ...]:
         """The record of the read from `content_version` of `recorded`, whose rendering keyed
         by `keys` is not served (`_Unserved`), from the links in hand
         (`render_ahead.mark_recorded_read`), so render ahead keeps rendering what stored
@@ -84,7 +84,7 @@ class ReadEffects:
             return ()
         deps = self._deps
         return (
-            _Effect(
+            Effect(
                 key=("unserved", spec_id, content_version, recorded.content_version, tuple(keys)),
                 run=lambda: mark_recorded_read(
                     lister,
@@ -100,7 +100,7 @@ class ReadEffects:
 
     def renewals(
         self, spec_id: str, content_version: str, *locations: StoredArtifactLocation
-    ) -> tuple[_Effect, ...]:
+    ) -> tuple[Effect, ...]:
         """The renewal of each of `locations`, linked under `{spec_id, content_version}`, queued
         when its working-tier retention ends within the renewal margin
         (`operations.renewal.renew_if_expiring`). A verification (`render` false) queues
@@ -109,7 +109,7 @@ class ReadEffects:
             return ()
         deps = self._deps
         return tuple(
-            _Effect(
+            Effect(
                 # A location renewed since, with a later `stored_at`, is judged again.
                 key=(
                     "renew",
@@ -131,7 +131,7 @@ class ReadEffects:
 
     def refills(
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
-    ) -> tuple[_Effect, ...]:
+    ) -> tuple[Effect, ...]:
         """The refill queue of `artifacts`, files of `{spec_id, content_version}`, offered
         (`offer_refills`) once a request when one of them `refill_due` names, and the write of
         the read of each bare frame-layout Parquet file among them, offered (`offer_reads`)
@@ -140,17 +140,17 @@ class ReadEffects:
         if not self._render:
             return ()
         digests = tuple(sorted(artifact.artifact_digest for artifact in artifacts))
-        effects: list[_Effect] = []
+        effects: list[Effect] = []
         if any(refill_due(entry) for entry in artifacts):
             effects.append(
-                _Effect(
+                Effect(
                     key=("refill", spec_id, content_version, "", digests),
                     run=partial(self.offer_refills, spec_id, content_version, artifacts),
                 )
             )
         if any(states_rendered_move_facts(entry.rendering) for entry in artifacts):
             effects.append(
-                _Effect(
+                Effect(
                     key=("file_read", spec_id, content_version, "", digests),
                     run=partial(self.offer_reads, spec_id, content_version, artifacts),
                 )
