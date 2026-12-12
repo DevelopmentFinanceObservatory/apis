@@ -12,7 +12,7 @@ from dfo_apis.app import create_app, deployed_surfaces
 from dfo_data_tools.platform.telemetry.trace import TRACE_ID_HEADER
 from tests.engine._search_app import with_fake_search_deps
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 _FACTORY_RE = re.compile(r"--factory\s+(\S+)")
 
 # FastAPI adds these routes to every app.

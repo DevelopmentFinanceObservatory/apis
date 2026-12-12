@@ -4,7 +4,7 @@ Every operation that takes a JSON body or path or query parameters includes one 
 each, which the API reference sends from its "Try it" box. `openapi_example` builds one in the
 form FastAPI's `openapi_examples` takes on `Body`, `Path` and `Query`, and in the form an
 `openapi_extra` parameter object has under `examples`.
-`tests/platform/test_openapi_examples.py` sends each operation's examples as one request and
+`tests/apis/app/openapi/test_openapi_examples.py` sends each operation's examples as one request and
 checks that they pass request validation.
 """
 
