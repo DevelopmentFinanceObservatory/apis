@@ -18,8 +18,7 @@ from skills_api.doors.fetch import build_fetch_door
 from skills_api.doors.health import build_health_door
 from skills_api.routing import SKILL_ID_MAX_LENGTH, SkillIdConvertor
 from skills_api.version import SKILLS_CAPABILITY_VERSION
-
-from .conftest import NoGraphSharedIndex, index_of, skill_entry
+from tests.skills_api.conftest import NoGraphSharedIndex, index_of, skill_entry
 
 
 def _deps(holder: object) -> SkillsDeps:

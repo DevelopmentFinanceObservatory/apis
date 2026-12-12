@@ -25,8 +25,7 @@ from graph_api.kinds import KINDS
 from graph_api.node_models import NodeResponse
 from graph_api.resolve_models import ResolveResponse
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-
-from .conftest import FakeGraphNodeReader, make_client
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client
 
 _GENERATION_ENV_VARS = ("DFO_GRAPH_GENERATION", "DFO_GRAPH_GENERATION_SERVICE")
 

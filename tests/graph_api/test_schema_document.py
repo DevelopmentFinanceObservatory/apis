@@ -31,9 +31,8 @@ from graph_api.schema_document import (
 )
 from graph_api.schema_models import SchemaLiteral, SchemaNode, SchemaNodeReference
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
-
-from .conftest import FakeGraphNodeReader
-from .schema_fixture import (
+from tests.graph_api.conftest import FakeGraphNodeReader
+from tests.graph_api.schema_fixture import (
     CATALOGUE,
     CRS_MEMBERS,
     DFO,

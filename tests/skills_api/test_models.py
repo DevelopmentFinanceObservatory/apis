@@ -16,8 +16,7 @@ from skills_api.models import (
     split_skill_warnings,
 )
 from skills_api.version import served_wire_schemas
-
-from .conftest import skill_entry
+from tests.skills_api.conftest import skill_entry
 
 
 def test_rejection_severity_converts_to_degraded():

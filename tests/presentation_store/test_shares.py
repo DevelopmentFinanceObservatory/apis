@@ -27,8 +27,10 @@ from presentation_store.shares import (
     SlotCheck,
 )
 from presentation_store.store_errors import GeneratedIdCollision, PresentationStoreUnavailable
-
-from .conftest import FakePresentationStore, SqlstateExplodingFakePresentationStore
+from tests.presentation_store.conftest import (
+    FakePresentationStore,
+    SqlstateExplodingFakePresentationStore,
+)
 
 _FRAME = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _NEWER = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)

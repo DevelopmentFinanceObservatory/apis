@@ -26,8 +26,7 @@ from presentation_store.shares import (
     ShareIdTaken,
     ShareNotFound,
 )
-
-from .conftest import FakePresentationStore
+from tests.presentation_store.conftest import FakePresentationStore
 
 _DATASET = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "b" * 32)
 _REFRESHED = FrameRef(spec_id="spec_" + "a" * 32, content_version="cv_" + "c" * 32)

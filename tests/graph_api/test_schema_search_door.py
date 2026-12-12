@@ -17,9 +17,8 @@ from graph_api.doors import schema_search
 from graph_api.resolve_models import ResolveResponse, ResolveResult
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import KEYED_ALIKE_CHANGES, release_keyed_alike
-
-from .conftest import FakeGraphNodeReader, make_client, make_resolver
-from .test_origin_usage import _serving_releases, _SwappableReleases
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client, make_resolver
+from tests.graph_api.test_origin_usage import _serving_releases, _SwappableReleases
 
 _ROUTE = "/api/graph/schema/search"
 _SV = "StatisticalVariable"

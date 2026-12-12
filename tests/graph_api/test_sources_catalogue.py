@@ -29,8 +29,7 @@ from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     restrictive_catalogue,
     un_mirror,
 )
-
-from .conftest import FakeGraphNodeReader, make_client
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client
 
 _REGISTRY = parse_registry(
     b"""

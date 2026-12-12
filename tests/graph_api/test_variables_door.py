@@ -75,9 +75,8 @@ from tests.data_tools.indexes.series_coverage.test_served_variables import (
     ledger_code_index,
 )
 from tests.data_tools.materialise._ledger import LEDGER
+from tests.graph_api.conftest import FakeGraphNodeReader, make_resolver
 from tests.search_catalogue.support import origin_snapshot
-
-from .conftest import FakeGraphNodeReader, make_resolver
 
 _COVERED = sorted((V1, V2, V3, V5))
 

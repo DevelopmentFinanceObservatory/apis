@@ -17,8 +17,7 @@ from dfo_data_tools.assembler.core.ports import (
 )
 from presentation_store.store import LivePresentationStore
 from presentation_store.store_errors import GeneratedIdCollision, PresentationStoreUnavailable
-
-from .conftest import (
+from tests.presentation_store.conftest import (
     CommitExplodingFakePresentationStore,
     DriverExplodingFakePresentationStore,
     FakePresentationStore,

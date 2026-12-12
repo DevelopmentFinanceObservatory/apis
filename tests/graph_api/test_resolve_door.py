@@ -24,8 +24,7 @@ from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.kinds import KINDS
 from graph_api.resolve_models import GraphResolveRequest
-
-from .conftest import (
+from tests.graph_api.conftest import (
     FakeGraphNodeReader,
     make_client,
     make_resolver,

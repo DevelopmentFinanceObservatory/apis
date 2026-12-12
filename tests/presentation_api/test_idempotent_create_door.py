@@ -11,8 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.platform.wire.problem import ProblemDetails
-
-from .test_write_token_door import _LINE_CHART_INTENT
+from tests.presentation_api.test_write_token_door import _LINE_CHART_INTENT
 
 _CREATE_ROUTE = "/api/presentation/components"
 

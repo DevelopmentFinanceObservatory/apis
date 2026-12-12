@@ -19,8 +19,13 @@ from graph_api import un_terms as un_terms_module
 from graph_api.doors.schema import UN_TERMS_KEY, RefusedSchema
 from graph_api.un_terms import UnTermsRateLimitedError, build_un_terms
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
-
-from .conftest import FakeGraphNodeReader, FakeUnGraph, UnFault, make_client, wait_until
+from tests.graph_api.conftest import (
+    FakeGraphNodeReader,
+    FakeUnGraph,
+    UnFault,
+    make_client,
+    wait_until,
+)
 
 _ROUTE = "/api/graph/schema/terms/un_system"
 _UN = "undata/p/UNData"

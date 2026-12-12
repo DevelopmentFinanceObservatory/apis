@@ -29,8 +29,7 @@ from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
 from graph_api.deps import DcpReadExecutor
 from graph_api.doors import node as node_door
 from graph_api.doors.node import NODE_MEMBERSHIP_SLOT
-
-from .conftest import FakeGraphNodeReader, make_client
+from tests.graph_api.conftest import FakeGraphNodeReader, make_client
 
 _AUTHORITY = Authority(name="curated", version="v1")
 # AAA is a UN member since 1958; TER is a territory whose membership ended in 2020.
