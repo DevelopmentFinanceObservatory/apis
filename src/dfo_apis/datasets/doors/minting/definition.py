@@ -103,6 +103,12 @@ from dfo_apis.datasets.render.reshape import (
 )
 from dfo_apis.datasets.render.retention import retaining, with_retention
 from dfo_apis.datasets.runtime.timings import PhaseTimings, door_call, phase, run_with_timings
+from dfo_apis.datasets.serving.heads.head_freshness import (
+    HeadRead,
+    StoredHeadAnswer,
+    serve_fresh_head,
+    serve_stored_head,
+)
 from dfo_apis.datasets.serving.heads.heads import (
     DefinitionMemberNotResolvable,
     SpecNotFound,
@@ -125,13 +131,9 @@ from dfo_apis.datasets.serving.operations.submit import (
     retry_after_headers,
 )
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
-    HeadRead,
-    StoredHeadAnswer,
     StoredTraceMissingResolvedStatVars,
-    serve_fresh_head,
-    serve_stored_head,
     without_pointers,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import deliver_manifest

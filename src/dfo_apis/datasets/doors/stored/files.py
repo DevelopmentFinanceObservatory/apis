@@ -100,19 +100,23 @@ from dfo_apis.datasets.runtime.config import DOWNLOAD_SIGNED_URL_TTL
 from dfo_apis.datasets.runtime.delivery import record_file
 from dfo_apis.datasets.runtime.timings import door_call, phase, run_with_timings
 from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
     StoredTraceMissingResolvedStatVars,
+)
+from dfo_apis.datasets.serving.reads.frame_rendering import (
     head_rendering,
-    located_frame_charge,
-    plan_stored_render,
-    read_located_frame,
-    refuse_located_frame_past_decode_bound,
     render_frame_read,
 )
 from dfo_apis.datasets.serving.reads.snapshots import (
     read_under_served_id,
     servable_listable_locations,
+)
+from dfo_apis.datasets.serving.reads.stored_reads import (
+    located_frame_charge,
+    plan_stored_render,
+    read_located_frame,
+    refuse_located_frame_past_decode_bound,
 )
 from dfo_apis.datasets.versions.manifests.manifest import stored_manifest, stored_manifest_facts
 from dfo_apis.datasets.versions.storage.version_store import current_rendering_keys, rendering_key

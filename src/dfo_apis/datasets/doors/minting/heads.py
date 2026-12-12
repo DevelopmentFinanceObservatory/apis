@@ -44,8 +44,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from dfo_apis.datasets.doors.deps import DepsCell
 from dfo_apis.datasets.doors.examples import HEADS_SPEC_ID
 from dfo_apis.datasets.runtime.timings import count, door_call, phase, run_with_timings
+from dfo_apis.datasets.serving.heads.head_freshness import stored_head_servable
 from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
-from dfo_apis.datasets.serving.reads.frame_rendering import stored_head_servable
 from dfo_apis.datasets.wire.records.versions import HeadReader, StoredHeadRead
 from dfo_apis.datasets.wire.refusals.backpressure import Backpressure
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal

@@ -70,7 +70,7 @@ from dfo_apis.stores.dataset_records.snapshot import WORKING_TIER_RETENTION, Sto
 from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
 
 if TYPE_CHECKING:
-    from dfo_apis.datasets.serving.reads.frame_rendering import DefinitionDeps
+    from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 
 logger = logging.getLogger(__name__)
 

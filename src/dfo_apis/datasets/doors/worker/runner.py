@@ -83,6 +83,9 @@ from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.identities.adapter import family_basis, identity_composite
 from dfo_apis.datasets.render.renditions import artifact_rendering_keys
 from dfo_apis.datasets.runtime.timings import collecting, door_call
+from dfo_apis.datasets.serving.heads.current import (
+    serve_current,
+)
 from dfo_apis.datasets.serving.heads.render_ahead import render_ahead
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS, RUN_DEADLINE_SECONDS
 from dfo_apis.datasets.serving.operations.move_facts_sweep import (
@@ -118,9 +121,8 @@ from dfo_apis.datasets.serving.operations.submit import (
     request_identity_member_dcids,
     request_identity_subject_id,
 )
-from dfo_apis.datasets.serving.reads.frame_rendering import (
+from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
-    serve_current,
     trace_confirmed_at,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import (

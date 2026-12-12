@@ -33,6 +33,7 @@ from dfo_apis.datasets.render import reshape as render
 from dfo_apis.datasets.render.render_and_store import RenderedDefinition, render_and_store
 from dfo_apis.datasets.render.renditions import FRAME_LAYOUT
 from dfo_apis.datasets.serving.reads import frame_rendering as current
+from dfo_apis.datasets.serving.reads import stored_reads
 from dfo_apis.datasets.versions.storage import version_store
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionLister
 from dfo_apis.datasets.wire.models import manifest as manifest_models
@@ -1736,7 +1737,7 @@ def test_a_family_root_states_the_codes_the_route_gives_over_its_summed_read(
     facts state a rank and a growth ending there. The render and the read of the version both
     take that judgement, so the read finds the facts under the judged digest the render
     stored them under."""
-    for module in (current, move_facts):
+    for module in (stored_reads, move_facts):
         monkeypatch.setattr(
             module, "served_partial_years", lambda _coverage, *, incomplete_after: frozenset()
         )
