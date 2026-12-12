@@ -580,7 +580,7 @@ def test_a_preview_holds_only_its_series_once_its_frame_is_decoded(
     world = _standard_world(permits=ledger)
     decoded: list[dict] = []
     held_at_labels: list[int] = []
-    load, constraints = observations_door._load_series_reads, observations_door._member_constraints
+    load, constraints = observations_door.load_series_reads, observations_door.member_constraints
 
     def loading(*args: object, **kwargs: object) -> dict:
         series = load(*args, **kwargs)  # ty: ignore[invalid-argument-type]
@@ -591,8 +591,8 @@ def test_a_preview_holds_only_its_series_once_its_frame_is_decoded(
         held_at_labels.append(ledger.held_by_class()[CallerClass.outside])
         return constraints(*args, **kwargs)  # ty: ignore[invalid-argument-type]
 
-    monkeypatch.setattr(observations_door, "_load_series_reads", loading)
-    monkeypatch.setattr(observations_door, "_member_constraints", labelling)
+    monkeypatch.setattr(observations_door, "load_series_reads", loading)
+    monkeypatch.setattr(observations_door, "member_constraints", labelling)
 
     response = world.get()
 

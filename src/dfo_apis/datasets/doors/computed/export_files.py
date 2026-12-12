@@ -320,17 +320,17 @@ def file_shape(data: bytes, *, format: ExportFormat, bundle: bool) -> tuple[int,
     Parquet or xlsx member is unzipped whole, since a member re-inflates from its start on each
     backward seek and their readers seek."""
     if not bundle:
-        return _table_shape(io.BytesIO(data), format=format)
+        return table_shape(io.BytesIO(data), format=format)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         package = json.loads(archive.read("datapackage.json"))
         path = package["resources"][0]["path"]
         if format != "csv":
-            return _table_shape(io.BytesIO(archive.read(path)), format=format)
+            return table_shape(io.BytesIO(archive.read(path)), format=format)
         with archive.open(path) as member:
-            return _table_shape(member, format=format)
+            return table_shape(member, format=format)
 
 
-def _table_shape(table: IO[bytes], *, format: ExportFormat) -> tuple[int, int]:
+def table_shape(table: IO[bytes], *, format: ExportFormat) -> tuple[int, int]:
     """`file_shape` of the data table read from the seekable stream `table`."""
     if format == "parquet":
         metadata = pq.read_metadata(table)
@@ -437,7 +437,7 @@ def _linked_complete(stored: ServableVersion, digest: str) -> bool:
     )
 
 
-def _stored_file_shape(
+def stored_file_shape(
     location: StoredArtifactLocation, *, request: ExportRequest, current: Deps, deps: DefinitionDeps
 ) -> tuple[int, int]:
     """`file_shape` of the pinned copy of the file at `location`, whose bytes stay inside one
@@ -471,7 +471,7 @@ type _Prepare = Callable[..., ExportRecord]
 """The prepare of a file a request's checks passed, taking the `copy` of its claim."""
 
 
-def _prepare_dataset(
+def prepare_dataset(
     request: ExportRequest, *, export: str, current: Deps, deps: DefinitionDeps
 ) -> _Prepare:
     """Read and check the version `request` names, and return the prepare of its file."""
@@ -545,7 +545,7 @@ def _dataset_record(
         copy=copy,
         current=current,
     )
-    rows, columns = _stored_file_shape(location, request=request, current=current, deps=deps)
+    rows, columns = stored_file_shape(location, request=request, current=current, deps=deps)
     return _record(
         request,
         export=export,
@@ -963,7 +963,7 @@ def prepare_export(
         running = current.allowances.read_claim(export)
         if running is not None and running.expires_at > current.now():
             return None
-    check = _prepare_derived if request.frame.spec_id.startswith("ops_") else _prepare_dataset
+    check = _prepare_derived if request.frame.spec_id.startswith("ops_") else prepare_dataset
     prepare = check(request, export=export, current=current, deps=deps)
     now = current.now()
     lease = timedelta(seconds=deps.settings.definition_timeout_seconds) + PREPARE_LEASE_MARGIN

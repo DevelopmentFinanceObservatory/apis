@@ -10,7 +10,7 @@ Members are a function of the identity, the graph and the code index. No request
 names one. A described arm's walk reads the whole filtered reverse set, up to
 `DatasetsBuildSettings.member_subject_ceiling` subjects, when its first page truncates without a
 confirmed root (`adapter.member_read_bounds`). The mint serves the antichain-minimal members.
-Every mint resolves through `_resolve_members` before a registry write, so a refusal does not write a
+Every mint resolves through `resolve_members` before a registry write, so a refusal does not write a
     row. Scope surgery replaces supplied members, preserves the rest, and rehashes the document.
 `scope.facets` can bind the provenance that names a family's dataset, so members resolve under
 the facets the scope installs. Invalid roles refuse as `InvalidRoleRef` or `RoleIncompatible`
@@ -133,7 +133,7 @@ def _walk_bounds(deps: MemberResolutionDeps) -> MemberReadBounds:
     return member_read_bounds(deps.settings, request_deadline=deps.deadline)
 
 
-def _resolve_members(
+def resolve_members(
     identity: Mapping[str, object],
     *,
     spec_id: str,
@@ -196,7 +196,7 @@ def _resolve_members(
     return resolved.shapes
 
 
-def _check_own_roles(
+def check_own_roles(
     identity: Mapping[str, object],
     *,
     spec_id: str,
@@ -209,7 +209,7 @@ def _check_own_roles(
     (`check_reproducible`).
 
     `shapes` are the request's, resolved under `scope`. A scope that elects under other bound
-    or open role keys (`_resolve_members`) can elect another role class, so when the
+    or open role keys (`resolve_members`) can elect another role class, so when the
     identity's roles fail against `shapes` under such a scope, the identity resolves again
     under its role keys and the scope's facets, and is checked against that shape. An
     identity whose roles match `shapes` resolves once. The second resolution runs
@@ -414,7 +414,7 @@ def admit_sidecar(
     try:
         recomputed = recompute_identity(definition.identity)
         identity = recomputed.identity
-        shapes = _resolve_members(
+        shapes = resolve_members(
             identity,
             spec_id=spec_id,
             graph=deps.graph,
@@ -430,9 +430,7 @@ def admit_sidecar(
             build_identity_document(shape, scope=scope, graph=deps.graph)
     if recomputed.spec_id != spec_id:
         raise SpecIdMismatch(supplied=spec_id, computed=recomputed.spec_id)
-    _check_own_roles(
-        identity, spec_id=spec_id, scope=scope, shapes=shapes, deps=deps, bounds=bounds
-    )
+    check_own_roles(identity, spec_id=spec_id, scope=scope, shapes=shapes, deps=deps, bounds=bounds)
     check_served_window(
         identity,
         scope=scope,
@@ -485,7 +483,7 @@ def register_sidecar(
     return stored, shapes
 
 
-def _served_identity(
+def served_identity(
     identity: Mapping[str, object], *, scope: Scope | None, code_index: CodeIndex
 ) -> RecomputedIdentity | None:
     """The identity a mint of `identity` under `scope` serves, recomputed: surgered by `scope`
@@ -500,7 +498,7 @@ def served_spec_id(stored: StoredDefinition, *, code_index: CodeIndex) -> str:
     """The id `resolve_served_definition` resolves the registered definition `stored` to with
     no scope, under `dfo_data_tools.indexes.code_index`, from memory alone: it reads, registers and binds nothing. A
     stored read keys the head it serves on this id."""
-    served = _served_identity(stored.identity, scope=None, code_index=code_index)
+    served = served_identity(stored.identity, scope=None, code_index=code_index)
     return stored.spec_id if served is None else served.spec_id
 
 
@@ -513,7 +511,7 @@ def resolve_served_definition(
     trace_id: str | None = None,
 ) -> StoredDefinition:
     """The served definition of the registered definition `stored`: surgered by `scope` when a
-    mint supplies one, then in canonical form (`_served_identity`).
+    mint supplies one, then in canonical form (`served_identity`).
 
     One registry transaction reads the served definition, registers it when absent and, with
     no `scope`, binds its id to `stored`'s (`SpecRegistry.register_served_definition`).
@@ -530,7 +528,7 @@ def resolve_served_definition(
     returned with no registry call: the read that produced it (`SpecReader.read_definition`)
     refuses a quarantined id and a quarantined served id bound to it.
     """
-    served = _served_identity(stored.identity, scope=scope, code_index=code_index)
+    served = served_identity(stored.identity, scope=scope, code_index=code_index)
     if served is None or served.spec_id == stored.spec_id:
         return stored
     return registry.register_served_definition(
@@ -577,7 +575,7 @@ def mint_spec_id(
                 except IdentityError as exc:
                     raise MalformedSidecarIdentity(detail=str(exc), pointer=_POINTER) from exc
             bounds = _walk_bounds(deps)
-            shapes = _resolve_members(
+            shapes = resolve_members(
                 stored.identity,
                 spec_id=stored.spec_id,
                 graph=deps.graph,
@@ -586,7 +584,7 @@ def mint_spec_id(
                 bounds=bounds,
                 scope=scope,
             )
-            _check_own_roles(
+            check_own_roles(
                 stored.identity,
                 spec_id=stored.spec_id,
                 scope=scope,

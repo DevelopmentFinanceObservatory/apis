@@ -122,17 +122,17 @@ from dfo_apis.datasets.serving.reads.persisted_responses import (
     with_linked_artifacts,
 )
 from dfo_apis.datasets.serving.reads.stored_reads import (
+    PendingDerived,
     StoredFrame,
     StoredRenderPlan,
-    _PendingDerived,
-    _record_head_hit_derived,
-    _store_head_hit_derived,
     load_stored,
     located_frame_charge,
     plan_stored_render,
     read_located_frame,
+    record_head_hit_derived,
     refuse_located_frame_past_decode_bound,
     render_folds,
+    store_head_hit_derived,
 )
 from dfo_apis.datasets.versions.manifests.coverage import (
     merged_warnings,
@@ -203,7 +203,7 @@ def render_citations(
     )
 
 
-def _rendered_from_frame(
+def rendered_from_frame(
     *,
     subject_id: str,
     content_version: str,
@@ -372,14 +372,14 @@ def _render_frame(
     citations: RenderCitations,
     artifact_store: ArtifactStore,
     recorded_cut: PartyTotalsCut | None = None,
-) -> _PendingArtifact | _PendingDerived | None:
+) -> _PendingArtifact | PendingDerived | None:
     """Render a missing request format on a head hit from the stored frame `read` returns, and
     store it to `artifact_store`, the caller's `deferred` view of the store, returning what
     recording it takes, which has no frame, or `None` when `read` returns none. The caller
     has a ledger reservation from before the read to after this returns, read `citations`
     before it (`render_citations`), and writes the inventory rows the stores owe and records
     the rendering once the reservation has ended (`_link_head_hit_artifact`,
-    `_record_head_hit_derived`). The frame is bound here alone, so it is freed when this
+    `record_head_hit_derived`). The frame is bound here alone, so it is freed when this
     returns.
 
     Use the same provenance, definition, resolved-member population, and `ReproducingCall` as
@@ -391,7 +391,7 @@ def _render_frame(
     (`render.render_and_store`).
 
     When groupby or a party-totals cut changes the frame (`render.DerivedVersion`), store the
-    derived version's frame and statistics (`_store_head_hit_derived`). A derived version's
+    derived version's frame and statistics (`store_head_hit_derived`). A derived version's
     frame (`StoredRenderPlan.frame_mode` other than `RAW`) renders under the version itself. A
     render of it that gives another version records nothing and returns `None`, so the caller
     falls back to the base frame. That happens when the code index changed since the mint, and
@@ -410,7 +410,7 @@ def _render_frame(
     frame = read()
     if frame is None:
         return None
-    rendered, documentation_complete = _rendered_from_frame(
+    rendered, documentation_complete = rendered_from_frame(
         subject_id=subject_id,
         content_version=content_version,
         options=options,
@@ -451,7 +451,7 @@ def _render_frame(
             labels_complete=rendered.labels_complete,
         )
     if derived is not None:
-        return _store_head_hit_derived(
+        return store_head_hit_derived(
             manifest=manifest,
             derived=derived,
             artifact=artifact,
@@ -517,7 +517,7 @@ def _render_read_frame(
     read no inventory for new bytes. Once the reservation has ended, the inventory rows its
     stores owe are written in their transaction (`_record_render_inventory`) and the
     rendering is recorded, a derived version with its profile's labels
-    (`_link_head_hit_artifact`, `_record_head_hit_derived`), so the holder waits on no graph
+    (`_link_head_hit_artifact`, `record_head_hit_derived`), so the holder waits on no graph
     read but the render's label reads and on no record write. A full ledger raises
     retryable `MintBackpressure` (503) once the wait runs out or once a swap replaced the
     request's bound release (`bounded_materialise_slot`)."""
@@ -548,8 +548,8 @@ def _render_read_frame(
         content_version=content_version if rendered is None else rendered.content_version,
         deps=deps,
     )
-    if isinstance(rendered, _PendingDerived):
-        return _record_head_hit_derived(rendered, deps=deps, trace_id=trace_id)
+    if isinstance(rendered, PendingDerived):
+        return record_head_hit_derived(rendered, deps=deps, trace_id=trace_id)
     if isinstance(rendered, _PendingArtifact):
         return _link_head_hit_artifact(rendered, deps=deps, trace_id=trace_id)
     return None
@@ -572,7 +572,7 @@ def _record_render_inventory(
         )
 
 
-def _render_stored_rendering(
+def render_stored_rendering(
     *,
     subject_id: str,
     content_version: str,
@@ -835,7 +835,7 @@ def render_unstored(
     coverage_snapshot: CoverageSnapshot,
 ) -> UnstoredRendering | None:
     """The rendering `planned` names of the stored version `manifest`, rendered in memory from
-    the stored frame it located as `_render_stored_rendering` renders it. `planned` is what
+    the stored frame it located as `render_stored_rendering` renders it. `planned` is what
     `plan_unstored` decided from records, taken before the caller's reservation, so this reads
     no record. It stores and records nothing: no artefact, link or derived version. Its reads
     move no object between tiers (`ArtifactStore.get`). The rendering's bytes outlive this
@@ -848,7 +848,7 @@ def render_unstored(
 
     Raises:
         RuntimeError: `deps` has a ledger and the context has no reservation of it.
-        As `_render_stored_rendering`.
+        As `render_stored_rendering`.
     """
     if deps.materialise_ledger is not None and not holding():
         raise RuntimeError("an in-memory rendering was asked outside a ledger reservation")
@@ -868,7 +868,7 @@ def render_unstored(
     stored_frame = read_located_frame(location, read=read)
     if stored_frame is None:
         return None
-    rendered, _ = _rendered_from_frame(
+    rendered, _ = rendered_from_frame(
         subject_id=subject_id,
         content_version=content_version,
         options=options,
@@ -933,7 +933,7 @@ def head_rendering(
     (`resolve_enrichment`).
 
     A rendering not linked to the version renders from the stored frame when `render`
-    (`_render_stored_rendering`). Return `None`
+    (`render_stored_rendering`). Return `None`
     when neither the stored nor that rendering can
     serve the request, or the rendering is missing and `render` is false. The caller then
     re-materialises or hands the call on. `coverage_snapshot` feeds an on-demand bundle's
@@ -950,7 +950,7 @@ def head_rendering(
     A `recorded_cut` argument is the party-totals cut a derived version's trace records, which
     a render of that version from this, its base version's frame, replays
     (`render.render_and_store`). `on_unreadable` is told of a servable stored frame location
-    the render found missing or corrupt (`_render_stored_rendering`).
+    the render found missing or corrupt (`render_stored_rendering`).
 
     Raises:
         MintBackpressure: The render this caller waited on still runs at its deadline
@@ -970,7 +970,7 @@ def head_rendering(
     resolved = resolve_enrichment(options, coverage=manifest.coverage)
     return _rendered_once(
         functools.partial(
-            _render_stored_rendering,
+            render_stored_rendering,
             subject_id=subject_id,
             content_version=content_version,
             options=resolved,

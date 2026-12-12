@@ -103,8 +103,8 @@ def _read_spec_root(
     def store_new_head(monkeypatch: pytest.MonkeyPatch, text: str = _MOVED_BODY) -> str:
         body["text"] = text
         with monkeypatch.context() as stale:
-            stale.setattr(head_freshness, "_head_is_fresh", lambda head, *, now, deps: False)
-            stale.setattr(head_freshness, "_max_age", lambda head, *, deps: timedelta(0))
+            stale.setattr(head_freshness, "head_is_fresh", lambda head, *, now, deps: False)
+            stale.setattr(head_freshness, "max_age", lambda head, *, deps: timedelta(0))
             _, sidecar = _two_axis_spec_id_and_sidecar() if two_axes else _spec_id_and_sidecar()
             minted = _mint(client, spec_id=root["spec_id"], sidecar=sidecar, options=_BARE)
         assert minted["content_version"] != root["content_version"]
@@ -160,7 +160,7 @@ def test_a_new_head_renders_the_sum_a_root_read_and_its_first_reader_renders_not
     assert ahead_reads == [None]
     assert _read_at(store, head=head) != [None]
     assert read.status_code == 200, read.text
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
     (derived,) = read.json()["derived_roots"]
     assert derived["base_content_version"] == head
 
@@ -176,7 +176,7 @@ def test_a_second_render_ahead_from_the_same_head_renders_nothing(
     again = _ahead(deps, spec_id, head)
 
     assert (again.due, again.rendered) == (0, 0)
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 def test_a_render_ahead_renders_again_a_sum_whose_profile_labels_were_not_read(
@@ -225,7 +225,7 @@ def test_a_render_ahead_renders_one_link_of_a_version_whose_labels_were_not_read
     again = _ahead(deps, spec_id, head)
 
     assert (again.due, again.rendered, again.left) == (1, 1, 0)
-    assert work["_render_stored_rendering"] == 1
+    assert work["render_stored_rendering"] == 1
 
 
 @pytest.mark.parametrize("unread", ["never_read", "read_before_the_window"])
@@ -245,7 +245,7 @@ def test_a_rendering_no_root_read_in_the_window_is_not_rendered_ahead(
     ahead = _ahead(deps, spec_id, head, since=since)
 
     assert (ahead.due, ahead.rendered) == (0, 0)
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 def test_the_cap_renders_the_latest_read_first_and_leaves_the_rest_for_the_next_run(
@@ -257,7 +257,7 @@ def test_the_cap_renders_the_latest_read_first_and_leaves_the_rest_for_the_next_
     first = _ahead(deps, spec_id, head, limit=1)
     work = _count_work(monkeypatch)
     latest = _post(client, trees[-1])
-    latest_renders = work["_render_stored_rendering"]
+    latest_renders = work["render_stored_rendering"]
     second = _ahead(deps, spec_id, head, limit=1)
     third = _ahead(deps, spec_id, head, limit=1)
 
@@ -276,7 +276,7 @@ def test_a_root_reading_a_recorded_sum_records_the_read(monkeypatch: pytest.Monk
     work = _count_work(monkeypatch)
     assert _post(client, tree).status_code == 200
 
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
     with store.transaction() as tx:
         rows = tx.fetch_all(
             "SELECT h.read_at, a.rendering FROM datasets.version_artifact_head h "
@@ -370,7 +370,7 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
 
     work = _count_work(monkeypatch)
     head = store_new_head(monkeypatch)
-    inline_renders = work["_render_stored_rendering"]
+    inline_renders = work["render_stored_rendering"]
     ((operation_id, submission),) = tasks.enqueued
     queued = operations.get(operation_id)
     assert queued is not None
@@ -381,7 +381,7 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
     )
     assert claimed is not None
     run_operation(operation=claimed, deps=deps, operation_store=operations)
-    worker_renders = work["_render_stored_rendering"] - inline_renders
+    worker_renders = work["render_stored_rendering"] - inline_renders
     assert store_new_head(monkeypatch) == head
     work.clear()
     read = _post(client, tree)
@@ -394,7 +394,7 @@ def test_an_inline_rebuild_queues_one_render_ahead_that_the_worker_runs(
     assert (done.state, done.content_version) == ("done", head)
     assert tasks.enqueued == [(operation_id, submission)]
     assert read.status_code == 200, read.text
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 def test_a_rendering_linked_under_the_head_itself_is_not_rendered_again(
@@ -428,7 +428,7 @@ def test_a_rendering_linked_under_the_head_itself_is_not_rendered_again(
     ahead = _ahead(deps, spec_id, head)
 
     assert (ahead.due, ahead.rendered) == (0, 0)
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 def test_a_render_ahead_from_a_version_that_is_no_longer_the_head_renders_nothing(
@@ -443,7 +443,7 @@ def test_a_render_ahead_from_a_version_that_is_no_longer_the_head_renders_nothin
 
     assert ahead.head_moved
     assert (ahead.due, ahead.rendered) == (0, 0)
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
 
 
 def _queued_rig() -> tuple[Any, ...]:
@@ -492,7 +492,7 @@ def test_a_queued_render_ahead_whose_head_moved_renders_nothing_and_completes(
     work = _count_work(monkeypatch)
     run_operation(operation=claimed, deps=deps, operation_store=operations)
 
-    assert work["_render_stored_rendering"] == 0
+    assert work["render_stored_rendering"] == 0
     done = operations.get(operation_id)
     assert done is not None
     assert (done.state, done.content_version) == ("done", first)

@@ -7,7 +7,7 @@ from datetime import timedelta
 from pydantic import ValidationError
 
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.doors.worker.app import _live_deps_factory
+from dfo_apis.datasets.doors.worker.app import live_deps_factory
 from dfo_apis.datasets.runtime.config import (
     DatasetsBuildSettings,
     DatasetsConfigError,
@@ -22,7 +22,7 @@ from dfo_apis.datasets.serving.heads.render_ahead import (
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
-from dfo_apis.maintenance.frame1_backfill import _check_one_holder
+from dfo_apis.maintenance.frame1_backfill import check_one_holder
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
@@ -92,14 +92,14 @@ def run_render_ahead(
     return totals.failed
 
 
-def _render_ahead() -> int:
+def render_ahead_command() -> int:
     """Run `run_render_ahead` with the worker's dependencies (`operations.worker_app`), built
     from the settings the worker reads, under the served graph release and the published origin
     catalogue."""
     deadline = time.monotonic() + RENDER_AHEAD_BUDGET.total_seconds()
     try:
         build = DatasetsBuildSettings.from_env()
-        _check_one_holder(build, task="render-ahead")
+        check_one_holder(build, task="render-ahead")
         settings = DatasetsSettings.from_env()
     except (DatasetsConfigError, ValidationError) as exc:
         emit("datasets_maintenance_failed", severity="ERROR", task="render-ahead", error=str(exc))
@@ -128,7 +128,7 @@ def _render_ahead() -> int:
             stack.callback(sdmx.close)
             ledger = ByteLedger.single(build.single_holder_bytes)
             check_pool_covers_holders(holders=ledger.most_holders, pool_size=build.store_pool_size)
-            deps = _live_deps_factory(
+            deps = live_deps_factory(
                 store=store,
                 graph=graph,
                 sdmx=sdmx,

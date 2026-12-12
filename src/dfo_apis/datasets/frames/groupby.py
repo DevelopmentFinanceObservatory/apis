@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.coverage_types import Role
     from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 
-_STAT_VAR_COLUMN = "stat_var"
+STAT_VAR_COLUMN = "stat_var"
 _STAT_VAR_REF_PREFIX = "dcid:"
 """Mirrors `datasets_api.decode`'s own constants of the same name -- see
 that module's docstring for why the prefix has to be stripped before a
@@ -64,7 +64,7 @@ _ALWAYS_PRESENT_COLUMNS: frozenset[str] = frozenset(
 )
 
 
-def _bare_dcid(ref: str) -> str:
+def bare_dcid(ref: str) -> str:
     return ref.removeprefix(_STAT_VAR_REF_PREFIX)
 
 
@@ -160,7 +160,7 @@ def selected_contributors(
         return refs
     lookup: dict[str, dict[str, str]] = {}
     for ref in refs:
-        statvar = index.statvar_by_dcid(_bare_dcid(ref))
+        statvar = index.statvar_by_dcid(bare_dcid(ref))
         lookup[ref] = dict(statvar.constraint_properties) if statvar is not None else {}
     if levels:
         lookup = roll_up_levels(lookup, index=index, levels=levels)
@@ -177,7 +177,7 @@ def sums_components(*, by: Sequence[str], composite: CompositeDeclaration | None
     A stacked composite's components are parts of one total by declaration, so their statistical variables
     sum whether or not they decode a summable axis. DAC2a's total ODA and its imputed
     multilateral ODA differ only on the aid type, which is not summable."""
-    return composite is not None and components_sum(composite) and _STAT_VAR_COLUMN not in by
+    return composite is not None and components_sum(composite) and STAT_VAR_COLUMN not in by
 
 
 def splices_components(*, by: Sequence[str], composite: CompositeDeclaration | None) -> bool:
@@ -185,7 +185,7 @@ def splices_components(*, by: Sequence[str], composite: CompositeDeclaration | N
     frame's rows include as their provenance or `None`, into one observation group per cell: the
     composite's components splice (`dfo_data_tools.indexes.code_index.model.composites.components_splice`) and `by` omits `stat_var`. Each cell takes the members of the component that supplies it, and
     `SpliceCheck` refuses a frame in which it cannot."""
-    return composite is not None and components_splice(composite) and _STAT_VAR_COLUMN not in by
+    return composite is not None and components_splice(composite) and STAT_VAR_COLUMN not in by
 
 
 def sums_stat_vars(
@@ -217,7 +217,7 @@ def sums_stat_vars(
 
 
 _COMPONENT_COLUMN = "__component"
-_CODES_COLUMN = "__codes"
+CODES_COLUMN = "__codes"
 
 
 class SpliceCheck:
@@ -301,14 +301,14 @@ class SpliceCheck:
         selected = pa.array([self._selected(ref) for ref in refs], pa.bool_()).take(positions)
         codes = pa.array([self._codes(ref) for ref in refs], pa.string()).take(positions)
         members = (
-            keyed.append_column(_CODES_COLUMN, codes)
-            .append_column(_STAT_VAR_COLUMN, stat_vars)
+            keyed.append_column(CODES_COLUMN, codes)
+            .append_column(STAT_VAR_COLUMN, stat_vars)
             .filter(selected)
         )
         self._member_parts.append(
             grouped_in_row_order(
                 members,
-                keys=[*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN, _STAT_VAR_COLUMN],
+                keys=[*self.cell_columns, _COMPONENT_COLUMN, CODES_COLUMN, STAT_VAR_COLUMN],
             )
         )
 
@@ -317,10 +317,10 @@ class SpliceCheck:
         cell with rows of two components."""
         if self._unknown is not None:
             raise RollupNotSummableError(
-                f"groupby axis {_STAT_VAR_COLUMN!r} refused: {self._unknown!r} is a member of "
+                f"groupby axis {STAT_VAR_COLUMN!r} refused: {self._unknown!r} is a member of "
                 f"no one component of the spliced composite {self._composite.provenance!r}, "
                 "so no cell can be read as one component's",
-                axis=_STAT_VAR_COLUMN,
+                axis=STAT_VAR_COLUMN,
                 precondition="spliced_component_unknown",
             )
         if not self._cell_parts:
@@ -342,11 +342,11 @@ class SpliceCheck:
         first = overlapping.slice(0, 1).to_pylist()[0]
         roles = sorted(first.pop(f"{_COMPONENT_COLUMN}_distinct"))
         raise RollupNotSummableError(
-            f"groupby axis {_STAT_VAR_COLUMN!r} refused: the spliced composite "
+            f"groupby axis {STAT_VAR_COLUMN!r} refused: the spliced composite "
             f"{self._composite.provenance!r} serves one component in each cell, but the cell "
             f"{first!r} holds rows of {roles!r}, so the frame's components overlap and their "
             "values are not added",
-            axis=_STAT_VAR_COLUMN,
+            axis=STAT_VAR_COLUMN,
             precondition="spliced_overlap",
             cell=first,
         )
@@ -358,31 +358,31 @@ class SpliceCheck:
             return
         if self._null_rows:
             raise RollupNotSummableError(
-                f"groupby axis {_STAT_VAR_COLUMN!r} refused: {self._null_rows} row(s) of the "
-                f"spliced composite {self._composite.provenance!r} hold no {_STAT_VAR_COLUMN!r} "
+                f"groupby axis {STAT_VAR_COLUMN!r} refused: {self._null_rows} row(s) of the "
+                f"spliced composite {self._composite.provenance!r} hold no {STAT_VAR_COLUMN!r} "
                 "(a null/suppressed member), and the source has not declared missing members "
                 "as zero",
-                axis=_STAT_VAR_COLUMN,
+                axis=STAT_VAR_COLUMN,
                 precondition="missing_members",
             )
         if not self._member_parts:
             return
         groups = grouped_in_row_order(
             pa.concat_tables(self._member_parts, promote_options="default"),
-            keys=[*self.cell_columns, _COMPONENT_COLUMN, _CODES_COLUMN],
-            aggregations=[(_STAT_VAR_COLUMN, "distinct")],
+            keys=[*self.cell_columns, _COMPONENT_COLUMN, CODES_COLUMN],
+            aggregations=[(STAT_VAR_COLUMN, "distinct")],
         )
         for group in groups.to_pylist():
-            observed = set(group.pop(f"{_STAT_VAR_COLUMN}_distinct"))
+            observed = set(group.pop(f"{STAT_VAR_COLUMN}_distinct"))
             component = group.pop(_COMPONENT_COLUMN)
-            expected = self._expected.get((component, group.pop(_CODES_COLUMN)), set())
+            expected = self._expected.get((component, group.pop(CODES_COLUMN)), set())
             if absent := expected - observed:
                 raise RollupNotSummableError(
-                    f"groupby axis {_STAT_VAR_COLUMN!r} refused: expected member(s) "
+                    f"groupby axis {STAT_VAR_COLUMN!r} refused: expected member(s) "
                     f"{tuple(sorted(absent))!r} of the spliced composite's component "
                     f"{component!r} never appear in the cell {group!r}, and the source has "
                     "not declared missing members as zero",
-                    axis=_STAT_VAR_COLUMN,
+                    axis=STAT_VAR_COLUMN,
                     precondition="missing_members",
                     cell=group,
                 )
@@ -401,7 +401,7 @@ class SpliceCheck:
         """The role of the one component serving `ref`, noting `ref` as unknown when none
         does."""
         if ref not in self._component_of:
-            row = self._index.statvar_by_dcid(_bare_dcid(ref))
+            row = self._index.statvar_by_dcid(bare_dcid(ref))
             role = component_of(self._composite, row) if row is not None else None
             self._component_of[ref] = role
             if role is None and self._unknown is None:
@@ -409,12 +409,12 @@ class SpliceCheck:
         return self._component_of[ref]
 
 
-_TOTAL_COLUMN = "__total"
+TOTAL_COLUMN = "__total"
 # `dfo_data_tools.indexes.series_coverage.index.CoverageIndex.series_provenances`' provenance column.
-_PROVENANCE_COLUMN = "provenance"
+SERIES_PROVENANCE_COLUMN = "provenance"
 
 
-def _role_column(names: RoleNames, role: Role) -> str | None:
+def role_column(names: RoleNames, role: Role) -> str | None:
     """The cell column with `role` of a `StatVar` whose coverage role names are `names`."""
     return names.donor if role == "donor" else names.recipient
 
@@ -423,7 +423,7 @@ _FILED_COUNTS = ("filed", "held")
 _SUM: Literal["sum"] = "sum"
 
 
-def _counted(table: pa.Table, keys: Sequence[str], column: str) -> pa.Table:
+def filed_counts(table: pa.Table, keys: Sequence[str], column: str) -> pa.Table:
     """`table`'s `keys` with its `column` as `filed` and no `held`."""
     return pa.table(
         {
@@ -434,23 +434,23 @@ def _counted(table: pa.Table, keys: Sequence[str], column: str) -> pa.Table:
     )
 
 
-def _held(table: pa.Table, keys: Sequence[str]) -> pa.Table:
+def held_stat_vars(table: pa.Table, keys: Sequence[str]) -> pa.Table:
     """Per distinct `keys` of `table`, the distinct statistical variables present in the total as `held`, no
     `filed`."""
-    counted = table.group_by(list(keys), use_threads=False).aggregate([_distinct_stat_vars()])
+    counted = table.group_by(list(keys), use_threads=False).aggregate([distinct_stat_vars()])
     return pa.table(
         {
             **{key: counted.column(key) for key in keys},
             "filed": pa.array(np.zeros(counted.num_rows, dtype=np.int64)),
-            "held": counted.column(f"{_STAT_VAR_COLUMN}_count_distinct"),
+            "held": counted.column(f"{STAT_VAR_COLUMN}_count_distinct"),
         }
     )
 
 
-def _summed(tables: Sequence[pa.Table], keys: Sequence[str]) -> pa.Table:
+def summed(tables: Sequence[pa.Table], keys: Sequence[str]) -> pa.Table:
     """`tables`, each `keys` then `filed` and `held`, with both counts summed per distinct
     `keys`."""
-    types = {_TOTAL_COLUMN: pa.int64(), _PROVENANCE_COLUMN: pa.string()}
+    types = {TOTAL_COLUMN: pa.int64(), SERIES_PROVENANCE_COLUMN: pa.string()}
     schema = pa.schema(
         [*((key, types[key]) for key in keys), *((count, pa.int64()) for count in _FILED_COUNTS)]
     )
@@ -469,38 +469,38 @@ def _summed(tables: Sequence[pa.Table], keys: Sequence[str]) -> pa.Table:
     )
 
 
-def _assert_held_within_filed(table: pa.Table, filed: np.ndarray, held: np.ndarray) -> None:
+def assert_held_within_filed(table: pa.Table, filed: np.ndarray, held: np.ndarray) -> None:
     """Assert no row of `table` has more filed statistical variables than its filers file (`filed`,
     `held`), naming the first total that does."""
     over = held > filed
     if over.any():
         first = int(np.flatnonzero(over)[0])
-        total = table.column(_TOTAL_COLUMN).slice(first, 1).to_pylist()[0]
+        total = table.column(TOTAL_COLUMN).slice(first, 1).to_pylist()[0]
         raise AssertionError(
             f"the short total {total!r} holds {int(held[over][0])} StatVar(s) filed at its key, "
             f"more than the {int(filed[over][0])} its filers file there"
         )
 
 
-def _distinct_stat_vars() -> tuple[str, Literal["count_distinct"], pc.CountOptions]:
-    return (_STAT_VAR_COLUMN, "count_distinct", pc.CountOptions(mode="only_valid"))
+def distinct_stat_vars() -> tuple[str, Literal["count_distinct"], pc.CountOptions]:
+    return (STAT_VAR_COLUMN, "count_distinct", pc.CountOptions(mode="only_valid"))
 
 
-def _counts(column: pa.ChunkedArray | pa.Array) -> np.ndarray:
+def counts(column: pa.ChunkedArray | pa.Array) -> np.ndarray:
     """`column`'s integer counts, null read as 0."""
     return np.nan_to_num(column.to_numpy(zero_copy_only=False).astype(np.float64)).astype(np.int64)
 
 
-def _aligned(
+def aligned(
     keys: pa.ChunkedArray, table: pa.Table, key_column: str, value_column: str
 ) -> np.ndarray:
     """`table`'s `value_column` at each of `keys` in its `key_column`, 0 where `table` has
     no such key."""
     positions = pc.index_in(keys, value_set=table.column(key_column).combine_chunks())
-    return _counts(table.column(value_column).take(positions))
+    return counts(table.column(value_column).take(positions))
 
 
-def _row_codes(table: pa.Table, columns: Sequence[str]) -> pa.Int64Array:
+def row_codes(table: pa.Table, columns: Sequence[str]) -> pa.Int64Array:
     """One code per row of `table`, equal exactly where every one of `columns` has the same
     value or null (`dfo_frame_grammar.unit_codes`)."""
     return cast(
@@ -513,7 +513,7 @@ def _row_codes(table: pa.Table, columns: Sequence[str]) -> pa.Int64Array:
     )
 
 
-def _leading_year(period: object) -> int | None:
+def leading_year(period: object) -> int | None:
     """The year a `time_period` cell begins with, `None` for a cell with no year."""
     if not isinstance(period, str):
         return None
@@ -533,7 +533,7 @@ def rekeys_stat_vars(
     axis: the groupby reads one `stat_var` keyed by the axes `by` keeps, summing those it
     leaves out. With every such axis kept it sums nothing, each kept tuple with one `StatVar`,
     and still reads the frame keyed by them (conformance C118)."""
-    return _STAT_VAR_COLUMN not in by and bool(
+    return STAT_VAR_COLUMN not in by and bool(
         declared_axes_present(decoded_code_systems=decoded_code_systems, declarations=declarations)
     )
 
@@ -595,12 +595,12 @@ def roll_up_levels(
     missing cell stay as they are, and an ancestor with no code row drops the cell, which
     `refuse_decode_gaps` then refuses.
     """
-    bare_dcids = {_bare_dcid(ref) for ref in lookup}
+    bare_dcids = {bare_dcid(ref) for ref in lookup}
     statvar_by_dcid = {row.dcid: row for row in index.statvars if row.dcid in bare_dcids}
     rolled: dict[str, dict[str, str]] = {}
     for ref, cells in lookup.items():
         new_cells = dict(cells)
-        statvar = statvar_by_dcid.get(_bare_dcid(ref))
+        statvar = statvar_by_dcid.get(bare_dcid(ref))
         for code_system, depth in levels.items():
             code = statvar.constraint_properties.get(code_system) if statvar else None
             if code is None or code_system not in cells:
@@ -647,7 +647,7 @@ def recorded_fold_groups(
 
     The records bound no smaller count, and this returns `rows`, when `by` keeps `stat_var` and
     when a counted column has no distinct count."""
-    if _STAT_VAR_COLUMN in by:
+    if STAT_VAR_COLUMN in by:
         return rows
     tuples = _profiled_stat_vars(profile)
     if tuples is None:
@@ -658,7 +658,7 @@ def recorded_fold_groups(
             tuples = min(tuples, traced)
     groups = tuples
     for column in profile.columns:
-        if column.kind not in ("grain", "role") or column.name == _STAT_VAR_COLUMN:
+        if column.kind not in ("grain", "role") or column.name == STAT_VAR_COLUMN:
             continue
         if column.distinct is None:
             return rows
@@ -691,7 +691,7 @@ def _profiled_stat_vars(profile: OutputProfile | None) -> int | None:
         (
             column.distinct
             for column in profile.columns
-            if column.name == _STAT_VAR_COLUMN and column.kind in ("grain", "role")
+            if column.name == STAT_VAR_COLUMN and column.kind in ("grain", "role")
         ),
         None,
     )
@@ -730,9 +730,9 @@ def contributing_dcids(table: TableLike) -> frozenset[str]:
     Only members with rows contribute. The count drives the `stat_vars_summed`
     warning for full collapses.
     """
-    if _STAT_VAR_COLUMN not in table.columns:
+    if STAT_VAR_COLUMN not in table.columns:
         return frozenset()
-    pos = table.columns.index(_STAT_VAR_COLUMN)
+    pos = table.columns.index(STAT_VAR_COLUMN)
     return frozenset(cast(str, row[pos]) for row in table.rows if isinstance(row[pos], str))
 
 
@@ -757,14 +757,14 @@ def refuse_stat_var_collision(
     as the bilateral and imputed parts of one sector are, or the net and grant-equivalent
     years of one aid type, which do not share any year.
     """
-    if _STAT_VAR_COLUMN not in table.columns:
+    if STAT_VAR_COLUMN not in table.columns:
         return
-    pos = table.columns.index(_STAT_VAR_COLUMN)
+    pos = table.columns.index(STAT_VAR_COLUMN)
     bare_dcids: set[str] = set()
     for row in table.rows:
         cell = row[pos]
         if isinstance(cell, str):
-            bare_dcids.add(_bare_dcid(cell))
+            bare_dcids.add(bare_dcid(cell))
     statvar_by_dcid = {row.dcid: row for row in index.statvars if row.dcid in bare_dcids}
 
     sorted_systems = sorted(decoded_code_systems)
@@ -780,7 +780,7 @@ def refuse_stat_var_collision(
                 f"groupby axis 'stat_var' refused: StatVar(s) {named} decode to the same "
                 f"values across {tuple(sorted_systems)!r} but are distinct measures; "
                 "collapsing stat_var would merge them with no discriminating column left",
-                axis=_STAT_VAR_COLUMN,
+                axis=STAT_VAR_COLUMN,
                 precondition="stat_var_ambiguous",
             )
 
@@ -812,7 +812,7 @@ def adds_stat_vars(
         return True
     seen: set[tuple[str | None, ...]] = set()
     for ref in contributors:
-        statvar = index.statvar_by_dcid(_bare_dcid(ref))
+        statvar = index.statvar_by_dcid(bare_dcid(ref))
         codes = statvar.constraint_properties if statvar is not None else {}
         key = tuple(codes.get(axis) for axis in kept)
         if spliced:
@@ -852,10 +852,7 @@ def refuse_unknown_by_axes(
     That name is valid across the deployment.
     """
     known = (
-        summable_axes(declarations)
-        | KNOWN_ROLE_NAMES
-        | {_STAT_VAR_COLUMN}
-        | _ALWAYS_PRESENT_COLUMNS
+        summable_axes(declarations) | KNOWN_ROLE_NAMES | {STAT_VAR_COLUMN} | _ALWAYS_PRESENT_COLUMNS
     )
     for name in by:
         if name not in known:
@@ -888,7 +885,7 @@ def refuse_decode_gaps(
             f"groupby axis 'stat_var' refused: {', '.join(missing)} have no decoded value "
             "(a genuine code-index gap rather than a declared absence), and merging an "
             "undecoded StatVar into a rollup could silently combine distinct measures",
-            axis=_STAT_VAR_COLUMN,
+            axis=STAT_VAR_COLUMN,
             precondition="index_gap",
         )
 
@@ -943,7 +940,7 @@ def refuse_mixed_latest_sum(applied_window: Mapping[str, object] | None) -> None
         f"years, {start} to {end}, so a sum across its StatVars would add figures of different "
         f"years; ask for one year, such as {end}, or read the spec again for a version whose "
         "latest window serves one year for every StatVar",
-        axis=_STAT_VAR_COLUMN,
+        axis=STAT_VAR_COLUMN,
         precondition="latest_mixed_years",
     )
 
@@ -976,7 +973,7 @@ def lacks_summable_axis(
     """Whether a groupby that leaves out `stat_var` has no decoded declared-summable axis to
     add the frame's statistical variables over, so it refuses `no_summable_axis` when more than one `StatVar`
     has rows (`refuse_no_summable_axis`)."""
-    return _STAT_VAR_COLUMN not in by and not declared_axes_present(
+    return STAT_VAR_COLUMN not in by and not declared_axes_present(
         decoded_code_systems=decoded_code_systems, declarations=declarations
     )
 
@@ -996,10 +993,10 @@ def refuse_no_summable_axis(
         by=by, decoded_code_systems=decoded_code_systems, declarations=declarations
     ):
         raise RollupNotSummableError(
-            f"groupby.by omits {_STAT_VAR_COLUMN!r} but this frame decodes no "
+            f"groupby.by omits {STAT_VAR_COLUMN!r} but this frame decodes no "
             "declared-summable axis to collapse its contributing StatVars over; "
             "this family's members carry no summable axis, so they cannot be summed",
-            axis=_STAT_VAR_COLUMN,
+            axis=STAT_VAR_COLUMN,
             precondition="no_summable_axis",
         )
 
@@ -1039,7 +1036,7 @@ def refuse_frameless_sum(
     raise RollupNotSummableError(
         "groupby refused for a frame-layout file: this frame decodes no declared-summable "
         "axis to collapse its StatVars over, so the sum is no grammar frame",
-        axis=_STAT_VAR_COLUMN,
+        axis=STAT_VAR_COLUMN,
         precondition="no_summable_axis",
     )
 
@@ -1066,7 +1063,7 @@ def refuse_groupby_stat_vars(
         )
         return
     refuse_stat_var_collision(
-        Table(columns=(_STAT_VAR_COLUMN,), rows=tuple((ref,) for ref in distinct)),
+        Table(columns=(STAT_VAR_COLUMN,), rows=tuple((ref,) for ref in distinct)),
         index=index,
         decoded_code_systems=decoded_code_systems,
         composite=composite,

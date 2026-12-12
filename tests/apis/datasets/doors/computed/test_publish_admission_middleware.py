@@ -1,4 +1,4 @@
-"""Tests `dfo_apis.datasets.doors.computed.publish._admit_publish_body_size` through HTTP. Middleware
+"""Tests `dfo_apis.datasets.doors.computed.publish.admit_publish_body_size` through HTTP. Middleware
 admission runs before the door reads and decodes the body.
 """
 
@@ -14,10 +14,10 @@ from fastapi.testclient import TestClient
 from dfo_apis.datasets.admission.ledger import CallerClass
 from dfo_apis.datasets.doors.computed.publish import (
     PublishContentLengthRequired,
-    _admit_publish_body_size,
-    _publish_body_over_cap,
+    admit_publish_body_size,
     build_publish_door,
     classify_publish_exception,
+    publish_body_over_cap,
     publish_decoded_cap,
 )
 from dfo_apis.datasets.doors.deps import build_ledger
@@ -166,7 +166,7 @@ def test_response_matches_a_door_raised_over_ceiling_refusal_field_by_field() ->
     assert response.status_code == 422
 
     spec = classify_publish_exception(
-        _publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
+        publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
     )
     assert spec is not None
     envelope = Envelope(
@@ -327,7 +327,7 @@ def test_the_size_check_refuses_with_no_release_bound() -> None:
     """Surface middleware runs before the request scope binds a release, so the size check
     reads the bundle as it stands and refuses an oversized length in a context holding no
     release."""
-    admit = _admit_publish_body_size(fake_deps_cell())
+    admit = admit_publish_body_size(fake_deps_cell())
     request = Request(
         {
             "type": "http",
@@ -340,5 +340,5 @@ def test_the_size_check_refuses_with_no_release_bound() -> None:
     refusal = contextvars.Context().run(admit, request)
 
     assert refusal == classify_publish_exception(
-        _publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
+        publish_body_over_cap(count=_OVER_LIMIT_CONTENT_LENGTH, cap=_CAP, measured=False)
     )

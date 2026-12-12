@@ -51,14 +51,14 @@ def test_every_collapse_runs_under_a_reservation_that_priced_its_fold(
     """A verification renders a root's groupby in memory, and a run renders it from the stored
     frame. Each collapse finds the reservation of its render held."""
     held: list[str | None] = []
-    collapse = render._reshape_groupby_collapse
+    collapse = render.reshape_groupby_collapse
 
     def recorded(*args, **kwargs):
         reservation = held_reservation()
         held.append(None if reservation is None else reservation.kind)
         return collapse(*args, **kwargs)
 
-    monkeypatch.setattr(render, "_reshape_groupby_collapse", recorded)
+    monkeypatch.setattr(render, "reshape_groupby_collapse", recorded)
     store = FakeVersionRecordDatasetStore()
     client = _client(
         graph=_graph(),
@@ -115,7 +115,7 @@ def test_a_fold_that_does_not_fit_beside_another_waits_at_its_reservation_and_an
     )
     entered, gate = threading.Event(), threading.Event()
     folds: list[str | None] = []
-    collapse = render._reshape_groupby_collapse
+    collapse = render.reshape_groupby_collapse
 
     def held_open(*args, **kwargs):
         reservation = held_reservation()
@@ -125,7 +125,7 @@ def test_a_fold_that_does_not_fit_beside_another_waits_at_its_reservation_and_an
             assert gate.wait(timeout=10), "the test never let the first fold finish"
         return collapse(*args, **kwargs)
 
-    monkeypatch.setattr(render, "_reshape_groupby_collapse", held_open)
+    monkeypatch.setattr(render, "reshape_groupby_collapse", held_open)
     store = FakeVersionRecordDatasetStore()
     client = _client(
         graph=_graph(),

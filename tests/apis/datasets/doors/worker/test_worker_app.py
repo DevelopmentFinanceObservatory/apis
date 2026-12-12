@@ -1,5 +1,5 @@
 """Pins worker-route authentication, claim outcomes, submission-count validation, and status mapping.
-Route tests stub `run_operation`. Dependency-construction tests exercise `_live_deps_factory`.
+Route tests stub `run_operation`. Dependency-construction tests exercise `live_deps_factory`.
 A successful route response reports the operation's stored terminal state."""
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.admission.ledger import ByteLedger
-from dfo_apis.datasets.doors.meta import _resolve_operation
+from dfo_apis.datasets.doors.meta import resolve_operation
 from dfo_apis.datasets.doors.worker import app as worker_app
 from dfo_apis.datasets.doors.worker.app import (
     RUN_ROUTE_PATH,
-    _live_deps_factory,
     build_worker_app,
+    live_deps_factory,
 )
 from dfo_apis.datasets.doors.worker.oidc import FakeOidcVerifier, OidcVerifier
 from dfo_apis.datasets.doors.worker.runner import (
@@ -1028,7 +1028,7 @@ class TestFinalAttempt:
         operation_store = _operation_store()
         operation_id = _submit(operation_store)
         monotonic = {"t": 1_000.0}
-        monkeypatch.setattr(worker_app, "_monotonic", lambda: monotonic["t"])
+        monkeypatch.setattr(worker_app, "monotonic", lambda: monotonic["t"])
         claim = operation_store.claim
 
         def slow_claim(*args: object, **kwargs: object) -> Operation | None:
@@ -1089,7 +1089,7 @@ class TestFinalAttempt:
         def run(*, operation, deps, operation_store, deadline, is_final_attempt) -> None:
             # The poll and the store's fenced abandon both read the clock past the deadline.
             now_box["t"] = claimed_at + timedelta(seconds=RUN_DEADLINE_SECONDS + 1)
-            resource = _resolve_operation(
+            resource = resolve_operation(
                 operation_id=operation.id,
                 operation_store=operation_store,
                 task_client=None,
@@ -1234,7 +1234,7 @@ class TestFinalAttempt:
 
 
 class TestLiveDefinitionDepsConstruction:
-    """`_live_deps_factory` is the pure assembly step the
+    """`live_deps_factory` is the pure assembly step the
     worker's own `lifespan` calls once its live sub-dependencies (graph,
     SDMX, store, artifact store, coverage) are built.
     Exercised here directly, with cheap stand-ins for those sub-
@@ -1244,7 +1244,7 @@ class TestLiveDefinitionDepsConstruction:
     _semaphore = ByteLedger.single(2**20)
 
     def _factory(self):
-        return _live_deps_factory(
+        return live_deps_factory(
             store=FakeOperationDatasetStore(),
             graph=cast(GraphReader, object()),
             sdmx=SdmxClient(base_url="https://example.org"),

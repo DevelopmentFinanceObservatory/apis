@@ -93,14 +93,14 @@ class RecipeSkip(StrEnum):
     ROOT_UNRESOLVED = "root_unresolved"
     # A root states a scope the run cannot clear: the registered definition of its
     # `dataset.spec_id`, with the scope applied, does not hash to that `spec_id`, or no such
-    # definition is registered (`_scope_fixed_point`).
+    # definition is registered (`scope_fixed_point`).
     SCOPE_UNVERIFIED = "scope_unverified"
     # A rolling tree naming no `anchor_roots` whose rolling roots the engine cannot give
     # (`AnchorCause`).
     ANCHOR_UNDETERMINED = "anchor_undetermined"
     # A pin of a constant-price unit without its basis whose readable roots do not give any basis or
-    # several, or one of whose roots' stored versions cannot tell (`_root_bases`), with no
-    # `--basis` settling it (`_UndeterminedPin`).
+    # several, or one of whose roots' stored versions cannot tell (`root_deflation_bases`), with no
+    # `--basis` settling it (`UndeterminedPin`).
     BASIS_UNDETERMINED = "basis_undetermined"
     # The rewritten recipe still falls short of the canonical form (`recipe_store.form_faults`),
     # or the stored recipe is no recipe the rewrite reads (`root_options.UNREADABLE_BODY`).
@@ -118,7 +118,7 @@ class WriteSkip(StrEnum):
     its row to version 2 only under a flag (`normalised_record`)."""
 
     # The rewrite's anchor hoist changes the roots its latest period is taken over
-    # (`_Plan.periods_moved`), which the run writes only under `--allow-moved-periods`.
+    # (`Plan.periods_moved`), which the run writes only under `--allow-moved-periods`.
     PERIODS_MOVED = "periods_moved"
 
 
@@ -162,7 +162,7 @@ class BasisCause(StrEnum):
 
 
 type _RootRoles = Callable[[str, str], tuple[str, ...] | None]
-"""The role columns of a root version's frame (`_root_roles`), by its `spec_id` and
+"""The role columns of a root version's frame (`root_role_columns`), by its `spec_id` and
 `content_version`, or `None` when its stored version cannot say."""
 
 
@@ -389,14 +389,14 @@ _MAX_PERMUTED_BY = 4
 
 type _RawSingle = Callable[[str, str], bool]
 """Whether a root's dataset version is raw and holds fewer than two contributing StatVars, or
-cannot be read (`_raw_single`), by its `spec_id` and `content_version`."""
+cannot be read (`raw_single_variable`), by its `spec_id` and `content_version`."""
 
 
 def _rendering_shared(root: Mapping[str, Any], *, raw_single: _RawSingle) -> bool:
     """Whether `root`, as stored, is a mint-record copy whose options may be those of another
     request that reached its frame pair first: it includes `stat_var_count`, that count is not
     two or more, its dataset version is raw with fewer than two contributing statistical variables or cannot
-    be read (`raw_single`), and its pair does not name its groupby (`_names_its_groupby`).
+    be read (`raw_single`), and its pair does not name its groupby (`names_its_groupby`).
 
     Before data-mcp named a groupby in a frame's pair, a summed and an unsummed request over a
     version one `StatVar` contributes to reached one pair, and the mint record copied into the
@@ -411,10 +411,10 @@ def _rendering_shared(root: Mapping[str, Any], *, raw_single: _RawSingle) -> boo
     dataset = root["dataset"]
     if not raw_single(str(dataset["spec_id"]), str(dataset["content_version"])):
         return False
-    return not _names_its_groupby(root)
+    return not names_its_groupby(root)
 
 
-def _names_its_groupby(root: Mapping[str, Any]) -> bool:
+def names_its_groupby(root: Mapping[str, Any]) -> bool:
     """Whether `root`'s frame pair is one data-mcp named with its options' groupby in the
     preimage (`common.materialisation.frame_name.frame_ref_for`): `frame_ref_under` with no
     render format and no sum rule, with `by` in the sorted order, the recorded order or, for a
@@ -448,7 +448,7 @@ def _names_its_groupby(root: Mapping[str, Any]) -> bool:
     }
     columns = list(options.get("columns") or ())
     return any(
-        _data_mcp_frame(
+        data_mcp_frame(
             spec_id=str(dataset["spec_id"]),
             content_version=str(dataset["content_version"]),
             columns=columns,
@@ -463,7 +463,7 @@ def _names_its_groupby(root: Mapping[str, Any]) -> bool:
     )
 
 
-def _data_mcp_frame(
+def data_mcp_frame(
     *,
     spec_id: str,
     content_version: str,
@@ -491,7 +491,7 @@ def _data_mcp_frame(
     }
 
 
-def _raw_single(snapshots: LiveSnapshotReader, spec_id: str, content_version: str) -> bool:
+def raw_single_variable(snapshots: LiveSnapshotReader, spec_id: str, content_version: str) -> bool:
     """Whether the dataset version `spec_id`, `content_version` is raw (no
     `base_content_version`), has fewer than two contributing statistical variables, as
     `analysis_roots.LiveRootSource` reads them from its trace (`recorded_contributors`), and
@@ -549,7 +549,7 @@ def _with_rendering_marks(
     return (recipe if not judged else {**recipe, "roots": roots}), shared, judged
 
 
-def _root_roles(
+def root_role_columns(
     snapshots: LiveSnapshotReader, spec_id: str, content_version: str
 ) -> tuple[str, ...] | None:
     """The role columns of the frame of the root version `spec_id`, `content_version`, from the
@@ -571,10 +571,10 @@ def _root_roles(
 
 type _ScopeVerified = Callable[[str, str], bool]
 """Whether a root's recorded scope, as its sorted JSON, is a fixed point of the registered
-definition of the root's `dataset.spec_id` (`_scope_fixed_point`), by that `spec_id`."""
+definition of the root's `dataset.spec_id` (`scope_fixed_point`), by that `spec_id`."""
 
 
-def _scope_fixed_point(specs: SpecReader, spec_id: str, scope: str) -> bool:
+def scope_fixed_point(specs: SpecReader, spec_id: str, scope: str) -> bool:
     """Whether the scope `scope`, a root's recorded `scope` as JSON, leaves the registered
     definition of `spec_id` as it is: that definition with the scope applied as a mint applies
     it (`surgery.apply_scope_surgery`) hashes to `spec_id` again. data-mcp records a scoped
@@ -623,7 +623,7 @@ def _with_cleared_scopes(
     return {**recipe, "roots": roots}, tuple(unverified)
 
 
-def _holds_copied_root(recipe: object) -> bool:
+def holds_copied_root(recipe: object) -> bool:
     """Whether a root of the stored recipe `recipe` was copied from a data-mcp mint record: it
     includes `stat_var_count`."""
     roots = recipe.get("roots") if isinstance(recipe, Mapping) else None
@@ -632,13 +632,13 @@ def _holds_copied_root(recipe: object) -> bool:
     return any(isinstance(root, Mapping) and MINT_RECORD_KEY in root for root in roots)
 
 
-def _form_of(recipe: object) -> object:
+def form_of(recipe: object) -> object:
     """The `schema_version` a stored recipe body states."""
     return recipe.get("schema_version") if isinstance(recipe, Mapping) else None
 
 
 @dataclass(frozen=True)
-class _Plan:
+class Plan:
     """A stored row at schema version 1 and what the rewrite makes of it, read before the run's
     transaction: `found`, the rewrite, `None` when the stored recipe is no recipe the rewrite
     reads, and `error`, the class of what reading it raised; `reasons`, the applicable skip
@@ -651,7 +651,7 @@ class _Plan:
     spec_id: str
     content_version: str
     stored: Mapping[str, Any]
-    found: _Normalised | None
+    found: Normalised | None
     reasons: tuple[RecipeSkip, ...]
     faults: tuple[FormFault, ...]
     upgraded: dict[str, Any] | None
@@ -670,10 +670,10 @@ class _Plan:
         return self.found is not None and self.found.anchoring.periods_moved
 
 
-def _rolling_entry_invalid(row: Mapping[str, Any]) -> _Plan | None:
+def rolling_entry_invalid(row: Mapping[str, Any]) -> Plan | None:
     """The plan of a stored row whose tree's rolling entries do not parse
     (`check_rolling_entries`): `rolling_entry_invalid` alone, naming where, and no rewrite.
-    `None` for any other row, which `_planned` plans. A row whose recipe is no tree the runner
+    `None` for any other row, which `planned` plans. A row whose recipe is no tree the runner
     walks (`replay_verdict.walks_tree`) is among them and stays `form_unreached`."""
     stored = row["recipe"]
     if not walks_tree(stored):
@@ -681,7 +681,7 @@ def _rolling_entry_invalid(row: Mapping[str, Any]) -> _Plan | None:
     try:
         check_rolling_entries(stored.get("tree"))
     except ParameterInvalid as exc:
-        return _Plan(
+        return Plan(
             spec_id=str(row["subject_id"]),
             content_version=str(row["content_version"]),
             stored=stored,
@@ -694,7 +694,7 @@ def _rolling_entry_invalid(row: Mapping[str, Any]) -> _Plan | None:
     return None
 
 
-def _planned(
+def planned(
     row: Mapping[str, Any],
     *,
     runner_since: datetime,
@@ -704,8 +704,8 @@ def _planned(
     scope_verified: _ScopeVerified,
     bases: _PinBases | None = None,
     shared: bool | None = None,
-) -> _Plan:
-    """`row` and its rewrite (`_normalised_recipe`), with the reasons that leave it at schema
+) -> Plan:
+    """`row` and its rewrite (`normalised_recipe`), with the reasons that leave it at schema
     version 1 and, where none does, the body the run writes. `shared` is the `--shared` given
     for the row: a `count_unrecorded` row it names has its roots marked so and taken as copies
     of data-mcp mint records. A stored recipe the rewrite cannot read takes `form_unreached`,
@@ -713,14 +713,14 @@ def _planned(
     The body the run writes drops any owner's mark (`recipe_store.FROZEN_MARK`), so acceptance
     lets a row proceed as soon as it settles."""
     stored = cast(Mapping[str, Any], row["recipe"])
-    copied = _holds_copied_root(stored)
+    copied = holds_copied_root(stored)
     uncounted = not copied and cast(datetime, row["recorded_at"]) < runner_since
     shared_used = uncounted and shared is not None
     error: str | None = None
-    found: _Normalised | None = None
+    found: Normalised | None = None
     try:
         source = stored if shared is None or not shared_used else _marked_shared(stored, shared)
-        found = _normalised_recipe(
+        found = normalised_recipe(
             source,
             root_bases=root_bases,
             root_roles=root_roles,
@@ -764,7 +764,7 @@ def _planned(
             if recipe_body_bytes(upgraded) > MAX_RECIPE_BYTES:
                 reasons.append(RecipeSkip.OVER_SIZE)
                 upgraded = None
-    return _Plan(
+    return Plan(
         spec_id=str(row["subject_id"]),
         content_version=str(row["content_version"]),
         stored=stored,
@@ -781,7 +781,7 @@ def normalised_record(
     record: RecipeRecord, *, snapshots: LiveSnapshotReader, specs: SpecReader
 ) -> NormalisedRecipe:
     """`record` as `normalise-recipes` would write it: a body stating schema version 1 brought
-    to the canonical form `RECIPE_FORM` names by the sweep's rewrite (`_planned`), with
+    to the canonical form `RECIPE_FORM` names by the sweep's rewrite (`planned`), with
     each rewritten root's former options in `READ_OPTIONS`, its hashes recomputed and version
     2 stated, reading root versions through `snapshots` and the registered definitions a
     scoped root's scope is proved against through `specs`. A body stating `RECIPE_FORM` is
@@ -800,7 +800,7 @@ def normalised_record(
             hashes it does not give.
     """
     body = cast(Mapping[str, Any], record.body)
-    if _form_of(body) == RECIPE_FORM:
+    if form_of(body) == RECIPE_FORM:
         if (refused := form_refusal(record)) is not None:
             raise refused
         return NormalisedRecipe(record=record)
@@ -812,13 +812,13 @@ def normalised_record(
         "recipe": body,
         "recorded_at": _WRITTEN_NOW,
     }
-    plan = _rolling_entry_invalid(row) or _planned(
+    plan = rolling_entry_invalid(row) or planned(
         row,
         runner_since=_WRITTEN_NOW,
-        root_bases=cache(partial(_root_bases, snapshots)),
-        root_roles=cache(partial(_root_roles, snapshots)),
-        raw_single=cache(partial(_raw_single, snapshots)),
-        scope_verified=cache(partial(_scope_fixed_point, specs)),
+        root_bases=cache(partial(root_deflation_bases, snapshots)),
+        root_roles=cache(partial(root_role_columns, snapshots)),
+        raw_single=cache(partial(raw_single_variable, snapshots)),
+        scope_verified=cache(partial(scope_fixed_point, specs)),
     )
     if plan.upgraded is None:
         return NormalisedRecipe(record=record, skipped=tuple(plan.reasons))
@@ -854,20 +854,20 @@ def _is_copy(root: Mapping[str, Any]) -> bool:
 
 
 type _RootBases = Callable[[str, str], frozenset[DeflationBasis] | BasisCause]
-"""The bases a root version's constant-price conversion deflated on (`_root_bases`), by its
+"""The bases a root version's constant-price conversion deflated on (`root_deflation_bases`), by its
 `spec_id` and `content_version`, or why its stored version cannot tell."""
 
 
 type _PinBases = Mapping[str | None, DeflationBasis]
-"""The `--basis` flags of one row: the basis of each pin by its name (`_pin_names`), and under
+"""The `--basis` flags of one row: the basis of each pin by its name (`pin_names`), and under
 `None` the basis the pair-wide form gives every pin its roots cannot settle."""
 
 
 @dataclass(frozen=True)
-class _UndeterminedPin:
+class UndeterminedPin:
     """A pin of a constant-price unit without its basis that the run cannot give one.
 
-    `pin` is its name (`_pin_names`). `roots` the `(spec_id, content_version)` of every root
+    `pin` is its name (`pin_names`). `roots` the `(spec_id, content_version)` of every root
     feeding it; `unread` those whose stored version cannot tell, each with its `BasisCause`;
     `cause` why, the first unread root's cause, else `SEVERAL_BASES` or `NO_BASIS`; and
     `candidates` the bases a `--basis` may give it: those its readable roots deflated on, and
@@ -881,8 +881,8 @@ class _UndeterminedPin:
 
 
 @dataclass(frozen=True)
-class _Normalised:
-    """What `_normalised_recipe` makes of one stored recipe.
+class Normalised:
+    """What `normalised_recipe` makes of one stored recipe.
 
     `recipe` is the stored recipe with its mint-record copies judged and every rewrite that
     applies made, and `rewritten` whether a rewrite beyond the marks changes it. `undetermined`
@@ -897,7 +897,7 @@ class _Normalised:
 
     recipe: Mapping[str, Any]
     rewritten: bool
-    undetermined: tuple[_UndeterminedPin, ...]
+    undetermined: tuple[UndeterminedPin, ...]
     unresolved: list[tuple[str, RootCause]]
     anchor_cause: AnchorCause | None
     anchoring: _Anchoring
@@ -915,7 +915,7 @@ class _Normalised:
         return bool(self.applied)
 
 
-def _normalised_recipe(
+def normalised_recipe(
     recipe: Mapping[str, Any],
     *,
     root_bases: _RootBases,
@@ -923,7 +923,7 @@ def _normalised_recipe(
     raw_single: _RawSingle,
     scope_verified: _ScopeVerified,
     bases: _PinBases | None = None,
-) -> _Normalised:
+) -> Normalised:
     """`recipe` with each mint-record copy judged (`_with_rendering_marks`), read from its
     options as stored, then each root's request rewritten as the analysis route writes it
     (`_with_canonical_roots`), each scope that is a fixed point of its root's spec cleared
@@ -941,16 +941,16 @@ def _normalised_recipe(
     rewritten = dict(anchoring.recipe)
     given = dict(bases or {})
     wide = given.pop(None, None)
-    names = _pin_names(rewritten["tree"])
+    names = pin_names(rewritten["tree"])
     chosen: dict[str, DeflationBasis] = {
         pin: basis for pin, basis in given.items() if pin is not None
     }
 
     def pinned_with(
         chosen: Mapping[str, DeflationBasis],
-    ) -> tuple[Mapping[str, Any], set[str], list[_UndeterminedPin]]:
+    ) -> tuple[Mapping[str, Any], set[str], list[UndeterminedPin]]:
         applied: set[str] = set()
-        undetermined: list[_UndeterminedPin] = []
+        undetermined: list[UndeterminedPin] = []
         tree = _basis_pinned(
             rewritten["tree"],
             roots=rewritten["roots"],
@@ -973,7 +973,7 @@ def _normalised_recipe(
             {**chosen, **{pin.pin: cast(DeflationBasis, wide) for pin in undetermined}}
         )
     rewritten["tree"] = tree
-    return _Normalised(
+    return Normalised(
         recipe=rewritten,
         rewritten=any(rewritten[key] != marked[key] for key in ("tree", "roots")),
         undetermined=tuple(undetermined),
@@ -994,7 +994,7 @@ type _PinPath = tuple[tuple[str, ...], str]
 """Where a unit pin sits: the input slots from the top node to its op-spec, and the parameter."""
 
 
-def _pin_names(tree: Mapping[str, Any]) -> dict[_PinPath, str]:
+def pin_names(tree: Mapping[str, Any]) -> dict[_PinPath, str]:
     """The name of each unit pin (`recipe_store.PIN_SLOTS`) of `tree` by where it sits: its
     parameter, or where the tree pins that parameter on several op-specs, the parameter and the
     input slots from the top node to its op-spec, as `unit/frame_ref/right_frame_ref`, so a
@@ -1024,7 +1024,7 @@ def _basis_pinned(
     chosen: Mapping[str, DeflationBasis],
     names: Mapping[_PinPath, str],
     applied: set[str],
-    undetermined: list[_UndeterminedPin],
+    undetermined: list[UndeterminedPin],
     path: tuple[str, ...] = (),
 ) -> Mapping[str, Any]:
     """`node` with each op-spec pin of a constant-price unit without its basis given the basis
@@ -1032,7 +1032,7 @@ def _basis_pinned(
     side without one. Every root feeding a pin is read. A pin whose readable roots give one
     basis and none of whose roots is unread takes it. Any other pin takes the basis `chosen`
     names for it when that basis is one of its candidates, which `applied` gains, and is
-    otherwise left as it is and added to `undetermined` (`_UndeterminedPin`). `node` itself
+    otherwise left as it is and added to `undetermined` (`UndeterminedPin`). `node` itself
     when no pin under it changes."""
     if "root" in node:
         return node
@@ -1086,7 +1086,7 @@ def _basis_pinned(
             unread[0][1] if unread else BasisCause.SEVERAL_BASES if bases else BasisCause.NO_BASIS
         )
         undetermined.append(
-            _UndeterminedPin(
+            UndeterminedPin(
                 pin=named,
                 roots=tuple(fed_roots),
                 unread=tuple(unread),
@@ -1130,7 +1130,7 @@ def _side_with_basis[T](side: T, basis: DeflationBasis) -> T:
     return side
 
 
-def _root_bases(
+def root_deflation_bases(
     snapshots: LiveSnapshotReader, spec_id: str, content_version: str
 ) -> frozenset[DeflationBasis] | BasisCause:
     """The bases the root version `spec_id`, `content_version` deflated its observation groups on at

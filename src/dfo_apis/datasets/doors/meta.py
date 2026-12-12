@@ -354,7 +354,7 @@ def _progress(operation: Operation, *, now: datetime) -> OperationResource:
     )
 
 
-def _resolve_operation(
+def resolve_operation(
     *,
     operation_id: str,
     operation_store: OperationStore | None,
@@ -528,7 +528,7 @@ def build_meta_door(
                 resource = await current.read_executor.run(
                     functools.partial(
                         run_with_timings,
-                        _resolve_operation,
+                        resolve_operation,
                         call.timings,
                         operation_id=operation_id,
                         operation_store=current.operation_store,

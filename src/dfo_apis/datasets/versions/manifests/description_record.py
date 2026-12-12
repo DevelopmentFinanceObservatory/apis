@@ -48,43 +48,43 @@ from pydantic import MISSING
 
 from dfo_apis.datasets.frames.groupby import selected_contributors
 from dfo_apis.datasets.versions.manifests.description_facts import (
-    _AXIS_COLUMN_PREFIX,
-    _CHOOSE_SOURCE_OP,
-    _COMBINED,
-    _CONVERT_OP,
-    _SUM_VARIABLES_OP,
-    _SUM_VARIABLES_POLICY,
-    _YEARS_DIMENSION,
+    AXIS_COLUMN_PREFIX,
+    CHOOSE_SOURCE_OP,
+    COMBINED,
+    CONVERT_OP,
     MAX_SUMMED_NAMED,
+    SUM_VARIABLES_OP,
+    SUM_VARIABLES_POLICY,
     WARNING_DESTINATIONS,
-    _bare,
-    _period_count,
-    _resolved,
-    _role_dimension,
+    YEARS_DIMENSION,
+    bare,
     bounded_text,
     frame_figures,
     frame_summary,
+    period_count,
+    resolved_variables,
+    role_dimension,
     series_facts,
     variable_facts,
 )
 from dfo_apis.datasets.versions.manifests.description_steps import (
-    _coverage_rows,
-    _coverage_years,
-    _index_stamp,
-    _manifest_facts,
-    _mint_caveats,
-    _next_step_id,
-    _origin_gaps,
-    _reporter_caveats,
-    _step_caveats,
-    _trace_index_stamp,
     composed_variables,
     computed_inputs,
+    coverage_rows,
+    coverage_years,
+    index_stamp,
+    manifest_facts,
     method_status_build,
+    mint_caveats,
     mint_steps,
     named_refs,
+    next_step_id,
+    origin_gaps,
+    reporter_caveats,
     shared_deflation_basis,
     source_evidence,
+    step_caveats,
+    trace_index_stamp,
     with_labels,
 )
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions
@@ -137,7 +137,7 @@ def mint_record(
     Raises:
         ValueError: `version` has a published frame's lineage.
     """
-    facts = _manifest_facts(version)
+    facts = manifest_facts(version)
     trace = facts.trace
     variables = variable_facts(
         definition=facts.definition,
@@ -147,13 +147,13 @@ def mint_record(
     )
     series = series_facts(
         figures,
-        rows=_coverage_rows(facts.coverage),
-        periods=_coverage_years(facts.coverage) if figures.grain == "year" else None,
+        rows=coverage_rows(facts.coverage),
+        periods=coverage_years(facts.coverage) if figures.grain == "year" else None,
     )
     steps = mint_steps(
         trace=trace, definition=facts.definition, deflation_basis=shared_deflation_basis(series)
     )
-    caveats = _mint_caveats(facts, steps)
+    caveats = mint_caveats(facts, steps)
     return DescriptionRecord(
         id=version.subject_id,
         content_version=version.content_version,
@@ -161,7 +161,7 @@ def mint_record(
             variables=variables, series=series, steps=steps, caveats=caveats
         ),
         basis="mint",
-        index_stamp=_index_stamp(code_index) if variables.dimensions is not None else None,
+        index_stamp=index_stamp(code_index) if variables.dimensions is not None else None,
         variables=variables,
         computed=None,
         series=series,
@@ -176,7 +176,7 @@ def mint_record(
             membership=None,
             builds=Builds(
                 origin_catalogue=bounded_text(trace.get("origin_catalogue_build_id")),
-                code_index=_trace_index_stamp(trace),
+                code_index=trace_index_stamp(trace),
                 coverage=bounded_text(facts.series_coverage_stamp),
                 method_status=method_status_build(),
             ),
@@ -218,7 +218,7 @@ def collapsed_record(
     Raises:
         ValueError: `collapsed` has a published frame's lineage, or names another subject.
     """
-    facts = _manifest_facts(collapsed)
+    facts = manifest_facts(collapsed)
     if collapsed.subject_id != base.id:
         raise ValueError(f"{collapsed.subject_id} collapses no version of {base.id}")
     return _collapsed(
@@ -227,8 +227,8 @@ def collapsed_record(
         content_version=collapsed.content_version,
         series=series_facts(
             figures,
-            rows=_coverage_rows(facts.coverage),
-            periods=_coverage_years(facts.coverage) if figures.grain == "year" else None,
+            rows=coverage_rows(facts.coverage),
+            periods=coverage_years(facts.coverage) if figures.grain == "year" else None,
         ),
         columns=_collapse_columns(facts, figures),
         summed=summed,
@@ -255,7 +255,7 @@ def _collapsed(
     base's steps, a `sum_variables` step naming `added`, else the variables with data in
     the trace, stating `reporters_summed` (`collapse_steps`), and where the base's steps are
     unknown the sum is the step known to follow them. Its caveats are those from the base that apply
-    for the sum, then the `reporters_summed` caveat the sum step gives (`_step_caveats`). Any
+    for the sum, then the `reporters_summed` caveat the sum step gives (`step_caveats`). Any
     other keeps the base's steps and caveats."""
     variables = (
         None
@@ -278,7 +278,7 @@ def _collapsed(
             if base.caveats is None
             else [
                 *_collapsed_caveats(base.caveats, variable=base.id, summed=summed_variables),
-                *_reporter_caveats(steps[-1:]),
+                *reporter_caveats(steps[-1:]),
             ],
         }
     else:
@@ -344,7 +344,7 @@ def _collapsed_variables(
         column = next(
             (
                 name
-                for name in (dimension.property, f"{_AXIS_COLUMN_PREFIX}{dimension.property}")
+                for name in (dimension.property, f"{AXIS_COLUMN_PREFIX}{dimension.property}")
                 if name in columns
             ),
             None,
@@ -356,7 +356,7 @@ def _collapsed_variables(
                     update={"values": None, "undeclared_variables": 0, "partial": False}
                 )
                 if figure is None
-                else _role_dimension(figure)
+                else role_dimension(figure)
             )
             dimensions.append(
                 kept.model_copy(
@@ -445,9 +445,9 @@ def collapse_steps(
     the rows of two or more reporting organisations."""
     summed = list(variables) if variables is not None else summed_refs(trace)
     sum_step = Step(
-        id=_next_step_id(steps),
-        op=_SUM_VARIABLES_OP,
-        policy=_SUM_VARIABLES_POLICY,
+        id=next_step_id(steps),
+        op=SUM_VARIABLES_OP,
+        policy=SUM_VARIABLES_POLICY,
         summed=Summed(
             count=len(summed),
             variables=[StepRef(ref=ref) for ref in summed[:MAX_SUMMED_NAMED]],
@@ -459,7 +459,7 @@ def collapse_steps(
 
 def summed_refs(trace: Mapping[str, object]) -> list[str]:
     """The variables a collapse of a version with `trace` sums: those with data in it."""
-    return [ref for ref, count in _resolved(trace) if count]
+    return [ref for ref, count in resolved_variables(trace) if count]
 
 
 def selected_summed_refs(
@@ -472,7 +472,7 @@ def selected_summed_refs(
     if groupby is None or not groupby.codes:
         return None
     return selected_contributors(
-        summed_refs(_manifest_facts(version).trace),
+        summed_refs(manifest_facts(version).trace),
         index=code_index,
         codes=groupby.codes,
         levels=groupby.levels,
@@ -504,7 +504,7 @@ def published_frame_facts(frame: Frame) -> PublishedFrameFacts:
     return PublishedFrameFacts(
         frame_sha256=frame_sha256(frame),
         rows=table.num_rows,
-        periods=_period_count(table),
+        periods=period_count(table),
         cells=_frame_cells(table),
         summary=frame_summary(frame),
     )
@@ -609,7 +609,7 @@ def _computed_record(
             variables=None,
             series=series,
             steps=steps or (),
-            caveats=None if steps is None else _step_caveats(steps),
+            caveats=None if steps is None else step_caveats(steps),
         ),
         basis=basis,
         index_stamp=None,
@@ -624,7 +624,7 @@ def _computed_record(
         ),
         series=series,
         steps=None if steps is None else list(steps),
-        caveats=None if steps is None else _step_caveats(steps),
+        caveats=None if steps is None else step_caveats(steps),
         evidence=Evidence(
             prepared=computed_at.date(),
             title=None,
@@ -710,7 +710,7 @@ def backfill_record(
             series = series_facts(
                 frame_figures(frame, lineage=facts),
                 rows=table.num_rows,
-                periods=_period_count(table),
+                periods=period_count(table),
             )
         record = _computed_record(
             version, basis="backfill", steps=None, series=series, computed_at=recorded_at
@@ -762,7 +762,7 @@ def _backfilled_dataset_record(
             variables=variables, series=series, steps=steps or (), caveats=caveats
         ),
         basis="backfill",
-        index_stamp=_index_stamp(code_index) if variables.dimensions is not None else None,
+        index_stamp=index_stamp(code_index) if variables.dimensions is not None else None,
         variables=variables,
         computed=None,
         series=series,
@@ -777,7 +777,7 @@ def _backfilled_dataset_record(
             membership=None,
             builds=Builds(
                 origin_catalogue=bounded_text(trace.get("origin_catalogue_build_id")),
-                code_index=_trace_index_stamp(trace),
+                code_index=trace_index_stamp(trace),
                 coverage=bounded_text(facts.series_coverage_stamp),
                 method_status=None if statistics is None else method_status_build(),
             ),
@@ -839,20 +839,20 @@ def _stored_series_facts(facts: ManifestFacts, statistics: SeriesFigures | None)
         for dimension in cast(
             "Sequence[Mapping[str, object]]", facts.coverage.get("dimensions", ())
         )
-        if dimension.get("label") != _YEARS_DIMENSION
+        if dimension.get("label") != YEARS_DIMENSION
     ]
     if statistics is None:
         return _UNKNOWN_SERIES.model_copy(
             update={
                 "series": series,
-                "rows": _coverage_rows(facts.coverage),
+                "rows": coverage_rows(facts.coverage),
                 "entities_by_role": roles,
             }
         )
     figured = series_facts(
         statistics,
-        rows=_coverage_rows(facts.coverage),
-        periods=_coverage_years(facts.coverage) if grain == "year" else None,
+        rows=coverage_rows(facts.coverage),
+        periods=coverage_years(facts.coverage) if grain == "year" else None,
     )
     return figured.model_copy(update={"series": series, "entities_by_role": roles})
 
@@ -871,7 +871,7 @@ def stored_warning_facts(
     are already steps the trace gives, an estimate or conversion gap is a caveat on each
     conversion step, and a registry withholding or an unanswered UN read is a coverage gap
     naming the variable and places its message lists, unless the trace records them
-    (`trace.origin_gaps`), as `_mint_caveats` reads them. A code routed to a gap, diagnostics or
+    (`trace.origin_gaps`), as `mint_caveats` reads them. A code routed to a gap, diagnostics or
     the manifest's warnings adds nothing to the record.
 
     The codes routed to a step are read first, so a caveat code reads the steps they add.
@@ -886,7 +886,7 @@ def stored_warning_facts(
     caveat pointing at a step goes with them.
     """
     steps = list(steps)
-    caveats = _mint_caveats(facts, steps)
+    caveats = mint_caveats(facts, steps)
     unstated: list[str] = []
     steps_incomplete = False
     for warning in sorted(facts.warnings, key=_caveat_route):
@@ -924,15 +924,15 @@ type _Translation = Callable[
 def _summed_step(
     warning: Mapping[str, object], facts: ManifestFacts, steps: list[Step], _: list[CaveatFact]
 ) -> None:
-    if any(step.op == _SUM_VARIABLES_OP for step in steps):
+    if any(step.op == SUM_VARIABLES_OP for step in steps):
         return
     summed = summed_refs(facts.trace)
     count = warning.get("contributing_member_count")
     steps.append(
         Step(
-            id=_next_step_id(steps),
-            op=_SUM_VARIABLES_OP,
-            policy=_SUM_VARIABLES_POLICY,
+            id=next_step_id(steps),
+            op=SUM_VARIABLES_OP,
+            policy=SUM_VARIABLES_POLICY,
             summed=Summed(
                 count=count if isinstance(count, int) else len(summed),
                 variables=[StepRef(ref=ref) for ref in summed[:MAX_SUMMED_NAMED]],
@@ -944,15 +944,15 @@ def _summed_step(
 def _chosen_step(
     _warning: Mapping[str, object], _facts: ManifestFacts, steps: list[Step], _: list[CaveatFact]
 ) -> None:
-    if not any(step.op == _CHOOSE_SOURCE_OP for step in steps):
+    if not any(step.op == CHOOSE_SOURCE_OP for step in steps):
         raise _Unstated
 
 
 def _conversion_gap(
     _warning: Mapping[str, object], _facts: ManifestFacts, steps: list[Step], _: list[CaveatFact]
 ) -> None:
-    # `_mint_caveats` points a coverage gap at each conversion step for these codes.
-    if not any(step.op == _CONVERT_OP for step in steps):
+    # `mint_caveats` points a coverage gap at each conversion step for these codes.
+    if not any(step.op == CONVERT_OP for step in steps):
         raise _Unstated
 
 
@@ -962,7 +962,7 @@ def _projected_caveat(
     steps: list[Step],
     caveats: list[CaveatFact],
 ) -> None:
-    conversions = [step.id for step in steps if step.op == _CONVERT_OP]
+    conversions = [step.id for step in steps if step.op == CONVERT_OP]
     if not conversions:
         raise _Unstated
     estimated = {caveat.step for caveat in caveats if caveat.kind == "estimated"}
@@ -979,7 +979,7 @@ def _withheld_caveat(
     _steps: list[Step],
     caveats: list[CaveatFact],
 ) -> None:
-    if any(gap.get("code") == "withheld_by_registry" for gap in _origin_gaps(facts)):
+    if any(gap.get("code") == "withheld_by_registry" for gap in origin_gaps(facts)):
         return
     series, _count = _counted_refs(warning, "withheld_members")
     entities, count = _counted_refs(warning, "unserved_entities")
@@ -992,7 +992,7 @@ def _un_unread_caveat(
     _steps: list[Step],
     caveats: list[CaveatFact],
 ) -> None:
-    if any(gap.get("code") == "un_system_unavailable" for gap in _origin_gaps(facts)):
+    if any(gap.get("code") == "un_system_unavailable" for gap in origin_gaps(facts)):
         return
     entities, count = _counted_refs(warning, "unserved_entities")
     caveats.append(CaveatFact(kind="coverage_gap", entities=entities, count=count))
@@ -1005,7 +1005,7 @@ def _reporters_caveat(
     caveats: list[CaveatFact],
 ) -> None:
     # The caveat points at the last sum step. With none it has nothing to point at.
-    summed = [index for index, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP]
+    summed = [index for index, step in enumerate(steps) if step.op == SUM_VARIABLES_OP]
     if not summed:
         raise _Unstated
     step = steps[summed[-1]].model_copy(update={"reporters_summed": True})
@@ -1057,7 +1057,7 @@ def served_record(
         ]
         if not flagged:
             if record.computed is None:
-                flagged = [i for i, step in enumerate(steps) if step.op == _SUM_VARIABLES_OP][-1:]
+                flagged = [i for i, step in enumerate(steps) if step.op == SUM_VARIABLES_OP][-1:]
             elif steps:
                 flagged = [len(steps) - 1]
             for index in flagged:
@@ -1099,7 +1099,7 @@ def _in_stored_places(
     pending = iter(stated)
     served: list[CaveatFact] = []
     for caveat in stored:
-        if caveat.kind not in (_COMBINED, "reporters_summed"):
+        if caveat.kind not in (COMBINED, "reporters_summed"):
             served.append(caveat)
         elif (replacement := next(pending, None)) is not None:
             served.append(replacement)
@@ -1124,7 +1124,7 @@ def _combined_caveats(warnings: Sequence[Mapping[str, object]]) -> list[CaveatFa
     for warning in warnings:
         count = warning.get("reporting_organisation_count")
         if warning.get("code") == REPORTERS_COMBINED and isinstance(count, int) and count >= 2:
-            return [CaveatFact(kind=_COMBINED, count=count)]
+            return [CaveatFact(kind=COMBINED, count=count)]
     return []
 
 
@@ -1135,7 +1135,7 @@ def _counted_refs(warning: Mapping[str, object], field: str) -> tuple[list[str],
     counted = cast("Mapping[str, object] | None", warning.get(field))
     if not counted or not counted.get("refs"):
         raise _Unstated
-    refs = [_bare(ref) for ref in cast("Sequence[str]", counted["refs"])]
+    refs = [bare(ref) for ref in cast("Sequence[str]", counted["refs"])]
     total = cast(int, counted["count"])
     return refs, total if total > len(refs) else None
 

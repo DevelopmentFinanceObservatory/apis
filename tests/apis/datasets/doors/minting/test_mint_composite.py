@@ -459,13 +459,13 @@ def test_a_rebuild_of_a_composite_version_on_record_reads_no_origin_findings(mon
     version_store = FakeVersionRecordDatasetStore()
     _artifacts, client = _composite_client(version_store)
     reads: list[object] = []
-    origin_findings = serve._origin_findings
+    origin_findings = serve.origin_findings
 
     def counted(*args, **kwargs):
         reads.append(args[0])
         return origin_findings(*args, **kwargs)
 
-    monkeypatch.setattr(serve, "_origin_findings", counted)
+    monkeypatch.setattr(serve, "origin_findings", counted)
     minted = _mint(client)
     assert minted.status_code == 200, minted.text
     first_mint_reads = len(reads)
@@ -497,7 +497,7 @@ def test_a_composite_s_component_frames_are_freed_before_its_origin_findings(mon
     component_results: list[weakref.ref] = []
     alive_at_findings: list[int] = []
     compose = serve.compose_components
-    component_findings = serve._component_findings
+    component_findings = serve.component_findings
 
     def composing(results, **kwargs):
         component_results.extend(weakref.ref(component.result) for component in results)
@@ -509,7 +509,7 @@ def test_a_composite_s_component_frames_are_freed_before_its_origin_findings(mon
         return component_findings(runs, **kwargs)
 
     monkeypatch.setattr(serve, "compose_components", composing)
-    monkeypatch.setattr(serve, "_component_findings", finding)
+    monkeypatch.setattr(serve, "component_findings", finding)
 
     minted = _mint(client)
 
@@ -648,13 +648,13 @@ def test_each_component_run_is_charged_only_the_rows_the_composite_keeps(monkeyp
         ceilings[role] = ceiling
         return results[role].result, None
 
-    monkeypatch.setattr(serve, "_origin_findings", lambda *a, **k: serve._OriginFindings((), ()))
+    monkeypatch.setattr(serve, "origin_findings", lambda *a, **k: serve.OriginFindings((), ()))
     identity = _identity()
     components = component_identities(get_index(), identity)
     assert components is not None
     ceiling = 1_000
 
-    serve._materialise_components(
+    serve.materialise_components(
         [request for result in results.values() for request in result.requests],
         components=components,
         ceiling=ceiling,

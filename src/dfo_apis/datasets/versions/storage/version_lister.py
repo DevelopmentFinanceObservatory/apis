@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import cast
 
-from dfo_apis.datasets.versions.storage.version_store import _json_key, enriched_rendering_key
+from dfo_apis.datasets.versions.storage.version_store import enriched_rendering_key, json_key
 from dfo_apis.datasets.wire.records.versions import (
     NO_PARTY_ROLE,
     HeadLink,
@@ -39,17 +39,17 @@ _LINKED_RENDERINGS_SQL = (
 # The names of the role columns a version's stored output profile lists, as a JSON array, and
 # NULL for a version stored without one. Reading only these keeps the listing independent of the
 # rest of the profile's shape.
-_ROLE_COLUMNS_SQL = (
+ROLE_COLUMNS_SQL = (
     "jsonb_path_query_array(output_profile, '$.columns[*] ? (@.kind == \"role\").name') "
     "AS role_columns"
 )
 
 
-def _placeholders(count: int) -> str:
+def placeholders(count: int) -> str:
     return ", ".join(["%s"] * count)
 
 
-class _ServedIdFailed(Exception):
+class ServedIdFailed(Exception):
     """Includes an exception `read_stored_heads`' `served_id` raised out of its transaction, so
     it reaches the caller as raised and not as a store failure."""
 
@@ -58,7 +58,7 @@ class _ServedIdFailed(Exception):
         self.error = error
 
 
-def _served_ids(
+def served_ids(
     definitions: Mapping[str, StoredDefinition],
     spec_ids: Sequence[str],
     *,
@@ -70,7 +70,7 @@ def _served_ids(
         try:
             resolved = served_id(definitions[spec_id])
         except Exception as exc:
-            raise _ServedIdFailed(exc) from exc
+            raise ServedIdFailed(exc) from exc
         if resolved is not None:
             served[spec_id] = resolved
     return served
@@ -112,7 +112,7 @@ def _listed_holds_party_role(
     role_columns: Sequence[str] | None, *, party_free_link: bool
 ) -> bool | None:
     """`ListedVersion.holds_party_role` of a version whose stored output profile names
-    `role_columns` (`_ROLE_COLUMNS_SQL`), `None` when it stored none, and which links a file
+    `role_columns` (`ROLE_COLUMNS_SQL`), `None` when it stored none, and which links a file
     that `carries_party_kind` under `NO_PARTY_ROLE` when `party_free_link`."""
     if role_columns is not None:
         return holds_party_role(role_columns)
@@ -144,7 +144,7 @@ def _servable_page_query(
     `subjects`, as `doors.snapshot.read_under_served_id` reads the first subject in served
     order that records the version. Revocation is then checked against the chosen record, and
     the version lists at its `recorded_at`."""
-    in_subjects = _placeholders(len(subjects))
+    in_subjects = placeholders(len(subjects))
     keyset_params = () if after is None else (after.recorded_at, after.content_version)
     if len(subjects) == 1:
         keyset = "" if after is None else "AND (vr.recorded_at, vr.content_version) < (%s, %s) "
@@ -188,7 +188,7 @@ class LiveVersionLister:
             with self._store.transaction() as tx:
                 rows = tx.fetch_all(
                     "SELECT content_version, base_content_version, recorded_at, "
-                    f"{_ROLE_COLUMNS_SQL} "
+                    f"{ROLE_COLUMNS_SQL} "
                     "FROM datasets.version_record WHERE subject_id = %s "
                     # `content_version` orders versions recorded at one instant.
                     "ORDER BY recorded_at DESC, content_version DESC",
@@ -321,7 +321,7 @@ class LiveVersionLister:
         for row in rows:
             rendering = cast("Mapping[str, object]", row["rendering"])
             read.setdefault(
-                _json_key(rendering),
+                json_key(rendering),
                 ReadRendering(rendering=rendering, read_at=cast(datetime, row["read_at"])),
             )
         return list(read.values())
@@ -634,7 +634,7 @@ class LiveVersionLister:
                         chosen_params,
                     )
                     profiles = tx.fetch_all(
-                        f"SELECT content_version, {_ROLE_COLUMNS_SQL} "
+                        f"SELECT content_version, {ROLE_COLUMNS_SQL} "
                         "FROM datasets.version_record "
                         f"WHERE (subject_id, content_version) IN ({in_chosen}) "
                         "AND output_profile IS NOT NULL",

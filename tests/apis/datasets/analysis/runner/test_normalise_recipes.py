@@ -46,7 +46,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RecipeNotMigrated,
 )
 from dfo_apis.datasets.identities.surgery import apply_scope_surgery
-from dfo_apis.datasets.serving.heads.kinds.spec_id import _served_identity
+from dfo_apis.datasets.serving.heads.kinds.spec_id import served_identity
 from dfo_apis.datasets.wire.models.mint import Scope
 from dfo_apis.datasets.wire.models.publish import recipe_body_bytes
 from dfo_apis.maintenance.cli import main
@@ -1895,8 +1895,8 @@ def test_the_runner_form_keeps_the_first_entry_of_an_anchor_root_named_twice():
     stored = {**recipe, "tree": {**recipe["tree"], "anchor_roots": [first, second]}}
     written = {**recipe, "tree": {**recipe["tree"], "anchor_roots": [first]}}
 
-    assert forms._runner_form(stored) == forms._runner_form(written)
-    assert forms._runner_form(stored)["tree"]["anchor_roots"] == [first]
+    assert forms.runner_form(stored) == forms.runner_form(written)
+    assert forms.runner_form(stored)["tree"]["anchor_roots"] == [first]
 
 
 @pytest.mark.parametrize(
@@ -2224,7 +2224,7 @@ def test_a_row_from_before_the_count_is_listed_and_left_at_version_1(
     assert {key: skip[key] for key in ("spec_id", "reason", "settle")} == {
         "spec_id": "ops_pinned",
         "reason": "count_unrecorded",
-        "settle": upgrades._SETTLES[recipes_normal_form.RecipeSkip.COUNT_UNRECORDED],
+        "settle": upgrades.SETTLES[recipes_normal_form.RecipeSkip.COUNT_UNRECORDED],
     }
     assert _stored(stores) == before
 
@@ -2437,7 +2437,7 @@ def test_data_mcps_sorted_name_is_frame_ref_under_with_no_format_or_sum_rule():
     )
 
     assert (
-        recipes_normal_form._data_mcp_frame(
+        recipes_normal_form.data_mcp_frame(
             spec_id=_SHARED,
             content_version=_CV,
             columns=columns,
@@ -2614,14 +2614,14 @@ def test_a_key_an_earlier_rewrite_frees_is_free_on_the_dry_run_too(
         first["replay_key"]: {**body, "execution_identity": "engine-2"},
         second["replay_key"]: body,
     }
-    real = recipes_normal_form._normalised_recipe
+    real = recipes_normal_form.normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         return dataclasses.replace(
             real(recipe, **kwargs), recipe=rewrites[recipe["replay_key"]], rewritten=True
         )
 
-    monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", scripted)
+    monkeypatch.setattr(recipes_normal_form, "normalised_recipe", scripted)
 
     assert _run(stores, dry_run=dry_run) == 0
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -2735,11 +2735,11 @@ def test_every_recipe_the_route_writes_is_at_version_2_and_a_fixed_point_of_the_
     for row in rows:
         assert row["recipe"]["schema_version"] == 2, write
         assert forms.form_faults(row["recipe"]) == [], write
-        found = recipes_normal_form._normalised_recipe(
+        found = recipes_normal_form.normalised_recipe(
             row["recipe"],
-            root_bases=functools.partial(recipes_normal_form._root_bases, snapshots),
-            root_roles=functools.partial(recipes_normal_form._root_roles, snapshots),
-            raw_single=functools.partial(recipes_normal_form._raw_single, snapshots),
+            root_bases=functools.partial(recipes_normal_form.root_deflation_bases, snapshots),
+            root_roles=functools.partial(recipes_normal_form.root_role_columns, snapshots),
+            raw_single=functools.partial(recipes_normal_form.raw_single_variable, snapshots),
             # The route records every root with the empty scope, which no fixed point decides.
             scope_verified=lambda *_: pytest.fail("a root the route records states no scope"),
         )
@@ -2839,7 +2839,7 @@ def _inner_anchored(row: dict[str, Any], inner: list[int]) -> dict[str, Any]:
     anchors = [{"frame": roots[index]["frame"], "root": index} for index in inner]
     tree["inputs"] = {**tree["inputs"], "frame_ref": {**derived, "anchor_roots": anchors}}
     order: list[int] = []
-    numbered = forms._numbered(tree, order)
+    numbered = forms.numbered_roots(tree, order)
     recipe |= {"tree": numbered, "roots": [roots[index] for index in order], "schema_version": 1}
     normal, key = _hashes(recipe)
     return {**recipe, "normal_form_hash": normal, "replay_key": key}
@@ -2996,7 +2996,7 @@ def test_a_root_missing_its_options_or_frame_names_no_groupby(missing: str):
     }
     del root[missing]
 
-    assert recipes_normal_form._names_its_groupby(root) is False
+    assert recipes_normal_form.names_its_groupby(root) is False
 
 
 @pytest.mark.parametrize(
@@ -3309,8 +3309,8 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
     shared, each card's head and every revision drawing the frame, whatever rendering a
     revision recorded. A row the run skips writes no mark and counts nothing."""
     if basis == "undetermined":
-        real = recipes_normal_form._normalised_recipe
-        undetermined = recipes_normal_form._UndeterminedPin(
+        real = recipes_normal_form.normalised_recipe
+        undetermined = recipes_normal_form.UndeterminedPin(
             pin="unit",
             roots=(),
             unread=(),
@@ -3321,7 +3321,7 @@ def test_a_recipe_rewritten_with_a_root_marked_shared_counts_as_frozen_after_the
         def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
             return dataclasses.replace(real(recipe, **kwargs), undetermined=(undetermined,))
 
-        monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", scripted)
+        monkeypatch.setattr(recipes_normal_form, "normalised_recipe", scripted)
     stores = Stores()
     bare = _stored_without_anchor_roots(stores, _routed(stores, {"tree": _RANKED}))
     pair = (bare["subject_id"], bare["content_version"])
@@ -3663,14 +3663,14 @@ def test_rows_whose_new_keys_each_other_hold_are_left_naming_each_other(
         first["replay_key"]: bodies[second["replay_key"]],
         second["replay_key"]: bodies[first["replay_key"]],
     }
-    real = recipes_normal_form._normalised_recipe
+    real = recipes_normal_form.normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         return dataclasses.replace(
             real(recipe, **kwargs), recipe=rewrites[recipe["replay_key"]], rewritten=True
         )
 
-    monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", scripted)
+    monkeypatch.setattr(recipes_normal_form, "normalised_recipe", scripted)
     before = _stored(stores)
 
     assert _run(stores) == 2
@@ -3696,7 +3696,7 @@ def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
     second = _kind_recipe(
         stores, [_legacy_root(_PLACE, ["observationAbout_type", "kind"])], pair=("ops_b", "ocv_b")
     )
-    real = upgrades._bases_refused
+    real = upgrades.bases_refused
 
     def then_swept(*args: Any) -> Any:
         with stores.store.transaction() as tx:
@@ -3706,7 +3706,7 @@ def test_a_row_another_run_swept_after_this_one_planned_stops_this_run_whole(
             )
         return real(*args)
 
-    monkeypatch.setattr(restore, "_bases_refused", then_swept)
+    monkeypatch.setattr(restore, "bases_refused", then_swept)
 
     assert _run(stores) == 1
 
@@ -3912,12 +3912,12 @@ def test_a_rewrite_that_misses_the_canonical_form_is_listed_with_its_faults(
     faults named."""
     stores = Stores()
     old = _kind_recipe(stores, [_legacy_root(_PLACE, ["kind", "observationAbout_type"])])
-    real = recipes_normal_form._normalised_recipe
+    real = recipes_normal_form.normalised_recipe
 
     def missed(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         return dataclasses.replace(real(recipe, **kwargs), recipe=recipe)
 
-    monkeypatch.setattr(recipes_normal_form, "_normalised_recipe", missed)
+    monkeypatch.setattr(recipes_normal_form, "normalised_recipe", missed)
     before = _stored(stores)
 
     assert _run(stores) == 1
@@ -3985,7 +3985,7 @@ def test_a_key_the_route_takes_after_the_holder_check_leaves_that_row_held(
         [_legacy_root(_PLACE, ["kind", "observationAbout_type"])],
         pair=("ops_other", "ocv_other"),
     )
-    real = upgrades._write_upgrade
+    real = upgrades.write_upgrade
 
     def raced_write(tx: Any, plan: Any, **kwargs: Any) -> Any:
         if plan.spec_id == "ops_pinned":
@@ -4005,7 +4005,7 @@ def test_a_key_the_route_takes_after_the_holder_check_leaves_that_row_held(
             )
         return real(tx, plan, **kwargs)
 
-    monkeypatch.setattr(upgrades, "_write_upgrade", raced_write)
+    monkeypatch.setattr(upgrades, "write_upgrade", raced_write)
 
     assert _run(stores, dry_run=dry_run) == 1
 
@@ -4141,7 +4141,7 @@ def test_a_pin_name_is_its_parameter_or_its_path_where_the_tree_repeats_it():
         right_unit=_CONSTANT,
     )
 
-    assert sorted(recipes_normal_form._pin_names(tree).values()) == [
+    assert sorted(recipes_normal_form.pin_names(tree).values()) == [
         "right_unit",
         "unit",
         "unit/frame_ref",
@@ -4362,7 +4362,7 @@ def test_an_accept_names_the_cards_and_live_slots_whose_analysis_it_ends(
             raise PoolTimeoutError("no connection free")
 
     if down == "frozen-cards":
-        monkeypatch.setattr(restore, "_drawing_cards", lambda *_: ({}, PoolTimeoutError.__name__))
+        monkeypatch.setattr(restore, "drawing_cards", lambda *_: ({}, PoolTimeoutError.__name__))
     assert _run(stores, Down() if down == "accepts" else presentation, accepts=[_ACCEPTED]) == 0
 
     lines = _lines(capsys)
@@ -4538,13 +4538,13 @@ def test_a_get_data_root_naming_the_served_scoped_id_has_its_scope_cleared(
     capsys: pytest.CaptureFixture[str],
 ):
     """data-mcp's `get_data` records a scoped root's `dataset.spec_id` as the id the mint served
-    (`kinds.spec_id._served_identity`: the scope applied, then the code index's canonical form,
+    (`kinds.spec_id.served_identity`: the scope applied, then the code index's canonical form,
     which here binds two slots). That served definition is a fixed point of the recorded scope,
     so the run clears the scope and writes the row at version 2 under its stored hashes."""
     stores = Stores()
     posted = recompute_identity(_posted_aid_identity())
     scope = Scope.model_validate(_SCOPE)
-    served = _served_identity(posted.identity, scope=scope, code_index=get_index())
+    served = served_identity(posted.identity, scope=scope, code_index=get_index())
     assert served is not None
     assert (
         served.spec_id

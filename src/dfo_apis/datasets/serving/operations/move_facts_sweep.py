@@ -272,13 +272,13 @@ class SweepQueueDeps(Protocol):
 # stamps whose row it read `done`, so a listing reads it no more, and the monotonic instant
 # each stamp's create last failed or the process last reset its row. A release swap clears
 # them.
-_ensured: set[str] = set()
+ensured_stamps: set[str] = set()
 _done: set[str] = set()
-_refused_at: dict[str, float] = {}
-_reset_at: dict[str, float] = {}
+create_refused_at: dict[str, float] = {}
+row_reset_at: dict[str, float] = {}
 _recovered_at: dict[str, float] = {}
 _ensured_lock = threading.Lock()
-_monotonic = time.monotonic
+monotonic = time.monotonic
 
 
 def ensure_sweep(deps: SweepQueueDeps) -> bool:
@@ -304,17 +304,17 @@ def ensure_sweep(deps: SweepQueueDeps) -> bool:
         )
     except OperationBacklogFull as exc:
         with _ensured_lock:
-            _refused_at[stamp] = _monotonic()
+            create_refused_at[stamp] = monotonic()
         logger.warning("Datasets move facts sweep of stamp %r not queued: %s", stamp, exc)
         return False
     except Exception:
         with _ensured_lock:
-            _refused_at[stamp] = _monotonic()
+            create_refused_at[stamp] = monotonic()
         logger.warning("Datasets move facts sweep of stamp %r not queued", stamp, exc_info=True)
         return False
     with _ensured_lock:
-        _ensured.add(stamp)
-        _refused_at.pop(stamp, None)
+        ensured_stamps.add(stamp)
+        create_refused_at.pop(stamp, None)
         if operation.state == "done":
             _done.add(stamp)
     dispatch = dispatch_if_due if wrote else claim_and_dispatch
@@ -334,10 +334,10 @@ def forget_ensured_stamps() -> None:
     """Forget what this process knows of each stamp's sweep, so the next listing under the
     stamp a swap serves ensures its sweep again (`recover_sweep`)."""
     with _ensured_lock:
-        _ensured.clear()
+        ensured_stamps.clear()
         _done.clear()
-        _refused_at.clear()
-        _reset_at.clear()
+        create_refused_at.clear()
+        row_reset_at.clear()
         _recovered_at.clear()
 
 
@@ -382,7 +382,7 @@ def claim_recovery(stamp: str) -> bool:
     (`recover_sweep`): at most once per `SWEEP_RECOVER_INTERVAL_SECONDS` a process, whatever
     the process knows of the row, remembered as offered now when it should. A recovery the
     pool refuses is given back (`release_recovery`)."""
-    now = _monotonic()
+    now = monotonic()
     with _ensured_lock:
         last = _recovered_at.get(stamp)
         if last is not None and now - last < SWEEP_RECOVER_INTERVAL_SECONDS:
@@ -413,10 +413,10 @@ def recover_sweep(deps: SweepQueueDeps) -> None:
     with _ensured_lock:
         if stamp in _done:
             return
-        ensured = stamp in _ensured
-        refused_at = _refused_at.get(stamp)
+        ensured = stamp in ensured_stamps
+        refused_at = create_refused_at.get(stamp)
     if not ensured:
-        if refused_at is None or _monotonic() - refused_at >= SWEEP_REFUSED_RETRY_SECONDS:
+        if refused_at is None or monotonic() - refused_at >= SWEEP_REFUSED_RETRY_SECONDS:
             ensure_sweep(deps)
         return
     try:
@@ -429,12 +429,12 @@ def recover_sweep(deps: SweepQueueDeps) -> None:
                 # The reset statement would refuse it, and a task created for it now would
                 # find a row no claim takes.
                 return
-            now = _monotonic()
+            now = monotonic()
             with _ensured_lock:
-                reset_at = _reset_at.get(stamp)
+                reset_at = row_reset_at.get(stamp)
                 due = reset_at is None or now - reset_at >= SWEEP_RESET_INTERVAL_SECONDS
                 if due:
-                    _reset_at[stamp] = now
+                    row_reset_at[stamp] = now
             if due:
                 ensure_sweep(deps)
             return

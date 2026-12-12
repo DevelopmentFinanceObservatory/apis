@@ -466,7 +466,7 @@ def test_a_describe_that_raises_leaves_the_stored_frame_and_statistics_inventori
                 )
 
         monkeypatch.setattr(serve_module, "build_version", timed_build)
-        monkeypatch.setattr(serve_module, "_check_work_deadline", passed_once_built)
+        monkeypatch.setattr(serve_module, "check_work_deadline", passed_once_built)
 
     resp = client.post("/api/datasets", json=_body(format="csv", bundle=False))
 

@@ -18,8 +18,8 @@ from pydantic import SecretStr
 from dfo_apis.datasets.doors.meta import (
     OperationFailed,
     OperationNotFound,
-    _resolve_operation,
     build_meta_door,
+    resolve_operation,
 )
 from dfo_apis.datasets.identities.adapter import family_basis
 from dfo_apis.datasets.render.renditions import artifact_rendering
@@ -385,7 +385,7 @@ def test_an_unfinished_poll_paces_by_the_age_of_the_operation(state: str) -> Non
     )
     now_box = {"t": _OP_NOW + timedelta(seconds=20)}
 
-    resource = _resolve_operation(
+    resource = resolve_operation(
         operation_id="op_1",
         operation_store=operation_store,
         task_client=None,
@@ -1337,7 +1337,7 @@ def test_a_poll_that_loses_the_demotion_race_answers_from_the_rows_current_state
     )
 
     def _poll() -> OperationResource:
-        return _resolve_operation(
+        return resolve_operation(
             operation_id=done.id,
             operation_store=_RacedOperationStore(done, current),
             task_client=None,
@@ -1380,7 +1380,7 @@ def _create(operation_store: LiveOperationStore) -> Operation:
 
 
 def _poll_at(operation_store: LiveOperationStore, operation_id: str, at: datetime):
-    return _resolve_operation(
+    return resolve_operation(
         operation_id=operation_id,
         operation_store=operation_store,
         task_client=None,
@@ -1669,7 +1669,7 @@ def _poll(
     task_client,
     now_box: dict[str, datetime],
 ) -> OperationResource:
-    return _resolve_operation(
+    return resolve_operation(
         operation_id=operation_id,
         operation_store=operation_store,
         task_client=task_client,

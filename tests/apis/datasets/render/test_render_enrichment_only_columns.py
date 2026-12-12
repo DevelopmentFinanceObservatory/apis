@@ -4,15 +4,15 @@ In long output the decoded columns come with `stat_var`, and under a pivot they 
 like any other column.
 
 The frame carries a decoded `stat_var_crsPurpose` column and one place column, `observationAbout`.
-The whole-table path (`_reshape`) and the streamed bare-pivot path (`_stream_bare_pivot`) agree.
+The whole-table path (`reshape_frame`) and the streamed bare-pivot path (`stream_bare_pivot`) agree.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
-from dfo_apis.datasets.render.streaming import _stream_bare_pivot
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
+from dfo_apis.datasets.render.streaming import stream_bare_pivot
 from dfo_apis.datasets.wire.models.mint import MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -86,12 +86,10 @@ _COMMON = {
 
 
 def _whole(columns: list[str]):
-    return _reshape(
+    return reshape_frame(
         Table(columns=_COLUMNS, rows=_ROWS),
         options=MintOptions(format="csv", bundle=False, columns=columns),
-        reads=_RenderReads(
-            enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None
-        ),
+        reads=RenderReads(enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None),
         provenance_refs=(),
         **_COMMON,
     )
@@ -110,12 +108,10 @@ def _streamed(columns: list[str], *, chunk_size: int):
     chunks = iter(
         [Table(columns=_COLUMNS, rows=_ROWS[i : i + chunk_size]) for i in range(0, 2, chunk_size)]
     )
-    return _stream_bare_pivot(
+    return stream_bare_pivot(
         chunks,
         options=_pivot_options(columns),
-        reads=_RenderReads(
-            enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None
-        ),
+        reads=RenderReads(enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None),
         provenance_refs=(),
         subject_id="enrichment-only-columns-test",
         **_COMMON,
@@ -145,12 +141,10 @@ def test_a_mixed_list_keeps_the_decoded_column_and_adds_the_enrichment_on_the_wh
 
 
 def test_an_enrichment_only_list_keeps_the_decoded_column_a_streamed_pivot_names():
-    whole = _reshape(
+    whole = reshape_frame(
         Table(columns=_COLUMNS, rows=_ROWS[:2]),
         options=_pivot_options(["observationAbout_type"]),
-        reads=_RenderReads(
-            enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None
-        ),
+        reads=RenderReads(enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None),
         provenance_refs=(),
         **_COMMON,
     )

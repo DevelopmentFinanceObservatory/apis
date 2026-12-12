@@ -1,4 +1,4 @@
-"""Tests how `_reshape` sums a family whose members carry a code system not declared summable.
+"""Tests how `reshape_frame` sums a family whose members carry a code system not declared summable.
 
 A sum never collapses such a decoded code system. A family holding one value of it sums to a
 grammar frame without the constant column. A family holding several values sums per value and
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dfo_frame_grammar import Frame
 
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -100,14 +100,14 @@ def _row(stat_var: str, value: float) -> tuple[object, ...]:
 
 
 def _sum(members: tuple[tuple[str, float], ...]):
-    return _reshape(
+    return reshape_frame(
         Table(
             columns=("stat_var", *_ENTITY_COLUMNS, "time_period", "value", "unit", "provenance"),
             rows=tuple(_row(stat_var, value) for stat_var, value in members),
         ),
         options=MintOptions(groupby=GroupbyOptions(by=["time_period"], op="sum")),
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(
+        reads=RenderReads(
             enrichment=EnrichmentLookup(FakeMintGraphReader()),
             parties={},
             known={},

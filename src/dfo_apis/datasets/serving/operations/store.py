@@ -182,7 +182,7 @@ _LEASE_END = "claimed_at + make_interval(secs => lease_seconds)"
 _QUEUED_SINCE = "COALESCE(dispatched_at, submitted_at)"
 
 
-def _lease_ended_at(now: str, untracked_cutoff: str) -> str:
+def lease_ended_at(now: str, untracked_cutoff: str) -> str:
     """A running row whose lease ended at `now`, with `untracked_cutoff` now minus
     `LEASE_SECONDS`. A row with no `claimed_at` includes its lease in `updated_at`, which the
     image that claimed it renewed."""
@@ -202,7 +202,7 @@ def _abandoned_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
     unless its claim recorded that a later delivery is due (`final_delivery = FALSE`). That row
     and a pending row are abandoned past the deadline."""
     return (
-        f"(({_lease_ended_at(now, untracked_cutoff)} AND (final_delivery IS DISTINCT FROM FALSE "
+        f"(({lease_ended_at(now, untracked_cutoff)} AND (final_delivery IS DISTINCT FROM FALSE "
         f"OR {_QUEUED_SINCE} < {deadline_cutoff})) OR {_pending_past_deadline_at(deadline_cutoff)})"
     )
 
@@ -211,7 +211,7 @@ def _claimable_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
     """Rows `claim` accepts at `now`: unclaimed, or claimed under an ended lease, and queued
     inside the operation deadline. Every such row past the deadline is abandoned."""
     return (
-        f"((state = 'pending' OR {_lease_ended_at(now, untracked_cutoff)}) "
+        f"((state = 'pending' OR {lease_ended_at(now, untracked_cutoff)}) "
         f"AND {_QUEUED_SINCE} >= {deadline_cutoff})"
     )
 
@@ -238,7 +238,7 @@ _CLAIM_INSTANT = "COALESCE(%s::timestamptz, clock_timestamp())"
 _STATEMENT_CLOCK = object()
 
 
-def _now_minus(seconds: float) -> str:
+def now_minus(seconds: float) -> str:
     """`_NOW` less `seconds`, written in fixed point so the text has one form for any value."""
     return f"({_NOW} - make_interval(secs => {float(seconds):.6f}))"
 
@@ -246,7 +246,7 @@ def _now_minus(seconds: float) -> str:
 def _cutoff(seconds: float) -> str:
     """The store's clock less `seconds` as a scalar subquery, for a statement whose FROM clause
     cannot include `_CLOCK`, at `_CLOCK`'s parameter."""
-    return f"(SELECT {_now_minus(seconds)} FROM {_CLOCK})"
+    return f"(SELECT {now_minus(seconds)} FROM {_CLOCK})"
 
 
 def _resettable_at(
@@ -270,7 +270,7 @@ def _resettable_at(
         )
     else:
         rule = (
-            f"((state = 'failed' AND retryable) OR {_lease_ended_at(now, untracked_cutoff)} "
+            f"((state = 'failed' AND retryable) OR {lease_ended_at(now, untracked_cutoff)} "
             f"OR {_pending_past_deadline_at(deadline_cutoff)} OR state = 'done')"
         )
     if spacing_cutoff is None:
@@ -278,7 +278,7 @@ def _resettable_at(
     return f"({rule} AND COALESCE(reset_at, created_at) <= {spacing_cutoff})"
 
 
-def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
+def live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
     """Rows the backlog counts at `now`: everything in flight except an abandoned row.
     `IS NOT TRUE` counts a row whose lease columns are NULL."""
     abandoned = _abandoned_at(now, untracked_cutoff, deadline_cutoff)
@@ -289,7 +289,7 @@ def _live_at(now: str, untracked_cutoff: str, deadline_cutoff: str) -> str:
 _MARKER = re.compile(r"[a-z_]+")
 
 # How long a running row with no `claimed_at` stays claimed after its last `updated_at`.
-_UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
+UNTRACKED_LEASE = timedelta(seconds=LEASE_SECONDS)
 
 # Serialises the backlog count and insert across transactions.
 _BACKLOG_LOCK_KEY = 0x4446_4F5F_4F50_424C  # "DFO_OPBL" packed into an int
@@ -427,11 +427,11 @@ class Operation:
 
     def lease_ended(self, now: datetime) -> bool:
         """Whether this is a `running` row whose claim has stopped owning it at `now`, the rule
-        `_lease_ended_at` applies in SQL."""
+        `lease_ended_at` applies in SQL."""
         if self.state != "running":
             return False
         if self.claimed_at is None:
-            return self.updated_at < now - _UNTRACKED_LEASE
+            return self.updated_at < now - UNTRACKED_LEASE
         return (
             self.lease_seconds is not None
             and self.claimed_at + timedelta(seconds=self.lease_seconds) < now
@@ -827,7 +827,7 @@ def _guarded[T](failure_prefix: str, run: Callable[[], T]) -> T:
     raise DatasetsStoreUnavailable(failure, sqlstate=sqlstate)
 
 
-def _resettable(
+def resettable(
     row: Mapping[str, object],
     now: datetime,
     *,
@@ -882,10 +882,10 @@ class LiveOperationStore:
         return self._now() if self._now is not None else None
 
     def _untracked_cutoff(self) -> str:
-        return _now_minus(_UNTRACKED_LEASE.total_seconds())
+        return now_minus(UNTRACKED_LEASE.total_seconds())
 
     def _deadline_cutoff(self) -> str:
-        return _now_minus(self._deadline.total_seconds())
+        return now_minus(self._deadline.total_seconds())
 
     def _read(self, tx: Transaction, id: str) -> tuple[Mapping[str, object] | None, datetime]:
         """The row `id` as one statement reads it, `None` when there is none, and that
@@ -973,7 +973,7 @@ class LiveOperationStore:
         def _run() -> tuple[Mapping[str, object], bool, datetime] | None:
             with self._store.transaction() as tx:
                 existing, now = self._read(tx, id)
-                if existing is not None and not _resettable(
+                if existing is not None and not resettable(
                     existing,
                     now,
                     deadline=self._deadline,
@@ -1035,7 +1035,7 @@ class LiveOperationStore:
         """
         # Each statement takes a fresh snapshot, so re-read under the lock.
         existing, now = self._read(tx, id)
-        if existing is not None and not _resettable(
+        if existing is not None and not resettable(
             existing,
             now,
             deadline=self._deadline,
@@ -1044,7 +1044,7 @@ class LiveOperationStore:
         ):
             return existing, False, now
         # The row being reset keeps its place, so only the others count.
-        live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
+        live = live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         backlog_row = tx.fetch_one(
             f"SELECT count(*) AS n FROM datasets.operation, {_CLOCK} WHERE id <> %s AND {live}",
             (self._clock_param(), id),
@@ -1085,7 +1085,7 @@ class LiveOperationStore:
             reset_done=reset_done,
             spacing_cutoff=None
             if reset_spacing is None
-            else _now_minus(reset_spacing.total_seconds()),
+            else now_minus(reset_spacing.total_seconds()),
         )
         reset = tx.fetch_one(
             "UPDATE datasets.operation SET state = 'pending', "
@@ -1118,7 +1118,7 @@ class LiveOperationStore:
             "claiming the task create retry of",
             id,
             where_sql="id = %s AND submission_count = %s AND state = 'pending' "
-            f"AND dispatched_at IS NULL AND updated_at < {_now_minus(retry_after.total_seconds())}",
+            f"AND dispatched_at IS NULL AND updated_at < {now_minus(retry_after.total_seconds())}",
             where_params=(id, submission_count),
         )
 
@@ -1296,7 +1296,7 @@ class LiveOperationStore:
         unmarked = "".join(
             f" AND (request_identity -> '{marker}') IS NULL" for marker in background_markers
         )
-        live = _live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
+        live = live_at(_NOW, self._untracked_cutoff(), self._deadline_cutoff())
         # A claim of the current submission means it was released for a scheduled retry, and a
         # create unrecorded past the recovery window was lost. Neither runs now.
         unclaimed = (
@@ -1304,7 +1304,7 @@ class LiveOperationStore:
             "OR COALESCE(submission_attempts, 0) = 0)"
         )
         dispatched = (
-            f"(dispatched_at IS NOT NULL OR submitted_at >= {_now_minus(ENQUEUE_RECOVERY_SECONDS)})"
+            f"(dispatched_at IS NOT NULL OR submitted_at >= {now_minus(ENQUEUE_RECOVERY_SECONDS)})"
         )
         sql = (
             "SELECT EXISTS (SELECT 1 FROM datasets.operation, "
@@ -1347,8 +1347,8 @@ def fail_abandoned_operations(
     """
     abandoned = _abandoned_at(
         _NOW,
-        _now_minus(_UNTRACKED_LEASE.total_seconds()),
-        _now_minus(deadline.total_seconds()),
+        now_minus(UNTRACKED_LEASE.total_seconds()),
+        now_minus(deadline.total_seconds()),
     )
     sql = (
         "UPDATE datasets.operation SET state = 'failed', refusal_code = 'internal_error', "

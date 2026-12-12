@@ -32,7 +32,7 @@ from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.records.subject_ids import served_subject_ids
-from dfo_apis.maintenance.frame1_backfill import _card_load_frame1_max_bytes
+from dfo_apis.maintenance.frame1_backfill import card_load_frame1_max_bytes
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore
 from dfo_apis.stores.dataset_records.snapshot import (
@@ -120,7 +120,7 @@ def gcs_object_held(client: Any) -> ObjectHeld:
 
 
 @dataclass(frozen=True)
-class _ObjectCheck:
+class ObjectCheck:
     """A pair whose disposition waits on one metadata read: `held` when the bucket `bucket`
     has `object_name`, else `gone`."""
 
@@ -161,17 +161,15 @@ def frame_disposition(
     the disposition is the same either way. A superseded recipe row still has its pair's
     recipe.
     """
-    judged = _stored_disposition(
-        datasets, spec_id=spec_id, content_version=content_version, now=now
-    )
-    if isinstance(judged, _ObjectCheck):
+    judged = stored_disposition(datasets, spec_id=spec_id, content_version=content_version, now=now)
+    if isinstance(judged, ObjectCheck):
         return judged.held if object_held(judged.bucket, judged.object_name) else judged.gone
     return judged
 
 
-def _stored_disposition(
+def stored_disposition(
     datasets: DatasetStore, *, spec_id: str, content_version: str, now: datetime
-) -> FrameReferenceDisposition | _ObjectCheck:
+) -> FrameReferenceDisposition | ObjectCheck:
     """`frame_disposition` read from the dataset store alone: the disposition, or the object
     read it waits on and the disposition each answer gives."""
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -205,7 +203,7 @@ def _stored_disposition(
                 location.media_type,
                 size_bytes=location.size_bytes,
                 rows=recorded_frame_rows(stored.version),
-                frame1_max_bytes=_card_load_frame1_max_bytes(),
+                frame1_max_bytes=card_load_frame1_max_bytes(),
             )
             is not None
         ):
@@ -229,7 +227,7 @@ def _stored_disposition(
                 gone = FrameReferenceDisposition.ARTIFACT_EXPIRED
     if location is None:
         return gone
-    return _ObjectCheck(
+    return ObjectCheck(
         bucket=location.bucket, object_name=location.object_name, held=held, gone=gone
     )
 
@@ -385,7 +383,7 @@ def reference_gate_accepts_object(uri: str) -> AcceptsObject:
         raise ValueError(f"{uri}: {exc}") from None
     try:
         held = (
-            _storage_client()
+            storage_client()
             .bucket(target.bucket)
             .blob(target.name, generation=int(generation))
             .download_as_bytes()
@@ -570,14 +568,14 @@ def _judge_pairs(
     distinct object read once and at most `object_checks` reads in flight. A failed read
     raises and cancels the reads not yet started."""
     stored = {
-        pair: _stored_disposition(datasets, spec_id=pair[0], content_version=pair[1], now=now)
+        pair: stored_disposition(datasets, spec_id=pair[0], content_version=pair[1], now=now)
         for pair in pairs
     }
     objects = list(
         dict.fromkeys(
             (judged.bucket, judged.object_name)
             for judged in stored.values()
-            if isinstance(judged, _ObjectCheck)
+            if isinstance(judged, ObjectCheck)
         )
     )
     executor = ThreadPoolExecutor(max_workers=object_checks)
@@ -588,7 +586,7 @@ def _judge_pairs(
     return {
         pair: (
             (judged.held if held[(judged.bucket, judged.object_name)] else judged.gone)
-            if isinstance(judged, _ObjectCheck)
+            if isinstance(judged, ObjectCheck)
             else judged
         )
         for pair, judged in stored.items()
@@ -725,7 +723,7 @@ def _gcs_object(value: str) -> GcsObject:
     return GcsObject(bucket=bucket, name=name)
 
 
-def _storage_client() -> Any:
+def storage_client() -> Any:
     """The Cloud Storage client the task writes a `gs://` `--out` and reads the gate's
     exceptions object with, on the runtime identity's default credentials."""
     from google.cloud import storage
@@ -733,13 +731,13 @@ def _storage_client() -> Any:
     return storage.Client()
 
 
-def _artifact_objects() -> ObjectHeld:
+def artifact_objects() -> ObjectHeld:
     """The `ObjectHeld` the task reads each drawable frame's object with, on the runtime
     identity's default credentials."""
-    return gcs_object_held(_storage_client())
+    return gcs_object_held(storage_client())
 
 
-def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
+def list_frame_references(accept: Sequence[str], out: str | None) -> int:
     """Run `run_list_frame_references` over both runtime databases into a scratch file, then
     copy the file to stdout, to a new local file `out` names, or to the new `gs://` object it
     names (`_upload_references`). A local `out` naming an existing file fails before the run
@@ -757,7 +755,7 @@ def _list_frame_references(accept: Sequence[str], out: str | None) -> int:
     )
 
 
-def _reference_gate() -> int:
+def reference_gate() -> int:
     """Run `run_reference_gate` over both databases the job's settings name, with the exceptions
     `_reference_gate_accepted` reads, the listing going to stdout once every reference is read.
     It does not take any argument, so an execution can run nothing else, and it writes to no store and no
@@ -818,7 +816,7 @@ def _listed(
     out: str | None,
     run: Callable[..., int],
 ) -> int:
-    """The body `_list_frame_references` and `_reference_gate` share: `run` over both
+    """The body `list_frame_references` and `reference_gate` share: `run` over both
     databases, with the exceptions `accepted` reads, into a scratch file copied to `out` once
     the run returns."""
     # Presentation is another surface's store, so its modules load for this task alone.
@@ -842,7 +840,7 @@ def _listed(
                         datasets=datasets,
                         presentation=presentation,
                         accept=exceptions,
-                        object_held=_artifact_objects(),
+                        object_held=artifact_objects(),
                         out=lines,
                         object_checks=object_checks,
                     )
@@ -903,7 +901,7 @@ def _upload_references(target: GcsObject, source: Path) -> None:
     import google_crc32c
     from google.api_core.exceptions import PreconditionFailed
 
-    bucket = _storage_client().bucket(target.bucket)
+    bucket = storage_client().bucket(target.bucket)
     blob = bucket.blob(target.name)
     blob.chunk_size = _UPLOAD_CHUNK_BYTES
     try:
@@ -935,7 +933,7 @@ def run_take_down_share(*, share_store: ShareStore, share_id: str) -> None:
     emit("presentation_share_taken_down", share_id=share_id)
 
 
-def _take_down_share(share_id: str) -> int:
+def take_down_share(share_id: str) -> int:
     from presentation_store import LiveShareStore
     from presentation_store import provider as presentation_provider
     from presentation_store.ids import SHARE_ID_PATTERN

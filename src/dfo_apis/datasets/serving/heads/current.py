@@ -17,22 +17,22 @@ from dfo_apis.datasets.identities.adapter import identity_composite
 from dfo_apis.datasets.render.renditions import servable_frame_location, stored_frame_location
 from dfo_apis.datasets.runtime.timings import label, phase
 from dfo_apis.datasets.serving.heads.head_freshness import (
+    Freshness,
     HeadRead,
-    _Freshness,
-    _head_serves_fresh,
-    _judge_head,
-    _labelled,
-    _rebuild_mark,
-    _serve_head,
-    _serve_judged_head,
-    _year_coverage_uncounted,
+    head_serves_fresh,
+    judge_head,
+    labelled,
+    rebuild_mark,
+    serve_head,
+    serve_judged_head,
+    year_coverage_uncounted,
 )
 from dfo_apis.datasets.serving.operations.render_ahead_queue import queue_render_ahead
 from dfo_apis.datasets.serving.operations.renewal import renew_location
 from dfo_apis.datasets.serving.operations.store import OperationBacklogFull
 from dfo_apis.datasets.serving.operations.submit import submit_over_budget
 from dfo_apis.datasets.serving.reads.definition_deps import (
-    _BODY_POINTING_REFUSALS,
+    BODY_POINTING_REFUSALS,
     MINTED_VERSION_UNREADABLE_MARKER,
     DefinitionDeps,
     HeadLoader,
@@ -79,7 +79,7 @@ def settled_version(
     aged out of the working tier with its object still present, which renews in place
     (`operations.renewal.renew_location`, a server-side copy) so the root reads it
     servable. An aged frame of a head whose year coverage was never counted
-    (`_year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
+    (`year_coverage_uncounted`) stays aged, since the serve rebuilds that head. `None` when no
     linked frame survives, for which a serve rebuilds the head (`doors.definition.settle_head`).
     `None` too when the version links `unusable`, the digest of a servable stored frame whose
     bytes a read found missing or corrupt (`analysis.HeadFrameUnreadable`), since every read
@@ -102,7 +102,7 @@ def settled_version(
     aged = stored_frame_location([link for link in locations if link not in servable])
     if aged is None:
         return None
-    if _year_coverage_uncounted(manifest):
+    if year_coverage_uncounted(manifest):
         # The serve rebuilds this head to count its year coverage, so its frame stays aged.
         return manifest
     renew_location(
@@ -142,10 +142,10 @@ def judge_settled_head(
     snapshot = deps.coverage.snapshot()
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    verdict = _judge_head(
+    verdict = judge_head(
         head, stored=stored, requests=requests, now=deps.now(), deps=deps, coverage=snapshot.index
     )
-    served = _serve_judged_head(
+    served = serve_judged_head(
         verdict,
         subject_id=stored.spec_id,
         deps=deps,
@@ -159,9 +159,9 @@ def judge_settled_head(
     )
     if isinstance(served, str):
         return HeadRead(
-            stored=stored, head=head, verdict=_Freshness(head=None, rebuild_reason=served)
+            stored=stored, head=head, verdict=Freshness(head=None, rebuild_reason=served)
         )
-    return _labelled(served, trigger="get")
+    return labelled(served, trigger="get")
 
 
 def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str | None:
@@ -178,7 +178,7 @@ def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str
     """
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    if head is None or not _head_serves_fresh(head, now=deps.now(), deps=deps):
+    if head is None or not head_serves_fresh(head, now=deps.now(), deps=deps):
         return None
     manifest = load_stored(
         subject_id=stored.spec_id,
@@ -189,7 +189,7 @@ def fresh_head_version(stored: StoredDefinition, *, deps: DefinitionDeps) -> str
     locations = deps.snapshot_reader.read_artifact_locations(stored.spec_id, head.content_version)
     if servable_frame_location(locations, now=deps.now()) is None:
         return None
-    if _year_coverage_uncounted(manifest):
+    if year_coverage_uncounted(manifest):
         return None
     return head.content_version
 
@@ -216,7 +216,7 @@ def serve_current_head(
     """
     with phase("head_read"):
         head = deps.head_store.read_head(stored.spec_id)
-    verdict = _judge_head(
+    verdict = judge_head(
         head,
         stored=stored,
         requests=lambda: requests,
@@ -226,7 +226,7 @@ def serve_current_head(
     )
     if verdict.head is None:
         return HeadRead(stored=stored, head=head, verdict=verdict)
-    served = _serve_head(
+    served = serve_head(
         verdict.head,
         subject_id=stored.spec_id,
         deps=deps,
@@ -239,7 +239,7 @@ def serve_current_head(
     )
     if isinstance(served, str):
         return HeadRead(stored=stored, head=head, verdict=verdict)
-    return _labelled(served, trigger=trigger)
+    return labelled(served, trigger=trigger)
 
 
 def serve_current(
@@ -326,7 +326,7 @@ def serve_current(
             coverage_snapshot if coverage_snapshot is not None else deps.coverage.snapshot()
         )
         if manifest is not None:
-            return _labelled(manifest, trigger=trigger)
+            return labelled(manifest, trigger=trigger)
         head_read = None
 
 
@@ -361,12 +361,12 @@ def _check_currency(
     verdict = (
         head_read.verdict
         if head_read is not None and head_read.verdict is not None
-        else _judge_head(
+        else judge_head(
             head, stored=stored, requests=requests, now=now, deps=deps, coverage=snapshot.index
         )
     )
     answer_from_head = functools.partial(
-        _serve_judged_head,
+        serve_judged_head,
         subject_id=subject_id,
         deps=deps,
         coverage_snapshot=snapshot,
@@ -389,11 +389,11 @@ def _check_currency(
         if waited:
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
-            if _rebuild_mark(current) != _rebuild_mark(head):
+            if rebuild_mark(current) != rebuild_mark(head):
                 return None
         label("rebuild_reason", rebuild_reason)
         try:
-            served = _materialise_and_record(
+            served = materialise_and_record(
                 stored,
                 requests=rebuild_requests,
                 options=options,
@@ -411,7 +411,7 @@ def _check_currency(
             with phase("head_read"):
                 current = deps.head_store.read_head(subject_id)
             recheck = answer_from_head(
-                _judge_head(
+                judge_head(
                     current,
                     stored=stored,
                     requests=requests,
@@ -438,7 +438,7 @@ def _check_currency(
             written = deps.head_store.read_head(subject_id)
     manifest = served.manifest
     if options is not None:
-        manifest = _minted_rendering(
+        manifest = minted_rendering(
             served,
             subject_id=subject_id,
             options=options,
@@ -457,7 +457,7 @@ def _check_currency(
     )
 
 
-def _minted_rendering(
+def minted_rendering(
     served: ServedDefinition,
     *,
     subject_id: str,
@@ -501,7 +501,7 @@ def _minted_rendering(
             coverage_snapshot=coverage_snapshot,
             revoked_under=revoked_under,
         )
-    except _BODY_POINTING_REFUSALS as exc:
+    except BODY_POINTING_REFUSALS as exc:
         if strip_pointer:
             without_pointers(exc)
         raise
@@ -603,7 +603,7 @@ def _admitted_ceiling(
     return raw_fetch_guard(estimate, floor=deps.ceiling)
 
 
-def _materialise_and_record(
+def materialise_and_record(
     stored: StoredDefinition,
     *,
     requests: Sequence[MaterialisationRequest],
@@ -647,7 +647,7 @@ def _materialise_and_record(
                 coverage_index=coverage_snapshot.index,
                 progress=progress,
             )
-    except _BODY_POINTING_REFUSALS as exc:
+    except BODY_POINTING_REFUSALS as exc:
         if strip_pointer:
             without_pointers(exc)
         raise

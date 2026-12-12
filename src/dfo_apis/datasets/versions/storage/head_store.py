@@ -5,9 +5,9 @@ from datetime import datetime, timedelta
 from typing import cast
 
 from dfo_apis.datasets.versions.storage.version_lister import (
-    _placeholders,
-    _served_ids,
-    _ServedIdFailed,
+    ServedIdFailed,
+    placeholders,
+    served_ids,
 )
 from dfo_apis.datasets.versions.storage.version_store import Clock, utc_now
 from dfo_apis.datasets.wire.records.versions import (
@@ -263,7 +263,7 @@ class LiveHeadStore:
         try:
             with self._store.transaction() as tx:
                 reads = _stored_heads_in(tx, asked, served_id=served_id)
-        except _ServedIdFailed as exc:
+        except ServedIdFailed as exc:
             # Not a store failure: raise what resolving the served id raised.
             raise exc.error from None
         except Exception as exc:
@@ -288,20 +288,20 @@ def _stored_heads_in(
     bound: dict[str, set[str]] = {}
     for row in tx.fetch_all(
         "SELECT posted_spec_id, served_spec_id FROM datasets.spec_alias "
-        f"WHERE posted_spec_id IN ({_placeholders(len(registered))})",
+        f"WHERE posted_spec_id IN ({placeholders(len(registered))})",
         tuple(registered),
     ):
         bound.setdefault(cast(str, row["posted_spec_id"]), set()).add(
             cast(str, row["served_spec_id"])
         )
-    served = _served_ids(definitions, registered, served_id=served_id)
+    served = served_ids(definitions, registered, served_id=served_id)
     resolved = sorted(set(served.values()) - set(registered))
     if resolved:
         quarantined |= {
             cast(str, row["subject_id"])
             for row in tx.fetch_all(
                 "SELECT subject_id FROM datasets.identity_quarantine WHERE id_kind = %s "
-                f"AND subject_id IN ({_placeholders(len(resolved))})",
+                f"AND subject_id IN ({placeholders(len(resolved))})",
                 ("spec", *resolved),
             )
         }
@@ -315,7 +315,7 @@ def _stored_heads_in(
         {
             cast(str, row["subject_id"]): _head(cast(str, row["subject_id"]), row)
             for row in tx.fetch_all(
-                _JUDGED_HEADS + f"WHERE h.subject_id IN ({_placeholders(len(subjects))})",
+                _JUDGED_HEADS + f"WHERE h.subject_id IN ({placeholders(len(subjects))})",
                 tuple(subjects),
             )
         }
@@ -342,8 +342,8 @@ def _stored_heads_in(
             (cast(str, row["subject_id"]), cast(str, row["content_version"]))
             for row in tx.fetch_all(
                 "SELECT subject_id, content_version FROM datasets.version_revocation "
-                f"WHERE subject_id IN ({_placeholders(len(revoking))}) "
-                f"AND content_version IN ({_placeholders(len(versions))})",
+                f"WHERE subject_id IN ({placeholders(len(revoking))}) "
+                f"AND content_version IN ({placeholders(len(versions))})",
                 (*revoking, *versions),
             )
         }

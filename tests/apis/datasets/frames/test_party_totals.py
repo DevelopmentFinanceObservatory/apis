@@ -725,7 +725,7 @@ def test_a_role_without_total_rows_reads_no_cells(monkeypatch: pytest.MonkeyPatc
     def refused(*args: object) -> pa.Table:
         raise AssertionError("a role without total rows read its cells")
 
-    monkeypatch.setattr(party_totals, "_cell_keys", refused)
+    monkeypatch.setattr(party_totals, "cell_keys", refused)
     frame = _frame([(_FRANCE, _KENYA), (_GATES, _GHANA), (_GERMANY, _AFRICA_REGIONAL)])
 
     kept, trace = _kept(frame, identity={})

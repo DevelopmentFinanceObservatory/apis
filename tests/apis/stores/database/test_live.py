@@ -62,12 +62,12 @@ from dfo_apis.datasets.serving.heads.kinds.spec_id import served_spec_id
 from dfo_apis.datasets.serving.heads.render_ahead import heads_read_since
 from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
-    _UNTRACKED_LEASE,
+    UNTRACKED_LEASE,
     LiveOperationStore,
     OperationBacklogFull,
-    _live_at,
     delete_terminal_operations,
     fail_abandoned_operations,
+    live_at,
 )
 from dfo_apis.datasets.versions.storage.head_store import (
     LiveHeadStore,
@@ -176,12 +176,12 @@ _OPERATION_DEADLINE = timedelta(seconds=_DEFAULT_SETTINGS.operation_deadline_sec
 
 
 # The backlog rule at the parameters `_live_params` gives.
-_LIVE = _live_at("%s", "%s", "%s")
+_LIVE = live_at("%s", "%s", "%s")
 
 
 def _live_params(now: datetime) -> tuple[datetime, datetime, datetime, datetime]:
     """The parameters of `_LIVE` at `now` under the default operation deadline."""
-    return (now, now - _UNTRACKED_LEASE, now - _OPERATION_DEADLINE, now - _OPERATION_DEADLINE)
+    return (now, now - UNTRACKED_LEASE, now - _OPERATION_DEADLINE, now - _OPERATION_DEADLINE)
 
 
 pytestmark = [
@@ -3397,9 +3397,7 @@ def test_worker_fails_over_ceiling_when_the_execution_estimate_breaches_it(live_
     claimed = store.claim(op.id, submission_count=0, lease_seconds=600, final_delivery=False)
     assert claimed is not None
     over = Estimate(rows=DatasetsBuildSettings().async_max_rows + 1, requests=1)
-    monkeypatch.setattr(
-        worker_module, "_resolve_spec_requests", lambda **_: (_PLAIN_DEFINITION, [])
-    )
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", lambda **_: (_PLAIN_DEFINITION, []))
     monkeypatch.setattr(
         worker_module,
         "sync_estimate",
@@ -3435,9 +3433,7 @@ def test_worker_a_stale_attempt_cannot_fail_the_reclaimed_row_over_ceiling(live_
     first = setup.claim(op.id, submission_count=0, lease_seconds=30, final_delivery=False)
     assert first is not None
     over = Estimate(rows=DatasetsBuildSettings().async_max_rows + 1, requests=1)
-    monkeypatch.setattr(
-        worker_module, "_resolve_spec_requests", lambda **_: (_PLAIN_DEFINITION, [])
-    )
+    monkeypatch.setattr(worker_module, "resolve_spec_requests", lambda **_: (_PLAIN_DEFINITION, []))
     monkeypatch.setattr(
         worker_module,
         "sync_estimate",

@@ -3023,7 +3023,7 @@ def _door_reads(
     from dfo_apis.datasets.doors.stored import description as door
 
     enrichment = _RecordingEnrichment()
-    door._vocabulary(
+    door.todays_vocabulary(
         record,
         inputs=inputs,
         graph=graph,

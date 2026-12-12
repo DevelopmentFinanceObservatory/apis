@@ -12,7 +12,7 @@ import pytest
 from dfo_frame_grammar import Frame
 
 from dfo_apis.datasets.frames.decode import build_decode_plan
-from dfo_apis.datasets.render.reshape import _enrichment_refs
+from dfo_apis.datasets.render.reshape import enrichment_refs
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
     AbsentReading,
@@ -343,5 +343,5 @@ def test_arrow_distinct_readers_match_the_row_readers(seed: int):
         frame.columns, frame.rows, [column for column, _field in enrichments]
     )
     assert "" in expected
-    assert _enrichment_refs(cast(Table, frame), enrichments=enrichments) == expected
-    assert _enrichment_refs(rows_table, enrichments=enrichments) == expected
+    assert enrichment_refs(cast(Table, frame), enrichments=enrichments) == expected
+    assert enrichment_refs(rows_table, enrichments=enrichments) == expected

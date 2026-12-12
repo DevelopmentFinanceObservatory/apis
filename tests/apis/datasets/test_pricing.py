@@ -590,7 +590,7 @@ def test_an_export_shape_read_past_its_class_cap_refuses_before_the_store_is_rea
     request = SimpleNamespace(format="parquet", bundle=False)
 
     with pytest.raises(OverCeilingError) as refused:
-        exports._stored_file_shape(location, request=request, current=deps, deps=deps)  # ty: ignore[invalid-argument-type]
+        exports.stored_file_shape(location, request=request, current=deps, deps=deps)  # ty: ignore[invalid-argument-type]
 
     assert refused.value.ceiling_kind == "bytes"
     assert sum(ledger.held_by_class().values()) == 0
@@ -614,7 +614,7 @@ def test_a_file_renewal_of_any_size_copies_its_object_unread_and_reserves_nothin
     location = _location(CANONICAL_FRAME_MEDIA_TYPE, size_bytes=size_bytes)
 
     with admitting_as(caller):
-        renewed = files_door._renew(location, deps=_unread_deps(_Untouched(), store))  # ty: ignore[invalid-argument-type]
+        renewed = files_door.renew(location, deps=_unread_deps(_Untouched(), store))  # ty: ignore[invalid-argument-type]
 
     assert renewed is True
     assert store.renewed == [(location.artifact_digest, size_bytes)]

@@ -293,7 +293,7 @@ STAT_VAR_WORD = "stat_var"
 STAT_VAR_PREFIX = "stat_var_"
 
 # The frame slots of each verb that `data` and `other` fill, in that order.
-_SLOTS: Mapping[str, tuple[str, str | None]] = {
+SLOTS: Mapping[str, tuple[str, str | None]] = {
     Verb.AGGREGATE: ("frame_ref", None),
     Verb.GROWTH: ("frame_ref", None),
     Verb.RANK: ("frame_ref", None),
@@ -305,9 +305,9 @@ _SLOTS: Mapping[str, tuple[str, str | None]] = {
     Verb.COMPARE: ("right_frame_ref", "frame_ref"),
 }
 
-_PRIMARY_SLOT = "frame_ref"
-_ROLLING = "rolling"
-_ANCHOR_ROOTS = "anchor_roots"
+PRIMARY_SLOT = "frame_ref"
+ROLLING = "rolling"
+ANCHOR_ROOTS = "anchor_roots"
 DEFAULT_MAX_NODES = 64
 DEFAULT_MAX_ROOT_ROWS = 2_000_000
 DEFAULT_MAX_JOIN_ROWS = 250_000
@@ -394,7 +394,7 @@ class RefRoot(BaseModel):
     ref: _Ref
 
 
-def _node_kind(value: object) -> str:
+def node_kind(value: object) -> str:
     """The tag of a node: `step`, `ref`, `derived`, `dataset` or `spec`, read from a parsed
     node's class or a JSON node's keys."""
     if isinstance(value, BaseModel):
@@ -424,7 +424,7 @@ Node = Annotated[
     | Annotated[DerivedRoot, Tag("derived")]
     | Annotated[DatasetRoot, Tag("dataset")]
     | Annotated[SpecRoot, Tag("spec")],
-    Discriminator(_node_kind),
+    Discriminator(node_kind),
 ]
 
 
@@ -483,7 +483,7 @@ class AnalysisRequest(BaseModel):
     )
     tree: Annotated[
         Annotated[StepNode, Tag("step")] | Annotated[DerivedRoot, Tag("derived")],
-        Discriminator(_node_kind),
+        Discriminator(node_kind),
     ]
     latest: Latest = Field(
         default=False,
@@ -504,7 +504,7 @@ class AnalysisRequest(BaseModel):
         list[
             Annotated[
                 Annotated[SpecRoot, Tag("spec")] | Annotated[DatasetRoot, Tag("dataset")],
-                Discriminator(_node_kind),
+                Discriminator(node_kind),
             ]
         ]
         | None
@@ -837,7 +837,7 @@ class RecipeFrozen(Refusal):
         )
 
 
-def _recipe_roots(
+def recipe_roots(
     node: DerivedRoot,
     stored: Mapping[str, Any],
     *,
@@ -1255,7 +1255,7 @@ class AnalysisBounds:
     """A run's bounds; `sum_selected_codes`, whether a sum the planner infers reads the codes
     the filters over its root keep (`_Plan.planned`, setting `analysis_sum_selected_codes`);
     and `refuse_unmigrated_recipes`, whether a run that stores its answer refuses a derived root
-    whose recipe is `Settleable` (`_recipe_roots`, setting
+    whose recipe is `Settleable` (`recipe_roots`, setting
     `analysis_refuse_unmigrated_recipes`)."""
 
     max_nodes: int = DEFAULT_MAX_NODES
@@ -1450,7 +1450,7 @@ def request_policy(codes: CodeIndex | None, resolved: Sequence[ResolvedRoot]) ->
     )
 
 
-def _policy_members(group: str) -> frozenset[str]:
+def policy_members(group: str) -> frozenset[str]:
     """The members the membership policy lists for `group`, empty when it lists none, as
     `search.scope.region.policy_members` reads them. The policy is imported here, as
     `search.role_kinds` imports it, since building it loads resolvekit, which importing
@@ -1472,7 +1472,7 @@ def party_total_members(
     rank them (`steps.unranked_counts`). `None` with no code index.
 
     A total's members are those the membership policy lists for the group the code index
-    declares it the total of (`PartyRow.totals`, `_policy_members`), as
+    declares it the total of (`PartyRow.totals`, `policy_members`), as
     `search.engine.spec_build.total_members` reads them. A root's data may lack a member that
     publishes on the role's flow axis in a dataset the root reads rows from
     (`ResolvedRoot.datasets`, any dataset when it names none, `PartyRow.publishes`), or that
@@ -1509,7 +1509,7 @@ def party_total_members(
             if not lacking:
                 return frozenset()
             row = index.parties.get(total)
-            if row is None or row.totals is None or not (held := _policy_members(row.totals)):
+            if row is None or row.totals is None or not (held := policy_members(row.totals)):
                 return None
             return frozenset(
                 member

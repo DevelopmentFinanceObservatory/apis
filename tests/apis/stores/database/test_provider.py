@@ -20,13 +20,13 @@ class _RecordingConnector:
 
 @pytest.fixture(autouse=True)
 def _reset_singleton(monkeypatch):
-    monkeypatch.setattr(provider, "_pool", None)
-    monkeypatch.setattr(provider, "_connector", None)
-    monkeypatch.setattr(provider, "_borrowers", 0)
+    monkeypatch.setattr(provider, "pool", None)
+    monkeypatch.setattr(provider, "connector", None)
+    monkeypatch.setattr(provider, "borrowers", 0)
     yield
-    monkeypatch.setattr(provider, "_pool", None)
-    monkeypatch.setattr(provider, "_connector", None)
-    monkeypatch.setattr(provider, "_borrowers", 0)
+    monkeypatch.setattr(provider, "pool", None)
+    monkeypatch.setattr(provider, "connector", None)
+    monkeypatch.setattr(provider, "borrowers", 0)
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +52,7 @@ def test_close_shared_pool_then_shared_pool_builds_a_fresh_pool():
 
 def test_close_shared_pool_is_a_no_op_when_never_built():
     provider.close_shared_pool()
-    assert provider._pool is None
+    assert provider.pool is None
 
 
 def test_shared_pool_composes_iam_auth_for_the_runtime_user(monkeypatch):
@@ -120,7 +120,7 @@ def test_close_shared_pool_closes_the_connector_when_one_was_built(monkeypatch):
     provider.close_shared_pool()
 
     assert fake_connector.close_calls == 1
-    assert provider._connector is None
+    assert provider.connector is None
 
 
 def test_close_shared_pool_is_a_no_op_on_the_connector_for_plain_tcp(monkeypatch):
@@ -129,7 +129,7 @@ def test_close_shared_pool_is_a_no_op_on_the_connector_for_plain_tcp(monkeypatch
     provider.shared_pool()
     provider.close_shared_pool()
 
-    assert provider._connector is None
+    assert provider.connector is None
 
 
 def test_rebuild_after_close_constructs_a_fresh_connector(monkeypatch):
@@ -139,10 +139,10 @@ def test_rebuild_after_close_constructs_a_fresh_connector(monkeypatch):
     monkeypatch.setattr("dfo_apis.stores.database.connection.connect", lambda **kwargs: object())
 
     provider.shared_pool()
-    first_connector = provider._connector
+    first_connector = provider.connector
     provider.close_shared_pool()
     provider.shared_pool()
-    second_connector = provider._connector
+    second_connector = provider.connector
 
     assert first_connector is not second_connector
     assert first_connector.close_calls == 1
@@ -175,11 +175,11 @@ def test_pool_stays_open_until_the_second_of_two_borrows_returns_it(
 
     provider.close_shared_pool()  # Release one borrow; the other keeps the pool open.
     assert close_calls == []
-    assert provider._pool is first
+    assert provider.pool is first
 
     provider.close_shared_pool()  # Releasing the last borrow closes the pool.
     assert close_calls == [first]
-    assert provider._pool is None
+    assert provider.pool is None
 
 
 def test_borrow_count_resets_after_a_real_close_so_reopen_needs_only_one_close(
@@ -206,8 +206,8 @@ def test_close_calls_past_zero_borrowers_are_safe_no_ops(monkeypatch: pytest.Mon
     provider.close_shared_pool()
 
     assert len(close_calls) == 1
-    assert provider._pool is None
-    assert provider._borrowers == 0
+    assert provider.pool is None
+    assert provider.borrowers == 0
 
 
 def test_close_shared_pool_warns_on_an_unpaired_close(caplog: pytest.LogCaptureFixture) -> None:

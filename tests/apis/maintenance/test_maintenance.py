@@ -403,13 +403,20 @@ def test_age_operations_fails_abandoned_rows_and_deletes_terminal_ones_past_rete
 
 
 _TASKS = ["sweep", "age-operations", "backfill-frame1", "settle"]
+# The `maintenance` function each task runs.
+_TASK_RUNS = {
+    "sweep": "sweep_command",
+    "age-operations": "age_operations",
+    "backfill-frame1": "backfill_frame1",
+    "settle": "settle",
+}
 
 
 @pytest.mark.parametrize("task", _TASKS)
 def test_each_subcommand_dispatches_to_its_task(monkeypatch, task):
     ran: list[str] = []
     for name in _TASKS:
-        attr = "_" + name.replace("-", "_")
+        attr = _TASK_RUNS[name]
         monkeypatch.setattr(maintenance, attr, lambda name=name, **_: ran.append(name) or 0)
 
     assert maintenance.main([task]) == 0
@@ -711,7 +718,7 @@ def test_settle_labels_cover_every_caller_kind_and_only_its_well_formed_keys():
     for every `CallerKind`, so a pin keyed by a caller of any kind, one added later included, is
     left alone by `settle`, and a raw secret is still rewritten."""
     assert set(CALLER_KEY_PREFIXES) == set(get_args(CallerKind.__value__))
-    labelled = re.compile(upkeep._LABELLED.removeprefix("'").removesuffix("'"))
+    labelled = re.compile(upkeep.LABELLED.removeprefix("'").removesuffix("'"))
     for prefix in CALLER_KEY_PREFIXES.values():
         # Spliced into a SQL literal and a regular expression, so it must need no escaping.
         assert re.fullmatch(r"[a-z]+:", prefix)
@@ -1108,7 +1115,7 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
             tx.execute("UPDATE datasets.version_record SET frame_sha256 = NULL")
         if recorded_rows is not None:
             rows = _flat_charge_rows() + 1
-            assert rows <= frame1_backfill._job_decode_rows(frame1_backfill._job_budget_bytes())
+            assert rows <= frame1_backfill.job_decode_rows(frame1_backfill.job_budget_bytes())
             with store.transaction() as tx:
                 # The facts of a minted version, whose coverage states `rows`.
                 tx.execute(
@@ -1118,7 +1125,7 @@ def test_backfill_hashes_a_version_converted_before_conversions_recorded_the_has
                     ("2026-01-01T00:00:00+00:00", json.dumps({"rows": rows, "dimensions": []})),
                 )
             reader = LiveSnapshotReader(store=store, facts_stamp=EVERY_FACTS_ROW)
-            assert frame1_backfill._recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
+            assert frame1_backfill.recorded_rows(reader, "spec_backfill", "cv_earlier") == rows
         capsys.readouterr()
 
         def verify() -> int:
@@ -1827,7 +1834,7 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     limit.write_text("max\n" if memory_limit is None else f"{memory_limit}\n")
     monkeypatch.setattr(config_module, "CGROUP_MEMORY_LIMITS", (limit,))
     checked: list[Exception] = []
-    check = frame1_backfill._check_one_holder
+    check = frame1_backfill.check_one_holder
 
     def recording(build: DatasetsBuildSettings, *, task: str) -> None:
         try:
@@ -1839,9 +1846,9 @@ def test_a_task_folding_under_the_one_holder_ledger_refuses_to_start_before_open
     def unopened(*_args: object, **_kwargs: object) -> object:
         raise AssertionError("opened before the check")
 
-    monkeypatch.setattr(frame1_backfill, "_check_one_holder", recording)
-    monkeypatch.setattr(frame_facts_backfills, "_check_one_holder", recording)
-    monkeypatch.setattr(render_ahead, "_check_one_holder", recording)
+    monkeypatch.setattr(frame1_backfill, "check_one_holder", recording)
+    monkeypatch.setattr(frame_facts_backfills, "check_one_holder", recording)
+    monkeypatch.setattr(render_ahead, "check_one_holder", recording)
     monkeypatch.setattr(descriptions, "shared_pool", unopened)
     monkeypatch.setattr(restore, "shared_pool", unopened)
     monkeypatch.setattr(maintenance_references, "shared_pool", unopened)

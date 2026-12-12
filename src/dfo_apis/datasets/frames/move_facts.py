@@ -271,7 +271,7 @@ def _years(period: str) -> range:
 
 class _Cells:
     """The distinct rows of the tables added, `None` once they number more than
-    `MOVE_FACTS_MAX_CELLS`. Each table's distinct rows are read in slices of `_SLICE_ROWS`
+    `MOVE_FACTS_MAX_CELLS`. Each table's distinct rows are read in slices of `SLICE_ROWS`
     and merged into the accumulated cells once a quarter of the cap is pending, so a merge reads
     at most a quarter more rows than the cap."""
 
@@ -282,12 +282,12 @@ class _Cells:
         self._over = over
 
     def add(self, table: pa.Table) -> None:
-        for start in range(0, table.num_rows, _SLICE_ROWS):
+        for start in range(0, table.num_rows, SLICE_ROWS):
             if self._over:
                 return
-            self._pending.append(_distinct(table.slice(start, _SLICE_ROWS)))
+            self._pending.append(distinct_rows(table.slice(start, SLICE_ROWS)))
             self._pending_rows += self._pending[-1].num_rows
-            if self._pending_rows > max(MOVE_FACTS_MAX_CELLS // 4, _SLICE_ROWS):
+            if self._pending_rows > max(MOVE_FACTS_MAX_CELLS // 4, SLICE_ROWS):
                 self._merge()
 
     def _merge(self) -> None:
@@ -295,7 +295,7 @@ class _Cells:
         self._pending, self._pending_rows = [], 0
         if not tables:
             return
-        merged = _distinct(pa.concat_tables(tables))
+        merged = distinct_rows(pa.concat_tables(tables))
         if merged.num_rows > MOVE_FACTS_MAX_CELLS:
             self._held, self._over = None, True
         else:
@@ -314,7 +314,7 @@ class _Cells:
         return self._held
 
 
-_SLICE_ROWS = 25_000
+SLICE_ROWS = 25_000
 
 
 MOVE_FACTS_MAX_DISTINCT = 100_000
@@ -396,7 +396,7 @@ class RootViewUnread(Exception):
     graph read (`render.with_root_enrichment`). The file states no facts."""
 
 
-def _distinct(table: pa.Table) -> pa.Table:
+def distinct_rows(table: pa.Table) -> pa.Table:
     names = table.column_names
     return table.group_by(names, use_threads=False).aggregate([]).select(names)
 

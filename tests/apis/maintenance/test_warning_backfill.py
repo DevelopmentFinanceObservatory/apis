@@ -32,7 +32,7 @@ from dfo_apis.maintenance.warning_backfill import (
 )
 from dfo_apis.stores.database.bounds import TransactionBounds
 from dfo_apis.stores.database.errors import PoolTimeoutError
-from dfo_apis.stores.dataset_records.warning_formats import _OLD_FORMAT_ROWS, OLD_FORMATS
+from dfo_apis.stores.dataset_records.warning_formats import OLD_FORMAT_ROWS, OLD_FORMATS
 from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
 )
@@ -274,7 +274,7 @@ class _Store:
         )
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
-        if sql == _OLD_FORMAT_ROWS:
+        if sql == OLD_FORMAT_ROWS:
             return {"count": self._old_format_rows()}
         if sql.startswith("SELECT count(*) AS count"):
             return {"count": len(self._selected(sql, params))}
@@ -354,7 +354,7 @@ def _run(
         dry_run=dry_run,
         deadline=_NOW + timedelta(minutes=45),
         now=now,
-        clears_on_retry=descriptions._clears_on_retry,
+        clears_on_retry=descriptions.clears_on_retry,
     )
 
 
@@ -915,7 +915,7 @@ class _OutageStore(_Store):
         self.counts_fail = counts_fail
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
-        if sql.startswith("UPDATE") or (self.counts_fail and sql == _OLD_FORMAT_ROWS):
+        if sql.startswith("UPDATE") or (self.counts_fail and sql == OLD_FORMAT_ROWS):
             raise PoolTimeoutError("no connection came free")
         return super().fetch_one(sql, params)
 
@@ -945,7 +945,7 @@ class _CountOutageStore(_Store):
     """A store whose count of the rows in an old format fails as an unreachable pool does."""
 
     def fetch_one(self, sql: str, params: Sequence[object] = ()) -> Mapping[str, object] | None:
-        if sql == _OLD_FORMAT_ROWS:
+        if sql == OLD_FORMAT_ROWS:
             raise PoolTimeoutError("no connection came free")
         return super().fetch_one(sql, params)
 

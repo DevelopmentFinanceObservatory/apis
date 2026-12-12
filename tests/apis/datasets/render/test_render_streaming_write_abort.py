@@ -77,7 +77,7 @@ def test_render_and_store_streaming_write_aborts_when_the_chunk_iterator_raises(
 ):
     store, client, inventory = _live_store(monkeypatch)
     # The render passes each 1,000 rows on as they arrive, before the iterator raises.
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 1_000)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1_000)
     passes: list[int] = []
     frame = frame_of_rows(_COLUMNS, _rows(rows))
 

@@ -12,13 +12,13 @@ import pytest
 
 from dfo_apis.datasets.render.reporter_counts import overlap_policy_key
 from dfo_apis.maintenance.descriptions import (
-    _clears_on_retry,
+    clears_on_retry,
 )
 from dfo_apis.maintenance.frame_facts_backfills import (
     ReportersCombinedOutcome,
-    _backfill_reporters_combined_of,
-    _reporter_candidates,
-    _Transfer,
+    Transfer,
+    backfill_reporters_combined_of,
+    reporter_candidates,
 )
 from dfo_apis.maintenance.warning_backfill import Readers, run_backfill_warnings, select_rows
 from dfo_apis.stores.artifacts.store import ArtifactStore
@@ -101,7 +101,7 @@ def _run(live_store: LiveDatasetStore, rows) -> int:
         dry_run=False,
         deadline=_NOW + timedelta(minutes=45),
         now=lambda: _NOW,
-        clears_on_retry=_clears_on_retry,
+        clears_on_retry=clears_on_retry,
     )
 
 
@@ -254,7 +254,7 @@ def test_the_reporters_combined_selection_passes_over_rows_no_count_can_judge(li
         selected: set[str] = set()
         after: tuple[str, str] | None = ("", "")
         while after is not None:
-            page, after = _reporter_candidates(live_store, policy_key="p" * 64, after=after)
+            page, after = reporter_candidates(live_store, policy_key="p" * 64, after=after)
             selected |= {candidate.subject_id for candidate in page}
 
         assert selected & {plain, null, summed, collapse, cut, unrecorded} == {
@@ -276,13 +276,13 @@ def test_the_reporters_combined_backfill_stamps_a_row_whose_warnings_column_is_n
     try:
         (candidate,) = [
             candidate
-            for candidate in _reporter_candidates(
+            for candidate in reporter_candidates(
                 live_store, policy_key=overlap_policy_key(overlapping), after=("", "")
             )[0]
             if candidate.subject_id == subject
         ]
 
-        outcome = _backfill_reporters_combined_of(
+        outcome = backfill_reporters_combined_of(
             candidate,
             store=live_store,
             reader=LiveSnapshotReader(store=live_store, facts_stamp=EVERY_FACTS_ROW),
@@ -290,7 +290,7 @@ def test_the_reporters_combined_backfill_stamps_a_row_whose_warnings_column_is_n
             overlapping=overlapping,
             budget=1 << 30,
             dry_run=False,
-            transfer=_Transfer(),
+            transfer=Transfer(),
         )
 
         assert outcome is ReportersCombinedOutcome.UNCHANGED

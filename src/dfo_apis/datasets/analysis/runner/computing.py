@@ -42,17 +42,17 @@ from dfo_apis.datasets.analysis.recipes.output_digest import (
     stat_vars,
 )
 from dfo_apis.datasets.analysis.runner.planning import (
+    Engine,
+    Plan,
     PlannedRoot,
-    _Engine,
-    _fill_literals,
-    _fill_populations,
-    _Plan,
-    _plan_node,
-    _renumbered,
-    _roots_under,
+    fill_literals,
+    fill_populations,
+    plan_node,
+    renumbered,
+    roots_under,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
-    _ANCHOR_ROOTS,
+    ANCHOR_ROOTS,
     STAT_VAR_PREFIX,
     STAT_VAR_WORD,
     AnalysisBounds,
@@ -86,7 +86,7 @@ __all__ = [
 ]
 
 
-_DEFAULT_BOUNDS = AnalysisBounds()
+DEFAULT_BOUNDS = AnalysisBounds()
 
 
 def plan_roots(
@@ -113,7 +113,7 @@ def plan_roots(
         RecipeNotMigrated, RecipeFrozen: As `_recipe_roots` raises them.
         AnalysisTooLarge: The tree has more than `bounds.max_nodes` nodes.
     """
-    tree, plan = _planned_request(
+    tree, plan = planned_request(
         request,
         source=source,
         bounds=bounds,
@@ -123,17 +123,17 @@ def plan_roots(
     return tree, plan.planned()
 
 
-def _planned_request(
+def planned_request(
     request: AnalysisRequest,
     *,
     source: RootSource,
     bounds: AnalysisBounds,
     stores_answer: bool,
     pinned_records: bool = False,
-) -> tuple[dict[str, Any], _Plan]:
+) -> tuple[dict[str, Any], Plan]:
     """The working tree of `request` and the plan that walked it, as `plan_roots` plans
     them."""
-    plan = _Plan(
+    plan = Plan(
         max_nodes=bounds.max_nodes,
         rolling_tree=request.rolling == "tree",
         stores_answer=stores_answer,
@@ -143,9 +143,9 @@ def _planned_request(
     )
     top = request.tree
     verb = top.verb if isinstance(top, StepNode) else ""
-    tree = _plan_node(top, plan, source=source, verb=verb, side="data", selection={})
+    tree = plan_node(top, plan, source=source, verb=verb, side="data", selection={})
     if request.anchor_roots is not None:
-        tree[_ANCHOR_ROOTS] = [plan.root(root) for root in request.anchor_roots]
+        tree[ANCHOR_ROOTS] = [plan.root(root) for root in request.anchor_roots]
     return tree, plan
 
 
@@ -173,7 +173,7 @@ def resolve_roots(
     needed: RenderNeeded | None = None
     for planned in roots:
         try:
-            resolved.append(_resolve(planned, source=source, latest=latest, trace_id=trace_id))
+            resolved.append(resolve(planned, source=source, latest=latest, trace_id=trace_id))
         except AnalysisPending as waiting:
             pending.append(waiting)
         except HeadsUnsettled as heads:
@@ -196,7 +196,7 @@ def resolve_roots(
     return resolved
 
 
-def _resolve(
+def resolve(
     planned: PlannedRoot, *, source: RootSource, latest: Latest, trace_id: str | None
 ) -> ResolvedRoot:
     """`planned` resolved, its path words passed only when it has them, and marked when they
@@ -215,10 +215,10 @@ def _resolve(
             path_words=planned.path_words,
             codes=planned.codes,
         )
-    return _marked(planned, resolved)
+    return marked(planned, resolved)
 
 
-def _marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
+def marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
     """`resolved`, marked when `planned`'s path words name `stat_var`."""
     if planned.path_words is not None and STAT_VAR_WORD in planned.path_words:
         return replace(resolved, stat_var_named=True)
@@ -228,10 +228,10 @@ def _marked(planned: PlannedRoot, resolved: ResolvedRoot) -> ResolvedRoot:
 def merged_roots[R: ResolvedRoot](
     working: dict[str, Any], resolved: Sequence[R]
 ) -> tuple[dict[str, Any], list[R]]:
-    """`working` and `resolved` with the roots that are one root (`_merge_key`) made one,
+    """`working` and `resolved` with the roots that are one root (`merge_key`) made one,
     numbered by first reach. The record gives the frame read, its dataset version and its
     mint options, so two roots containing one record and pinning one file, or none, read one
-    frame: one request root reached under two sets of path words (`_Plan.root`) whose words
+    frame: one request root reached under two sets of path words (`Plan.root`) whose words
     imply one rendering, as they do for a root of one `StatVar`, two request roots listing the
     same `columns` or `groupby.by` in another order, a sum read for the steps beside the same
     sum stated, a stated rendering beside a stored recipe's root, or a Spec root beside the
@@ -246,7 +246,7 @@ def merged_roots[R: ResolvedRoot](
     kept: list[R] = []
     first: dict[bytes, int] = {}
     for at, root in enumerate(resolved):
-        key = _merge_key(root)
+        key = merge_key(root)
         if key not in first:
             first[key] = len(kept)
             kept.append(root)
@@ -265,7 +265,7 @@ def merged_roots[R: ResolvedRoot](
     return with_root_index(working, index), kept
 
 
-def _merge_key(root: ResolvedRoot) -> bytes:
+def merge_key(root: ResolvedRoot) -> bytes:
     """What `merged_roots` makes one root by: the record `root` resolved to and the file it
     pins (`recipe_store.root_merge_key`), the identity a stored recipe's roots are merged by."""
     return root_merge_key(
@@ -300,7 +300,7 @@ def _input_rows(node: Any, rows: Sequence[int | None] | None) -> int | None:
     if rows is None:
         return None
     total = 0
-    for index in _roots_under(node):
+    for index in roots_under(node):
         held = rows[index] if index < len(rows) else None
         if held is None:
             return None
@@ -339,7 +339,7 @@ def tree_steps(node: Any, rows: Sequence[int | None] | None = None) -> list[pric
         )
     for child in inputs.values():
         steps.extend(tree_steps(child, rows))
-    for anchor in node.get(_ANCHOR_ROOTS, ()):
+    for anchor in node.get(ANCHOR_ROOTS, ()):
         steps.extend(tree_steps(anchor, rows))
     return steps
 
@@ -431,7 +431,7 @@ class ComputedFacts:
         return self.evaluation.shape.frame_content_version
 
 
-def _read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int) -> list[Frame]:
+def read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int) -> list[Frame]:
     """The frames of `resolved`, read in turn. `locate_roots` summed the rows the roots'
     versions record, and the rows read so far are summed after each read, so a run over `cap`
     root rows refuses before it reads past it.
@@ -450,7 +450,7 @@ def _read_roots(resolved: Sequence[LocatedRoot], *, source: RootSource, cap: int
     return frames
 
 
-def _evaluated(
+def evaluated(
     working: dict[str, Any],
     resolved: Sequence[LocatedRoot],
     *,
@@ -465,8 +465,8 @@ def _evaluated(
         AnalysisTooLarge: The roots pass `bounds.max_root_rows`, or the frame passes the rows
             the publish door stores (`PUBLISH_MAX_ROWS`), refused before it is digested.
     """
-    frames = _read_roots(resolved, source=source, cap=bounds.max_root_rows)
-    computed = _evaluated_frames(
+    frames = read_roots(resolved, source=source, cap=bounds.max_root_rows)
+    computed = evaluated_frames(
         working, resolved, frames, bounds=bounds, latest=latest, codes=source.code_index
     )
     if source.code_index is None:
@@ -500,7 +500,7 @@ def _with_unmatched_codes(summary: Mapping[str, Any], codes: CodeIndex) -> dict[
     return {**summary, BOUNDED_MEMBER: {**result, "unmatched_breakdown_values": named}}
 
 
-def _evaluated_frames(
+def evaluated_frames(
     working: dict[str, Any],
     resolved: Sequence[LocatedRoot],
     frames: Sequence[Frame],
@@ -511,7 +511,7 @@ def _evaluated_frames(
 ) -> Computed:
     """Evaluate the working tree over `frames`, the frames of `resolved` in its order, a
     stored op-spec's filter values on a breakdown column matched to them through `codes`
-    (`_Engine.matched`). Times under the `evaluate` phase.
+    (`Engine.matched`). Times under the `evaluate` phase.
 
     Raises:
         AnalysisTooLarge: The frame passes the rows the publish door stores
@@ -530,8 +530,8 @@ def _evaluated_tree(
     latest: bool,
     codes: CodeIndex | None,
 ) -> Computed:
-    """`_evaluated_frames` outside its phase."""
-    engine = _Engine(frames=frames, resolved=resolved, codes=codes)
+    """`evaluated_frames` outside its phase."""
+    engine = Engine(frames=frames, resolved=resolved, codes=codes)
     # One rule places a recipe's anchor roots, on its top node (`recipe_store.canonical_tree`),
     # before the roots are numbered, so a root only a dropped inner anchor read is not kept.
     # They are numbered in record order (`recipe_store.anchors_by_record`), so a request
@@ -542,14 +542,14 @@ def _evaluated_tree(
         [root.record for root in resolved],
         pins=[None if root.pinned is None else root.pinned.artifact_digest for root in resolved],
     )
-    tree, order = _renumbered(dict(placed), len(resolved))
-    if _ANCHOR_ROOTS in tree and not translated.get(_ANCHOR_ROOTS):
+    tree, order = renumbered(dict(placed), len(resolved))
+    if ANCHOR_ROOTS in tree and not translated.get(ANCHOR_ROOTS):
         # Derived anchor roots, those of a top node stating none or `[]`, are listed in root
         # order, which numbering has only set.
-        tree[_ANCHOR_ROOTS] = sorted(tree[_ANCHOR_ROOTS], key=lambda node: node["root"])
+        tree[ANCHOR_ROOTS] = sorted(tree[ANCHOR_ROOTS], key=lambda node: node["root"])
     ordered = [resolved[index] for index in order]
     frames = [frames[index] for index in order]
-    _fill_populations(tree, [root.record for root in ordered], frames)
+    fill_populations(tree, [root.record for root in ordered], frames)
     inputs = {
         index: RootFrame(
             ref=root.frame,
@@ -562,7 +562,7 @@ def _evaluated_tree(
         anchor = latest_period_of(tree, inputs)
         # A lifted reference sets a rolling overlay, so the tree has a latest period.
         assert anchor is not None
-        _fill_literals(tree, anchor.period)
+        fill_literals(tree, anchor.period)
     overlapping = overlapping_reporters(codes)
     try:
         evaluation = evaluate(
@@ -604,7 +604,7 @@ def _evaluated_tree(
 
 def facts_basis(evaluation: Evaluation, order: Sequence[int]) -> dict[str, Any] | None:
     """What a stored answer keeps to check the record of its frame's move facts against the
-    facts the request's roots include (`_record_stands`), `None` when its summary states none:
+    facts the request's roots include (`record_stands`), `None` when its summary states none:
     `carry`, how the result's facts were read from its roots' (`Evaluation.carry`); `roots`,
     the position among the request's resolved roots of each root index `carry` names
     (`order`); and `periods`, the result's distinct periods, which its
@@ -627,7 +627,7 @@ def derived_facts_stamp(stamp: str) -> str:
     return f"{stamp}+{ANSWER_FORMAT}+{identity}"
 
 
-def _record_stands(
+def record_stands(
     record: RecordRead, basis: Mapping[str, Any] | None, resolved: Sequence[ResolvedRoot]
 ) -> bool:
     """Whether `record`, a derived frame's move facts as stored for its frame file, stands against
@@ -653,7 +653,7 @@ def _record_stands(
     )
 
 
-def _miss_reason(record: RecordRead | None, basis: Mapping[str, Any] | None) -> str:
+def miss_reason(record: RecordRead | None, basis: Mapping[str, Any] | None) -> str:
     """Why a stored answer over `record` missed: `unread` for no record read under the serving
     stamp. `unreadable` for a record this build cannot read that the answer's run did not
     read back so (`UNREADABLE_RECORD`). `moved` for one that differs from the
@@ -668,7 +668,7 @@ def _miss_reason(record: RecordRead | None, basis: Mapping[str, Any] | None) -> 
 UNREADABLE_RECORD = "unreadable_record"
 """The member of an answer's facts basis a run sets when the record it wrote read back as one
 this build cannot read, holding the facts its result carried from its roots
-(`calls.CarriedFacts`), which `_record_stands` checks a later request's roots against."""
+(`calls.CarriedFacts`), which `record_stands` checks a later request's roots against."""
 
 
 def _carried_result(
@@ -777,7 +777,7 @@ def compute_analysis(
     request: AnalysisRequest,
     *,
     source: RootSource,
-    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     trace_id: str | None = None,
     then: Callable[[Computed], object] | None = None,
@@ -800,7 +800,7 @@ def compute_analysis(
     working, resolved = merged_roots(working, resolved)
     located = locate_roots(resolved, source=source, cap=bounds.max_root_rows)
     with permit(run_price(working, located, bounds=bounds, ledger=None)):
-        computed = _evaluated(
+        computed = evaluated(
             working, located, source=source, bounds=bounds, latest=request.latest is True
         )
         if then is None:
@@ -850,7 +850,7 @@ def matched_root_variables(
 ) -> dict[int, frozenset[str]] | None:
     """The `stat_var` values of each root of a stored recipe, by its index in the stored tree,
     taken from the root the computation read under the same record, or `None` when a record
-    has no such root. The run numbers its roots in its order (`_renumbered`), which need
+    has no such root. The run numbers its roots in its order (`renumbered`), which need
     not be the stored one, and verification and the recipe replay
     (`recipe_replay.replay_recipe`) both match by this. Records are matched without their
     `frame` pair, which a stored run may have named under an earlier derivation of
@@ -885,7 +885,7 @@ def matched_root_variables(
     return variables
 
 
-def _stored_minted_names(
+def stored_minted_names(
     stores: AnalysisStores, ref: FrameRef, computed: Computed | ComputedFacts
 ) -> Mapping[str, str] | None:
     """The minted variables of the frame stored under the pair `ref`, named by its stored

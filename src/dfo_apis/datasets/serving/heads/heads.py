@@ -70,7 +70,7 @@ class DefinitionMemberNotResolvable(Refusal):
         return cls(members=exc.members, truncated=exc.truncated, retryable=exc.retryable)
 
 
-def _served_or_none(
+def served_or_none(
     *, spec_id: str, deps: DefinitionDeps, trace_id: str | None = None
 ) -> StoredDefinition | None:
     """The served definition of the registered id `spec_id` (`resolve_served_definition`),
@@ -89,14 +89,14 @@ def _served_or_none(
 def served_spec(
     *, spec_id: str, deps: DefinitionDeps, trace_id: str | None = None
 ) -> StoredDefinition:
-    """`_served_or_none`, raising `SpecNotFound` for an unregistered id."""
-    stored = _served_or_none(spec_id=spec_id, deps=deps, trace_id=trace_id)
+    """`served_or_none`, raising `SpecNotFound` for an unregistered id."""
+    stored = served_or_none(spec_id=spec_id, deps=deps, trace_id=trace_id)
     if stored is None:
         raise SpecNotFound(id=spec_id)
     return stored
 
 
-def _rehydrate_stored(
+def rehydrate_stored(
     stored: StoredDefinition, *, deps: DefinitionDeps
 ) -> Sequence[MaterialisationRequest]:
     """Rehydrate a registered spec, its member walk bounded by `member_read_bounds`."""
@@ -137,7 +137,7 @@ def serve_spec(
         if requests is not None:
             return requests
         with phase("resolve"):
-            return _rehydrate_stored(stored, deps=deps)
+            return rehydrate_stored(stored, deps=deps)
 
     return serve_current(
         stored,
@@ -180,7 +180,7 @@ def judge_head(
     @functools.cache
     def requests() -> Sequence[MaterialisationRequest]:
         with phase("resolve"):
-            return _rehydrate_stored(stored, deps=deps)
+            return rehydrate_stored(stored, deps=deps)
 
     judged = judge_settled_head(
         stored, requests=requests, deps=deps, trace_id=trace_id, unusable=unusable

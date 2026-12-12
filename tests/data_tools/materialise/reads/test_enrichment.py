@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 import dfo_data_tools.materialise.reads.enrichment as enrichment_module
-from dfo_apis.datasets.render.reshape import _RenderReads
+from dfo_apis.datasets.render.reshape import RenderReads
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.indexes.binding.release import bound_release, current_release
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
@@ -200,7 +200,7 @@ def test_a_pivot_leaves_a_whole_cell_empty_where_it_knows_no_dataset_or_year():
     """A pivot reads a party's cells for no row, so `party_whole` is empty for a party with
     whole markers and `false` for every other party; every other cell reads as the row would.
     The render's graph reads carry no party cell, since those depend on the column's axis."""
-    reads = _RenderReads(
+    reads = RenderReads(
         enrichment=EnrichmentLookup(FakeGraphReader(arcs={})),
         parties=_ETHIOPIA_2021_PARTIES,
         known={},

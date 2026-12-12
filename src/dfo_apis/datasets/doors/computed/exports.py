@@ -59,7 +59,7 @@ from dfo_apis.datasets.doors.computed.export_files import (
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import EXPORT_BODY, EXPORT_ID
 from dfo_apis.datasets.doors.headers import no_store_headers
-from dfo_apis.datasets.doors.minting.definition import _run_retrieval, request_definition_deps
+from dfo_apis.datasets.doors.minting.definition import request_definition_deps, run_retrieval
 from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.doors.stored.files import (
     REDIRECT_RESPONSE,
@@ -187,7 +187,7 @@ async def _prepared(
             if Grant.pin in granted.grants
             else resolve_caller(request, current.settings.caller)
         )
-        facts = await _run_retrieval(
+        facts = await run_retrieval(
             current.work_executor,
             prepare_export,
             deps=retrieval,
@@ -234,7 +234,7 @@ def build_exports_door(
                 # The move facts refill create the newest version's read offers runs before
                 # the response.
                 async with joining_creates(call.timings):
-                    frame = await _run_retrieval(
+                    frame = await run_retrieval(
                         current.work_executor,
                         resolve_export_frame,
                         deps=retrieval,

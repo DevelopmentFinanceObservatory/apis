@@ -39,7 +39,7 @@ from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.doors.computed.derived import (
     DerivedManifestRoot,
-    _HeldFileResponse,
+    HeldFileResponse,
     link_cache_control,
 )
 from dfo_apis.datasets.doors.deps import build_ledger
@@ -589,7 +589,7 @@ async def _in_the_send(open_: Callable[[], None], handed: HandedBytes) -> None:
     """Send a one-row file under `handed`, opening a transaction as each message leaves. The
     response gives `handed` back as it ends."""
     file = DerivedFile(data=b"a\n1\n", media_type="text/csv", file_name="f.csv", rows=1, columns=1)
-    response = _HeldFileResponse(
+    response = HeldFileResponse(
         file, release=handed, headers={}, accept_encoding="", stall_seconds=5.0
     )
 

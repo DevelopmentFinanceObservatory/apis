@@ -440,7 +440,7 @@ class MalformedSidecarIdentity(Refusal):
 # Match recorded exception class names. Credential/certificate defects are permanent.
 # `RefreshError` and `DefaultCredentialsError` stay transient because google-auth also uses them
 # for metadata-server outages with no distinguishing status.
-_PERMANENT_SIGNING_FAILURE_CLASS_NAMES = frozenset(
+PERMANENT_SIGNING_FAILURE_CLASS_NAMES = frozenset(
     {
         "MalformedError",
         "InvalidValue",
@@ -465,4 +465,4 @@ def signing_failure_is_permanent(*, error_class_name: str | None, status_code: i
     """
     if status_code in (401, 403):
         return True
-    return error_class_name in _PERMANENT_SIGNING_FAILURE_CLASS_NAMES
+    return error_class_name in PERMANENT_SIGNING_FAILURE_CLASS_NAMES

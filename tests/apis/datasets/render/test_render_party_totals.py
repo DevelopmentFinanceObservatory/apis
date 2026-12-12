@@ -295,7 +295,7 @@ def test_a_cut_frame_past_the_fold_ceiling_refuses_before_any_fold(monkeypatch):
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")
 
-    monkeypatch.setattr(render, "_reshape_groupby_collapse", unreached)
+    monkeypatch.setattr(render, "reshape_groupby_collapse", unreached)
     kept = _MEMBERS.num_rows
 
     with pytest.raises(OverCeilingError) as refused:

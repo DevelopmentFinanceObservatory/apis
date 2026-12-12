@@ -145,12 +145,12 @@ def load_stored(
 
 
 @dataclass(frozen=True)
-class _PendingDerived:
+class PendingDerived:
     """A head-hit derived version (`render.DerivedVersion`) whose canonical frame and statistics
-    are stored, with what recording it takes and no frame (`_store_head_hit_derived`).
+    are stored, with what recording it takes and no frame (`store_head_hit_derived`).
     `manifest` is its response before it is recorded, without the output options its profile's
     labels decide, `artifact` the rendering linked under it, `profile` its measured output
-    profile, whose labels the record reads (`_record_head_hit_derived`)."""
+    profile, whose labels the record reads (`record_head_hit_derived`)."""
 
     manifest: Manifest
     artifact: ArtifactEntryModel
@@ -172,7 +172,7 @@ class _PendingDerived:
     reporter_policy_key: str
 
 
-def _store_head_hit_derived(
+def store_head_hit_derived(
     *,
     manifest: Manifest,
     derived: DerivedVersion,
@@ -183,13 +183,13 @@ def _store_head_hit_derived(
     base_content_version: str,
     deps: DefinitionDeps,
     artifact_store: ArtifactStore,
-) -> _PendingDerived:
+) -> PendingDerived:
     """Store the canonical frame and statistics of a head-hit derived version
     (`render.DerivedVersion`) to `artifact_store`, the render's `deferred` view of the store: a
     groupby collapse, a party-totals cut, or a collapse of the cut, rendered from the base
     version `manifest` describes, measure its output profile, and build its response, which
     takes `artifact`, this render's file, and the base's body (`collapsed_head_manifest`), with
-    no output options. It returns what `_record_head_hit_derived` records, which has no
+    no output options. It returns what `record_head_hit_derived` records, which has no
     frame, and reads no graph and writes no record, so a render under its reservation
     writes the inventory rows, reads the profile's labels and records after the reservation
     ends.
@@ -229,7 +229,7 @@ def _store_head_hit_derived(
         extra_warnings=reshape_models,
         reporter_warnings=verdict,
     )
-    return _PendingDerived(
+    return PendingDerived(
         manifest=derived_manifest,
         artifact=artifact,
         reshape_warnings=tuple(reshape_models),
@@ -249,11 +249,11 @@ def _store_head_hit_derived(
     )
 
 
-def _record_head_hit_derived(
-    pending: _PendingDerived, *, deps: DefinitionDeps, trace_id: str | None
+def record_head_hit_derived(
+    pending: PendingDerived, *, deps: DefinitionDeps, trace_id: str | None
 ) -> Manifest:
     """Record and return the head-hit derived version in `pending`
-    (`_store_head_hit_derived`).
+    (`store_head_hit_derived`).
 
     Read its output profile's labels first (`serve.labelled_profile`), which decide the
     response's output options while the version is not on record. A version already on record

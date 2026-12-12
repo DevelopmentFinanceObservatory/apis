@@ -253,7 +253,7 @@ def render_description(*, id: str, content_version: str, deps: Deps) -> Rendered
     described = read_described(id=id, content_version=content_version, deps=deps)
     record = described.record
     inputs = _input_records(record, deps=deps)
-    vocabulary, degraded = _vocabulary(
+    vocabulary, degraded = todays_vocabulary(
         record,
         inputs=inputs,
         graph=deps.graph,
@@ -283,7 +283,7 @@ def _input_records(record: DescriptionRecord, *, deps: Deps) -> list[Description
     return [held[version] for version in versions if version in held]
 
 
-def _vocabulary(
+def todays_vocabulary(
     record: DescriptionRecord,
     *,
     inputs: Sequence[DescriptionRecord],

@@ -20,11 +20,11 @@ from dfo_apis.datasets.serving.operations.lease import LEASE_SECONDS
 from dfo_apis.datasets.serving.operations.store import (
     LiveOperationStore,
     OperationBacklogFull,
-    _lease_ended_at,
-    _now_minus,
     classify_operation_store_exception,
     compute_operation_id,
     delete_terminal_operations,
+    lease_ended_at,
+    now_minus,
 )
 from dfo_apis.datasets.serving.operations.task_client import (
     DISPATCH_DEADLINE_SECONDS,
@@ -2025,7 +2025,7 @@ def test_the_reset_statement_keeps_a_caller_s_spacing_whatever_its_read_decided(
         fail()
         resets = 1
     clock["t"] += timedelta(seconds=since)
-    monkeypatch.setattr(operation_store, "_resettable", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(operation_store, "resettable", lambda *_args, **_kwargs: True)
 
     if not reset:
         with pytest.raises(DatasetsStoreUnavailable):
@@ -2113,9 +2113,9 @@ def test_each_call_runs_the_statements_it_ran_before_the_clock_moved_into_them(
     ],
 )
 def test_the_fake_rewrites_every_interval_the_store_writes(seconds: float) -> None:
-    """`_now_minus` writes fixed point whatever the value, so the SQLite fake's rewrite of it
+    """`now_minus` writes fixed point whatever the value, so the SQLite fake's rewrite of it
     leaves no interval arithmetic behind."""
-    rewritten = _to_sqlite_paramstyle(_now_minus(seconds))
+    rewritten = _to_sqlite_paramstyle(now_minus(seconds))
 
     assert rewritten.startswith("seconds_before(clock.t, ")
     assert "make_interval" not in rewritten
@@ -2176,7 +2176,7 @@ def test_a_test_clock_is_read_once_per_statement() -> None:
 def test_lease_ended_in_python_matches_the_sql_rule(
     claimed: bool, since_seconds: int, ended: bool
 ) -> None:
-    """`Operation.lease_ended` and `_lease_ended_at` agree on a claimed row and on a running row
+    """`Operation.lease_ended` and `lease_ended_at` agree on a claimed row and on a running row
     with no `claimed_at`, whose lease runs from its `updated_at`."""
     clock = {"t": _CONFIRMED_AT}
     fake = FakeOperationDatasetStore()
@@ -2199,7 +2199,7 @@ def test_lease_ended_in_python_matches_the_sql_rule(
     now = _CONFIRMED_AT + timedelta(seconds=since_seconds)
     with fake.transaction() as tx:
         row = tx.fetch_one(
-            f"SELECT {_lease_ended_at('%s', '%s')} AS ended FROM datasets.operation WHERE id = %s",
+            f"SELECT {lease_ended_at('%s', '%s')} AS ended FROM datasets.operation WHERE id = %s",
             (now, now - timedelta(seconds=LEASE_SECONDS), op.id),
         )
     stored = store.get(op.id)

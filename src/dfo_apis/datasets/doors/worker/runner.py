@@ -11,7 +11,7 @@ operation stored, the graph changed after submission: the row fails retryable wi
 `upstream_version_changed`, and a resubmission resolves the new members under a new operation id.
 
 Every write is fenced on the claim's attempt token. The materialiser's progress calls only update
-the running total (`_FencedProgress`), so a build with a ledger reservation writes no record. A
+the running total (`FencedProgress`), so a build with a ledger reservation writes no record. A
 writer thread, started before the build and stopped after it, writes `rows_written` at once after a
 change and then at most every `PROGRESS_WRITE_SECONDS`, and a write the fence refuses cancels the
 run at the next chunk boundary. The head advance includes the claim as a `HeadFence`
@@ -76,8 +76,8 @@ from dfo_apis.datasets.admission.admission import (
     sync_estimate,
 )
 from dfo_apis.datasets.doors.minting.definition import (
-    _resolve_spec_requests,
     classify_definition_exception,
+    resolve_spec_requests,
 )
 from dfo_apis.datasets.frames.default_enrichment import resolve_enrichment
 from dfo_apis.datasets.identities.adapter import family_basis, identity_composite
@@ -195,14 +195,14 @@ class OperationTransientFailure(Exception):
     """
 
 
-# The most often the progress writer writes (`_FencedProgress`): the shortest interval a caller
+# The most often the progress writer writes (`FencedProgress`): the shortest interval a caller
 # polls a running operation (`OPERATION_SUBMIT_RETRY_AFTER_MS`, 1.5 s), so no poll sees a total
 # staler than the one it could have read, and a lost fence stops the build within this and one
 # chunk.
 PROGRESS_WRITE_SECONDS = OPERATION_SUBMIT_RETRY_AFTER_MS / 1000
 
 
-class _FencedProgress(RowProgress):
+class FencedProgress(RowProgress):
     """The progress of one operation run. `add` updates the running total in memory and stops
     the build once the fence flag is set (`RowProgress.raise_if_cancelled`). It writes nothing,
     so a build with a ledger reservation waits on no record.
@@ -376,7 +376,7 @@ def run_operation(
         deps = dataclasses.replace(deps, deadline=deadline, work_deadline=deadline)
     # For log lines only. The run reads the subject again inside its failure classification.
     logged_subject_id = logged_subject(operation)
-    row_progress = _FencedProgress(
+    row_progress = FencedProgress(
         operation=operation,
         operation_store=operation_store,
         subject_id=logged_subject_id,
@@ -396,7 +396,7 @@ def run_operation(
                     f"operation {operation.id!r} names subject_id {subject_id!r}, which is "
                     "not spec_-prefixed"
                 )
-            stored, requests = _resolve_spec_requests(spec_id=subject_id, deps=deps)
+            stored, requests = resolve_spec_requests(spec_id=subject_id, deps=deps)
             _check_members_unchanged(
                 subject_id,
                 stored=request_identity_member_dcids(operation.request_identity),

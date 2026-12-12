@@ -35,63 +35,63 @@ from dfo_apis.datasets.frames.reporter_checks import (
 )
 from dfo_apis.datasets.identities.adapter import shape_measurement_qualifier
 from dfo_apis.datasets.render.bundle import (
-    _bundle_context,
-    _codes,
-    _commit_stored,
-    _data_paths,
-    _family,
-    _members,
-    _refuse_composite_without_index,
-    _sources,
-    _store_artifact,
-    _table_scan,
-    _TotalRows,
-    _write_data,
-    _write_totals_entry,
+    TotalRows,
+    bundle_context,
+    bundle_members,
+    bundle_sources,
+    commit_stored,
+    data_paths,
+    family,
+    refuse_composite_without_index,
+    scanned_codes_table,
+    store_artifact,
+    table_scan,
+    write_data,
+    write_totals_entry,
 )
 from dfo_apis.datasets.render.collapse import (
-    _STAT_VAR_COLUMN,
-    _STAT_VAR_REF_PREFIX,
+    STAT_VAR_COLUMN,
+    STAT_VAR_REF_PREFIX,
     GroupbyCollapseRendering,
-    _monotonic,
+    monotonic,
 )
 from dfo_apis.datasets.render.renditions import (
-    _STATISTICS_RENDERING,
     CANONICAL_FRAME_RENDERING,
     FRAME_FILE_OPTIONS,
     FRAME_LAYOUT,
     STATISTICS_MEDIA_TYPE,
+    STATISTICS_RENDERING,
     artifact_rendering,
     logger,
 )
 from dfo_apis.datasets.render.reshape import (
-    _COLUMN_TYPES,
-    _ZIP_FIXED_DATE_TIME,
+    COLUMN_TYPES,
+    ZIP_FIXED_DATE_TIME,
     DerivedVersion,
     FrameMode,
-    _known_frame_rows,
-    _RenderReads,
-    _reshape,
-    _reslice_chunks,
-    _within_fold_ceiling,
+    RenderReads,
     check_options_supported,
     entity_roles,
+    known_frame_rows,
     refuse_past_fold_ceiling,
+    reshape_frame,
+    reslice_chunks,
+    within_fold_ceiling,
 )
 from dfo_apis.datasets.render.streaming import (
-    _MOVE_FACTS_BUDGET_S,
-    _MOVE_FACTS_MARGIN_S,
-    _decoded_code_systems,
-    _frame_period_grain,
-    _LongLayout,
-    _merge_enrichment_warnings,
-    _nonempty_chunks,
-    _probe_groupby_collapse,
-    _reshape_needs_whole_table,
-    _reshape_stream_plain,
-    _stream_bare_pivot,
-    _StreamedRender,
+    MOVE_FACTS_BUDGET_S,
+    MOVE_FACTS_MARGIN_S,
+    LongLayout,
+    StreamedRender,
     check_summed_read,
+    decoded_code_systems,
+    frame_period_grain,
+    merge_enrichment_warnings,
+    nonempty_chunks,
+    probe_groupby_collapse,
+    reshape_needs_whole_table,
+    reshape_stream_plain,
+    stream_bare_pivot,
     with_root_enrichment,
 )
 from dfo_apis.datasets.runtime.timings import phase
@@ -155,11 +155,11 @@ def requests_default_enrichment_alone(
 
 def move_facts_deadline(deadline: float | None, *, subject_id: str) -> float | None:
     """When the move facts of a render of `subject_id` must end, read once its file is
-    written: the earlier of `deadline` less `_MOVE_FACTS_MARGIN_S` and `_MOVE_FACTS_BUDGET_S`
+    written: the earlier of `deadline` less `MOVE_FACTS_MARGIN_S` and `MOVE_FACTS_BUDGET_S`
     from now. `None`, which skips the facts and logs `MOVE_FACTS_SKIPPED_MARKER`, when less
     than the margin is left."""
-    now = _monotonic()
-    if deadline is not None and deadline - now < _MOVE_FACTS_MARGIN_S:
+    now = monotonic()
+    if deadline is not None and deadline - now < MOVE_FACTS_MARGIN_S:
         logger.info(
             "%s subject_id=%s left_s=%.2f",
             MOVE_FACTS_SKIPPED_MARKER,
@@ -167,8 +167,8 @@ def move_facts_deadline(deadline: float | None, *, subject_id: str) -> float | N
             deadline - now,
         )
         return None
-    budget = now + _MOVE_FACTS_BUDGET_S
-    return budget if deadline is None else min(deadline - _MOVE_FACTS_MARGIN_S, budget)
+    budget = now + MOVE_FACTS_BUDGET_S
+    return budget if deadline is None else min(deadline - MOVE_FACTS_MARGIN_S, budget)
 
 
 def _reshape_stream(
@@ -184,14 +184,14 @@ def _reshape_stream(
     provenance_refs: Sequence[str],
     subject_id: str,
     shape_qualifier: str | None,
-    name_reads: _RenderReads,
+    name_reads: RenderReads,
     grain: str | None,
-    totals: _TotalRows | None,
+    totals: TotalRows | None,
     output_profile: OutputProfile | None = None,
     decoded: bool = False,
     member_coverage: MemberCoverage | None = None,
     applied_window: Mapping[str, object] | None = None,
-) -> _StreamedRender:
+) -> StreamedRender:
     """Reslices chunks, then dispatches the frame through one of four paths:
 
     - Plain decode, selection, and enrichment stream each reshaped chunk to the writer.
@@ -203,16 +203,16 @@ def _reshape_stream(
     a collapse already decoded (`decoded`, with no `groupby`) takes the plain or the bare pivot
     path with no decode. A collapsing groupby refuses a frame past `fold_max_rows`: before it
     folds when `frame_rows`, the frame's row count, is given, and otherwise as it reads the
-    frame (`_within_fold_ceiling`).
+    frame (`within_fold_ceiling`).
     """
-    frame_chunks_iter = iter(_reslice_chunks(frame_chunks))
+    frame_chunks_iter = iter(reslice_chunks(frame_chunks))
     first_chunk = next(frame_chunks_iter, None)
     rest_of_frame_chunks = (
         itertools.chain((first_chunk,), frame_chunks_iter) if first_chunk is not None else iter(())
     )
 
-    if not _reshape_needs_whole_table(options):
-        return _reshape_stream_plain(
+    if not reshape_needs_whole_table(options):
+        return reshape_stream_plain(
             rest_of_frame_chunks,
             options=options,
             entity_columns=entity_columns,
@@ -228,7 +228,7 @@ def _reshape_stream(
         )
 
     will_stream_groupby_collapse, probe_decode_plan = (
-        _probe_groupby_collapse(
+        probe_groupby_collapse(
             first_chunk,
             options=options,
             code_index=code_index,
@@ -238,14 +238,14 @@ def _reshape_stream(
         if first_chunk is not None
         else (False, None)
     )
-    probe_decoded_code_systems = _decoded_code_systems(probe_decode_plan)
+    probe_decoded_code_systems = decoded_code_systems(probe_decode_plan)
 
     if will_stream_groupby_collapse and first_chunk is not None:
         if frame_rows is not None:
             refuse_past_fold_ceiling(frame_rows, cap=fold_max_rows)
-        # `_reshape` recomputes this decision from the same inputs. A chained pivot runs on the
+        # `reshape_frame` recomputes this decision from the same inputs. A chained pivot runs on the
         # reduced output groups.
-        result = _reshape(
+        result = reshape_frame(
             first_chunk,
             options=options,
             entity_columns=entity_columns,
@@ -255,18 +255,18 @@ def _reshape_stream(
             resolved_stat_var_refs=resolved_stat_var_refs,
             provenance_refs=provenance_refs,
             subject_id=subject_id,
-            frame_chunks=_within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
+            frame_chunks=within_fold_ceiling(rest_of_frame_chunks, cap=fold_max_rows),
             member_coverage=member_coverage,
             applied_window=applied_window,
         )
         if options.pivot is not None:
-            return _StreamedRender(
+            return StreamedRender(
                 chunks_for_writer=(result.table,),
                 collapse=result.collapse,
                 finish=lambda: (result.table, result.warnings),
             )
         # The collapse frame keeps its grammar columns. Only the written table is projected.
-        layout = _LongLayout.for_render(
+        layout = LongLayout.for_render(
             options=options,
             entity_columns=entity_columns,
             code_index=code_index,
@@ -278,7 +278,7 @@ def _reshape_stream(
         )
         collapsed = layout.apply(result.table)
         collapsed_warnings = layout.warnings(result.warnings)
-        return _StreamedRender(
+        return StreamedRender(
             chunks_for_writer=(collapsed,),
             collapse=result.collapse,
             finish=lambda: (collapsed, collapsed_warnings),
@@ -288,7 +288,7 @@ def _reshape_stream(
     if first_chunk is not None and options.pivot is not None and not will_stream_groupby_collapse:
         # Stream bare pivots and pivots after a no-op groupby. The fold checks that groupby families
         # with multiple contributors include a summable axis.
-        result = _stream_bare_pivot(
+        result = stream_bare_pivot(
             rest_of_frame_chunks,
             options=options,
             entity_columns=entity_columns,
@@ -301,7 +301,7 @@ def _reshape_stream(
             output_profile=output_profile,
             decoded=decoded,
         )
-        return _StreamedRender(
+        return StreamedRender(
             chunks_for_writer=(result.table,),
             collapse=result.collapse,
             finish=lambda: (result.table, result.warnings),
@@ -312,7 +312,7 @@ def _reshape_stream(
     passthrough_options = (
         options.model_copy(update={"groupby": None}) if options.groupby is not None else options
     )
-    layout = _LongLayout.for_render(
+    layout = LongLayout.for_render(
         options=options,
         entity_columns=entity_columns,
         code_index=code_index,
@@ -331,15 +331,15 @@ def _reshape_stream(
     def _projected_chunks() -> Iterator[Table]:
         for raw_chunk in rest_of_frame_chunks:
             if options.groupby is not None and code_index is not None:
-                if not stat_var_pos and _STAT_VAR_COLUMN in raw_chunk.columns:
-                    stat_var_pos.append(raw_chunk.columns.index(_STAT_VAR_COLUMN))
+                if not stat_var_pos and STAT_VAR_COLUMN in raw_chunk.columns:
+                    stat_var_pos.append(raw_chunk.columns.index(STAT_VAR_COLUMN))
                 if stat_var_pos:
                     pos = stat_var_pos[0]
                     for row in raw_chunk.rows:
                         cell = row[pos]
                         if isinstance(cell, str):
                             distinct_dcids.add(cell)
-            chunk_result = _reshape(
+            chunk_result = reshape_frame(
                 raw_chunk,
                 options=passthrough_options,
                 entity_columns=entity_columns,
@@ -355,7 +355,7 @@ def _reshape_stream(
             yield layout.apply(chunk_result.table)
 
     def _groupby_passthrough_chunks() -> Iterator[Table]:
-        for chunk in _nonempty_chunks(_projected_chunks()):
+        for chunk in nonempty_chunks(_projected_chunks()):
             if not first_reshaped_chunk:
                 first_reshaped_chunk.append(chunk)
             yield chunk
@@ -371,10 +371,10 @@ def _reshape_stream(
         assert first_reshaped_chunk, (
             "render_and_store requires frame_chunks to yield at least one chunk"
         )
-        merged = _merge_enrichment_warnings(collected_warnings, order=first_warning_order[0])
+        merged = merge_enrichment_warnings(collected_warnings, order=first_warning_order[0])
         return first_reshaped_chunk[0], layout.warnings(merged)
 
-    return _StreamedRender(
+    return StreamedRender(
         chunks_for_writer=_groupby_passthrough_chunks(),
         collapse=None,
         finish=_finish,
@@ -435,7 +435,7 @@ def render_and_store(
 ) -> RenderedDefinition:
     """Renders one definition to a stored artefact and returns its reshape warnings.
     `frame_chunks` returns a fresh pass over the materialised frame's `Frame` chunks in order. Long
-    output reads the frame's period grain first (`_frame_period_grain`), which types every
+    output reads the frame's period grain first (`frame_period_grain`), which types every
     `time_period` cell of the file alike, and every render reads one pass to write.
 
     A bundle is built from the version's facts: `citations` (the version's
@@ -444,7 +444,7 @@ def render_and_store(
     is the version's first-mint instant. Its data file is `data/<sources slug>.<format>`, its
     columns are documented and its codes listed from the rows the writer streams, and the codes
     are named by one batched graph read through `enrichment`. Every graph name read of the
-    render shares `deadline`, and a failed read stops the rest (`_RenderReads`). `enrichment`
+    render shares `deadline`, and a failed read stops the rest (`RenderReads`). `enrichment`
     is `None` for a render that reads no name, which raises should it try. A fresh render of one
     version therefore matches the artefact linked for it while the sources' documentation and
     the graph's code names are unchanged. `site` supplies the origin of every link.
@@ -455,7 +455,7 @@ def render_and_store(
     the coverage estimate. A groupby that sums the frame refuses `over_ceiling` (`rows`) when the
     frame has more than `groupby_fold_max_rows` rows, since its fold contains codes for every
     row. The refusal comes before the fold whenever the frame's rows are known first
-    (`_known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the
+    (`known_frame_rows`): a cut's count, a Parquet frame's footer, or `frame_rows`, the
     caller's count of the frame stored in `frame_chunks`.
 
     `dfo_data_tools.indexes.code_index` controls decoding and gives the party rows (`CodeIndex.parties`) that every
@@ -535,7 +535,7 @@ def render_and_store(
     if code_index is not None and facts_stamp is None:
         raise ValueError("a render under a code index needs the facts_stamp its caller serves")
     check_options_supported(options, code_index=code_index)
-    _refuse_composite_without_index(provenance_refs, code_index=code_index)
+    refuse_composite_without_index(provenance_refs, code_index=code_index)
     parties = code_index.parties if code_index is not None else {}
     cited_refs = list(citation_refs) if citation_refs is not None else provenance_refs
     subject_id = str(spec.get("spec_id"))
@@ -569,19 +569,19 @@ def render_and_store(
         if code_index is not None and isinstance(identity, Mapping)
         else None
     )
-    name_reads = _RenderReads.for_render(
+    name_reads = RenderReads.for_render(
         enrichment=enrichment,
         parties=parties,
         code_index=code_index,
         citations=citations,
         family=(
-            (f"{_STAT_VAR_REF_PREFIX}{subject_id}", subject_label)
+            (f"{STAT_VAR_REF_PREFIX}{subject_id}", subject_label)
             if subject_label is not None
             else None
         ),
         deadline=deadline,
     )
-    totals = _TotalRows.for_render(
+    totals = TotalRows.for_render(
         options,
         identity=identity,
         entity_columns=entity_columns,
@@ -589,9 +589,9 @@ def render_and_store(
         datasets=cited_refs,
     )
     with phase("render"):
-        rendering = Rendering(column_types=_COLUMN_TYPES)
+        rendering = Rendering(column_types=COLUMN_TYPES)
         long_output = options.pivot is None and options.layout is None
-        grain = _frame_period_grain(frame_chunks) if long_output else None
+        grain = frame_period_grain(frame_chunks) if long_output else None
         streamed = _reshape_stream(
             frame_chunks(),
             options=(
@@ -602,7 +602,7 @@ def render_and_store(
             entity_columns=entity_columns,
             pivot_max_output_cells=pivot_max_output_cells,
             fold_max_rows=groupby_fold_max_rows,
-            frame_rows=_known_frame_rows(frame_chunks, stated=frame_rows, cut=cut),
+            frame_rows=known_frame_rows(frame_chunks, stated=frame_rows, cut=cut),
             code_index=code_index,
             resolved_stat_var_refs=resolved_stat_var_refs,
             provenance_refs=provenance_refs,
@@ -622,7 +622,7 @@ def render_and_store(
             applied_window=applied_window,
         )
         chunks_for_writer = streamed.chunks_for_writer
-        stated_rows = _known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
+        stated_rows = known_frame_rows(frame_chunks, stated=frame_rows, cut=cut)
 
         tap = (
             move_facts_tap(
@@ -644,10 +644,8 @@ def render_and_store(
                 sum_priced=facts_sum_priced,
                 member_coverage=member_coverage,
                 applied_window=applied_window,
-                reading_budget_s=_MOVE_FACTS_BUDGET_S,
-                reading_deadline=(
-                    deadline - _MOVE_FACTS_MARGIN_S if deadline is not None else None
-                ),
+                reading_budget_s=MOVE_FACTS_BUDGET_S,
+                reading_deadline=(deadline - MOVE_FACTS_MARGIN_S if deadline is not None else None),
             )
             if move_facts and code_index is not None and states_move_facts(options)
             else None
@@ -674,11 +672,11 @@ def render_and_store(
             summed_ref: str | None = collapse.stat_var_ref
         elif frame_mode is FrameMode.SUMMED and options.groupby is not None:
             # The family ref a summed frame's collapse wrote. A ref no file has is not listed.
-            summed_ref = f"{_STAT_VAR_REF_PREFIX}{subject_id}"
+            summed_ref = f"{STAT_VAR_REF_PREFIX}{subject_id}"
         else:
             summed_ref = None
 
-    sources = _sources(cited_refs, citations)
+    sources = bundle_sources(cited_refs, citations)
     with phase("store_rendering"):
         try:
             with artifact_store.open_put(tier=Tier.working) as sink:
@@ -695,14 +693,14 @@ def render_and_store(
                     # `ArtifactSink` provides `write`/`tell` and checks seekability at construction.
                     # Cast it to `IO[bytes]` for `zipfile`'s nominal parameter type.
                     with zipfile.ZipFile(cast(IO[bytes], sink), "w") as zf:
-                        (data_path,) = _data_paths((sources,), format_=options.format)
-                        scan = _table_scan(entity_columns, options=options, code_index=code_index)
+                        (data_path,) = data_paths((sources,), format_=options.format)
+                        scan = table_scan(entity_columns, options=options, code_index=code_index)
                         with zf.open(
-                            zipfile.ZipInfo(data_path, date_time=_ZIP_FIXED_DATE_TIME),
+                            zipfile.ZipInfo(data_path, date_time=ZIP_FIXED_DATE_TIME),
                             mode="w",
                             force_zip64=True,
                         ) as entry:
-                            written = _write_data(
+                            written = write_data(
                                 scan.observe(chunks_for_writer),
                                 options=options,
                                 rendering=rendering,
@@ -716,15 +714,15 @@ def render_and_store(
                         # `streamed.finish()` runs while `sink`/`zf` are
                         # still open, so a refusal it raises (the deferred
                         # `no_summable_axis` check) still aborts this write
-                        # -- see `_StreamedRender`'s docstring.
+                        # -- see `StreamedRender`'s docstring.
                         table, warnings = streamed.finish()
                         totals_file = (
-                            _write_totals_entry(
+                            write_totals_entry(
                                 zf,
                                 totals,
                                 data_path=data_path,
                                 rendering=rendering,
-                                scan=_table_scan(
+                                scan=table_scan(
                                     entity_columns, options=options, code_index=code_index
                                 ),
                             )
@@ -732,10 +730,10 @@ def render_and_store(
                             else None
                         )
                         scans = (scan,) if totals_file is None else (scan, totals_file.scan)
-                        bundle_codes_read = _codes(
+                        bundle_codes_read = scanned_codes_table(
                             scans,
                             citations=citations,
-                            family=_family(
+                            family=family(
                                 summed_ref, subject_id=subject_id, subject_label=subject_label
                             ),
                             code_index=code_index,
@@ -745,7 +743,7 @@ def render_and_store(
                             bundle_codes_read.label_read_complete and streamed.names_complete()
                         )
                         codes = bundle_codes_read.entries
-                        members = _members(
+                        members = bundle_members(
                             spec_id=subject_id,
                             written=written,
                             frame=table,
@@ -767,7 +765,7 @@ def render_and_store(
                             spec=spec,
                             members=members,
                             reproducing_call=reproducing_call,
-                            context=_bundle_context(
+                            context=bundle_context(
                                 spec=spec,
                                 content_version=effective_content_version,
                                 members=members,
@@ -781,12 +779,12 @@ def render_and_store(
                         )
                         for name in sorted(files):
                             zf.writestr(
-                                zipfile.ZipInfo(name, date_time=_ZIP_FIXED_DATE_TIME),
+                                zipfile.ZipInfo(name, date_time=ZIP_FIXED_DATE_TIME),
                                 files[name],
                             )
                     media_type = "application/zip"
                 else:
-                    written = _write_data(
+                    written = write_data(
                         chunks_for_writer,
                         options=options,
                         rendering=rendering,
@@ -799,7 +797,7 @@ def render_and_store(
                     labels_complete = streamed.names_complete()
             stored = sink.result()
         except ArtifactRecordConflictError as exc:
-            # See `_store_artifact`'s identical clause: this call sites
+            # See `store_artifact`'s identical clause: this call sites
             # the same conflict context (`subject_id`/`content_version`)
             # onto the exception before it propagates.
             exc.subject_id = subject_id
@@ -809,7 +807,7 @@ def render_and_store(
             if totals is not None:
                 totals.close()
 
-    artifact = _commit_stored(
+    artifact = commit_stored(
         stored,
         media_type=media_type,
         rendering=artifact_rendering(options, site=site),
@@ -866,7 +864,7 @@ def move_facts_tap(
     stated_five_tuples: Mapping[str, FiveTuple],
     entity_columns: Sequence[str],
     version_roles: Sequence[str] | None,
-    name_reads: _RenderReads,
+    name_reads: RenderReads,
     groupby_fold_max_rows: int,
     reading_budget_s: float | None = None,
     reading_deadline: float | None = None,
@@ -931,7 +929,7 @@ def move_facts_tap(
         summed_read=(
             summed_read if options.groupby is None and frame_mode is not FrameMode.SUMMED else None
         ),
-        clock=_monotonic,
+        clock=monotonic,
         sum_deferred=not sum_priced,
         reading_budget_s=reading_budget_s,
         reading_deadline=reading_deadline,
@@ -994,7 +992,7 @@ def file_move_facts(
     them."""
     # A collapse's kept code axes render as the decoded codes its mint wrote them as.
     entity_columns = entity_roles(frame_entity_columns(frame.columns))
-    name_reads = _RenderReads.for_render(
+    name_reads = RenderReads.for_render(
         enrichment=enrichment,
         parties=code_index.parties,
         citations={},
@@ -1042,7 +1040,7 @@ def file_move_facts(
     )
     columns = [name for name in schema.names if name not in UNCELLED]
     for index in range(parquet.num_row_groups):
-        if _monotonic() >= deadline:
+        if monotonic() >= deadline:
             logger.info(
                 "%s subject_id=%s: the deadline passed before row group %d of %d",
                 MOVE_FACTS_SKIPPED_MARKER,
@@ -1063,7 +1061,7 @@ def reads_graph_names(columns: Sequence[str] | None, *, entity_columns: Sequence
     reads names from the graph: its columns, parsed as the render parses them
     (`parse_column_tokens`), request an enrichment field outside the code index's party fields
     (`PARTY_FIELDS`). A render of such a file with rows reads a separate name
-    (`_RenderReads.read`), so its move facts may read the graph fields of the default
+    (`RenderReads.read`), so its move facts may read the graph fields of the default
     enrichment its cells lack (`with_root_enrichment`). The refill reads the same flag from the
     link's rendering (`file_move_facts`)."""
     if not columns:
@@ -1140,10 +1138,10 @@ def render_and_store_series_statistics(
 ) -> ArtifactEntryModel:
     """Stores each materialisation's `series-statistics/1` Parquet as a listable artefact,
     independent of the requested format. Manifests list it when `series_count` is set."""
-    return _store_artifact(
+    return store_artifact(
         data=data,
         media_type=STATISTICS_MEDIA_TYPE,
-        rendering=_STATISTICS_RENDERING,
+        rendering=STATISTICS_RENDERING,
         subject_id=subject_id,
         content_version=content_version,
         artifact_store=artifact_store,

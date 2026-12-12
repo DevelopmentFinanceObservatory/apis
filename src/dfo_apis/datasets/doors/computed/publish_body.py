@@ -18,7 +18,7 @@ of `pricing.publish_charge`.
 Each row is bounded before it is decoded (`PublishRowTooLong` past its bound). A row shaped as
 `publish_models.PublishRow` allows, an object of at most `MAX_ROW_WIDTH` members whose values
 are scalars or objects of at most `MAX_UNIT_ENTRIES` members, nested at most two levels below
-the row and with no array (`_ROW_SHAPE`), decodes when it spans at most `ROW_MAX_CHARS`
+the row and with no array (`ROW_SHAPE`), decodes when it spans at most `ROW_MAX_CHARS`
 characters, the widest row the schema admits. Its decode has at most four bytes for each
 of its characters, a string's widest, beside at most 111 objects and 814 strings. Any other
 row, which the model refuses, decodes only when it ends within `OFF_SHAPE_ROW_MAX_CHARS`
@@ -171,21 +171,21 @@ def _object_pattern(value: str, most: int) -> str:
 
 _UNIT_SIDE = _object_pattern(_SCALAR, MAX_UNIT_ENTRIES)
 _CELL_MAPPING = _object_pattern("(?>" + _SCALAR + "|" + _UNIT_SIDE + ")", MAX_UNIT_ENTRIES)
-_ROW_SHAPE = re.compile(_object_pattern("(?>" + _SCALAR + "|" + _CELL_MAPPING + ")", MAX_ROW_WIDTH))
+ROW_SHAPE = re.compile(_object_pattern("(?>" + _SCALAR + "|" + _CELL_MAPPING + ")", MAX_ROW_WIDTH))
 """A row shaped as `PublishRow` allows (module docstring). It matches every row the model
 accepts, and a row it matches holds no array, at most 111 objects and at most 814 strings: 22
 members, each value a mapping of four members whose values are mappings of four."""
 
 SHAPED_ROW_BYTES = 1_024
 SHAPED_ROW_BYTES_PER_CHAR = 24
-"""A row `_ROW_SHAPE` matches decodes to at most `SHAPED_ROW_BYTES` and
+"""A row `ROW_SHAPE` matches decodes to at most `SHAPED_ROW_BYTES` and
 `SHAPED_ROW_BYTES_PER_CHAR` a character of its text, its separator included. Each object or
 string it decodes to takes at least two characters, and a member at least six. The widest
 measured were members of one-character strings past Latin-1, 20.5 bytes a character, which
-`tests/apis/datasets/test_publish_body.py` pins with the other worst shapes."""
+`tests/apis/datasets/doors/computed/test_publish_body.py` pins with the other worst shapes."""
 
 SHAPED_ROW_OBJECT_BYTES = 128 * 1_024
-"""A row `_ROW_SHAPE` matches decodes to at most `SHAPED_ROW_OBJECT_BYTES` beside four bytes a
+"""A row `ROW_SHAPE` matches decodes to at most `SHAPED_ROW_OBJECT_BYTES` beside four bytes a
 character of its text, a string's widest: its 111 objects and the headers of its 814 strings,
 measured at 37,524 bytes at their widest."""
 
@@ -202,7 +202,7 @@ character, or one row alone, up to `ROW_MAX_CHARS` characters."""
 # The standard library's scanner, string reader and whitespace rule, which `json.loads`
 # uses and the type stubs leave out, so they are read from the module and decoder by name.
 _DECODER = json.JSONDecoder()
-_scan: Callable[[str, int], tuple[object, int]] = vars(_DECODER)["scan_once"]
+scan: Callable[[str, int], tuple[object, int]] = vars(_DECODER)["scan_once"]
 _scanstring: Callable[[str, int, bool], tuple[str, int]] = vars(json.decoder)["scanstring"]
 _whitespace: Callable[[str, int], re.Match[str]] = vars(json.decoder)["WHITESPACE"].match
 _WHITESPACE_CHARS: str = vars(json.decoder)["WHITESPACE_STR"]
@@ -288,7 +288,7 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
             the first error names.
     """
     text = texts.pop()
-    top, rows, rows_start = _walk_body(text, ceiling=ceiling)
+    top, rows, rows_start = walk_body(text, ceiling=ceiling)
     if not isinstance(top, dict):
         _, errors = validate(top)
         assert errors, "no model validates a body that is no JSON object"
@@ -316,7 +316,7 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
     assert isinstance(request, PublishFrameRequest) and rows is not None
     role_keys = list(request.role_keys)
     if rows.count <= ceiling and rows.role_keys != role_keys:
-        rows = _Rows(role_keys=role_keys, ceiling=ceiling, validated=True)
+        rows = Rows(role_keys=role_keys, ceiling=ceiling, validated=True)
         _walk_array(text, rows_start + 1, rows.take, value=rows.value)
         rows.end()
     del text
@@ -324,12 +324,12 @@ def decode_publish_body(texts: list[str], *, validate: Validate, ceiling: int) -
     return DecodedPublish(request=request, rows=rows.count, frame=frame, frame_error=frame_error)
 
 
-def _walk_body(text: str, *, ceiling: int) -> tuple[object, _Rows | None, int]:
+def walk_body(text: str, *, ceiling: int) -> tuple[object, Rows | None, int]:
     """`text`'s top-level value, a top-level object's `rows` replaced by an empty list and its
-    rows walked by the returned `_Rows`, and where that `rows` array starts. A top-level array
+    rows walked by the returned `Rows`, and where that `rows` array starts. A top-level array
     is walked a member at a time and returned empty, since validation refuses any array."""
     at = _whitespace(text, 0).end()
-    rows: _Rows | None = None
+    rows: Rows | None = None
     rows_start = -1
     members = _Members()
     head = text[at : at + 1]
@@ -354,7 +354,7 @@ def _value(text: str, at: int) -> tuple[object, int]:
     `JSONArray` scan each member's value. The refusals are raised outside the `except` blocks,
     so none chains an error whose frames have the text."""
     try:
-        return _scan(text, at)
+        return scan(text, at)
     except StopIteration as err:
         position: int | None = err.value
     except (json.JSONDecodeError, MemoryError):
@@ -416,14 +416,14 @@ def _ends_within(text: str, at: int, *, left: int) -> bool:
 
 def _walk_object(
     text: str, end: int, *, ceiling: int, members: _Members
-) -> tuple[dict[str, object], _Rows | None, int, int]:
+) -> tuple[dict[str, object], Rows | None, int, int]:
     """The object whose `{` is immediately before `end`, following `json.decoder.JSONObject`. A
-    `rows` member with an array is walked by a `_Rows` and kept as an empty list, and every
+    `rows` member with an array is walked by a `Rows` and kept as an empty list, and every
     other member is read within `members`. Returns
-    the object, the `_Rows` of its last `rows` member (`None` when that has no array), where
+    the object, the `Rows` of its last `rows` member (`None` when that has no array), where
     that array starts, and where the object ends."""
     found: dict[str, object] = {}
-    rows: _Rows | None = None
+    rows: Rows | None = None
     rows_start = -1
     nextchar = text[end : end + 1]
     if nextchar != '"':
@@ -453,7 +453,7 @@ def _walk_object(
             pass
         if key == _ROWS_KEY and text[end : end + 1] == "[":
             role_keys = found.get("role_keys")
-            rows = _Rows(
+            rows = Rows(
                 role_keys=role_keys if _strings(role_keys) else None,
                 ceiling=ceiling,
                 validated=False,
@@ -532,7 +532,7 @@ def _strings(value: object) -> TypeGuard[list[str]]:
     return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
-class _Rows:
+class Rows:
     """The rows of one `rows` array, taken a member at a time and checked and built a slice at a
     time (module docstring). With `validated` the rows were validated by an earlier walk and are
     only built."""
@@ -556,7 +556,7 @@ class _Rows:
 
     def value(self, text: str, at: int) -> tuple[object, int]:
         """The row starting at `at` and where it ends, as `_value` reads it, once it is found
-        within its bound (module docstring): `ROW_MAX_CHARS` for a row `_ROW_SHAPE` matches,
+        within its bound (module docstring): `ROW_MAX_CHARS` for a row `ROW_SHAPE` matches,
         `OFF_SHAPE_ROW_MAX_CHARS` for any other. A row it does not match is marked for `take`
         to check at once.
 
@@ -564,7 +564,7 @@ class _Rows:
             PublishRowTooLong: The row passes its bound.
         """
         row = self.count + len(self._pending)
-        shaped = _ROW_SHAPE.match(text, at)
+        shaped = ROW_SHAPE.match(text, at)
         if shaped is not None:
             if shaped.end() - at > ROW_MAX_CHARS:
                 raise PublishRowTooLong(row=row, chars=shaped.end() - at, cap=ROW_MAX_CHARS)

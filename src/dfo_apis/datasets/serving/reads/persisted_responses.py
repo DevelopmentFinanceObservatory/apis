@@ -117,7 +117,7 @@ class ServeDeps:
     rate_cache: RateTableCache
     version_writer: VersionRecordWriter = field(default_factory=NullVersionRecordWriter)
     # Reads the version record `version_writer` persists, when the caller's head names the
-    # result's version, so a re-mint describes from the stored record (`_persisted_state`).
+    # result's version, so a re-mint describes from the stored record (`persisted_state`).
     # `None` reads nothing.
     snapshot_reader: SnapshotReader | None = None
     # Records each run and advances the head to it. Callers read the head before materialising.
@@ -144,7 +144,7 @@ class ServeDeps:
     task_client: TaskClient = field(default_factory=NullTaskClient)
 
 
-def _persisted_state(
+def persisted_state(
     snapshot_reader: SnapshotReader | None,
     *,
     subject_id: str,

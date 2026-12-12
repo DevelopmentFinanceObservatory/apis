@@ -29,7 +29,7 @@ from dfo_frame_grammar.grammar import STAT_VAR_COLUMN
 
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.admission.admission import bounded_materialise_slot
-from dfo_apis.datasets.analysis.roots.plans import RequestFacts, _RefusalKey, logger
+from dfo_apis.datasets.analysis.roots.plans import RefusalKey, RequestFacts, logger
 from dfo_apis.datasets.render.renditions import (
     refuse_frame1_past_decode_bound,
     servable_frame_location,
@@ -37,7 +37,7 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.render.reshape import refuse_past_fold_ceiling
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.versions.manifests.contributors import (
-    _counts_recorded,
+    counts_recorded,
     recorded_contributors,
 )
 from dfo_apis.datasets.wire.records.versions import rendering_stamp
@@ -58,7 +58,7 @@ __all__ = [
 ]
 
 
-def _sum_refused(refused: RollupNotSummableError) -> dict[str, str]:
+def sum_refused(refused: RollupNotSummableError) -> dict[str, str]:
     return {"axis": refused.axis, "precondition": refused.precondition}
 
 
@@ -72,7 +72,7 @@ def _resolved_stat_vars(trace: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def _distinct_stat_vars(
+def distinct_stat_vars(
     location: StoredArtifactLocation, *, artifact_store: ArtifactStore, fold_max_rows: int
 ) -> list[object] | None:
     """The distinct `stat_var` cells of the stored frame at `location`, or `None` when its
@@ -115,7 +115,7 @@ def stat_vars_frame(
     recorded them (`VersionFacts.contributing`): its servable stored frame
     (`render.servable_frame_location` of its `locations`) when its `trace` counts no
     observations, else `None`, as it then counts nothing from a frame."""
-    if _counts_recorded(trace):
+    if counts_recorded(trace):
         return None
     return servable_frame_location(locations, now=now)
 
@@ -131,7 +131,7 @@ def frame_stat_vars(
         FoldPastCeiling: `rows`, for a canonical frame of more rows than `max_rows`, on its
             Parquet row count before any cell is decoded.
     """
-    cells = _distinct_stat_vars(location, artifact_store=artifact_store, fold_max_rows=max_rows)
+    cells = distinct_stat_vars(location, artifact_store=artifact_store, fold_max_rows=max_rows)
     return None if cells is None else _bare_stat_vars(cells)
 
 
@@ -203,7 +203,7 @@ class VersionFacts:
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
         frame is fetched and read inside a separate ledger reservation, priced from its
         `rows` recorded rows (`pricing.stat_var_read`) and taken with nothing, and a
-        canonical frame is read for its `stat_var` column alone (`_distinct_stat_vars`). The
+        canonical frame is read for its `stat_var` column alone (`distinct_stat_vars`). The
         cells read are recorded on the version's records (`VersionLister.record_frame_stat_vars`),
         except by a verification (`render` false).
         A version with no servable stored frame, or whose file is gone, names every `StatVar` its
@@ -230,7 +230,7 @@ class VersionFacts:
             wait_seconds=deps.settings.materialise_wait_seconds,
             deadline=deps.deadline,
         ):
-            cells = _distinct_stat_vars(
+            cells = distinct_stat_vars(
                 location, artifact_store=deps.artifact_store, fold_max_rows=fold_max_rows
             )
         if cells is None:
@@ -251,7 +251,7 @@ class VersionFacts:
                 )
         return stat_vars
 
-    def refusal_key(self, options: Mapping[str, Any]) -> _RefusalKey:
+    def refusal_key(self, options: Mapping[str, Any]) -> RefusalKey:
         """What a refused sum of `options` is recorded under: the SHA-256 of the options'
         RFC 8785 JSON, the serving code index and render format
         (`versions.rendering_stamp`), which the summable axes follow, the version of the
@@ -259,7 +259,7 @@ class VersionFacts:
         measurement-method classification the fold reads
         (`method_status.method_status_classes_digest`), which decides which methods a total
         may mix."""
-        return _RefusalKey(
+        return RefusalKey(
             options_sha256=hashlib.sha256(rfc8785.dumps(dict(options))).hexdigest(),
             rendered_under=rendering_stamp(self._deps.code_index.stamp.content_hash),
             fold_version=SUM_FOLD_VERSION,

@@ -325,7 +325,7 @@ def _series_reads(
     return reads
 
 
-def _load_series_reads(
+def load_series_reads(
     frame: StoredArtifactLocation,
     *,
     deps: Deps,
@@ -356,7 +356,7 @@ def _load_series_reads(
         )
 
 
-def _member_constraints(
+def member_constraints(
     stat_vars: Iterable[str], *, index: CodeIndex, graph: GraphReader
 ) -> dict[str, dict[str, str]]:
     """Each `StatVar`'s constraint values, which compose its row label
@@ -481,7 +481,7 @@ def _snapshot_observations(
         except MintBackpressure:
             raise ObservationsBackpressure() from None
         try:
-            series = _load_series_reads(
+            series = load_series_reads(
                 frame,
                 deps=deps,
                 conversions=conversions,
@@ -534,7 +534,7 @@ def _snapshot_observations(
         with phase("assemble"):
             # A version's frame has the unit its mint stated, so the assembly infers none
             # (`stated_units={}`) and shows the stored cell.
-            constraints = _member_constraints(
+            constraints = member_constraints(
                 (sv for sv, _roles in shown), index=deps.code_index, graph=deps.graph
             )
             if order is not None:

@@ -1126,9 +1126,9 @@ def test_a_run_warning_row_stores_its_sets_exactly_within_the_budget(
     warns once the policy drops the first reporter, since the second and third remain in one
     stored set."""
     measured: list[int] = []
-    measure = recipe_store._summed_json
+    measure = recipe_store.summed_json
     monkeypatch.setattr(
-        recipe_store, "_summed_json", lambda sets: measured.append(len(sets)) or measure(sets)
+        recipe_store, "summed_json", lambda sets: measured.append(len(sets)) or measure(sets)
     )
     joined = pa.array([REPORTER_SEPARATOR.join(sorted(each)) for each in summed], type=pa.string())
 

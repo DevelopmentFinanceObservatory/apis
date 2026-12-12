@@ -88,7 +88,7 @@ def test_a_move_facts_read_refuses_a_stamp_that_names_no_rows() -> None:
             raise AssertionError("a refused read ran a statement")
 
     with pytest.raises(TypeError, match="EVERY_FACTS_ROW"):
-        snapshot._move_facts_rows(
+        snapshot.move_facts_rows(
             cast(Any, _NoStatements()),
             subject_id="spec_a",
             content_version="cv1",

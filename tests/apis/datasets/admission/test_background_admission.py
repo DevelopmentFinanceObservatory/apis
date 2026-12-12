@@ -422,8 +422,8 @@ def test_a_foreground_mint_joins_an_admitted_background_mint_with_no_second_fetc
 
     gate = threading.Event()
     transport = _GatedTransport(gate if held_at == "fetch" else None)
-    fold = _HeldFold(render_module._reshape_groupby_collapse)
-    monkeypatch.setattr(render_module, "_reshape_groupby_collapse", fold)
+    fold = _HeldFold(render_module.reshape_groupby_collapse)
+    monkeypatch.setattr(render_module, "reshape_groupby_collapse", fold)
     client = _groupby_client(transport)
     background: list = []
     foreground: list = []

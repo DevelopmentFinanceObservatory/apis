@@ -22,12 +22,12 @@ to the version it reads, the options it is read with and its statistical variabl
 fact the records leave open (`Needs`): a head only a settle names, statistical variables only the version's
 stored frame names, or a sum or cut whose version its render makes. The source acquires that
 fact as its mode says (`LiveRootSource._acquire`) and plans the root again, at most
-`_MOST_PLANS` times. The writes a plan's reads make (`_Effect`) are applied once its planning
+`MOST_PLANS` times. The writes a plan's reads make (`Effect`) are applied once its planning
 ends, each once a request (`CarriedReads.apply`), and a root refused for its pin makes none,
 since its pin is checked first (`_pin_verdict`). A rendering of a version the
 records name, an unminted rendering whose file is not served, its party-kind file named by the
 stamp a render now writes, or under `latest: "stored"` a recorded sum or cut whose file is not
-served, renders when the root is located (`_Deferred`). With `defer_renders` a sum or cut whose
+served, renders when the root is located (`Deferred`). With `defer_renders` a sum or cut whose
 version its render makes raises `RenderNeeded` and statistical variables only the frame names raise
 `StatVarsNeeded`, so the root is keyed where it may render or read a frame. A verification
 plans every rendering it makes in memory from records, and makes it from that plan where it
@@ -56,49 +56,49 @@ from dfo_analysis_engine.spec.frame_ref import FrameRef
 from dfo_apis.datasets.admission import pricing
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
 from dfo_apis.datasets.analysis.roots.frame_refs import (
-    _reads_file,
+    reads_file,
 )
 from dfo_apis.datasets.analysis.roots.heads import RequestHeads
 from dfo_apis.datasets.analysis.roots.planning import (
     RootPlanner,
 )
 from dfo_apis.datasets.analysis.roots.plans import (
-    _MOST_PLANS,
-    _RENDERED_ANEW_RETRY_AFTER_S,
+    MOST_PLANS,
+    RENDERED_ANEW_RETRY_AFTER_S,
     CarriedReads,
+    Deferred,
+    Effect,
+    FrameLayoutFile,
+    Handle,
+    HeadSettledAgain,
+    LocatedFrame,
     Needs,
     RootPlan,
-    _Deferred,
-    _Effect,
-    _FrameLayoutFile,
-    _Handle,
-    _HeadSettledAgain,
-    _LocatedFrame,
-    _SettleNeeded,
-    _UnstoredFrame,
-    _UnstoredFrameLayout,
+    SettleNeeded,
+    UnstoredFrame,
+    UnstoredFrameLayout,
     logger,
 )
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.recorded import (
     RecordedRenderings,
-    _data_artifact,
+    data_artifact,
 )
 from dfo_apis.datasets.analysis.roots.rendering import (
-    _listed_base,
-    _log_rendered_anew,
-    _pinned_handle,
-    _recorded_groups,
-    _rendered_count,
-    _trace_composite,
-    _with_summed,
+    listed_base,
+    log_rendered_anew,
+    pinned_handle,
+    recorded_groups,
+    rendered_count,
     resolved_root,
     root_reporters_summed,
     summed_count,
+    trace_composite,
+    with_summed,
 )
 from dfo_apis.datasets.analysis.roots.version_facts import (
     VersionFacts,
-    _sum_refused,
+    sum_refused,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
@@ -184,7 +184,7 @@ class LiveRootSource:
     Every root is planned from records first (`_planned`), the same in every mode, and a fact
     its plan waits on is acquired as the mode says (`_acquire`). A source
     that renders resolves a rendering of a version the records name from them and renders it
-    at `locate` (`_Deferred`). `defer_renders` renders nothing and reads no frame on
+    at `locate` (`Deferred`). `defer_renders` renders nothing and reads no frame on
     `resolve`, so a key and a stored answer read no frame and do not make any rendering: a sum or cut
     whose version only its render names raises `RenderNeeded`, and a version whose trace
     counts no observations and whose statistical variables no read recorded raises `StatVarsNeeded`, each
@@ -307,7 +307,7 @@ class LiveRootSource:
         """`resolve`, rendering nothing and reading no frame with `defer`, except a version's
         `stat_var` column with `count`. The root is planned from records (`_planned`). A plan
         that waits on a fact (`Needs`) acquires it (`_acquire`) and the root is planned again,
-        so each plan has more than the last, and at most `_MOST_PLANS` are made. Every plan,
+        so each plan has more than the last, and at most `MOST_PLANS` are made. Every plan,
         the deferred reads included, decides the pin's verdict from the link again
         (`RootPlanner.pinned_link`)."""
         again = partial(
@@ -319,7 +319,7 @@ class LiveRootSource:
             codes=codes,
         )
         try:
-            for _ in range(_MOST_PLANS):
+            for _ in range(MOST_PLANS):
                 planned = self._planned(
                     root,
                     latest=latest,
@@ -344,7 +344,7 @@ class LiveRootSource:
             if (pinned := _pinned_revocation(revoked, root.artifact_digest)) is None:
                 raise
             raise pinned from revoked
-        raise RuntimeError(f"{root!r} still waits on a fact after {_MOST_PLANS} plans")
+        raise RuntimeError(f"{root!r} still waits on a fact after {MOST_PLANS} plans")
 
     def _planned(
         self,
@@ -361,7 +361,7 @@ class LiveRootSource:
         that no stored file serves among them. The writes the plan's reads make are applied
         once planning ends, as a refusal or failure ends it too, each once a request
         (`CarriedReads.apply`)."""
-        effects: list[_Effect] = []
+        effects: list[Effect] = []
         try:
             plan = self._planner.resolution(
                 root,
@@ -371,7 +371,7 @@ class LiveRootSource:
                 codes=codes,
                 effects=effects,
             )
-        except _SettleNeeded as needed:
+        except SettleNeeded as needed:
             return Needs(kind="head", served=needed.served)
         finally:
             self._carried.apply(effects)
@@ -438,7 +438,7 @@ class LiveRootSource:
           without, renders in memory now (`_in_memory`).
         - `render`, otherwise: with `defer`, raises `RenderNeeded`; without, renders now
           (`_made`), and once more where the render settled the head again for its gone frame
-          and the rebuild stored it at the same version (`_HeadSettledAgain`), as `_rendered`
+          and the rebuild stored it at the same version (`HeadSettledAgain`), as `_rendered`
           does. A sum the fold refused is kept for the next plan.
 
         Raises:
@@ -508,14 +508,14 @@ class LiveRootSource:
         try:
             try:
                 made = make()
-            except _HeadSettledAgain:
+            except HeadSettledAgain:
                 # The head stored its frame again at the same version: render again from it.
                 made = make()
         except RollupNotSummableError as refused:
             if not self._folds_implied(plan):
                 raise
             self._version_facts.record_refusal(
-                spec_id, content_version, plan.options, _sum_refused(refused)
+                spec_id, content_version, plan.options, sum_refused(refused)
             )
             return None
         return self._finished(plan, made)
@@ -535,7 +535,7 @@ class LiveRootSource:
             if resolution.sum_refused is not None and resolution.implied is not None
             else None
         )
-        return _pinned_handle(
+        return pinned_handle(
             replace(
                 root,
                 sum_refused=resolution.sum_refused,
@@ -573,7 +573,7 @@ class LiveRootSource:
             if not self._folds_implied(resolution):
                 raise
             self._version_facts.record_refusal(
-                spec_id, content_version, resolution.options, _sum_refused(refused)
+                spec_id, content_version, resolution.options, sum_refused(refused)
             )
             return None
         if unstored is None:
@@ -616,7 +616,7 @@ class LiveRootSource:
         Raises:
             HeadFrameUnreadable: As `RequestHeads.settle_unreadable`, when the render finds the
                 servable stored frame's bytes missing or corrupt.
-            _HeadSettledAgain: As `RequestHeads.settle_unreadable`.
+            HeadSettledAgain: As `RequestHeads.settle_unreadable`.
             RootExpired: The version's stored frame cannot make the rendering.
             RollupNotSummableError: The door refuses the sum.
         """
@@ -653,7 +653,7 @@ class LiveRootSource:
                 trace_id=trace_id,
                 pinned=pinned,
             )
-        if rendered is None or _data_artifact(rendered) is None:
+        if rendered is None or data_artifact(rendered) is None:
             raise RootExpired(
                 spec_id=spec_id,
                 content_version=content_version,
@@ -757,7 +757,7 @@ class LiveRootSource:
         )
         return replace(
             resolved,
-            source=_Deferred(
+            source=Deferred(
                 root=root,
                 options=dict(options),
                 revoked_under=tuple(revoked_under),
@@ -799,14 +799,14 @@ class LiveRootSource:
         queues nothing. The queue runs beside the request (`ReadEffects.offer_refills`), as does the write
         of the listed files' read (`ReadEffects.offer_reads`)."""
         self._carried.apply(self._effects.refills(spec_id, content_version, manifest.artifacts))
-        artifact = _data_artifact(manifest) if _reads_file(options) else None
+        artifact = data_artifact(manifest) if reads_file(options) else None
         root = resolved_root(
             spec_id=spec_id,
             content_version=content_version,
             options=options,
             artifact=artifact,
             rows=manifest.coverage.rows,
-            source=None if artifact is None else _FrameLayoutFile(artifact),
+            source=None if artifact is None else FrameLayoutFile(artifact),
             stamp=stamp,
             move_facts=linked[0]
             if linked is not None and linked[0] is not None
@@ -814,7 +814,7 @@ class LiveRootSource:
             facts_unread=linked[1]
             if linked is not None
             else any(refill_due(listed) for listed in manifest.artifacts),
-            groups=_recorded_groups(
+            groups=recorded_groups(
                 manifest, profile=self._stored_profile(spec_id, manifest.content_version)
             ),
             reporters_summed=root_reporters_summed(manifest.warnings),
@@ -824,15 +824,15 @@ class LiveRootSource:
         if "groupby" not in options:
             return root
         # A groupby answers a separate version, which names the dataset version it sums
-        # (`_listed_base`).
+        # (`listed_base`).
         version = self._deps.snapshot_reader.read_version(spec_id, content_version)
         base = (
             base
             or (version.base_content_version if version is not None else None)
             or content_version
         )
-        root = replace(root, base_content_version=_listed_base(options, base))
-        rendered = _rendered_count(manifest)
+        root = replace(root, base_content_version=listed_base(options, base))
+        rendered = rendered_count(manifest)
         if rendered is not None:
             # A stored warning is a collapse's from before re-keys, so it summed.
             count = summed_count(version, rendered=rendered, contributors=0)
@@ -845,7 +845,7 @@ class LiveRootSource:
                 contributors=len(contributors),
                 adds=self._adds(contributors, options["groupby"], manifest.trace),
             )
-        return _with_summed(
+        return with_summed(
             root, count, self._selected(summed_refs(manifest.trace), options["groupby"])
         )
 
@@ -864,7 +864,7 @@ class LiveRootSource:
     ) -> bool:
         """Whether `groupby` adds `contributors`, bare dcids, together (`adds_stat_vars`), on
         the summable axes its `by` keeps, read with the composite the version's `trace` names
-        as its provenance (`_trace_composite`). A stacked composite's component sum is not
+        as its provenance (`trace_composite`). A stacked composite's component sum is not
         told apart here; its components share their kept codes, so they add. A spliced
         composite's components are keyed apart, so its splice adds nothing."""
         index = self._deps.code_index
@@ -876,7 +876,7 @@ class LiveRootSource:
             kept=kept,
             levels=dict(groupby.get("levels") or {}),
             components=False,
-            composite=_trace_composite(index, trace),
+            composite=trace_composite(index, trace),
         )
 
     def _unstored(
@@ -898,13 +898,13 @@ class LiveRootSource:
         summed as a stored rendering does (`stat_vars_summed`)."""
         columns = bool(options.get("columns"))
         answers_read = "groupby" not in options or unstored.content_version == content_version
-        source: _Handle
+        source: Handle
         if columns:
-            source = _UnstoredFrameLayout(unstored.data)
+            source = UnstoredFrameLayout(unstored.data)
         elif unstored.frame is not None:
-            source = _UnstoredFrame(unstored.frame)
+            source = UnstoredFrame(unstored.frame)
         else:
-            source = _LocatedFrame(location)
+            source = LocatedFrame(location)
         root = resolved_root(
             spec_id=spec_id,
             content_version=unstored.content_version,
@@ -912,7 +912,7 @@ class LiveRootSource:
             artifact=unstored.artifact if columns else None,
             rows=unstored.rows,
             source=source,
-            base_content_version=_listed_base(options, content_version),
+            base_content_version=listed_base(options, content_version),
             # The rendering's facts, as a stored root includes its rendering's.
             move_facts=unstored.artifact.move_facts if unstored.artifact is not None else None,
             facts_unread=unstored.artifact is not None and refill_due(unstored.artifact),
@@ -935,7 +935,7 @@ class LiveRootSource:
             contributors=len(contributors),
             adds=self._adds(contributors, options["groupby"], stored.trace),
         )
-        return _with_summed(
+        return with_summed(
             root, count, self._selected(summed_refs(stored.trace), options["groupby"])
         )
 
@@ -944,7 +944,7 @@ class LiveRootSource:
         frame1 document past `DatasetsBuildSettings.frame1_decode_max_bytes` refused on its
         recorded size. A root read from its frame-layout file, or from a rendering a
         verification made in memory, returns as it is. A root resolved from records
-        (`_Deferred`) renders here (`_rendered`). A source that renders logs one
+        (`Deferred`) renders here (`_rendered`). A source that renders logs one
         `datasets_analysis_root_sum_refused` line for a root it reads unsummed because the door
         refused its implied sum.
 
@@ -971,7 +971,7 @@ class LiveRootSource:
             )
         return located
 
-    def _rendered(self, root: ResolvedRoot, deferred: _Deferred) -> ResolvedRoot:
+    def _rendered(self, root: ResolvedRoot, deferred: Deferred) -> ResolvedRoot:
         """`root`, resolved from records (`_deferred`), with its rendering made now and read
         through it, as a dataset root naming the same version renders it. A render that names
         another frame than `root` was keyed on has recorded the version it made, so the
@@ -981,7 +981,7 @@ class LiveRootSource:
 
         Raises:
             AnalysisPending: The render names another frame than `root`, with no operation
-                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `RequestHeads.settle_unreadable`.
+                and `RENDERED_ANEW_RETRY_AFTER_S`, or as `RequestHeads.settle_unreadable`.
             HeadFrameUnreadable: As `RequestHeads.settle_unreadable`.
             RootExpired: The version's stored frame cannot make the rendering.
         """
@@ -1006,11 +1006,11 @@ class LiveRootSource:
         )
         try:
             rendered = made()
-        except _HeadSettledAgain:
+        except HeadSettledAgain:
             rendered = made()
         if rendered.frame != root.frame:
-            _log_rendered_anew(root, rendered)
-            raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
+            log_rendered_anew(root, rendered)
+            raise AnalysisPending(operations=(), retry_after_s=RENDERED_ANEW_RETRY_AFTER_S)
         # A render whose file states no facts leaves those the records stated.
         carried = rendered.carried if rendered.carried is not None else root.carried
         return replace(
@@ -1021,9 +1021,9 @@ class LiveRootSource:
         )
 
     def _located(self, root: ResolvedRoot) -> LocatedRoot:
-        if isinstance(root.source, _Deferred):
+        if isinstance(root.source, Deferred):
             root = self._rendered(root, root.source)
-        if isinstance(root.source, _Handle):
+        if isinstance(root.source, Handle):
             return LocatedRoot.of(root)
         spec_id, content_version = root.dataset.spec_id, root.dataset.content_version
         locations = self._deps.snapshot_reader.read_artifact_locations(spec_id, content_version)
@@ -1039,7 +1039,7 @@ class LiveRootSource:
             location, max_bytes=self._deps.settings.frame1_decode_max_bytes
         )
         return LocatedRoot.of(
-            replace(root, source=_LocatedFrame(location)),
+            replace(root, source=LocatedFrame(location)),
             read_bytes=pricing.root_read_bytes(location, rows=root.rows or 0),
         )
 
@@ -1055,16 +1055,16 @@ class LiveRootSource:
             TypeError: `root` is not located.
         """
         handle = root.source
-        if not isinstance(handle, _Handle):
+        if not isinstance(handle, Handle):
             raise TypeError(f"a root is read only once `locate` locates it, not from {handle!r}")
-        if isinstance(handle, _UnstoredFrameLayout):
+        if isinstance(handle, UnstoredFrameLayout):
             return frame_from_frame_layout(handle.data)
-        if isinstance(handle, _UnstoredFrame):
+        if isinstance(handle, UnstoredFrame):
             file = handle.file
             return read_stored_frame(file.data, media_type=file.media_type, digest=file.digest)
         store = self._deps.artifact_store
         spec_id, content_version = root.dataset.spec_id, root.dataset.content_version
-        if isinstance(handle, _FrameLayoutFile):
+        if isinstance(handle, FrameLayoutFile):
             assert handle.pin is None or handle.artifact.artifact_digest == handle.pin, (
                 "a root reads only the file its pin names"
             )

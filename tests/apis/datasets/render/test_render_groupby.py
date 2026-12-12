@@ -1,4 +1,4 @@
-"""Tests how `_reshape` keeps requested groupby axes and collapses the others, including
+"""Tests how `reshape_frame` keeps requested groupby axes and collapses the others, including
 `stat_var`.
 
 The fixture has three StatVars. `SV_A` and `SV_B` sum to 15 under health. Malaria remains 7.
@@ -10,7 +10,7 @@ from dataclasses import replace
 
 import pytest
 
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -160,11 +160,11 @@ def _enrichment() -> EnrichmentLookup:
 def test_naming_one_axis_to_keep_collapses_the_other_into_a_frame_keeping_its_column():
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         _TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -202,11 +202,11 @@ def test_naming_every_declared_summable_axis_keys_the_frame_by_them():
     StatVar, and still reads one `stat_var` keyed by both axes."""
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose", "crsTypeOfFinance"], op="sum"))
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         _TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -240,11 +240,11 @@ def test_an_unsafe_collapse_refuses_rollup_not_summable_naming_it():
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
     try:
-        _reshape(
+        reshape_frame(
             mixed_unit_table,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -260,11 +260,11 @@ def test_a_frame_carrying_decoded_columns_collapses_without_double_counting():
     # Keep `stat_var` in the collapse keys to conserve the total across decoded axes.
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
-    table = _reshape(
+    table = reshape_frame(
         _TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -309,11 +309,11 @@ def test_distinct_measures_sharing_every_decoded_axis_value_refuse_before_mergin
     options = MintOptions(groupby=GroupbyOptions(by=["crsPurpose"], op="sum"))
 
     try:
-        _reshape(
+        reshape_frame(
             table,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=gross_net_index,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -332,11 +332,11 @@ def test_a_by_entry_naming_an_axis_this_frame_never_declares_is_a_no_op():
         groupby=GroupbyOptions(by=["crsPurpose", "crsCooperationModality"], op="sum")
     )
 
-    table = _reshape(
+    table = reshape_frame(
         _TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -355,11 +355,11 @@ def test_a_by_entry_this_deployment_never_declares_at_all_refuses():
     options = MintOptions(groupby=GroupbyOptions(by=["crsTypoedAxis"], op="sum"))
 
     try:
-        _reshape(
+        reshape_frame(
             _TABLE,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -445,11 +445,11 @@ def test_codes_sharing_a_label_sum_into_one_row_each(
     )
     options = MintOptions(groupby=GroupbyOptions(by=by, op="sum", levels=levels))
 
-    table = _reshape(
+    table = reshape_frame(
         _TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=index,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),

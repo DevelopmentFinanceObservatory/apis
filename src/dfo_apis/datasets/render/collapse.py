@@ -27,17 +27,17 @@ from dfo_data_tools.materialise.output.reshape import Table as ReshapeTable
 from dfo_data_tools.materialise.vocabulary.codes import MaterialisationWarning
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 
-_STAT_VAR_COLUMN = "stat_var"
+STAT_VAR_COLUMN = "stat_var"
 """Shared with decode and groupby. A non-empty collapse set includes `stat_var`."""
 
 
-_STAT_VAR_REF_PREFIX = "dcid:"
+STAT_VAR_REF_PREFIX = "dcid:"
 """Mirrors `datasets_api.groupby`'s own constant of the same name -- the
 family ref a collapse to a frame mints when more than one member contributed
 rows."""
 
 
-_STATUS_COLUMN = "status"
+STATUS_COLUMN = "status"
 """`Frame.build` reserves `status`. `_full_collapse_frame` strips it before rebuilding. The local
 constant avoids importing the grammar package for one name."""
 
@@ -76,11 +76,11 @@ class GroupbyCollapseRendering:
         return self.summed_reporters > 0
 
 
-_KEPT_AXIS_PREFIX = f"{_STAT_VAR_COLUMN}_"
+KEPT_AXIS_PREFIX = f"{STAT_VAR_COLUMN}_"
 """The prefix of the role column a collapse keeps a code axis in (`stat_var_<code_system>`)."""
 
 
-def _groupby_population(
+def groupby_population(
     *,
     decoded_code_systems: Sequence[str],
     resolved_stat_var_refs: Iterable[str],
@@ -89,7 +89,7 @@ def _groupby_population(
     """Projects each resolved `StatVar` to `(stat_var, decoded values...)` for groupby population
     checks. It uses the same decode lookup as the table. `refuse_decode_gaps` must run first because
     this function indexes every requested code system directly."""
-    columns = (_STAT_VAR_COLUMN, *(f"{_STAT_VAR_COLUMN}_{cs}" for cs in decoded_code_systems))
+    columns = (STAT_VAR_COLUMN, *(f"{STAT_VAR_COLUMN}_{cs}" for cs in decoded_code_systems))
     members = frozenset(
         (ref, *(lookup[ref][cs] for cs in decoded_code_systems)) for ref in resolved_stat_var_refs
     )
@@ -97,13 +97,13 @@ def _groupby_population(
 
 
 @dataclass(frozen=True)
-class _FrameSlice(ArrowRows):
+class FrameSlice(ArrowRows):
     """A slice of a canonical frame: its Arrow `table`, and the tuple rows `Frame.rows` gives
     built on first read of `rows`. A decoded slice (`_decode_in_arrow`) is an `ArrowRows` that
-    has more than a frame's columns, so it is no `_FrameSlice`."""
+    has more than a frame's columns, so it is no `FrameSlice`."""
 
 
-class _Collapsed(NamedTuple):
+class Collapsed(NamedTuple):
     """`_reshape_groupby_collapse`'s result: the collapsed table, any decode plan it left, its
     grammar frame, and the fold of a check-only collapse, which builds none of the others."""
 
@@ -157,13 +157,13 @@ def reporter_warnings(*, summed: int, framed: int) -> list[MaterialisationWarnin
     return []
 
 
-def _note_splice_rows(splice: SpliceCheck, table: Table) -> None:
+def note_splice_rows(splice: SpliceCheck, table: Table) -> None:
     """Note every row of `table` in `splice`: from its Arrow table when it is a frame slice
-    (`_FrameSlice`), else from its tuple rows, a non-string `stat_var` cell noted as none."""
-    if isinstance(table, _FrameSlice):
+    (`FrameSlice`), else from its tuple rows, a non-string `stat_var` cell noted as none."""
+    if isinstance(table, FrameSlice):
         _note_splice_arrow(splice, table.table)
         return
-    stat_var = table.columns.index(_STAT_VAR_COLUMN)
+    stat_var = table.columns.index(STAT_VAR_COLUMN)
     splice.note(
         pa.array(
             [row[stat_var] if isinstance(row[stat_var], str) else None for row in table.rows],
@@ -180,17 +180,17 @@ def _note_splice_rows(splice: SpliceCheck, table: Table) -> None:
 
 def _note_splice_arrow(splice: SpliceCheck, table: pa.Table) -> None:
     """Note every row of the frame slice `table` in `splice`."""
-    splice.note(table.column(_STAT_VAR_COLUMN), table.select(list(splice.cell_columns)))
+    splice.note(table.column(STAT_VAR_COLUMN), table.select(list(splice.cell_columns)))
 
 
-def _note_reporter_rows(reporters: ReporterCheck, table: Table) -> None:
+def note_reporter_rows(reporters: ReporterCheck, table: Table) -> None:
     """Note every row of `table` in `reporters`: from its Arrow table when it is a frame
-    slice (`_FrameSlice`), else from its tuple rows, a non-string `stat_var` cell noted as
+    slice (`FrameSlice`), else from its tuple rows, a non-string `stat_var` cell noted as
     none."""
-    if isinstance(table, _FrameSlice):
+    if isinstance(table, FrameSlice):
         _note_reporter_arrow(reporters, table.table)
         return
-    stat_var = table.columns.index(_STAT_VAR_COLUMN)
+    stat_var = table.columns.index(STAT_VAR_COLUMN)
     reporter = table.columns.index(REPORTING_ORGANISATION_COLUMN)
     reporters.note(
         pa.array(
@@ -210,27 +210,26 @@ def _note_reporter_rows(reporters: ReporterCheck, table: Table) -> None:
 def _note_reporter_arrow(reporters: ReporterCheck, table: pa.Table) -> None:
     """Note every row of the frame slice `table` in `reporters`."""
     reporters.note(
-        table.column(_STAT_VAR_COLUMN),
+        table.column(STAT_VAR_COLUMN),
         table.column(REPORTING_ORGANISATION_COLUMN),
         table.select(list(reporters.cell_columns)),
     )
 
 
-def _noting_reporters(
-    slices: Iterable[_FrameSlice], reporters: ReporterCheck
-) -> Iterator[_FrameSlice]:
+def noting_reporters(
+    slices: Iterable[FrameSlice], reporters: ReporterCheck
+) -> Iterator[FrameSlice]:
     """`slices`, each noted in `reporters` from its Arrow table as it passes."""
     for frame_slice in slices:
         _note_reporter_arrow(reporters, frame_slice.table)
         yield frame_slice
 
 
-def _selected_table_rows(table: Table, selection: Mapping[str, frozenset[str]]) -> Table:
+def selected_table_rows(table: Table, selection: Mapping[str, frozenset[str]]) -> Table:
     """The rows of the decoded `table` whose `stat_var_<axis>` cell is one of `selection`'s
     codes on each of its axes, in their order."""
     positions = {
-        table.columns.index(f"{_KEPT_AXIS_PREFIX}{axis}"): codes
-        for axis, codes in selection.items()
+        table.columns.index(f"{KEPT_AXIS_PREFIX}{axis}"): codes for axis, codes in selection.items()
     }
     return cast(
         Table,
@@ -245,7 +244,7 @@ def _selected_table_rows(table: Table, selection: Mapping[str, frozenset[str]]) 
     )
 
 
-def _frame_composite(
+def declared_frame_composite(
     code_index: CodeIndex, provenance_refs: Sequence[str]
 ) -> CompositeDeclaration | None:
     """The declared composite a frame's rows include as their one provenance, or `None` for a
@@ -254,5 +253,5 @@ def _frame_composite(
     return code_index.composite(next(iter(distinct))) if len(distinct) == 1 else None
 
 
-def _monotonic() -> float:
+def monotonic() -> float:
     return time.monotonic()

@@ -9,7 +9,7 @@ import hashlib
 import pytest
 from dfo_spec_kit.identity import IdentityError, canonicalize, mint_spec_id
 
-from dfo_apis.stores.specs.identity import _MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
+from dfo_apis.stores.specs.identity import MAX_IDENTITY_DOCUMENT_BYTES, recompute_identity
 from tests.apis.stores.specs.conftest import identity_of_encoded_size, minimal_identity, shape_for
 
 
@@ -93,7 +93,7 @@ def test_recompute_identity_refuses_a_member_outside_the_projection(document) ->
 
 
 def test_recompute_identity_accepts_a_document_exactly_at_the_byte_cap() -> None:
-    at_cap = identity_of_encoded_size(encoded_bytes=_MAX_IDENTITY_DOCUMENT_BYTES)
+    at_cap = identity_of_encoded_size(encoded_bytes=MAX_IDENTITY_DOCUMENT_BYTES)
 
     recomputed = recompute_identity(at_cap)
 
@@ -101,7 +101,7 @@ def test_recompute_identity_accepts_a_document_exactly_at_the_byte_cap() -> None
 
 
 def test_recompute_identity_refuses_a_document_one_byte_over_the_cap() -> None:
-    over_cap = identity_of_encoded_size(encoded_bytes=_MAX_IDENTITY_DOCUMENT_BYTES + 1)
+    over_cap = identity_of_encoded_size(encoded_bytes=MAX_IDENTITY_DOCUMENT_BYTES + 1)
 
     with pytest.raises(IdentityError) as excinfo:
         recompute_identity(over_cap)

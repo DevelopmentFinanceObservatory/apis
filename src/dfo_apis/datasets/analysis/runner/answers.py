@@ -18,34 +18,34 @@ from dfo_apis.datasets.analysis.published import store_published_frame
 from dfo_apis.datasets.analysis.recipes.forms import recipe_hashes
 from dfo_apis.datasets.analysis.recipes.store import AnswerRecord
 from dfo_apis.datasets.analysis.runner.computing import (
-    _DEFAULT_BOUNDS,
     ANSWER_FORMAT,
+    DEFAULT_BOUNDS,
     UNREADABLE_RECORD,
     ComputedFacts,
     Permit,
-    _evaluated,
-    _miss_reason,
-    _record_stands,
+    evaluated,
     locate_roots,
     merged_roots,
+    miss_reason,
     plan_roots,
+    record_stands,
     resolve_roots,
     run_price,
 )
 from dfo_apis.datasets.analysis.runner.planning import (
-    _compact_bytes,
-    _read_anchors_only,
-    _recipe_body,
+    compact_bytes,
     described_steps,
     left_out_of,
+    read_anchors_only,
+    recipe_body,
 )
 from dfo_apis.datasets.analysis.runner.recording import (
-    _Evaluated,
-    _held_file,
-    _record_run,
-    _refuse_pins_without_basis,
-    _run_warnings,
-    _StoredFrame,
+    AnsweredFrame,
+    Evaluated,
+    computed_run_warnings,
+    held_file,
+    record_run,
+    refuse_pins_without_basis,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
@@ -98,14 +98,14 @@ __all__ = [
 ]
 
 
-def _recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
+def evaluation_recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
     """The recipe of `evaluation`, its left-out list cut to the room `MAX_RECIPE_BYTES` leaves
     beside the rest of the recipe.
 
     Raises:
         AnalysisTooLarge: The recipe exceeds `MAX_RECIPE_BYTES` even before listing the observation groups.
     """
-    body = _recipe_body(evaluation, roots)
+    body = recipe_body(evaluation, roots)
     normal_hash, key = recipe_hashes(body)
     fields: dict[str, Any] = {
         "schema_version": RECIPE_SCHEMA_VERSION,
@@ -120,7 +120,7 @@ def _recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
     }
     # `complete: false` is the longer flag, so the bare size is never under the stored one.
     bare = Recipe.model_construct(**fields, left_out=RecipeLeftOut(series=[], complete=False))
-    size = _compact_bytes(bare.stored_body())
+    size = compact_bytes(bare.stored_body())
     if size > MAX_RECIPE_BYTES:
         raise AnalysisTooLarge(
             ceiling_kind="analysis_recipe_bytes", count=size, cap=MAX_RECIPE_BYTES
@@ -128,7 +128,7 @@ def _recipe(evaluation: Evaluation, roots: Sequence[ResolvedRoot]) -> Recipe:
     return Recipe(**fields, left_out=left_out_of(evaluation, max_bytes=MAX_RECIPE_BYTES - size))
 
 
-def _with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
+def with_record(summary: Mapping[str, Any], record: RecordRead | None) -> dict[str, Any]:
     """Replace `summary`'s move facts with the derived frame's record read from its link.
     Omit move facts for an empty or unread record. A minimal envelope stays as it is."""
     if envelope_kind(summary) == "minimal":
@@ -207,7 +207,7 @@ def prepare_analysis(
     request: AnalysisRequest,
     *,
     source: RootSource,
-    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
     trace_id: str | None = None,
 ) -> PreparedAnalysis:
     """Plan `request`'s tree, resolve its roots and take its request key, reading no frame.
@@ -220,7 +220,7 @@ def prepare_analysis(
     """
     with phase("resolve_roots"):
         working, roots = plan_roots(request, source=source, bounds=bounds, stores_answer=True)
-        working, roots = _read_anchors_only(working, roots)
+        working, roots = read_anchors_only(working, roots)
         resolved = resolve_roots(roots, source=source, latest=request.latest, trace_id=trace_id)
         working, resolved = merged_roots(working, resolved)
     latest = request.latest is True
@@ -284,9 +284,9 @@ def stored_answered(
     while its frame file is still served at the digest the body's ref names, its ref names the recipe hashes stored with the pair, and the record
     of the frame's move facts on that file's link, read under the serving stamp
     (`manifest_models.derived_frame_facts`), stands against the request's roots
-    (`_record_stands`), else `None`. A record that does not stand, unread or read, is a miss
+    (`record_stands`), else `None`. A record that does not stand, unread or read, is a miss
     with or without the summary, logged with its reason. A hit's summary states the record's
-    facts (`_with_record`). With `summary` false the body is read without its `summary`
+    facts (`with_record`). With `summary` false the body is read without its `summary`
     (`RecipeStore.read_answer`). A hit calls `on_hit` with the pair the body names and its
     frame file's location, which the door hands to the renewal of a file near the end of its
     working-tier retention (`operations.renewal.renew_if_expiring`). The read, the file check
@@ -299,7 +299,7 @@ def stored_answered(
         stored = stores.recipe_store.read_answer(request_key=prepared.key, summary=summary)
         if stored is None:
             return None
-        held = _held_file(
+        held = held_file(
             stores, FrameRef(spec_id=stored.spec_id, content_version=stored.content_version)
         )
         body: dict[str, Any] = dict(stored.body)
@@ -320,18 +320,18 @@ def stored_answered(
             subject_id=stored.spec_id,
             artifact_digest=held.artifact_digest,
         )
-        if record is None or not _record_stands(record, stored.facts_basis, prepared.resolved):
+        if record is None or not record_stands(record, stored.facts_basis, prepared.resolved):
             logger.info(
                 "datasets_analysis_facts_miss reason=%s request_key=%s spec_id=%s "
                 "content_version=%s",
-                _miss_reason(record, stored.facts_basis),
+                miss_reason(record, stored.facts_basis),
                 prepared.key,
                 stored.spec_id,
                 stored.content_version,
             )
             return None
         if "summary" in body:
-            body["summary"] = wire_summary(_with_record(body["summary"], record))
+            body["summary"] = wire_summary(with_record(body["summary"], record))
             body |= served_exclusions(body["summary"], body["exclusions"])
         if on_hit is not None:
             on_hit(stored.spec_id, stored.content_version, held.location)
@@ -344,7 +344,7 @@ def run_prepared(
     *,
     source: RootSource,
     stores: AnalysisStores,
-    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:
@@ -370,7 +370,7 @@ def answer_prepared(
     *,
     source: RootSource,
     stores: AnalysisStores,
-    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> dict[str, Any]:
@@ -390,7 +390,7 @@ def answered_prepared(
     *,
     source: RootSource,
     stores: AnalysisStores,
-    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> Answered:
@@ -418,7 +418,7 @@ def _run_prepared(
     stores its frame under `permit` of its price (`run_price`), which refuses past the
     caller's class cap before it reserves, and hands on no frame (`_stored_run`). Every record
     it reads and writes it reads and writes with nothing: the frame and recipe
-    (`_record_run`), then the record of the frame's move facts (`_recorded_facts`). The body's
+    (`record_run`), then the record of the frame's move facts (`_recorded_facts`). The body's
     summary states that record as the link has it after the write, so a response states what
     the link has, also when a concurrent run of the same pair wrote last. It stores the body
     under the request key last, with its facts basis (`_stored_basis`)."""
@@ -427,7 +427,7 @@ def _run_prepared(
     price = run_price(prepared.working, located, bounds=bounds, ledger=stores.ledger)
     with permit(price):
         evaluated = _stored_run(prepared, located, source=source, stores=stores, bounds=bounds)
-    stored = _record_run(evaluated, stores, permit=permit, trace_id=trace_id)
+    stored = record_run(evaluated, stores, permit=permit, trace_id=trace_id)
     facts = evaluated.facts
     with phase("record_facts"):
         record = _recorded_facts(facts, stored, stores)
@@ -442,7 +442,7 @@ def _run_prepared(
             }
         ),
         summary={
-            **_with_record(facts.evaluation.summary, record),
+            **with_record(facts.evaluation.summary, record),
             **pair(stored.ref),
             "frame_content_version": stored.frame_content_version,
         },
@@ -485,7 +485,7 @@ def _stored_run(
     source: RootSource,
     stores: AnalysisStores,
     bounds: AnalysisBounds,
-) -> _Evaluated:
+) -> Evaluated:
     """Read `located`, compute `prepared`'s tree, take its recipe and step list, and store its
     frame at the evaluated pair as its canonical frame and frame file through a deferred view
     of the artefact store (`doors.publish.store_published_frame`), recording nothing. The
@@ -494,11 +494,11 @@ def _stored_run(
 
     Raises:
         AnalysisRefused: The engine refuses the tree, or `op_spec_invalid` for a tree pinning a
-            constant-price unit that names no deflation basis (`_refuse_pins_without_basis`),
+            constant-price unit that names no deflation basis (`refuse_pins_without_basis`),
             before anything is stored.
-        AnalysisTooLarge: As `_evaluated` and `_recipe`.
+        AnalysisTooLarge: As `evaluated` and `evaluation_recipe`.
     """
-    computed = _evaluated(
+    computed = evaluated(
         prepared.working,
         located,
         source=source,
@@ -506,10 +506,10 @@ def _stored_run(
         latest=prepared.latest,
     )
     evaluation, roots = computed.evaluation, computed.roots
-    _refuse_pins_without_basis(evaluation.tree)
-    recipe = _recipe(evaluation, roots)
+    refuse_pins_without_basis(evaluation.tree)
+    recipe = evaluation_recipe(evaluation, roots)
     steps = described_steps(evaluation, roots)
-    run_warnings = _run_warnings(computed)
+    run_warnings = computed_run_warnings(computed)
     with phase("store_frame"):
         stored = store_published_frame(
             frame=evaluation.frame,
@@ -519,7 +519,7 @@ def _stored_run(
             site=stores.site,
             prepared_at=stores.now(),
         )
-    return _Evaluated(
+    return Evaluated(
         facts=ComputedFacts.of(computed),
         recipe=recipe,
         steps=steps,
@@ -559,7 +559,7 @@ def _stored_basis(
 
 
 def _recorded_facts(
-    computed: ComputedFacts, stored: _StoredFrame, stores: AnalysisStores
+    computed: ComputedFacts, stored: AnsweredFrame, stores: AnalysisStores
 ) -> RecordRead | None:
     """Write the record of the move facts of `computed`'s frame, its top step's summary facts,
     for the frame file `stored` names, under the derived stamp, in place of the record under
@@ -577,7 +577,7 @@ def _recorded_facts(
     A failed write is logged and returns `None`: the frame stands and the answer states no
     move facts. The file keeps the record it had, which may be an older run's under the same
     stamp, which the derived manifest route then states; the next request of the answer checks
-    that record against its roots (`_record_stands`) and computes again when it does not stand.
+    that record against its roots (`record_stands`) and computes again when it does not stand.
     """
     ref = stored.ref
     try:
@@ -630,7 +630,7 @@ def run_analysis(
     *,
     source: RootSource,
     stores: AnalysisStores,
-    bounds: AnalysisBounds = _DEFAULT_BOUNDS,
+    bounds: AnalysisBounds = DEFAULT_BOUNDS,
     permit: Permit = nullcontext,
     trace_id: str | None = None,
 ) -> AnalysisResult:

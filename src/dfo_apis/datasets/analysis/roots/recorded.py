@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import Any
 
-from dfo_apis.datasets.analysis.roots.plans import CarriedReads, _Effect, _Recorded, _Unserved
+from dfo_apis.datasets.analysis.roots.plans import CarriedReads, Effect, Recorded, Unserved
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.frames.frame_name import is_statistics_rendering
 from dfo_apis.datasets.frames.groupby import refuse_stored_mixed_latest_sum
@@ -49,7 +49,7 @@ from dfo_apis.stores.dataset_records.snapshot import (
 )
 
 
-def _holds_earlier_format(
+def holds_earlier_format(
     locations: Sequence[StoredArtifactLocation], *, enrichment_digest: str | None
 ) -> bool:
     """Whether a frame-layout file among `locations` is linked under a key an earlier render
@@ -79,7 +79,7 @@ def _holds_earlier_format(
     )
 
 
-def _data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
+def data_artifact(manifest: Manifest) -> ArtifactEntryModel | None:
     return next((a for a in manifest.artifacts if not is_statistics_rendering(a.rendering)), None)
 
 
@@ -105,7 +105,7 @@ class RecordedRenderings:
         base: Callable[[], Manifest],
         revoked_under: Sequence[str],
         unserved: bool = False,
-    ) -> Manifest | _Unserved | None:
+    ) -> Manifest | Unserved | None:
         """The stored version an earlier read made of the dataset version `content_version`
         with the minting options of `options`, a `groupby` sum or a party-totals cut, for an
         analysis root read in that rendering (`RootPlanner.read_of`). It is the newest
@@ -117,9 +117,9 @@ class RecordedRenderings:
         its recorded base is revoked under `revoked_under`, or it links no file of the
         rendering. The caller then renders, and an older recorded version never answers in
         place of the newest. With `unserved`, a newest version that is recorded and not revoked
-        but whose stored frame or file is not served answers `_Unserved`, its version, for a
+        but whose stored frame or file is not served answers `Unserved`, its version, for a
         caller that renders it later (`_deferred`), unless a file linked under it, served or
-        past retention, was written in an earlier render format (`_holds_earlier_format`).
+        past retention, was written in an earlier render format (`holds_earlier_format`).
 
         `base` reads the dataset version `content_version` with its revocation checked under
         `revoked_under`, so a revoked dataset version answers nothing here even when the
@@ -145,11 +145,11 @@ class RecordedRenderings:
         self,
         spec_id: str,
         content_version: str,
-        found: _Recorded | None,
+        found: Recorded | None,
         *,
         unserved: bool,
         file_held: bool = False,
-    ) -> tuple[Manifest | _Unserved | None, tuple[_Effect, ...]]:
+    ) -> tuple[Manifest | Unserved | None, tuple[Effect, ...]]:
         """What `found`, the recorded version `lookup` found for `content_version`,
         serves (`rendering`), beside the writes a read of it makes, not yet made, so
         a root that pins a file has its verdict before any of them (`RootPlanner.pinned_link`): the read marked
@@ -163,7 +163,7 @@ class RecordedRenderings:
         # A version an earlier render format wrote renders another version now, so only a
         # version of the serving format is read before its rendering is made again. Its files
         # past retention say so as well as the ones still served.
-        unserved = unserved and not _holds_earlier_format(
+        unserved = unserved and not holds_earlier_format(
             [*stored.servable, *stored.aged_out],
             enrichment_digest=deps.code_index.enrichment_digest,
         )
@@ -172,9 +172,9 @@ class RecordedRenderings:
             if unserved
             else ()
         )
-        left = _Unserved(recorded.content_version, found.keys) if unserved else None
+        left = Unserved(recorded.content_version, found.keys) if unserved else None
         # The manifest is built only for a version that serves its frame or a checked pin.
-        artifact = None if frame is None and not file_held else _data_artifact(found.manifest)
+        artifact = None if frame is None and not file_held else data_artifact(found.manifest)
         if frame is None and artifact is None:
             return left, marked
         if artifact is None:
@@ -215,7 +215,7 @@ class RecordedRenderings:
         *,
         base: Callable[[], Manifest],
         revoked_under: Sequence[str],
-    ) -> _Recorded | None:
+    ) -> Recorded | None:
         """The newest version a link of the minting of `options` records as rendered from
         `content_version` under the serving code index and render format, read with no write
         (`rendering` makes the writes a read of it makes). `None` for a rendering
@@ -261,7 +261,7 @@ class RecordedRenderings:
         keys: tuple[str, ...],
         *,
         revoked_under: Sequence[str],
-    ) -> _Recorded | None:
+    ) -> Recorded | None:
         """The recorded version `recorded`, whose rendering's links are keyed by `keys`, with
         its servable state read now (`lookup`): `None` when it is revoked under
         `revoked_under`."""
@@ -291,7 +291,7 @@ class RecordedRenderings:
             move_facts_stamp=deps.facts_stamp,
             code_index=deps.code_index,
         )
-        return _Recorded(
+        return Recorded(
             version=recorded,
             keys=keys,
             stored=stored,

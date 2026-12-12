@@ -41,13 +41,13 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-_RENDERED_ANEW_RETRY_AFTER_S = 1.0
+RENDERED_ANEW_RETRY_AFTER_S = 1.0
 """How long a request whose root rendered another frame than it was keyed on waits before its
 retry, which keys on the version the render recorded."""
 
 
 @dataclass(frozen=True)
-class _FrameLayoutFile:
+class FrameLayoutFile:
     """A root read from its frame-layout file `artifact`. `pin` is the digest the file must
     have, for a root that reads the file its pin names (`_pinned_handle`), which `read`
     asserts before it fetches a byte."""
@@ -57,28 +57,28 @@ class _FrameLayoutFile:
 
 
 @dataclass(frozen=True)
-class _LocatedFrame:
+class LocatedFrame:
     """A root read from its version's stored frame at `location`, as `locate` found it."""
 
     location: StoredArtifactLocation
 
 
 @dataclass(frozen=True)
-class _UnstoredFrameLayout:
+class UnstoredFrameLayout:
     """A root read from the frame-layout bytes `data` a verification rendered in memory."""
 
     data: bytes
 
 
 @dataclass(frozen=True)
-class _UnstoredFrame:
+class UnstoredFrame:
     """A root read from the canonical frame `file` a verification rendered in memory."""
 
     file: UnstoredFile
 
 
 @dataclass(frozen=True)
-class _Deferred:
+class Deferred:
     """A root resolved from records whose rendering of the dataset version `root` names is not
     served: `locate` renders it (`LiveRootSource._rendered`) with the record `options`, under
     `revoked_under`, counting `stat_vars` as the version's statistical variables."""
@@ -90,7 +90,7 @@ class _Deferred:
 
 
 @dataclass(frozen=True)
-class _RefusalKey:
+class RefusalKey:
     """What a refused sum is recorded under besides its version (`VersionFacts.refusal_key`):
     a column of `datasets.version_sum_refusal` each."""
 
@@ -111,7 +111,7 @@ class RequestFacts:
     `VersionFacts.refusal_key` keys its record by), so no source folds it again."""
 
     stat_vars: dict[tuple[str, str], list[str]] = field(default_factory=dict)
-    sum_refused: dict[tuple[str, str, _RefusalKey], dict[str, str]] = field(default_factory=dict)
+    sum_refused: dict[tuple[str, str, RefusalKey], dict[str, str]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -149,7 +149,7 @@ class RootPlan:
     which remain valid whatever the request's fate: a head settled (`settle_head`) and a sum the fold
     refused (`record_sum_refused`).
 
-    The writes the plan's reads make (`_Effect`) are applied as its planning ends, a refusal or
+    The writes the plan's reads make (`Effect`) are applied as its planning ends, a refusal or
     a failure included (`LiveRootSource._planned`)."""
 
     named: DatasetRoot
@@ -166,7 +166,7 @@ class RootPlan:
     rendering_keys: tuple[str, ...] = ()
     pinned: RootPin | None = None
     pin_linked: Manifest | None = None
-    pin_effects: tuple[_Effect, ...] = ()
+    pin_effects: tuple[Effect, ...] = ()
     pin_refused: PinnedFileReplaced | None = None
 
 
@@ -183,7 +183,7 @@ class Needs:
     served: StoredDefinition | None = None
 
 
-class _SettleNeeded(Exception):
+class SettleNeeded(Exception):
     """A newest root's head that only a settle names the version of (`Needs`, `head`)."""
 
     def __init__(self, served: StoredDefinition) -> None:
@@ -196,12 +196,12 @@ class _SettleNeeded(Exception):
 # it names, and of that version's base where a party-totals cut minted it (`RootPlanner.cut_base`), which
 # a newest root's version passes through as any other, a sum rendered, and the root rendered
 # unsummed once the sum is refused. A render that settles the head again renders once more
-# within the same acquisition (`_HeadSettledAgain`).
-_MOST_PLANS = 6
+# within the same acquisition (`HeadSettledAgain`).
+MOST_PLANS = 6
 
 
 @dataclass(frozen=True)
-class _Recorded:
+class Recorded:
     """The newest version a minting rendering recorded as made from a dataset version
     (`RecordedRenderings.lookup`): `version`, its record; `keys`, the keys of the
     rendering's links; `stored`, its servable state at `now`; `frame`, its servable stored
@@ -232,7 +232,7 @@ whose refill or read is offered."""
 
 
 @dataclass(frozen=True)
-class _Effect:
+class Effect:
     """A write a root's read makes, named by `key` and made by `run`, which a request makes
     once whichever source or plan reads the root (`CarriedReads.apply`)."""
 
@@ -243,7 +243,7 @@ class _Effect:
 class CarriedReads:
     """The reads one request marked for render ahead (`ReadEffects.read_marked`,
     `ReadEffects.unserved_marked`), the files it renewed (`ReadEffects.renewals`) and
-    the refills it offered (`ReadEffects.refills`), each an `_Effect` applied here
+    the refills it offered (`ReadEffects.refills`), each an `Effect` applied here
     (`apply`), shared by every source the request makes: each keying,
     the keying again after a settle, the run or anchor, and the same again once a stored frame
     is found unreadable. So the request makes each such write once, whichever source reads
@@ -265,7 +265,7 @@ class CarriedReads:
             self._marked.add(key)
             return True
 
-    def apply(self, effects: Sequence[_Effect]) -> None:
+    def apply(self, effects: Sequence[Effect]) -> None:
         """Make each of `effects` this request has not made yet, in order."""
         for effect in effects:
             if self.first(effect.key):
@@ -273,7 +273,7 @@ class CarriedReads:
 
 
 @dataclass(frozen=True)
-class _Unserved:
+class Unserved:
     """A version a minting rendering recorded as made from the dataset version a root names,
     whose stored frame or file of the rendering is not served (`RecordedRenderings.rendering`), with
     the keys of that rendering's links."""
@@ -282,12 +282,12 @@ class _Unserved:
     rendering_keys: tuple[str, ...] = ()
 
 
-_Handle = _FrameLayoutFile | _LocatedFrame | _UnstoredFrameLayout | _UnstoredFrame
+Handle = FrameLayoutFile | LocatedFrame | UnstoredFrameLayout | UnstoredFrame
 """What `read` reads. `resolve` gives a root read from its stored frame no handle, so a root
 `locate` has not located holds none `read` accepts."""
 
 
-class _HeadSettledAgain(Exception):
+class HeadSettledAgain(Exception):
     """A source that settles heads settled a newest dataset's head once more, a stored frame of
     its version named unusable, and the rebuild named the same version and stored its frame
     again (`RequestHeads.settle_unreadable`), so what failed on that frame is read

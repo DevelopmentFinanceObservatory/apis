@@ -128,7 +128,7 @@ def test_the_datasets_worker_starts_and_runs_on_the_served_code_index_with_no_re
         monkeypatch.setattr(worker_module, name, lambda **_: SimpleNamespace(close=lambda: None))
     # A run's deps are the code index the route reads for it.
     monkeypatch.setattr(
-        worker_module, "_live_deps_factory", lambda **_: lambda *, code_index: code_index
+        worker_module, "live_deps_factory", lambda **_: lambda *, code_index: code_index
     )
     run_indexes: list[CodeIndex] = []
 

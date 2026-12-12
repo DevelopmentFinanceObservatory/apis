@@ -272,7 +272,7 @@ def _swept_chain(
     _kind_recipe(stores, [_legacy_root(_PLACE, ["observationAbout_label"])], pair=taker)
     before = rows(stores)
     body = {key: value for key, value in moved.items() if key not in _HASHES}
-    real = normal_form._normalised_recipe
+    real = normal_form.normalised_recipe
 
     def scripted(recipe: Mapping[str, Any], **kwargs: Any) -> Any:
         # The mover takes a key of its own, and the taker's rewrite is the mover as stored.
@@ -283,9 +283,9 @@ def _swept_chain(
         )
         return dataclasses.replace(real(recipe, **kwargs), recipe=rewrite, rewritten=True)
 
-    monkeypatch.setattr(normal_form, "_normalised_recipe", scripted)
+    monkeypatch.setattr(normal_form, "normalised_recipe", scripted)
     assert _run(stores) == 0
-    monkeypatch.setattr(normal_form, "_normalised_recipe", real)
+    monkeypatch.setattr(normal_form, "normalised_recipe", real)
     swept = _rows(stores)
     assert swept[taker]["replay_key"] == before[mover]["replay_key"]
     assert swept[mover]["replay_key"] != before[mover]["replay_key"]
@@ -371,7 +371,7 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(monkeypatch: pytest.Monke
     stores = Stores()
     _seed(stores)
     before = _rows(stores)
-    real = upgrades._write_upgrade
+    real = upgrades.write_upgrade
     calls: list[str] = []
 
     def failing(tx: Any, plan: Any, **kwargs: Any) -> Any:
@@ -380,7 +380,7 @@ def test_a_failed_sweep_transaction_leaves_no_preimage(monkeypatch: pytest.Monke
             raise RuntimeError("the store went away")
         return real(tx, plan, **kwargs)
 
-    monkeypatch.setattr(upgrades, "_write_upgrade", failing)
+    monkeypatch.setattr(upgrades, "write_upgrade", failing)
 
     with pytest.raises(RuntimeError):
         _run(stores)

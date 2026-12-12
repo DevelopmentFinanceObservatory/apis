@@ -679,7 +679,7 @@ def test_a_decode_gap_warning_names_the_label_column():
 def test_every_chunk_of_a_render_reads_names_against_one_deadline(clock, monkeypatch):
     """A later chunk's new names are read against the deadline the render started with, so a
     slow first read leaves later reads less time."""
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 3)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 3)
     graph = _SlowGraph(clock=clock, read_seconds=5.0)
     # In row order the first chunk's three rows name Kenya, and the second names Ghana first.
     later = [(*_ROWS[3][:2], "country/GHA", *_ROWS[3][3:]), _ROWS[3]]
@@ -935,14 +935,14 @@ def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_
     """A file minted with the default enrichment holds every column its move facts read, so
     the render's own read, before the file is written, is the only one."""
     events: list[str] = []
-    commit = render_bundle._commit_stored
+    commit = render_bundle.commit_stored
 
     def committed(*args, **kwargs):
         events.append("written")
         return commit(*args, **kwargs)
 
-    monkeypatch.setattr(render_bundle, "_commit_stored", committed)
-    monkeypatch.setattr(render_render_and_store, "_commit_stored", committed)
+    monkeypatch.setattr(render_bundle, "commit_stored", committed)
+    monkeypatch.setattr(render_render_and_store, "commit_stored", committed)
     graph = _OrderedGraph(GraphReadError("graph unavailable"), events=events, answers=1)
     columns = with_default_enrichment(None, roles=_ENTITY_COLUMNS)
 
@@ -958,16 +958,16 @@ def test_a_frame_layout_file_of_the_default_enrichment_reads_the_graph_only_for_
     ("left", "read_for"),
     [
         pytest.param(
-            streaming._MOVE_FACTS_MARGIN_S + streaming._MOVE_FACTS_BUDGET_S + 10.0,
-            streaming._MOVE_FACTS_BUDGET_S,
+            streaming.MOVE_FACTS_MARGIN_S + streaming.MOVE_FACTS_BUDGET_S + 10.0,
+            streaming.MOVE_FACTS_BUDGET_S,
             id="budget",
         ),
         pytest.param(
-            streaming._MOVE_FACTS_MARGIN_S + streaming._MOVE_FACTS_BUDGET_S / 2,
-            streaming._MOVE_FACTS_BUDGET_S / 2,
+            streaming.MOVE_FACTS_MARGIN_S + streaming.MOVE_FACTS_BUDGET_S / 2,
+            streaming.MOVE_FACTS_BUDGET_S / 2,
             id="margin",
         ),
-        pytest.param(streaming._MOVE_FACTS_MARGIN_S / 2, None, id="skipped"),
+        pytest.param(streaming.MOVE_FACTS_MARGIN_S / 2, None, id="skipped"),
     ],
 )
 def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline(
@@ -982,9 +982,9 @@ def test_the_move_facts_type_read_leaves_the_mint_its_margin_before_the_deadline
     their margin before the render's deadline, so the render returns in time for the mint's
     own work after it. With less than the margin left the facts are skipped. Either way the
     file states no facts."""
-    monkeypatch.setattr(render_render_and_store, "_monotonic", lambda: clock.now)
-    monkeypatch.setattr(render_module, "_monotonic", lambda: clock.now)
-    monkeypatch.setattr(streaming, "_monotonic", lambda: clock.now)
+    monkeypatch.setattr(render_render_and_store, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(render_module, "monotonic", lambda: clock.now)
+    monkeypatch.setattr(streaming, "monotonic", lambda: clock.now)
     caplog.set_level(logging.INFO, logger=renditions.__name__)
     graph = _FailingGraph(GraphReadError("graph unavailable"), clock=clock, answers=1)
     started = clock.now
@@ -1327,7 +1327,7 @@ def test_totals_spread_over_chunks_keep_the_first_written_chunk_typed(monkeypatc
     """A chunk of totals alone empties the main table's first chunk. The writer still types
     its columns from a chunk with rows, so a bundle's schema reads numbers."""
     # The frame's first row is a total, `DACAfrica`, so its one-row first chunk is totals alone.
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 1)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
     _rendered, body = _render(
         MintOptions(format="csv", bundle=True), rows=_RECIPIENT_ROWS, spec=_OPEN_RECIPIENTS
     )
@@ -1357,7 +1357,7 @@ def test_a_failed_name_read_still_sets_the_index_totals_apart(answers, columns, 
     the first read or partway through the render moves every listed total, in every chunk. A
     token naming a party role's kind gives the same default column."""
     # Two chunks of two rows, the second naming recipients the first does not.
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 2)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 2)
     graph = _FailingGraph(GraphReadError("graph unavailable"), answers=answers)
 
     rendered, body = _render(

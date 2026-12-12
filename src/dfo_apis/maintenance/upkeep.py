@@ -95,15 +95,15 @@ def run_sweep(*, store: DatasetStore, artifact_store: ArtifactStore, now: Clock 
     return failed
 
 
-def _sweep() -> int:
-    return _run_over_artifacts("sweep", run_sweep)
+def sweep_command() -> int:
+    return run_over_artifacts("sweep", run_sweep)
 
 
-def _sweep_copy_claims() -> int:
-    return _run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
+def sweep_copy_claims_command() -> int:
+    return run_over_artifacts("sweep-export-claims", run_copy_claim_sweep)
 
 
-def _run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:
+def run_over_artifacts(task: str, run: Callable[..., int | None]) -> int:
     """Run `run` over the runtime store and both artefact buckets, closing the pool after.
     Exits 1 when `run` returns a non-zero failure count."""
     try:
@@ -186,7 +186,7 @@ def run_age_operations(
     return 0 if refusals is not None and reads is not None else 1
 
 
-def _age_operations() -> int:
+def age_operations() -> int:
     try:
         settings = OperationAgeingSettings()
     except ValidationError as exc:
@@ -201,7 +201,7 @@ def _age_operations() -> int:
         close_shared_pool()
 
 
-_LABELLED = "'^({})$'".format(
+LABELLED = "'^({})$'".format(
     "|".join(
         (
             "secret-sha256:[0-9a-f]{16}",
@@ -229,7 +229,7 @@ SET created_at = LEAST(labelled.created_at, raw.created_at),
     END
 FROM datasets.artifact_reference AS raw
 WHERE raw.reference_kind = 'pin'
-  AND raw.principal !~ {_LABELLED}
+  AND raw.principal !~ {LABELLED}
   AND labelled.principal
       = 'secret-sha256:' || left(encode(sha256(convert_to(raw.principal, 'UTF8')), 'hex'), 16)
   AND labelled.artifact_digest = raw.artifact_digest
@@ -239,7 +239,7 @@ WHERE raw.reference_kind = 'pin'
     f"""DELETE FROM datasets.artifact_reference AS raw
 USING datasets.artifact_reference AS labelled
 WHERE raw.reference_kind = 'pin'
-  AND raw.principal !~ {_LABELLED}
+  AND raw.principal !~ {LABELLED}
   AND labelled.principal
       = 'secret-sha256:' || left(encode(sha256(convert_to(raw.principal, 'UTF8')), 'hex'), 16)
   AND labelled.artifact_digest = raw.artifact_digest
@@ -249,10 +249,10 @@ WHERE raw.reference_kind = 'pin'
     f"""UPDATE datasets.artifact_reference
 SET principal = 'secret-sha256:' || left(encode(sha256(convert_to(principal, 'UTF8')), 'hex'), 16)
 WHERE reference_kind = 'pin'
-  AND principal !~ {_LABELLED}""",
+  AND principal !~ {LABELLED}""",
 )
 """The statements of `0026_artifact_reference_principal_label.sql`, which the migration
-explains, matching only a principal `_LABELLED` does not, so an open caller's `ip:`, `user:` or
+explains, matching only a principal `LABELLED` does not, so an open caller's `ip:`, `user:` or
 `conversation:` key and a second run are left alone. The lock queues pins until the transaction
 ends: a pin landing between
 the fold and the rewrite would otherwise make the rewrite collide with its row, or leave a raw
@@ -274,7 +274,7 @@ def run_settle(*, store: DatasetStore) -> int:
         raw = _count(
             tx,
             "SELECT count(*) AS count FROM datasets.artifact_reference "
-            f"WHERE reference_kind = 'pin' AND principal !~ {_LABELLED}",
+            f"WHERE reference_kind = 'pin' AND principal !~ {LABELLED}",
         )
         legacy_party_kind = _count(
             tx,
@@ -316,7 +316,7 @@ def _count(tx: Transaction, sql: str) -> int:
     return int(cast(int, row["count"]))
 
 
-def _settle() -> int:
+def settle() -> int:
     try:
         unsettled = run_settle(store=LiveDatasetStore(connections=shared_pool()))
     finally:
@@ -324,7 +324,7 @@ def _settle() -> int:
     return 1 if unsettled else 0
 
 
-def _rewrite_warnings() -> int:
+def rewrite_warnings() -> int:
     try:
         run_rewrite_warnings(store=LiveDatasetStore(connections=shared_pool()))
     finally:

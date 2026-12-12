@@ -20,7 +20,7 @@ from dfo_apis.datasets.identities.adapter import (
     to_materialisation_request,
 )
 from dfo_apis.datasets.identities.shape import StatVarShape
-from dfo_apis.datasets.serving.heads.kinds.spec_id import _resolve_members
+from dfo_apis.datasets.serving.heads.kinds.spec_id import resolve_members
 from dfo_apis.datasets.wire.codes.materialise import (
     MemberNotResolvable,
     SpecNotExportable,
@@ -673,8 +673,8 @@ def test_a_scope_naming_another_datasets_provenance_refuses():
         "bounds": MemberReadBounds(subject_ceiling=20_000, deadline=time.monotonic() + 3_600),
     }
 
-    plain = _resolve_members(education_aid_identity(), **resolve)
-    window_only = _resolve_members(
+    plain = resolve_members(education_aid_identity(), **resolve)
+    window_only = resolve_members(
         education_aid_identity(),
         scope=Scope.model_validate({"window": {"kind": "latest"}}),
         **resolve,
@@ -683,7 +683,7 @@ def test_a_scope_naming_another_datasets_provenance_refuses():
     assert window_only == plain
 
     with pytest.raises(FacetNotAvailableError) as refusal:
-        _resolve_members(
+        resolve_members(
             education_aid_identity(),
             scope=Scope.model_validate({"facets": {"provenance": {"ref": IMPUTED_PROVENANCE}}}),
             **resolve,

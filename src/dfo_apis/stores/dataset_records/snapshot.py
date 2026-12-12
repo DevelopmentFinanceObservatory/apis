@@ -473,7 +473,7 @@ FactsRows = str | _EveryFactsRow | _NoFacts
 on it, `EVERY_FACTS_ROW` or `NO_FACTS`."""
 
 
-def _move_facts_rows(
+def move_facts_rows(
     tx: Transaction, *, subject_id: str, content_version: str, stamp: FactsRows
 ) -> list[Mapping[str, object]]:
     """The move facts rows of the version's files: those of `stamp` and of the derived stamps
@@ -505,12 +505,12 @@ def _stored_locations(
     facts_stamp: FactsRows,
 ) -> list[StoredArtifactLocation]:
     """The version's linked locations (`_LOCATIONS_SQL`), each with the move facts rows of its
-    file (`_move_facts_rows` under `facts_stamp`), read in `tx`."""
+    file (`move_facts_rows` under `facts_stamp`), read in `tx`."""
     rows = tx.fetch_all(_LOCATIONS_SQL, (subject_id, content_version))
     if not rows:
         return []
     facts: dict[str, list[Mapping[str, object]]] = {}
-    for row in _move_facts_rows(
+    for row in move_facts_rows(
         tx, subject_id=subject_id, content_version=content_version, stamp=facts_stamp
     ):
         stored = row["move_facts"]

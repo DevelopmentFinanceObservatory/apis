@@ -723,7 +723,7 @@ def test_only_a_call_that_waited_reads_the_claim_before_the_checks(waited: bool)
 
     current = SimpleNamespace(allowances=ledger, now=lambda: now)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(exports_module, "_prepare_dataset", check)
+        patch.setattr(exports_module, "prepare_dataset", check)
         if waited:
             answer = exports_module.prepare_export(
                 request=request, caller=None, waited=True, current=current, deps=None
@@ -1513,8 +1513,8 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
 
     monkeypatch.setattr(derived_door, "bounded_materialise_slot", watched)
     monkeypatch.setattr(derived_door, "render_derived_file", rendered)
-    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
-    monkeypatch.setattr(derived_door, "_GZIP_MINIMUM_BYTES", 0, raising=False)
+    monkeypatch.setattr(derived_door, "SEND_CHUNK_BYTES", 16, raising=False)
+    monkeypatch.setattr(derived_door, "GZIP_MINIMUM_BYTES", 0, raising=False)
     client = TestClient(recording(rig.client.app), raise_server_exceptions=False)
     client.app_state.update(rig.client.app_state)
     frame = rig.frame
@@ -1528,7 +1528,7 @@ def test_a_derived_file_holds_its_reservation_until_the_file_is_sent(
     assert response.status_code == 200, response.text
     assert at_send
     (file,) = files
-    kept = len(file) + 16 + derived_door._stream_bytes(gzip=encoding == "gzip")
+    kept = len(file) + 16 + derived_door.stream_bytes(gzip=encoding == "gzip")
     assert at_send[:-1] == [kept] * (len(at_send) - 1)
     assert at_send[-1] in {kept, 0}
     assert response.content == file
@@ -1553,14 +1553,14 @@ def test_a_derived_send_s_chunks_hold_no_more_beside_the_file_than_its_hand_over
     the next arrives as the server does, allocate beside the file no more than the hand-over
     keeps for them (`_stream_bytes`): two slices for an identity send, and for a gzip send the
     zlib state, a compressed slice and the output the next compress call builds."""
-    file = SimpleNamespace(data=random.randbytes(3 * derived_door._SEND_CHUNK_BYTES + 7))
+    file = SimpleNamespace(data=random.randbytes(3 * derived_door.SEND_CHUNK_BYTES + 7))
 
     async def drain() -> int:
         tracemalloc.start()
         try:
             base, _ = tracemalloc.get_traced_memory()
             held: object = None
-            async for chunk in derived_door._chunks(file, gzip=gzip_send):
+            async for chunk in derived_door.chunks(file, gzip=gzip_send):
                 held = chunk
             del held
             _, peak = tracemalloc.get_traced_memory()
@@ -1570,9 +1570,9 @@ def test_a_derived_send_s_chunks_hold_no_more_beside_the_file_than_its_hand_over
 
     peak = anyio.run(drain)
 
-    assert peak <= derived_door._stream_bytes(gzip=gzip_send)
+    assert peak <= derived_door.stream_bytes(gzip=gzip_send)
     # Two slices, or a gzip send's compressed slices, so the measure sees what the chunks hold.
-    assert peak > 2 * derived_door._SEND_CHUNK_BYTES
+    assert peak > 2 * derived_door.SEND_CHUNK_BYTES
 
 
 def _watched_ledger(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
@@ -1605,7 +1605,7 @@ def test_stalled_derived_downloads_hold_their_file_alone_and_admit_an_outside_re
     no holder, and an outside render beside them answers. Each download then completes."""
     rig = _Rig("derived", monkeypatch)
     ledgers = _watched_ledger(monkeypatch)
-    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    monkeypatch.setattr(derived_door, "SEND_CHUNK_BYTES", 16, raising=False)
     stalls = threading.Semaphore(0)
     reading = threading.Event()
 
@@ -1646,7 +1646,7 @@ def test_stalled_derived_downloads_hold_their_file_alone_and_admit_an_outside_re
 
     assert rendered.status_code == 200, rendered.text
     gzip_send = rendered.headers.get("content-encoding") == "gzip"
-    kept = len(rendered.content) + 16 + derived_door._stream_bytes(gzip=gzip_send)
+    kept = len(rendered.content) + 16 + derived_door.stream_bytes(gzip=gzip_send)
     assert held == {**dict.fromkeys(CallerClass, 0), CallerClass.outside: 3 * kept}
     assert [response.status_code for response in responses] == [200] * 3
     assert all(response.content == rendered.content for response in responses)
@@ -1664,7 +1664,7 @@ def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_t
     rig = _Rig("derived", monkeypatch)
     ledgers = _watched_ledger(monkeypatch)
     # Slices small enough that the file passes what the layers re-emitting the stream carry.
-    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    monkeypatch.setattr(derived_door, "SEND_CHUNK_BYTES", 16, raising=False)
     held_at_stall: list[dict[CallerClass, int]] = []
     cut_off = threading.Event()
 
@@ -1714,7 +1714,7 @@ def test_a_derived_download_whose_client_reads_nothing_gives_its_bytes_back_at_t
     assert len(response.content) < file_bytes
     (at_stall,) = held_at_stall
     gzip_send = response.headers.get("content-encoding") == "gzip"
-    stream = derived_door._stream_bytes(gzip=gzip_send)
+    stream = derived_door.stream_bytes(gzip=gzip_send)
     assert at_stall[CallerClass.outside] == file_bytes + 16 + stream
     assert stall_seconds == 0.001
     assert ledgers[0].held_by_class() == dict.fromkeys(CallerClass, 0)
@@ -1730,7 +1730,7 @@ def test_a_release_swap_cuts_off_a_derived_download_whose_client_reads_nothing(
     monkeypatch.setenv("DATASETS_DERIVED_SEND_STALL_SECONDS", "30")
     rig = _Rig("derived", monkeypatch)
     ledgers = _watched_ledger(monkeypatch)
-    monkeypatch.setattr(derived_door, "_SEND_CHUNK_BYTES", 16, raising=False)
+    monkeypatch.setattr(derived_door, "SEND_CHUNK_BYTES", 16, raising=False)
     stalled = threading.Event()
     cut_off = threading.Event()
 
@@ -1855,7 +1855,7 @@ _LONG_CSV = _csv_bytes([["a", "b"], *([["text", "1"]] * 5_000)])
 
 
 def test_a_csv_is_counted_from_chunks_of_the_stream():
-    assert exports_module._table_shape(_ChunkedReads(_LONG_CSV), format="csv") == (5_000, 2)
+    assert exports_module.table_shape(_ChunkedReads(_LONG_CSV), format="csv") == (5_000, 2)
 
 
 def _parquet_bytes() -> bytes:

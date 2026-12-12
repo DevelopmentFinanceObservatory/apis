@@ -159,7 +159,7 @@ def _render(
 
 def test_a_three_way_split_matches_the_single_chunk_artifact_digest(monkeypatch):
     one_rendered, one_bytes = _render((frame_of_rows(_TABLE_COLUMNS, _ROWS),))
-    monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
+    monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
     three_rendered, three_bytes = _render(_frames())
 
     assert one_rendered.artifact.artifact_digest == three_rendered.artifact.artifact_digest
@@ -204,7 +204,7 @@ def test_a_frame_past_the_fold_ceiling_refuses_before_any_fold(
     """A collapse of a frame of more rows than the fold ceiling refuses `over_ceiling` (`rows`)
     before any fold runs, and codes only the slices within the ceiling, and not the one that
     crosses it. A frame at the ceiling renders as an uncapped render does."""
-    monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
+    monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
 
     uncapped, uncapped_bytes = _render(chunks())
     at_ceiling, at_ceiling_bytes = _render(
@@ -250,7 +250,7 @@ def test_a_frame_whose_rows_are_known_refuses_past_the_ceiling_before_it_is_read
     def unreached(*_args, **_kwargs):
         raise AssertionError("the fold ran")
 
-    monkeypatch.setattr(render, "_reshape_groupby_collapse", unreached)
+    monkeypatch.setattr(render, "reshape_groupby_collapse", unreached)
     with pytest.raises(OverCeilingError) as refused:
         _render(chunks(), groupby_fold_max_rows=len(_ROWS) - 1, frame_rows=frame_rows)
 

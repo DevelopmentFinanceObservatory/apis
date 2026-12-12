@@ -97,7 +97,7 @@ from dfo_analysis_engine.spec.recipe import (
     check_rolling_entries,
 )
 from dfo_apis.datasets.analysis.recipes.forms import (
-    _HASH_MEMBERS,
+    HASH_MEMBERS,
     RECIPE_FORM,
     NormalisedRecipe,
     RecipeFormRefused,
@@ -229,7 +229,7 @@ def stored_summed_reporters(sets: pa.Array) -> frozenset[frozenset[str]]:
     if not len(sets):
         return frozenset()
     names = pc.split_pattern(sets, REPORTER_SEPARATOR)
-    # The JSON text `_summed_json` writes when no name needs escaping, else less than it:
+    # The JSON text `summed_json` writes when no name needs escaping, else less than it:
     # each name in quotes, `, ` between names and between sets, and brackets around each.
     count = len(sets)
     members = len(pc.list_flatten(names))
@@ -239,13 +239,13 @@ def stored_summed_reporters(sets: pa.Array) -> frozenset[frozenset[str]]:
         exact = frozenset(
             frozenset(each.split(REPORTER_SEPARATOR)) for each in cast(list[str], sets.to_pylist())
         )
-        if len(_summed_json(exact).encode()) <= MAX_SUMMED_REPORTER_BYTES:
+        if len(summed_json(exact).encode()) <= MAX_SUMMED_REPORTER_BYTES:
             return exact
     union = pc.unique(pc.list_flatten(names))
     return frozenset({frozenset(cast(list[str], union.to_pylist()))})
 
 
-def _summed_json(summed: frozenset[frozenset[str]]) -> str:
+def summed_json(summed: frozenset[frozenset[str]]) -> str:
     return json.dumps(sorted(sorted(each) for each in summed), ensure_ascii=False)
 
 
@@ -560,7 +560,7 @@ def _write_run_warnings(
             record.content_version,
             run_warnings.policy_key,
             json.dumps(sorted(run_warnings.overlapping_reporters)),
-            _summed_json(run_warnings.summed_reporters),
+            summed_json(run_warnings.summed_reporters),
             _warnings_json(stored),
             count,
             None if count is None else warnings_digest(stored),
@@ -687,14 +687,14 @@ def _held_recipe(
     )
     if (held.normal_form_hash, held.replay_key) == sent_hashes:
         return held
-    differs = any(stored[field] != getattr(record, field) for field in _HASH_MEMBERS)
+    differs = any(stored[field] != getattr(record, field) for field in HASH_MEMBERS)
     if differs and names_same_recipe(
         cast("Mapping[str, Any]", stored["recipe"]),
         stored_hashes=(held.normal_form_hash, held.replay_key),
         record=record,
     ):
         return held
-    for field in _HASH_MEMBERS:
+    for field in HASH_MEMBERS:
         if stored[field] != getattr(record, field):
             raise RecipeDiverges(
                 spec_id=record.spec_id, content_version=record.content_version, field=field

@@ -1,7 +1,7 @@
 """A groupby that collapses no axis can still stream into a pivot.
 
 The no-summable-axis refusal depends on distinct StatVars collected across chunks.
-Tests compare streamed results with `_reshape` over concatenated rows.
+Tests compare streamed results with `reshape_frame` over concatenated rows.
 """
 
 from __future__ import annotations
@@ -14,11 +14,11 @@ from dfo_apis.datasets.render.render_and_store import (
     render_and_store,
 )
 from dfo_apis.datasets.render.reshape import (
-    _RenderReads,
-    _reshape,
+    RenderReads,
+    reshape_frame,
 )
 from dfo_apis.datasets.render.streaming import (
-    _stream_bare_pivot,
+    stream_bare_pivot,
 )
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions, PivotOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -102,11 +102,11 @@ def test_two_contributors_with_no_summable_axis_refuses_the_same_way_streamed():
     whole_table = Table(columns=_COLUMNS, rows=_TWO_CONTRIBUTOR_ROWS)
 
     try:
-        _reshape(
+        reshape_frame(
             whole_table,
             options=_options(),
             entity_columns=("recipient",),
-            reads=_RenderReads(
+            reads=RenderReads(
                 enrichment=EnrichmentLookup(_GRAPH),
                 parties={},
                 known={},
@@ -123,11 +123,11 @@ def test_two_contributors_with_no_summable_axis_refuses_the_same_way_streamed():
 
     for bounds in ([0, len(_TWO_CONTRIBUTOR_ROWS)], [0, 1, len(_TWO_CONTRIBUTOR_ROWS)]):
         try:
-            _stream_bare_pivot(
+            stream_bare_pivot(
                 iter(_chunks(_TWO_CONTRIBUTOR_ROWS, bounds)),
                 options=_options(),
                 entity_columns=("recipient",),
-                reads=_RenderReads(
+                reads=RenderReads(
                     enrichment=EnrichmentLookup(_GRAPH),
                     parties={},
                     known={},
@@ -167,11 +167,11 @@ def test_no_summable_axis_refuses_before_a_stored_pivot_cap_on_every_chunking(bo
     )
 
     with pytest.raises(RollupNotSummableError) as refused:
-        _stream_bare_pivot(
+        stream_bare_pivot(
             iter(_chunks(_TWO_CONTRIBUTOR_ROWS, bounds)),
             options=_options(),
             entity_columns=("recipient",),
-            reads=_RenderReads(
+            reads=RenderReads(
                 enrichment=EnrichmentLookup(_GRAPH),
                 parties={},
                 known={},
@@ -220,11 +220,11 @@ def test_a_duplicate_key_pivot_names_the_varying_column_with_or_without_a_groupb
     )
 
     with pytest.raises(PivotNotUniqueError) as refused:
-        _stream_bare_pivot(
+        stream_bare_pivot(
             iter([Table(columns=columns, rows=rows)]),
             options=options,
             entity_columns=("recipient",),
-            reads=_RenderReads(
+            reads=RenderReads(
                 enrichment=EnrichmentLookup(_GRAPH),
                 parties={},
                 known={},
@@ -243,13 +243,11 @@ def test_a_duplicate_key_pivot_names_the_varying_column_with_or_without_a_groupb
 
 def test_one_contributor_with_no_summable_axis_pivots_successfully_and_matches_whole_table():
     whole_table = Table(columns=_COLUMNS, rows=_ONE_CONTRIBUTOR_ROWS)
-    whole = _reshape(
+    whole = reshape_frame(
         whole_table,
         options=_options(),
         entity_columns=("recipient",),
-        reads=_RenderReads(
-            enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None
-        ),
+        reads=RenderReads(enrichment=EnrichmentLookup(_GRAPH), parties={}, known={}, deadline=None),
         code_index=_INDEX_ONE_CONTRIBUTOR,
         resolved_stat_var_refs=("dcid:SV_A",),
         provenance_refs=("p1",),
@@ -257,11 +255,11 @@ def test_one_contributor_with_no_summable_axis_pivots_successfully_and_matches_w
     )
 
     for bounds in ([0, len(_ONE_CONTRIBUTOR_ROWS)], [0, 1, len(_ONE_CONTRIBUTOR_ROWS)]):
-        streamed = _stream_bare_pivot(
+        streamed = stream_bare_pivot(
             iter(_chunks(_ONE_CONTRIBUTOR_ROWS, bounds)),
             options=_options(),
             entity_columns=("recipient",),
-            reads=_RenderReads(
+            reads=RenderReads(
                 enrichment=EnrichmentLookup(_GRAPH),
                 parties={},
                 known={},
@@ -288,7 +286,7 @@ def test_render_and_store_never_builds_a_concatenated_frame_chunks_for_this_comb
         )
 
     monkeypatch.setattr(ConcatenatedFrameChunks, "from_chunks", _refuse)
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 1)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
     rendered = render_and_store(
         facts_stamp=serving_facts_stamp(_INDEX_ONE_CONTRIBUTOR),
         frame_chunks=frame_chunks_of(_COLUMNS, (_ONE_CONTRIBUTOR_ROWS,)),

@@ -395,7 +395,7 @@ def test_a_sweep_row_resets_only_an_hour_after_its_last_reset_whatever_the_read_
     reset_by = _later(live_store, hour)
     ensure_sweep(queue(reset_by))
     fail(reset_by)
-    monkeypatch.setattr(operation_store, "_resettable", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(operation_store, "resettable", lambda *_args, **_kwargs: True)
     second = _later(live_store, hour + since_reset)
 
     ensured = ensure_sweep(queue(second))

@@ -23,7 +23,7 @@ import search.engine.retrieval.bound_values as bound_values_module
 from dfo_apis.datasets.frames.groupby import SpliceCheck, adds_stat_vars
 from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_apis.datasets.render import reshape as render
-from dfo_apis.datasets.render.reshape import ReshapeResult, _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, ReshapeResult, reshape_frame
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.versions.storage.description_store import LiveDescriptionStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
@@ -139,11 +139,11 @@ def _mint_sum(
         ),
     )
     try:
-        summed = _reshape(
+        summed = reshape_frame(
             table,
             options=MintOptions(groupby=GroupbyOptions(by=["time_period"], op="sum")),
             entity_columns=roles,
-            reads=_RenderReads(
+            reads=RenderReads(
                 enrichment=EnrichmentLookup(graph),
                 parties={},
                 known={},
@@ -388,16 +388,16 @@ def _headline_time_sum(
     as one table or as the frame slices of one row each a streamed render folds."""
     frame = frame_of_rows(_HEADLINE_COLUMNS, rows)
     if streamed:
-        monkeypatch.setattr(render, "_RESHAPE_CHUNK_ROWS", 1)
-        chunks = list(render._reslice_chunks([frame]))
+        monkeypatch.setattr(render, "RESHAPE_CHUNK_ROWS", 1)
+        chunks = list(render.reslice_chunks([frame]))
         table, frame_chunks = chunks[0], iter(chunks)
     else:
         table, frame_chunks = Table(columns=frame.columns, rows=frame.rows), None
-    return _reshape(
+    return reshape_frame(
         table,
         options=_TIME_SUM if options is None else options,
         entity_columns=("financingProvider",),
-        reads=_RenderReads(
+        reads=RenderReads(
             enrichment=EnrichmentLookup(FakeMintGraphReader()), parties={}, known={}, deadline=None
         ),
         code_index=get_index() if code_index is None else code_index,
@@ -746,7 +746,7 @@ def test_a_spliced_row_with_no_stat_var_outside_the_selection_is_not_refused():
         *_headline_rows(("NetA", 100, (2017,)), ("NetB", 50, (2017,)), ("GeA", 90, (2018,))),
         (None, _PROVIDER, "2019", 3.0, "USD", download._HEADLINE),
     )
-    spliced = _reshape(
+    spliced = reshape_frame(
         Table(columns=_HEADLINE_COLUMNS, rows=rows),
         options=MintOptions(
             groupby=GroupbyOptions(
@@ -754,7 +754,7 @@ def test_a_spliced_row_with_no_stat_var_outside_the_selection_is_not_refused():
             )
         ),
         entity_columns=("financingProvider",),
-        reads=_RenderReads(
+        reads=RenderReads(
             enrichment=EnrichmentLookup(FakeMintGraphReader()), parties={}, known={}, deadline=None
         ),
         code_index=_index_with(*_SECTOR_INDEX_ROWS),

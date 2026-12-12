@@ -50,7 +50,7 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
 from dfo_apis.datasets.wire.models.mint import MintOptions
 from dfo_apis.datasets.wire.records.versions import NullHeadWriter, NullVersionRecordWriter
 from dfo_apis.datasets.wire.refusals.mint import MintBackgroundDeclined
-from dfo_apis.maintenance.frame1_backfill import _job_budget_bytes
+from dfo_apis.maintenance.frame1_backfill import job_budget_bytes
 from dfo_apis.stores.dataset_records.snapshot import StoredArtifactLocation
 from dfo_apis.stores.specs.reader import LiveSpecReader
 from dfo_apis.stores.specs.registry import LiveSpecRegistry
@@ -548,7 +548,7 @@ def test_a_one_holder_ledger_fits_every_render_its_process_prices(
     if refused:
         datasets_surface(registry=LiveSpecRegistry(store=FakeDatasetStore()))
         presentation_surface()
-        for start in (build_worker_app, _job_budget_bytes):
+        for start in (build_worker_app, job_budget_bytes):
             with pytest.raises(WorkerFoldBelowAsyncRows) as raised:
                 start()
             assert (raised.value.worker_fold_max_rows, raised.value.async_max_rows) == (

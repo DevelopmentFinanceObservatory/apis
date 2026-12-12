@@ -33,7 +33,7 @@ from dfo_apis.datasets.admission.ledger import (
     CallerClass,
     HandedBytes,
     Reservation,
-    _Waiter,
+    Waiter,
     admitting_as,
     caller_class,
     hand_over_held,
@@ -87,7 +87,7 @@ class _CheckedLedger(ByteLedger):
 
     violations: list[str]
 
-    def _take(self, waiter: _Waiter) -> None:
+    def _take(self, waiter: Waiter) -> None:
         super()._take(waiter)
         held = self._held
         if not hasattr(self, "violations"):
@@ -688,7 +688,7 @@ class _HookedLedger(ByteLedger):
         finally:
             self.granting -= 1
 
-    def _fits(self, waiter: _Waiter) -> bool:
+    def _fits(self, waiter: Waiter) -> bool:
         self._fire("fits")
         return super()._fits(waiter)
 
@@ -696,7 +696,7 @@ class _HookedLedger(ByteLedger):
         self._fire("bytes_fit")
         return super()._bytes_fit(ask, caller)
 
-    def _take(self, waiter: _Waiter) -> None:
+    def _take(self, waiter: Waiter) -> None:
         super()._take(waiter)
         self.taken.append((waiter.caller, waiter.ask))
 
@@ -824,7 +824,7 @@ def test_a_waiter_with_no_timer_is_granted_by_a_give_back_from_anywhere(fired: s
     timeouts: list[float | None] = []
     await_grant = ledger._await_grant
 
-    def fire_then_block(waiter: _Waiter, timeout: float | None) -> bool:
+    def fire_then_block(waiter: Waiter, timeout: float | None) -> bool:
         timeouts.append(timeout)
         if fired == "on-its-own-thread-before-it-blocks":
             give_back()
@@ -961,11 +961,11 @@ class _ParkingLedger(_CheckedLedger):
         self.parked: list[object] = []
         self.timeouts: list[float | None] = []
 
-    def _fits(self, waiter: _Waiter) -> bool:
+    def _fits(self, waiter: Waiter) -> bool:
         self.parked.clear()
         return super()._fits(waiter)
 
-    def _await_grant(self, waiter: _Waiter, timeout: float | None) -> bool:  # type: ignore[override]
+    def _await_grant(self, waiter: Waiter, timeout: float | None) -> bool:  # type: ignore[override]
         self.timeouts.append(timeout)
         return ByteLedger._await_grant(waiter, timeout)
 
@@ -1223,7 +1223,7 @@ def test_an_interrupted_swap_wait_leaves_no_exclusive_ask_queued(
     held = ledger.try_reserve(_UNIT, caller=_OUTSIDE)
     assert held is not None
 
-    def interrupted(waiter: _Waiter, timeout: float | None) -> bool:
+    def interrupted(waiter: Waiter, timeout: float | None) -> bool:
         raise KeyboardInterrupt
 
     monkeypatch.setattr(ledger, "_await_grant", interrupted)

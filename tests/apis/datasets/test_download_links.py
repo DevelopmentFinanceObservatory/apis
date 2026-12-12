@@ -356,13 +356,13 @@ def test_a_link_past_working_retention_whose_object_is_present_renews_it_and_red
     redirects with no render to a URL naming the file by its media type, the stored frame's
     too. The renewal hands back whether it renewed."""
     renewed: list[object] = []
-    real_renew = files_module._renew
+    real_renew = files_module.renew
 
     def renew(location, *, deps):
         renewed.append(real_renew(location, deps=deps))
         return renewed[-1]
 
-    monkeypatch.setattr(files_module, "_renew", renew)
+    monkeypatch.setattr(files_module, "renew", renew)
     artifact_store = _RenewingArtifactStore(inventory=LiveArtifactInventory(store=version_store))
     client = _surface_client(version_store, artifact_store)
     manifest, frame_digest = _mint_and_age_every_location(client, version_store)

@@ -31,7 +31,7 @@ from typing import cast, override
 import httpx
 import pytest
 
-from dfo_apis.datasets.doors.minting.definition import _resolve_spec_requests
+from dfo_apis.datasets.doors.minting.definition import resolve_spec_requests
 from dfo_apis.datasets.serving.heads.current import (
     serve_current,
 )
@@ -261,7 +261,7 @@ def _cut_rig(version_store: FakeVersionRecordDatasetStore) -> _Rig:
         schema_version=1,
         supplied_spec_id=recomputed.spec_id,
     )
-    rig.stored, requests = _resolve_spec_requests(spec_id=recomputed.spec_id, deps=rig.deps)
+    rig.stored, requests = resolve_spec_requests(spec_id=recomputed.spec_id, deps=rig.deps)
     (rig.request,) = requests
     rig.options = MintOptions(format="csv", bundle=False, without_party_totals=True)
     return rig

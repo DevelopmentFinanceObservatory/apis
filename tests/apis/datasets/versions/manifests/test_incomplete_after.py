@@ -198,10 +198,10 @@ def test_a_frame_file_of_a_version_judged_complete_states_its_last_period_comple
     states its last period complete, whether the mint wrote the file or a later serve rendered
     it from the stored frame, since both read the version's judged record."""
     from_frame: list[object] = []
-    rendered = current._rendered_from_frame
+    rendered = current.rendered_from_frame
     monkeypatch.setattr(
         current,
-        "_rendered_from_frame",
+        "rendered_from_frame",
         lambda **kwargs: from_frame.append(kwargs["options"]) or rendered(**kwargs),
     )
     rig = _Rig(version_store, indexed={_AID: _MALAWI})

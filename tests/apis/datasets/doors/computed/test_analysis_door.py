@@ -410,7 +410,7 @@ def test_a_rolling_rank_whose_anchor_only_roots_come_reversed_answers_the_first_
         "roots": [read, *anchor_only[::-1]],
     }
     assert forms.recipe_hashes(numbered_otherwise) != forms.recipe_hashes(body)
-    assert forms._runner_form(numbered_otherwise) == forms._runner_form(body)
+    assert forms.runner_form(numbered_otherwise) == forms.runner_form(body)
 
 
 def test_the_anchor_route_refuses_roots_past_the_root_row_bound(
@@ -447,7 +447,7 @@ def test_a_verification_leaves_an_analysis_thread_free_for_runs(
 ) -> None:
     """Two analysis threads: a verification holding one refuses another 503 once its wait
     for a thread ends, shortened to a fifth of a second, and a run still starts beside it."""
-    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _GatedSource(source(stores))
     roots.release.set()
@@ -633,7 +633,7 @@ def test_a_stored_answer_answers_while_every_analysis_thread_and_permit_is_held(
     stored answer still answers its body, `Server-Timing` names and delivery line as when the
     threads were free, while a run with no stored answer refuses 503 once its wait for a
     thread ends, shortened here to a fifth of a second."""
-    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     roots.release.set()
@@ -748,7 +748,7 @@ def test_a_verification_with_every_analysis_thread_held_refuses_503(
 ) -> None:
     """A verification reads no stored answer, so it still waits for an analysis thread first,
     and refuses 503 once its wait ends, shortened to a fifth of a second."""
-    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(analysis_routes, "RUN_WAIT_SECONDS", 0.2)
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     roots.release.set()
@@ -825,8 +825,8 @@ def test_the_keying_wait_refuses_503_past_its_queue_and_at_its_bound(
     """One keying thread held and a queue of one: a third request refuses 503 at once, and the
     queued one refuses 503 when its wait reaches the bound, before the holder ends. The bound is
     shortened to one second, so the test waits that long."""
-    monkeypatch.setattr(analysis_routes, "_KEY_WAIT_SECONDS", 1.0)
-    monkeypatch.setattr(analysis_routes, "_KEY_QUEUE_PER_THREAD", 1)
+    monkeypatch.setattr(analysis_routes, "KEY_WAIT_SECONDS", 1.0)
+    monkeypatch.setattr(analysis_routes, "KEY_QUEUE_PER_THREAD", 1)
     stores = Stores()
     roots = _GatedSource(source(stores))
     with (
@@ -1501,23 +1501,23 @@ def test_a_verification_whose_planning_refuses_reserves_only_to_read_the_stored_
         verify_principal=_PROBE_PRINCIPAL,
     ) as client:
         stored = _stored_pair(client)
-        monkeypatch.setattr(computing, "_planned_request", _planning_refused)
-        monkeypatch.setattr(verification, "_planned_request", _planning_refused)
+        monkeypatch.setattr(computing, "planned_request", _planning_refused)
+        monkeypatch.setattr(verification, "planned_request", _planning_refused)
         if not hashed:
-            held_file = runner_recording._held_file
+            held_file = runner_recording.held_file
             monkeypatch.setattr(
                 runner_recording,
-                "_held_file",
+                "held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
             monkeypatch.setattr(
                 runner_answers,
-                "_held_file",
+                "held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
             monkeypatch.setattr(
                 verification,
-                "_held_file",
+                "held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
         permits = shared[0].get().materialise_ledger
@@ -1671,20 +1671,20 @@ def test_verify_reads_the_stored_frame_inside_a_ledger_reservation(
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         if not hashed:
-            held_file = runner_recording._held_file
+            held_file = runner_recording.held_file
             monkeypatch.setattr(
                 runner_recording,
-                "_held_file",
+                "held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
             monkeypatch.setattr(
                 runner_answers,
-                "_held_file",
+                "held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
             monkeypatch.setattr(
                 verification,
-                "_held_file",
+                "held_file",
                 lambda *args: replace(held_file(*args), recorded_frame_sha256=None),
             )
         monkeypatch.setattr(runner_recording, "linked_stored_frame", recorded)
@@ -1797,16 +1797,16 @@ def test_verify_reports_a_refused_computation_as_different(
         else:
             roots.frames[(POPULATION, POPULATION_V1)] = aid_frame()
         writes = _writes(stores)
-        held_file = runner_recording._held_file
+        held_file = runner_recording.held_file
         held_at_read: list[bool] = []
 
         def recorded(*args: Any, **kwargs: Any) -> Any:
             held_at_read.append(holding())
             return held_file(*args, **kwargs)
 
-        monkeypatch.setattr(runner_recording, "_held_file", recorded)
-        monkeypatch.setattr(runner_answers, "_held_file", recorded)
-        monkeypatch.setattr(verification, "_held_file", recorded)
+        monkeypatch.setattr(runner_recording, "held_file", recorded)
+        monkeypatch.setattr(runner_answers, "held_file", recorded)
+        monkeypatch.setattr(verification, "held_file", recorded)
         response = client.post(_PATH, json={"tree": stored, "verify": True}, headers=_PROBE)
 
     assert held_at_read == [False]
@@ -2164,13 +2164,13 @@ def test_a_large_answer_sends_and_stores_its_summary_bounded(
     hit sets the facts of the frame's record into the same summary (`analysis._with_record`)."""
     stores = Stores()
     stated: list[dict[str, Any]] = []
-    with_record = runner_answers._with_record
+    with_record = runner_answers.with_record
 
     def recording(*args: Any) -> dict[str, Any]:
         stated.append(with_record(*args))
         return stated[-1]
 
-    monkeypatch.setattr(runner_answers, "_with_record", recording)
+    monkeypatch.setattr(runner_answers, "with_record", recording)
     roots = source(
         stores,
         frames={(AID, AID_V1): _wide_aid_frame(3000, ("2020", "2021", "2022"))},
@@ -2307,8 +2307,8 @@ def test_the_run_wait_refuses_503_past_its_queue_and_at_its_bound(
 ) -> None:
     """One analysis thread held and a queue of one: a third run refuses 503 at once, and the
     queued one refuses 503 when its wait reaches the bound, shortened to one second."""
-    monkeypatch.setattr(analysis_routes, "_RUN_WAIT_SECONDS", 1.0)
-    monkeypatch.setattr(analysis_routes, "_RUN_QUEUE_PER_THREAD", 1)
+    monkeypatch.setattr(analysis_routes, "RUN_WAIT_SECONDS", 1.0)
+    monkeypatch.setattr(analysis_routes, "RUN_QUEUE_PER_THREAD", 1)
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))
     with (
@@ -2398,12 +2398,12 @@ def test_an_anchor_and_a_verification_take_threads_before_queued_runs(
 
         return run
 
-    for name, attribute in [("run", "_analysis_job"), ("anchor", "_anchor_job")]:
+    for name, attribute in [("run", "analysis_job"), ("anchor", "anchor_job")]:
         monkeypatch.setattr(
             analysis_routes, attribute, starting(name, getattr(analysis_routes, attribute))
         )
     monkeypatch.setattr(
-        analysis_routes, "_verify_job", starting("verify", analysis_routes._verify_job)
+        analysis_routes, "verify_job", starting("verify", analysis_routes.verify_job)
     )
     stores = Stores()
     roots = _ReadBlockingSource(source(stores))

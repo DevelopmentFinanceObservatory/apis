@@ -13,41 +13,41 @@ from dfo_frame_grammar.grammar import DeflationBasis
 
 from dfo_apis.datasets.analysis.recipes.forms import RECIPE_FORM
 from dfo_apis.datasets.analysis.recipes.normal_form import (
+    Normalised,
     RecipeSkip,
-    _form_of,
-    _holds_copied_root,
-    _Normalised,
-    _planned,
-    _raw_single,
-    _rolling_entry_invalid,
-    _root_bases,
-    _root_roles,
-    _scope_fixed_point,
+    form_of,
+    holds_copied_root,
+    planned,
+    raw_single_variable,
+    rolling_entry_invalid,
+    root_deflation_bases,
+    root_role_columns,
+    scope_fixed_point,
 )
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Settleable
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
 from dfo_apis.maintenance.recipes.upgrades import (
-    _STORED,
-    _UNIQUE_VIOLATION,
+    STORED,
+    UNIQUE_VIOLATION,
     AcceptRefused,
+    AcceptsRefused,
+    Draws,
     FlagRefusal,
-    _accepted_draws,
-    _accepted_totals,
-    _accepts_refused,
-    _AcceptsRefused,
-    _bases_refused,
-    _drawing_cards,
-    _Draws,
-    _dry_copy,
-    _emit_skip,
-    _in_passes,
-    _KeyTaken,
-    _kind_roots,
-    _RolledBack,
-    _Run,
-    _shared_refused,
-    _SweptElsewhere,
-    _upgrade_rows,
+    KeyTaken,
+    RolledBack,
+    Run,
+    SweptElsewhere,
+    accepted_totals,
+    accepts_refused,
+    bases_refused,
+    drawing_cards,
+    draws_of_accepts,
+    dry_copy,
+    emit_skip,
+    in_passes,
+    kind_roots,
+    shared_refused,
+    upgrade_rows,
 )
 from dfo_apis.stores.database.provider import close_shared_pool, shared_pool
 from dfo_apis.stores.database.store import DatasetStore, LiveDatasetStore, Transaction
@@ -95,7 +95,7 @@ def run_normalise_recipes(
     savepoint, so a live row the route stores with the same key after the holder check leaves
     assigned only to that row (`_write_upgrade`). A row the rewrite cannot read takes
     `form_unreached` and the run continues. With `dry_run` the same statements run over a
-    temporary copy of the rows the run reads (`_dry_copy`) and the transaction rolls back, so
+    temporary copy of the rows the run reads (`dry_copy`) and the transaction rolls back, so
     its lines are the real run's and it locks no stored row.
 
     Each row takes one outcome, so the summary's `normalised`, `superseded`, `unchanged` and
@@ -139,17 +139,17 @@ def run_normalise_recipes(
         )
     current = cast(int, cast(Mapping[str, Any], counted)["current"])
     snapshots = LiveSnapshotReader(store=datasets, facts_stamp=EVERY_FACTS_ROW)
-    root_bases = cache(partial(_root_bases, snapshots))
-    root_roles = cache(partial(_root_roles, snapshots))
-    raw_single = cache(partial(_raw_single, snapshots))
-    scope_verified = cache(partial(_scope_fixed_point, LiveSpecReader(store=datasets)))
+    root_bases = cache(partial(root_deflation_bases, snapshots))
+    root_roles = cache(partial(root_role_columns, snapshots))
+    raw_single = cache(partial(raw_single_variable, snapshots))
+    scope_verified = cache(partial(scope_fixed_point, LiveSpecReader(store=datasets)))
     given: dict[str, dict[str | None, DeflationBasis]] = {}
     for pair, pin, basis in bases:
         given.setdefault(pair, {})[pin] = basis
     marks = dict(shared)
     plans = [
-        _rolling_entry_invalid(row)
-        or _planned(
+        rolling_entry_invalid(row)
+        or planned(
             row,
             runner_since=runner_since,
             root_bases=root_bases,
@@ -164,9 +164,9 @@ def run_normalise_recipes(
     refused = {
         key: value
         for key, value in (
-            ("bases_refused", _bases_refused(bases, plans)),
-            ("shared_refused", _shared_refused(shared, plans)),
-            ("accepts_refused", _accepts_refused(accepts, plans)),
+            ("bases_refused", bases_refused(bases, plans)),
+            ("shared_refused", shared_refused(shared, plans)),
+            ("accepts_refused", accepts_refused(accepts, plans)),
         )
         if value
     }
@@ -201,22 +201,22 @@ def run_normalise_recipes(
         return 1
     # One Presentation failure leaves every card count unknown: `accepted_draws` is `None`
     # exactly when `presentation_error` names the failure.
-    drawn, presentation_error = _drawing_cards(presentation, plans)
-    accepted_draws: dict[str, _Draws] | None = None
+    drawn, presentation_error = drawing_cards(presentation, plans)
+    accepted_draws: dict[str, Draws] | None = None
     if presentation_error is None:
-        accepted_draws, presentation_error = _accepted_draws(presentation, accepts)
-    run = _Run(run_id=uuid4().hex, run_at=now())
+        accepted_draws, presentation_error = draws_of_accepts(presentation, accepts)
+    run = Run(run_id=uuid4().hex, run_at=now())
     try:
         with datasets.transaction() as tx:
-            tables = _dry_copy(tx, plans, accepts=frozenset(accepts)) if dry_run else _STORED
-            swept = _upgrade_rows(
+            tables = dry_copy(tx, plans, accepts=frozenset(accepts)) if dry_run else STORED
+            swept = upgrade_rows(
                 tx, plans, accepts=frozenset(accepts), run=run, now=now, tables=tables
             )
             if dry_run:
-                raise _RolledBack(swept)
-    except _RolledBack as rolled:
+                raise RolledBack(swept)
+    except RolledBack as rolled:
         swept = rolled.swept
-    except _AcceptsRefused as normalised:
+    except AcceptsRefused as normalised:
         # The transaction rolled back whole, so the run wrote nothing.
         emit(
             "datasets_recipes_normalise_refused",
@@ -226,7 +226,7 @@ def run_normalise_recipes(
             accepts_refused=normalised.refused,
         )
         raise AcceptRefused from None
-    except _SweptElsewhere as elsewhere:
+    except SweptElsewhere as elsewhere:
         # Another run wrote a row this one planned. This run's transaction rolled back whole.
         emit(
             "datasets_recipes_normalise_refused",
@@ -237,7 +237,7 @@ def run_normalise_recipes(
         )
         return 1
     for skip in swept.skips:
-        _emit_skip(skip, draws=accepted_draws)
+        emit_skip(skip, draws=accepted_draws)
     outcomes: dict[str, int] = dict.fromkeys(("normalised", "superseded", "unchanged"), 0)
     counts: dict[str, int] = dict.fromkeys(
         (
@@ -257,10 +257,10 @@ def run_normalise_recipes(
     )
     frozen_cards = frozen_revisions = 0
     for plan, superseded in swept.written:
-        found = cast(_Normalised, plan.found)
+        found = cast(Normalised, plan.found)
         outcome = "superseded" if superseded else "normalised" if found.rewritten else "unchanged"
         outcomes[outcome] += 1
-        if roots_of_kind := _kind_roots(plan.stored):
+        if roots_of_kind := kind_roots(plan.stored):
             counts["kind_roots"] += roots_of_kind
             counts["kind_recipes"] += 1
         if found.widened:
@@ -301,7 +301,7 @@ def run_normalise_recipes(
         left_frozen=len(swept.skips) - settleable,
         accepted=sum(skip.accepted is not None for skip in swept.skips),
         # What the accepts this run wrote end: unknown when Presentation could not be read.
-        **_accepted_totals(swept.skips, accepted_draws),
+        **accepted_totals(swept.skips, accepted_draws),
     )
     return settleable
 
@@ -321,9 +321,9 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
     uncounted = 0
     for row in rows:
         recorded_at = cast(datetime, row["recorded_at"])
-        if _holds_copied_root(row["recipe"]):
+        if holds_copied_root(row["recipe"]):
             copied.append(recorded_at)
-        elif recorded_at < runner_since and _form_of(row["recipe"]) != RECIPE_FORM:
+        elif recorded_at < runner_since and form_of(row["recipe"]) != RECIPE_FORM:
             # A row already at version 2 was swept or written in the canonical form, so it
             # waits on no mark.
             uncounted += 1
@@ -331,7 +331,7 @@ def run_survey_recipes(*, datasets: DatasetStore, runner_since: datetime) -> int
         "datasets_recipes_surveyed",
         severity="INFO",
         recipes=len(rows),
-        current=sum(_form_of(row["recipe"]) == RECIPE_FORM for row in rows),
+        current=sum(form_of(row["recipe"]) == RECIPE_FORM for row in rows),
         runner_since=runner_since.isoformat(),
         newest_copied_recorded_at=max(copied).isoformat() if copied else None,
         uncounted_before_runner=uncounted,
@@ -372,7 +372,7 @@ def run_restore_recipes(
     changes nothing. Any other row changed since the run and is refused as `changed_since_run`
     unless `force`, which restores it too (`forced`). A row whose old replay key another live
     row has is left under a savepoint and tried again after the rest, pass after pass while a
-    pass restores a row (`_in_passes`), so a key the run moved from one row to another goes back
+    pass restores a row (`in_passes`), so a key the run moved from one row to another goes back
     whatever order the rows come in. A row still blocked when a pass restores none is refused
     as `replay_key_held`, naming the holder: a row outside the run, which a later restore gets
     past once the holder has moved off the key, or a row of a cycle, each row waiting on the
@@ -414,13 +414,13 @@ def run_restore_recipes(
                 continue
             restorable.append((held, image["replay_key"], changed))
 
-        def restore(row: tuple[tuple[str, str], object, bool]) -> _KeyTaken | None:
+        def restore(row: tuple[tuple[str, str], object, bool]) -> KeyTaken | None:
             held, replay_key, _ = row
             return _restore_row(tx, run_id=run_id, pair=held, replay_key=replay_key)
 
         # A run can move a key from one row to another. Wait to restore a row if its old key
         # is still assigned to another row from this run.
-        blocked = _in_passes(restorable, restore)
+        blocked = in_passes(restorable, restore)
     held_back = {row[0] for row, _ in blocked}
     refused.extend((row[0], RestoreRefusal.KEY_HELD, taken.holder) for row, taken in blocked)
     refused.sort(key=lambda refusal: refusal[0])
@@ -463,10 +463,10 @@ def run_restore_recipes(
 
 def _restore_row(
     tx: Transaction, *, run_id: str, pair: tuple[str, str], replay_key: object
-) -> _KeyTaken | None:
+) -> KeyTaken | None:
     """Put the pre-image stored for `run_id` and `pair` back on its row and return `None`; or, when
     another live row has the row's old `replay_key`, leave the row as it is and name that row
-    (`_KeyTaken`). The columns are copied from the pre-image in the database, so the restored
+    (`KeyTaken`). The columns are copied from the pre-image in the database, so the restored
     body is the stored one, byte for byte."""
     tx.execute("SAVEPOINT recipe_restore", ())
     try:
@@ -480,7 +480,7 @@ def _restore_row(
             (run_id, *pair, *pair),
         )
     except Exception as exc:
-        if extract_sqlstate(exc) != _UNIQUE_VIOLATION:
+        if extract_sqlstate(exc) != UNIQUE_VIOLATION:
             raise
         tx.execute("ROLLBACK TO SAVEPOINT recipe_restore", ())
         holder = tx.fetch_one(
@@ -489,14 +489,14 @@ def _restore_row(
             "AND NOT (subject_id = %s AND content_version = %s)",
             (replay_key, *pair),
         )
-        return _KeyTaken(
+        return KeyTaken(
             None if holder is None else f"{holder['subject_id']}@{holder['content_version']}"
         )
     tx.execute("RELEASE SAVEPOINT recipe_restore", ())
     return None
 
 
-def _normalise_recipes(
+def normalise_recipes(
     dry_run: bool,
     *,
     runner_since: datetime,
@@ -544,7 +544,7 @@ def _normalise_recipes(
     return 1 if skipped else 0
 
 
-def _restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) -> int:
+def restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) -> int:
     datasets = LiveDatasetStore(connections=shared_pool())
     try:
         refused = run_restore_recipes(datasets=datasets, run_id=run_id, pair=pair, force=force)
@@ -553,7 +553,7 @@ def _restore_recipes(run_id: str, *, pair: tuple[str, str] | None, force: bool) 
     return 1 if refused else 0
 
 
-def _pair_flag(value: str) -> tuple[str, str]:
+def pair_flag(value: str) -> tuple[str, str]:
     """A `--pair SPEC_ID@CONTENT_VERSION` flag."""
     spec_id, _, content_version = value.partition("@")
     if not spec_id or not content_version:
@@ -561,7 +561,7 @@ def _pair_flag(value: str) -> tuple[str, str]:
     return spec_id, content_version
 
 
-def _runner_since(value: str) -> datetime:
+def runner_since(value: str) -> datetime:
     """The `--runner-since` instant, which must state its UTC offset."""
     instant = datetime.fromisoformat(value)
     if instant.tzinfo is None:
@@ -569,7 +569,7 @@ def _runner_since(value: str) -> datetime:
     return instant
 
 
-def _shared_flag(value: str) -> tuple[str, bool]:
+def shared_flag(value: str) -> tuple[str, bool]:
     """A `--shared SPEC_ID@CONTENT_VERSION=true|false` flag."""
     pair, _, mark = value.rpartition("=")
     spec_id, _, content_version = pair.partition("@")
@@ -578,7 +578,7 @@ def _shared_flag(value: str) -> tuple[str, bool]:
     return pair, mark == "true"
 
 
-def _accept_flag(value: str) -> str:
+def accept_flag(value: str) -> str:
     """An `--accept SPEC_ID@CONTENT_VERSION` flag."""
     spec_id, _, content_version = value.partition("@")
     if not spec_id or not content_version:
@@ -586,7 +586,7 @@ def _accept_flag(value: str) -> str:
     return value
 
 
-def _basis_flag(value: str) -> tuple[str, str | None, DeflationBasis]:
+def basis_flag(value: str) -> tuple[str, str | None, DeflationBasis]:
     """A `--basis SPEC_ID@CONTENT_VERSION:PIN=BASIS` flag, or `SPEC_ID@CONTENT_VERSION=BASIS`
     for every pin of the row, its basis one of `DeflationBasis`."""
     target, _, basis = value.rpartition("=")

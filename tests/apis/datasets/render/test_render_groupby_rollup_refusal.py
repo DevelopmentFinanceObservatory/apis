@@ -4,7 +4,7 @@ contributors. A sole contributor remains a no-op, and a decoded summable axis st
 
 from __future__ import annotations
 
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import (
@@ -104,11 +104,11 @@ def test_by_omitting_stat_var_refuses_when_no_summable_axis_and_multiple_contrib
     options = MintOptions(groupby=GroupbyOptions(by=["financingProvider"], op="sum"))
 
     try:
-        _reshape(
+        reshape_frame(
             _TWO_CONTRIBUTOR_TABLE,
             options=options,
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_NO_SUMMABLE_AXIS_INDEX,
             resolved_stat_var_refs=(),
             provenance_refs=("p1",),
@@ -126,11 +126,11 @@ def test_a_sole_contributor_with_no_summable_axis_stays_a_no_op():
     # A single contributing StatVar needs no axis to collapse.
     options = MintOptions(groupby=GroupbyOptions(by=["financingProvider"], op="sum"))
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         _SOLE_CONTRIBUTOR_TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_NO_SUMMABLE_AXIS_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -148,11 +148,11 @@ def test_by_naming_stat_var_explicitly_never_refuses_even_with_multiple_contribu
     # StatVar staying on the frame is exactly what they asked for.
     options = MintOptions(groupby=GroupbyOptions(by=["stat_var"], op="sum"))
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         _TWO_CONTRIBUTOR_TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_NO_SUMMABLE_AXIS_INDEX,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),
@@ -184,11 +184,11 @@ def test_a_decoded_summable_axis_still_collapses_instead_of_refusing():
     )
     options = MintOptions(groupby=GroupbyOptions(by=["financingProvider"], op="sum"))
 
-    result = _reshape(
+    result = reshape_frame(
         _TWO_CONTRIBUTOR_TABLE,
         options=options,
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=declared_index,
         resolved_stat_var_refs=(),
         provenance_refs=("p1",),

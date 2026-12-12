@@ -42,7 +42,7 @@ _CONTENT_VERSION = "sha256:" + "0" * 64
 
 def _split(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every render after this cuts its frame into one-row chunks."""
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 1)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
 
 
 def _frame(columns: Sequence[str], rows: Sequence[tuple[object, ...]]):

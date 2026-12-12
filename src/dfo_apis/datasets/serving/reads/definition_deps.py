@@ -231,7 +231,7 @@ MINTED_VERSION_UNREADABLE_MARKER = "minted_version_unreadable"
 
 
 # The refusals a rebuild's admission and materialisation raise that point into a mint body.
-_BODY_POINTING_REFUSALS = (DefaultFacetUndefinedError, FacetNotAvailableError, ExcludedByRegistry)
+BODY_POINTING_REFUSALS = (DefaultFacetUndefinedError, FacetNotAvailableError, ExcludedByRegistry)
 
 
 def stamp_trace(
@@ -244,7 +244,7 @@ def stamp_trace(
 ) -> Manifest:
     """Stamp the serving outcome, confirmation time, member family, and current coverage
     snapshot onto a fresh copy. `family` replaces the stored version's family fields. A head
-    serve passes the head's latest admission (`_head_family`) and a rebuild the run's
+    serve passes the head's latest admission (`head_family`) and a rebuild the run's
     (`ServedDefinition.family`). `UNKNOWN_FAMILY` states the family unknown.
 
     Head responses need this step because their stored manifest includes a prior coverage stamp.
@@ -265,7 +265,7 @@ def served_trace(
     return {**trace, "served_from": served_from, "confirmed_at": confirmed_at.isoformat()}
 
 
-def _head_family(head: SubjectHead, *, basis: str) -> StatedFamily:
+def head_family(head: SubjectHead, *, basis: str) -> StatedFamily:
     """The family a serve of `head` states: its latest admission's when that was stated at the
     head's `confirmed_at` under `basis`, the serving one (`adapter.family_basis`), and
     `UNKNOWN_FAMILY` otherwise, as on a head written before families were recorded, one an

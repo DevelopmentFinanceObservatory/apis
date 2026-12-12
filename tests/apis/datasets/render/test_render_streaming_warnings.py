@@ -84,7 +84,7 @@ def test_enrichment_warnings_merge_across_chunks_to_the_whole_table_answer(
     monkeypatch: pytest.MonkeyPatch,
 ):
     _one_artifact, one_chunk_warnings = _render(frame_chunks_of(_COLUMNS, _ROWS_BY_CHUNK))
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 2)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 2)
     _two_artifact, two_chunk_warnings = _render(frame_chunks_of(_COLUMNS, _ROWS_BY_CHUNK))
 
     one_chunk_enrichment = [w for w in one_chunk_warnings if w["code"] == "enrichment_unavailable"]
@@ -166,7 +166,7 @@ def test_streamed_warning_order_matches_whole_table_order_across_two_columns(
     """
     chunks = frame_chunks_of(_COLUMNS, _TWO_COLUMN_ROWS_BY_CHUNK)
     _whole_artifact, whole_table_warnings = _render_two_columns(chunks)
-    monkeypatch.setattr(render_module, "_RESHAPE_CHUNK_ROWS", 1)
+    monkeypatch.setattr(render_module, "RESHAPE_CHUNK_ROWS", 1)
     _streamed_artifact, streamed_warnings = _render_two_columns(chunks)
 
     whole_table_enrichment = [

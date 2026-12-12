@@ -1,4 +1,4 @@
-"""Tests how `_reshape` uses the injected `CodeIndex` to handle absent members in groupby
+"""Tests how `reshape_frame` uses the injected `CodeIndex` to handle absent members in groupby
 sums.
 
 A source declaring absence as zero permits a missing member. An undeclared source or mixed
@@ -15,7 +15,7 @@ from dataclasses import replace
 import pytest
 
 from dfo_apis.datasets.frames.reporter_checks import MemberCoverage
-from dfo_apis.datasets.render.reshape import _RenderReads, _reshape
+from dfo_apis.datasets.render.reshape import RenderReads, reshape_frame
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions, MintOptions
 from dfo_apis.datasets.wire.warnings import reporters_summed_message
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
@@ -161,11 +161,11 @@ def _options() -> MintOptions:
 
 
 def test_a_zero_row_member_from_a_declared_zero_source_sums_and_publishes():
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         _TABLE,
         options=_options(),
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_index(declares_crs_zero=True),
         resolved_stat_var_refs=_RESOLVED_REFS,
         provenance_refs=(_CRS_PROVENANCE,),
@@ -187,11 +187,11 @@ def test_a_zero_row_member_from_a_declared_zero_source_sums_and_publishes():
 
 def test_the_same_zero_row_member_under_an_undeclared_provenance_still_refuses():
     try:
-        _reshape(
+        reshape_frame(
             _TABLE,
             options=_options(),
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_index(declares_crs_zero=False),
             resolved_stat_var_refs=_RESOLVED_REFS,
             provenance_refs=(_CRS_PROVENANCE,),
@@ -218,11 +218,11 @@ def test_two_distinct_provenance_refs_refuse_before_any_declaration_lookup():
     )
 
     try:
-        _reshape(
+        reshape_frame(
             complete_table,
             options=_options(),
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_index(declares_crs_zero=True),
             resolved_stat_var_refs=(),
             provenance_refs=(_CRS_PROVENANCE, _OTHER_PROVENANCE),
@@ -280,11 +280,11 @@ def test_rows_of_two_member_provenances_of_one_dataset_sum_to_one_total():
         ),
     )
 
-    reshaped = _reshape(
+    reshaped = reshape_frame(
         table,
         options=_options(),
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=_ledger_index(),
         resolved_stat_var_refs=_RESOLVED_REFS,
         provenance_refs=(_LEDGER,),
@@ -318,11 +318,11 @@ def _sum_ledger(
     coverage: CoverageIndex | None = None,
     scope: frozenset[str] | None = None,
 ):
-    return _reshape(
+    return reshape_frame(
         table,
         options=_options(),
         entity_columns=_ENTITY_COLUMNS,
-        reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+        reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
         code_index=index,
         resolved_stat_var_refs=_RESOLVED_REFS,
         provenance_refs=(_LEDGER,),
@@ -474,11 +474,11 @@ def test_a_collapse_reads_the_release_coverage_once():
         return _SPLIT_COVERAGE
 
     with pytest.raises(RollupNotSummableError):
-        _reshape(
+        reshape_frame(
             _reported(("SV_malaria", "2021", 4.0, _SOUTH), ("SV_health", "2022", 10.0, _NORTH)),
             options=_options(),
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_ledger_index(absent_zero=True),
             resolved_stat_var_refs=_RESOLVED_REFS,
             provenance_refs=(_LEDGER,),
@@ -581,11 +581,11 @@ def test_search_reads_a_ledger_sum_summable_exactly_where_the_collapse_sums(last
 def test_declaration_follows_the_injected_index_even_when_the_singleton_disagrees():
     # The served index carries the opposite declaration. A fallback to it changes the result.
     with serving_index(_index(declares_crs_zero=False)):
-        reshaped = _reshape(
+        reshaped = reshape_frame(
             _TABLE,
             options=_options(),
             entity_columns=_ENTITY_COLUMNS,
-            reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+            reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
             code_index=_index(declares_crs_zero=True),
             resolved_stat_var_refs=_RESOLVED_REFS,
             provenance_refs=(_CRS_PROVENANCE,),
@@ -597,11 +597,11 @@ def test_declaration_follows_the_injected_index_even_when_the_singleton_disagree
 
     with serving_index(_index(declares_crs_zero=True)):
         try:
-            _reshape(
+            reshape_frame(
                 _TABLE,
                 options=_options(),
                 entity_columns=_ENTITY_COLUMNS,
-                reads=_RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
+                reads=RenderReads(enrichment=_enrichment(), parties={}, known={}, deadline=None),
                 code_index=_index(declares_crs_zero=False),
                 resolved_stat_var_refs=_RESOLVED_REFS,
                 provenance_refs=(_CRS_PROVENANCE,),

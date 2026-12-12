@@ -521,14 +521,14 @@ def test_a_read_that_claims_the_retry_states_the_row_at_the_claims_instant(monke
     rig.settle()
     task_client.failing = False
     offset[0] += timedelta(seconds=ENQUEUE_RECOVERY_SECONDS - 0.2)
-    serve_head = head_freshness._serve_head
+    serve_head = head_freshness.serve_head
 
     def slow_serve(*args, **kwargs):
         offset[0] += timedelta(seconds=0.5)
         return serve_head(*args, **kwargs)
 
-    monkeypatch.setattr(head_freshness, "_serve_head", slow_serve)
-    monkeypatch.setattr(heads_current, "_serve_head", slow_serve)
+    monkeypatch.setattr(head_freshness, "serve_head", slow_serve)
+    monkeypatch.setattr(heads_current, "serve_head", slow_serve)
 
     resp = rig.get(**_IDENTITY)
 

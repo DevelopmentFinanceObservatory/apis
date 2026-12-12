@@ -20,9 +20,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
-_pool: ConnectionPool | None = None
-_connector: Connector | None = None
-_borrowers = 0
+pool: ConnectionPool | None = None
+connector: Connector | None = None
+borrowers = 0
 
 
 def shared_pool() -> ConnectionPool:
@@ -30,22 +30,22 @@ def shared_pool() -> ConnectionPool:
 
     Each successful call registers one borrow. Failed construction registers none.
     """
-    global _pool, _connector, _borrowers
+    global pool, connector, borrowers
     with _lock:
-        if _pool is None:
+        if pool is None:
             settings = ConnectionSettings.from_env(
                 user_var="DATASET_STORE_RUNTIME_DB_USER",
                 optional_password_var="DATASET_STORE_RUNTIME_DB_PASSWORD",
                 enable_iam_auth=True,
             )
-            _connector = build_connector() if settings.instance_connection_name else None
-            _pool = ConnectionPool(
-                connect=settings.connect_callable(connector=_connector),
+            connector = build_connector() if settings.instance_connection_name else None
+            pool = ConnectionPool(
+                connect=settings.connect_callable(connector=connector),
                 size=settings.pool_size,
                 connect_timeout=settings.connect_timeout,
             )
-        _borrowers += 1
-        return _pool
+        borrowers += 1
+        return pool
 
 
 def close_shared_pool() -> None:
@@ -55,20 +55,20 @@ def close_shared_pool() -> None:
     Connections in use remain with their callers. A release without an
     outstanding borrow logs a warning.
     """
-    global _pool, _connector, _borrowers
+    global pool, connector, borrowers
     with _lock:
-        if _borrowers > 0:
-            _borrowers -= 1
+        if borrowers > 0:
+            borrowers -= 1
         else:
             logger.warning(
                 "close_shared_pool() called with zero outstanding borrowers -- some "
                 "caller's shared_pool()/close_shared_pool() accounting is unbalanced"
             )
-        if _borrowers > 0:
+        if borrowers > 0:
             return
-        if _pool is not None:
-            _pool.close_all()
-            _pool = None
-        if _connector is not None:
-            _connector.close()
-            _connector = None
+        if pool is not None:
+            pool.close_all()
+            pool = None
+        if connector is not None:
+            connector.close()
+            connector = None

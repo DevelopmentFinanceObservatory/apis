@@ -122,7 +122,7 @@ UNCOVERED_MEMBER_CAP = 700
 STALE_CHECK_SECONDS = 0.1
 
 
-def _sliced_wait(
+def sliced_wait(
     attempt: Callable[[float], bool], *, ends: float, keep_waiting: Callable[[], bool] | None
 ) -> bool:
     """Wait until `attempt` succeeds or the monotonic time `ends`, and return whether it did.
@@ -284,7 +284,7 @@ def bounded_materialise_slot(
             still_served = served()
         if not still_served:
             raise refusal()
-        _label_grant(ledger, reservation)
+        label_grant(ledger, reservation)
         leading = (
             flight.leading(reservation)
             if flight is not None and reservation.lifted_from is not None
@@ -297,7 +297,7 @@ def bounded_materialise_slot(
             _label_rss("rss_release_bytes")
 
 
-def _label_grant(ledger: ByteLedger, reservation: Reservation) -> None:
+def label_grant(ledger: ByteLedger, reservation: Reservation) -> None:
     """Label the request's timings line with the kind and bytes of `reservation`, what each
     class has reserved and the resident bytes."""
     label("ledger_kind", reservation.kind)
@@ -442,7 +442,7 @@ class RebuildFlights:
         `MintBackpressure` (503). The wait records as the `rebuild_wait` phase.
 
         Whether the service still serves the request's bound release is asked every
-        `STALE_CHECK_SECONDS` of the wait (`_sliced_wait`), and a wait that ended on a false
+        `STALE_CHECK_SECONDS` of the wait (`sliced_wait`), and a wait that ended on a false
         answer raises the same `MintBackpressure`, so a waiting caller drops a replaced release
         within one such slice while the rebuild it waits on still runs.
 
@@ -473,7 +473,7 @@ class RebuildFlights:
                 else nullcontext()
             )
             with lifting, phase("rebuild_wait"):
-                ended = _sliced_wait(running.finished.wait, ends=ends, keep_waiting=served)
+                ended = sliced_wait(running.finished.wait, ends=ends, keep_waiting=served)
             if not ended:
                 raise MintBackpressure()
             running = self._claim(key, flight)

@@ -19,12 +19,12 @@ from typing import Any, cast
 from dfo_frame_grammar.grammar import TIME_PERIOD_COLUMN
 
 from dfo_apis.datasets.analysis.recipes.root_options import BASE_OPTIONS, mint_options
-from dfo_apis.datasets.analysis.roots.frame_refs import _reads_file, record_options
+from dfo_apis.datasets.analysis.roots.frame_refs import reads_file, record_options
 from dfo_apis.datasets.analysis.roots.heads import RequestHeads
-from dfo_apis.datasets.analysis.roots.plans import RootPlan, _Effect, _Unserved
+from dfo_apis.datasets.analysis.roots.plans import Effect, RootPlan, Unserved
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
-from dfo_apis.datasets.analysis.roots.recorded import RecordedRenderings, _data_artifact
-from dfo_apis.datasets.analysis.roots.rendering import _rendered_count
+from dfo_apis.datasets.analysis.roots.recorded import RecordedRenderings, data_artifact
+from dfo_apis.datasets.analysis.roots.rendering import rendered_count
 from dfo_apis.datasets.analysis.roots.version_facts import VersionFacts
 from dfo_apis.datasets.analysis.runner.requests import (
     STAT_VAR_PREFIX,
@@ -100,7 +100,7 @@ def _pin_verdict(pinned: RootPin, linked: Manifest | None) -> PinnedFileReplaced
     """The refusal of a root pinned to `pinned`, whose version links `linked` for the rendering
     it names, `None` for none that is servable: `None` when `linked` lists the pinned file,
     else the refusal naming the file it lists in its place, or none."""
-    artifact = None if linked is None else _data_artifact(linked)
+    artifact = None if linked is None else data_artifact(linked)
     digest = None if artifact is None else artifact.artifact_digest
     if digest != pinned.artifact_digest:
         return PinnedFileReplaced(pin=pinned, linked=digest)
@@ -136,7 +136,7 @@ class RootPlanner:
         trace_id: str | None,
         path_words: frozenset[str] | None,
         codes: Mapping[str, Sequence[str]] | None,
-        effects: list[_Effect],
+        effects: list[Effect],
     ) -> RootPlan:
         """What the records say of `root` read under `latest`, in every mode alike: the
         dataset version it reads (`RequestHeads.stored_head`, `RequestHeads.newest_version`, else the version it pins),
@@ -218,7 +218,7 @@ class RootPlanner:
         unserved: bool = False,
         posted: bool = True,
         cut: RootPlan | None = None,
-        effects: list[_Effect],
+        effects: list[Effect],
     ) -> RootPlan:
         """The version `named` names, read in the rendering it names, from records: its
         manifest (`load_stored`, revocations judged under `revoked_under`), its statistical variables where
@@ -336,7 +336,7 @@ class RootPlanner:
             return self.read_of(plan, unserved=unserved, effects=effects)
         plan = replace(plan, implied=groupby)
         # The sum's reads are dropped only where the plan has a pin's refusal.
-        summing: list[_Effect] = []
+        summing: list[Effect] = []
         summed = self.read_of(
             replace(plan, options={**options, "groupby": groupby}, pin_linked=None, pin_effects=()),
             unserved=unserved,
@@ -357,7 +357,7 @@ class RootPlanner:
             replace(plan, sum_refused=sum_refused), unserved=unserved, effects=effects
         )
 
-    def stated(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
+    def stated(self, resolution: RootPlan, *, unserved: bool, effects: list[Effect]) -> RootPlan:
         """`resolution`, a root stated with a groupby and no path words, read as `at_version`
         reads it: over the base of a party-totals cut (`cut_base`), then the rendering looked
         up (`read_of`), with the version's statistical variables (`VersionFacts.contributing`) unless a stored
@@ -379,7 +379,7 @@ class RootPlanner:
         if (
             stated.render == "none"
             and stated.served is not None
-            and _rendered_count(stated.served) is not None
+            and rendered_count(stated.served) is not None
         ):
             return stated
         stat_vars = self._version_facts.contributing(
@@ -389,7 +389,7 @@ class RootPlanner:
             return replace(resolution, render="count")
         return replace(stated, stat_vars=tuple(stat_vars))
 
-    def read_of(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
+    def read_of(self, resolution: RootPlan, *, unserved: bool, effects: list[Effect]) -> RootPlan:
         """`resolution` with what its records serve for its options: the stored frame for the
         bare options. Else a version a minting of them records as made from the version
         (`RecordedRenderings.rendering`), which with `unserved` resolves `same_version` when its frame
@@ -426,7 +426,7 @@ class RootPlanner:
         )
         recorded, read = self._recorded.read(spec_id, content_version, found, unserved=unserved)
         effects.extend(read)
-        if isinstance(recorded, _Unserved):
+        if isinstance(recorded, Unserved):
             return replace(
                 resolution,
                 render="same_version",
@@ -469,7 +469,7 @@ class RootPlanner:
         it again and keeps nothing for the next, so a link that moves between plans or sources
         refuses on the next plan.
 
-        A root that reads the file (`_reads_file`) needs it served: the recorded version's
+        A root that reads the file (`reads_file`) needs it served: the recorded version's
         file (`RecordedRenderings.read` with the file), which with `unserved` refuses when the
         version serves none, else the version's link (`current.head_rendering` rendering
         nothing).
@@ -484,7 +484,7 @@ class RootPlanner:
         assert pinned is not None, "a verdict is decided for a root that pins a file"
         named = plan.named
         spec_id, content_version = named.spec_id, named.content_version
-        if not _reads_file(plan.options):
+        if not reads_file(plan.options):
             return plan
         mint = MintOptions.model_validate(plan.options)
         found = self._recorded.lookup(
@@ -497,7 +497,7 @@ class RootPlanner:
         recorded, effects = self._recorded.read(
             spec_id, content_version, found, unserved=unserved, file_held=True
         )
-        if isinstance(recorded, _Unserved):
+        if isinstance(recorded, Unserved):
             return replace(plan, pin_refused=PinnedFileReplaced(pin=pinned, linked=None))
         if recorded is None:
             recorded = head_rendering(

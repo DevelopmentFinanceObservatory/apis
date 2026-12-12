@@ -70,7 +70,7 @@ from dfo_apis.datasets.doors import routing  # noqa: F401
 from dfo_apis.datasets.doors.deps import Deps, DepsCell
 from dfo_apis.datasets.doors.examples import ContentVersionPath, DigestPath, SpecIdPath
 from dfo_apis.datasets.doors.headers import ARTIFACT_TIER_HEADER, no_store_headers
-from dfo_apis.datasets.doors.minting.definition import _run_retrieval, request_definition_deps
+from dfo_apis.datasets.doors.minting.definition import request_definition_deps, run_retrieval
 from dfo_apis.datasets.doors.minting.mint_inventory import MINT_EXCEPTION_EXEMPLARS
 from dfo_apis.datasets.frames.frame_name import complete_rendering
 from dfo_apis.datasets.frames.party_totals import PartyTotalsCut
@@ -327,7 +327,7 @@ def resolve_link(*, id: str, content_version: str, digest: str, deps: Deps) -> R
     return _resolved_link(location, stored=stored, artifact_store=deps.artifact_store)
 
 
-def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
+def renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
     """Renew `location`, past working retention, under a new object name by a server-side copy
     of its object (`artifact_store.RenewingArtifactStore.renew`), and return whether it
     renewed. No byte of the object enters the process, so the renewal has no ledger
@@ -345,7 +345,7 @@ def _renew(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bool:
 
 
 def _renewed_bytes(location: StoredArtifactLocation, *, deps: DefinitionDeps) -> bytes | None:
-    """The bytes of `location`'s renewed object (`_renew`), or `None` when they are gone or
+    """The bytes of `location`'s renewed object (`renew`), or `None` when they are gone or
     corrupt. `get` verifies the bytes against the digest. The caller has a ledger reservation
     priced for the read from before this call until it has dropped the bytes, since they are
     loaded wholly in memory (`current.render_frame_read`)."""
@@ -370,7 +370,7 @@ def _render_from_stored_frame(
 
     A servable frame renders first, read by the head path under its slot. Only when the
     version lists none, or it renders nothing (its object gone, or a frame1 document a
-    party-totals cut cannot read), does a frame past retention renew (`_renew`) and the
+    party-totals cut cannot read), does a frame past retention renew (`renew`) and the
     render read the renewed object's bytes (`_renewed_bytes`, `current.read_located_frame`,
     which drops the bytes once decoded), reading the frame once (`current.render_frame_read`).
     The renewal and the coverage snapshot come before the ledger reservation, which applies from
@@ -415,7 +415,7 @@ def _render_from_stored_frame(
     charge, plan = located_frame_charge(
         aged_frame, options=options, plan=plan, rows=manifest.coverage.rows, deps=deps
     )
-    if not _renew(aged_frame, deps=deps):
+    if not renew(aged_frame, deps=deps):
         return None
     return render_frame_read(
         functools.partial(
@@ -495,7 +495,7 @@ def renew_and_resolve(
 ) -> ResolvedLink:
     """Renew the digest's object, then resolve the link as `resolve_link` does.
 
-    The clicked digest's object renews when still present (`_renew`). Otherwise its
+    The clicked digest's object renews when still present (`renew`). Otherwise its
     rendering renders again from the stored frame (`render_version_from_frame`) under the
     options of its complete form (`render.complete_rendering`), so an incomplete rendering
     renders as the complete one its request named and the head path links the result under
@@ -511,7 +511,7 @@ def renew_and_resolve(
     )
     if location is None:
         clicked = next(loc for loc in stored.aged_out if loc.artifact_digest == digest)
-        if not _renew(clicked, deps=deps):
+        if not renew(clicked, deps=deps):
             # The complete form of an incomplete rendering renders as the request named it.
             options = rendering_options(
                 complete_rendering(clicked.rendering), site=deps.settings.site
@@ -700,7 +700,7 @@ def render_file_location(
     file of it, and return the version as read again and the servable location of the file
     served.
 
-    A file of that rendering past working retention whose bytes survive renews (`_renew`), as
+    A file of that rendering past working retention whose bytes survive renews (`renew`), as
     its download link's renewal does. Otherwise the version renders from its stored frame
     (`render_version_from_frame`), and the file served is the manifest's artefact whose
     complete rendering (`render.complete_rendering`) is the requested one, named by digest, so
@@ -714,7 +714,7 @@ def render_file_location(
     # file under a current key renews.
     keys = current_rendering_keys(rendering, deps.code_index.enrichment_digest)
     aged = next((loc for loc in stored.aged_out if loc.rendering_key in keys), None)
-    if aged is not None and _renew(aged, deps=deps):
+    if aged is not None and renew(aged, deps=deps):
         digest = aged.artifact_digest
     else:
         digest = _render_digest(
@@ -833,7 +833,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
                 refuse=DownloadBackpressure,
             )
             if link is None:
-                link = await _run_retrieval(
+                link = await run_retrieval(
                     current.work_executor,
                     renew_and_resolve,
                     deps=request_definition_deps(current),
@@ -885,7 +885,7 @@ def build_files_door(*, deps: DepsCell) -> DoorContribution:
                 refuse=DownloadBackpressure,
             )
             if url is None:
-                url = await _run_retrieval(
+                url = await run_retrieval(
                     current.work_executor,
                     render_and_select,
                     deps=request_definition_deps(current),

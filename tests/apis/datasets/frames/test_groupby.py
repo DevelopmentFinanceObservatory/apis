@@ -719,13 +719,13 @@ class TestReporterCheck:
         ]
         check = _reporter_check(rows, members=("dcid:A", "dcid:B"), reads_zero=reads_zero)
         read: list[int] = []
-        python_rows = reporter_checks._python_rows
+        python_rows = reporter_checks.python_rows
 
         def counting(table: pa.Table) -> list[dict[str, object]]:
             read.append(table.num_rows)
             return python_rows(table)
 
-        monkeypatch.setattr(reporter_checks, "_python_rows", counting)
+        monkeypatch.setattr(reporter_checks, "python_rows", counting)
 
         if reads_zero:
             check.refuse_unknown_absence()
