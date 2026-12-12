@@ -864,8 +864,8 @@ def remint_card_descriptions(apply: bool, every: bool) -> int:
     from dfo_apis.presentation.config import PresentationSettings
     from dfo_apis.presentation.reads.live import build_live_frame_store
     from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
-    from dfo_apis.presentation.store import LivePresentationStore
     from dfo_apis.presentation.store import provider as presentation_provider
+    from dfo_apis.presentation.store.revisions import LivePresentationStore
     from dfo_data_tools.assembler.catalogue import BakedReleaseRegistry
 
     # Each card's frame loads as the Presentation service loads it, under one catalogue

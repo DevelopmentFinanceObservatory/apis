@@ -81,7 +81,7 @@ from dfo_apis.presentation.reads.newest_frames import (
     NewestUnreplayable,
 )
 from dfo_apis.presentation.reads.retention import stated_retention
-from dfo_apis.presentation.store import (
+from dfo_apis.presentation.store.shares import (
     Freshness,
     ServedPage,
     ServedPosition,

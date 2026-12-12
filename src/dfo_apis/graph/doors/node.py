@@ -1,7 +1,7 @@
 """Serve `GET /api/graph/node/{dcid}` and `POST /api/graph/nodes` as one envelope per node.
 
 Both routes make at most one job on the shared DCP-read executor: the allowlisted arc read,
-then the classification of every node found (`dfo_apis.graph.wire.kinds.classify`, over the code index and
+then the classification of every node found (`dfo_data_tools.indexes.entity_resolution.kinds.classify`, over the code index and
 the membership policy), then one batched name read for the label targets the kinds show, skipped
 when none has a target. `GRAPH_NODE_TIMEOUT_SECONDS` bounds the client wait and the deadline
 both reads share. Every worker busy refuses the read at once. The GET route checks
@@ -102,7 +102,7 @@ from dfo_apis.graph.reads.deps import (
 )
 from dfo_apis.graph.reads.node_cache import NodeKey
 from dfo_apis.graph.wire import routing
-from dfo_apis.graph.wire.kinds import PLACE_KINDS, Kind, classify, code_system_of
+from dfo_apis.graph.wire.kinds import code_system_of
 from dfo_apis.graph.wire.openapi_examples import AS_OF, NODE_DCID, NODES_BODY
 from dfo_apis.graph.wire.refs import DOCUMENTATION_PATH, NodeRef, first_value
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
@@ -112,6 +112,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index, per_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.kinds import classify
 from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     AsOfNotRecorded,
     Membership,
@@ -119,6 +120,7 @@ from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     NotRecorded,
     Projection,
 )
+from dfo_data_tools.indexes.entity_resolution.types import PLACE_KINDS, Kind
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.indexes.unit_words.price_basis import price_basis
 from dfo_data_tools.indexes.unit_words.unit_class import classify_unit

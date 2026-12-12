@@ -1,7 +1,7 @@
 """The retention a Presentation reply states for the frame it draws.
 
 A card draws its version's stored frame, so the retention stated is that frame's, read as
-`presentation_store.LiveFrameStore.load` reads it: one `read_servable_version` transaction,
+`dfo_apis.presentation.frames.frame_store.LiveFrameStore.load` reads it: one `read_servable_version` transaction,
 which refuses a revoked version or a revoked base version, then the version's servable stored
 frame (`dfo_apis.datasets.render.renditions.servable_frame_location`). A pinned frame states `pinned`. A
 working frame states `held_until`, `WORKING_TIER_RETENTION` after DFO stored it. A frame that

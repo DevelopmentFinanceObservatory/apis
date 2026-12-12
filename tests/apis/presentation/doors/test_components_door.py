@@ -16,7 +16,10 @@ import dfo_apis.presentation.doors.components as components_door
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.reads.newest_frames import NewestPending
-from dfo_apis.presentation.store import GeneratedIdCollision, PresentationStoreUnavailable
+from dfo_apis.presentation.store.store_errors import (
+    GeneratedIdCollision,
+    PresentationStoreUnavailable,
+)
 from dfo_apis.stores.specs.errors import SpecRegistryStoreError, SpecRegistryUnavailable
 from dfo_data_tools.assembler.catalogue import CatalogueRelease
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable, ResolvedFrame

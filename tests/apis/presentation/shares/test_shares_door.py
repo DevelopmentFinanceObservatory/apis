@@ -39,8 +39,8 @@ from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_MAX_CONCURRENCY
 from dfo_apis.presentation.reads.live import LiveFrames
 from dfo_apis.presentation.shares import door as shares_door
 from dfo_apis.presentation.shares.door import MAX_SHARE_PAYLOAD_BYTES, build_shares_door
-from dfo_apis.presentation.store import LiveShareStore, ShareCard, ShareRecord
 from dfo_apis.presentation.store.ids import mint_share_id
+from dfo_apis.presentation.store.shares import LiveShareStore, ShareCard, ShareRecord
 from dfo_apis.stores.artifacts.store import Tier
 from dfo_data_tools.assembler.core.ports import FrameRef, FrameUnavailable
 from dfo_data_tools.assembler.core.write_token import (

@@ -17,9 +17,9 @@ from dfo_apis.graph.capability.version import GRAPH_CAPABILITY_VERSION
 from dfo_apis.graph.nodes.node_models import NodeResponse
 from dfo_apis.graph.nodes.resolve_models import ResolveResponse
 from dfo_apis.graph.reads.deps import GRAPH_DEPS_SLOT
-from dfo_apis.graph.wire.kinds import KINDS
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.types import KINDS
 from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from dfo_data_tools.platform.generation.fake import FakeGeneration

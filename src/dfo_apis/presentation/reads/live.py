@@ -20,8 +20,7 @@ from dfo_apis.presentation.config import (
     PRESENTATION_FRAMES_TIMEOUT_SECONDS,
     PresentationSettings,
 )
-from dfo_apis.presentation.frames.frame_store import DescriptionReader
-from dfo_apis.presentation.store import LiveFrameStore
+from dfo_apis.presentation.frames.frame_store import DescriptionReader, LiveFrameStore
 from dfo_apis.stores.artifacts.inventory import LiveArtifactInventory
 from dfo_apis.stores.artifacts.store import LiveArtifactStore, Tier
 from dfo_apis.stores.database.provider import close_shared_pool as close_dataset_pool

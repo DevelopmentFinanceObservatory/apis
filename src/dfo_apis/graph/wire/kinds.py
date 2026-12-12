@@ -9,10 +9,8 @@ from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import CodeSystemDeclaration
-from dfo_data_tools.indexes.entity_resolution.kinds import classify
-from dfo_data_tools.indexes.entity_resolution.types import KINDS, PLACE_KINDS, Kind, PlaceKind
 
-__all__ = ["KINDS", "PLACE_KINDS", "Kind", "PlaceKind", "classify", "code_system_of"]
+__all__ = ["code_system_of"]
 
 
 def code_system_of(index: CodeIndex, dcid: str) -> CodeSystemDeclaration | None:

@@ -18,11 +18,16 @@ from dfo_apis.graph.doors.schema import new_schema_cache
 from dfo_apis.graph.doors.sources import new_provenance_doc_cache
 from dfo_apis.graph.nodes.resolve_models import GraphResolveRequest
 from dfo_apis.graph.reads.deps import GraphDeps, new_check_executor
-from dfo_apis.graph.wire.kinds import KINDS
 from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
 from dfo_data_tools.indexes.entity_resolution.group_wordings import EntityResolutionError
 from dfo_data_tools.indexes.entity_resolution.pack.membership import DEFAULT_PROJECTION
-from dfo_data_tools.indexes.entity_resolution.types import Matched, NotFound, Resolution, Resolved
+from dfo_data_tools.indexes.entity_resolution.types import (
+    KINDS,
+    Matched,
+    NotFound,
+    Resolution,
+    Resolved,
+)
 from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
 from tests.apis.graph.conftest import (
     FakeGraphNodeReader,

@@ -13,13 +13,13 @@ cards, which answers that share. A replace takes the card count the share's kind
 that a replace giving a live `card` share several cards makes it a `canvas` share. A canvas
 share stays one, and no other replace changes a share's kind. A live share has at most `MAX_LIVE_SHARE_DATA_CARDS` (20) data cards, those that draw a frame, on
 create and on replace (the website's `LIVE_SHARE_MAX_DATA_CARDS`). More refuses 400 `request_invalid` at `/cards`.
-`payload` is website-owned JSON of at most `presentation_store.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
+`payload` is website-owned JSON of at most `dfo_apis.presentation.store.shares.MAX_SHARE_PAYLOAD_BYTES` (10 MiB)
 as compact UTF-8, stored as given and read back on GET. A larger one refuses 413
 `payload_too_large`, and one containing NaN or Infinity, which JSON lacks, 400 `request_invalid`
 at `/payload`. The create spends one unit of the caller's `share` limit
 (`dfo_apis.datasets.admission.allowance`, caller named by `dfo_data_tools.platform.wire.caller.resolve_caller`), refusing 429
 `allowance_exhausted` once it is spent. It then pins the frame each card revision draws
-(`presentation_store.pin_card_frames`), live or snapshot, since a share first including a card
+(`dfo_apis.presentation.store.card_pins.pin_card_frames`), live or snapshot, since a share first including a card
 pins it. A pin or write that then fails gives the unit back (`dfo_apis.datasets.admission.allowance.spending`),
 so a retry spends one unit in all. The reply includes the share's page, embed and per-slot data
 URLs under the public site, and the `shw_` write token. The store keeps its SHA-256 digest.
@@ -244,6 +244,9 @@ from dfo_apis.presentation.doors.components import (
     WRITE_TOKEN_HEADER,
     classify_components_exception,
 )
+from dfo_apis.presentation.frames.frame_store import (
+    frame_reads_bounded_by,
+)
 from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.reads.retention import stated_retention
@@ -266,33 +269,38 @@ from dfo_apis.presentation.shares.slots import (
     serving_frame,
     slot_card,
 )
-from dfo_apis.presentation.store import (
-    MAX_SHARE_PAYLOAD_BYTES,
-    Freshness,
-    GeneratedIdCollision,
-    LivePresentationStore,
-    LiveShareStore,
-    PresentationStoreUnavailable,
-    Renderings,
-    ShareCard,
-    ShareIdTaken,
-    ShareNotFound,
-    ShareNotReplaceable,
-    ShareRecord,
-    ShareStore,
-    ShareWriteTokenInUse,
-    frame_reads_bounded_by,
-    payload_refusal,
+from dfo_apis.presentation.store.card_pins import (
     pin_card_frames,
 )
-from dfo_apis.presentation.store import close_shared_pool as close_presentation_pool
-from dfo_apis.presentation.store import shared_pool as presentation_shared_pool
+from dfo_apis.presentation.store.provider import close_shared_pool as close_presentation_pool
+from dfo_apis.presentation.store.provider import shared_pool as presentation_shared_pool
+from dfo_apis.presentation.store.revisions import (
+    LivePresentationStore,
+)
 from dfo_apis.presentation.store.share_import import (
     ShareImport,
     SlotDrawsNoFrame,
     import_website_share,
 )
-from dfo_apis.presentation.store.shares import ShareKind
+from dfo_apis.presentation.store.shares import (
+    MAX_SHARE_PAYLOAD_BYTES,
+    Freshness,
+    LiveShareStore,
+    Renderings,
+    ShareCard,
+    ShareIdTaken,
+    ShareKind,
+    ShareNotFound,
+    ShareNotReplaceable,
+    ShareRecord,
+    ShareStore,
+    ShareWriteTokenInUse,
+    payload_refusal,
+)
+from dfo_apis.presentation.store.store_errors import (
+    GeneratedIdCollision,
+    PresentationStoreUnavailable,
+)
 from dfo_apis.presentation.wire.models import (
     SharedResponse,
     ShareHistoryResponse,

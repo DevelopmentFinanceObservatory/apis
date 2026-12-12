@@ -39,8 +39,8 @@ from dfo_apis.graph.schema.schema_models import (
     CHECK_MAX_ROWS,
     SEARCH_QUERY_MAX_LENGTH,
 )
-from dfo_apis.graph.wire.kinds import KINDS, Kind
 from dfo_apis.graph.wire.routing import DCID_MAX_LENGTH
+from dfo_data_tools.indexes.entity_resolution.types import KINDS, Kind
 from dfo_data_tools.materialise.reads.provenance_doc import UNCONDITIONAL_GAPS
 
 # The non-health doors this surface serves, and their liveness.

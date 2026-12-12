@@ -104,8 +104,9 @@ from dfo_apis.datasets.versions.storage.version_store import (
 )
 from dfo_apis.presentation.app import presentation_surface
 from dfo_apis.presentation.config import PRESENTATION_COMPONENTS_TIMEOUT_SECONDS
+from dfo_apis.presentation.frames.frame_store import LiveFrameStore
 from dfo_apis.presentation.reads.newest_frames import DatasetsNewestFrames
-from dfo_apis.presentation.store import LiveFrameStore, LiveShareStore
+from dfo_apis.presentation.store.shares import LiveShareStore
 from dfo_apis.stores.artifacts.errors import (
     ArtifactNotFoundError,
 )
