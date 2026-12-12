@@ -316,7 +316,7 @@ The id is `cv_` plus 32 hex of SHA-256 over the dataset id and the canonical byt
 **Files.** Rows (route 11) take `format=parquet|csv|xlsx|bundle|json`.
 
 - `parquet` (canonical) and `csv` (default) are written at build.
-- `xlsx` and `bundle` are written from the canonical Parquet and then stored. For a version of up to 100,000 rows that happens on the first request for the file. For a larger version the worker writes both at the end of the build, so no `GET` renders more than 100,000 rows. xlsx above 1,048,576 rows refuses with `422 too_many_rows`, action `fix`, `next` naming Parquet. Spreadsheet cells cannot execute (I-60).
+- `xlsx` and `bundle` are written from the canonical Parquet and then stored. For a version of up to 100,000 rows that happens on the first request for the file. For a larger version the worker writes both at the end of the build, so no `GET` renders more than 100,000 rows. xlsx above 1,048,576 rows refuses with `422 too_many_rows`, action `fix`, `next` naming Parquet. Spreadsheet cells cannot execute (I-60), and characters a spreadsheet cannot hold are removed from cells.
 - A bundle adds `CITATION.cff`, `SOURCES.md`, `datapackage.json`, the definition and the reproducing request (I-57). A version whose licence forbids redistribution refuses the bundle with `403 licence_not_redistributable`, action `stop`.
 - `json` is a paged preview of rows (`page_size` up to 500). It is the only form rendered per request.
 
@@ -617,14 +617,14 @@ The three actions:
 
 The action follows from the status family and, for refusals, the reason:
 
-- 400 and 422 are `fix`: the request is wrong as sent. Codes: `request_invalid` (including a `q` over 2,000 characters, pointer `/q`), `too_many_rows`, `edit_changes_shape`, `rollup_not_summable`, `select_limit_exceeded` and the other edit and card rules.
-- 401 is `fix`: send a token. Code: `unauthenticated`. 403 is `stop`: this caller cannot do this. Codes: `forbidden`, `licence_not_redistributable`.
+- 400 and 422 are `fix`: the request is wrong as sent. Codes: `request_invalid` (including a `q` over 2,000 characters, pointer `/q`), `too_many_rows`, `edit_changes_shape`, `rollup_not_summable`, `select_limit_exceeded` and the other edit and card rules. `too_many_rows` covers every size ceiling: rows, source requests and bytes. An edit the dataset cannot serve refuses with `open_role_unavailable`, `requested_option_unavailable` or `conflicting_requested_options`, each with alternatives. A definition that names a node with no usable shape refuses with `member_not_resolvable`. 413 is `fix`: `payload_too_large`.
+- 401 is `fix`: send a token. Code: `unauthenticated`. 403 is `stop`: this caller cannot do this. Codes: `forbidden`, `licence_not_redistributable`, and `provenance_unavailable` for a bundle whose sources cannot be named. 405 is `stop`: `method_not_allowed`. 409 is `stop`: `identity_quarantined`, the guard for two definitions that hash to one id.
 - 404 is `stop`, except `dataset_unknown`, which is `fix` with `next` naming `POST /v2/datasets`. Code: `not_found`.
 - 410 is `fix` when something can take the gone resource's place and `stop` otherwise. `fix`: `version_expired`, `version_replaced`. `stop`: `version_withdrawn`, `card_withdrawn`, and `route_removed`, which removed `/api/v1` routes answer with a `next` naming the v2 request.
 - 412 and 428 are `fix`: read the resource again, then send `If-Match`. Codes: `edit_conflict`, `precondition_required`.
 - 429 is `retry`, with `retry_after` set to when the limit resets. Codes: `rate_limited` (per minute, held waits, queued jobs) and `allowance_exhausted` (daily, resets at 00:00 UTC).
-- 500, 502, 503 and 504 are `retry`. Codes: `internal_error`, `upstream_error`, `capacity_exhausted`, `model_unavailable`, `upstream_unavailable`, `upstream_version_changed`, `deadline_exceeded`.
-- A `no_data` or `unsupported` reason has one action. A reason whose refusal always carries alternatives is `fix`; a reason that never does is `stop`. No reason carries alternatives only some of the time.
+- 500, 502, 503 and 504 are `retry`. Codes: `internal_error`, `upstream_error`, `service_unavailable`, `capacity_exhausted`, `model_unavailable`, `upstream_unavailable`, `upstream_version_changed`, `deadline_exceeded`.
+- A `no_data` or `unsupported` reason has one action. A reason whose refusal always carries alternatives is `fix`: `unit_request_unsupported`, `facet_not_available`, `default_facet_undefined`, `facet_binding_unsupported`, `resolution_ambiguous` and `scope_too_broad`, which also covers every probe ceiling and a scope with no series to list. A reason that never carries alternatives is `stop`: `population_empty`, `excluded_by_registry`, `recipe_not_declared` and `rate_coverage_gap`. When `POST /v2/datasets` or a build meets the same condition it answers `422` with the same code and action. The code table in `appendix-c-codes.md` lists every code with its status and action.
 
 A refusal of a question stays inside a `200` answer as a `refusal` object with the members `code`, `action`, `detail`, `pointer`, `retry_after`, `alternatives` and `next`, so one parser reads both (IW-03). A failed job carries the problem the synchronous call would have returned.
 

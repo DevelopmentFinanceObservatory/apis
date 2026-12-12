@@ -86,7 +86,7 @@ A designer may add no capability that does not trace to a need id.
 - [x] C6a Fix pass: 05 target contract revised to the rulings (20 core routes plus MCP, 6 later).
 - [ ] C6b Fix pass: 06 target architecture revised to the rulings and to 05.
 - [ ] C6c Fix pass: 07 migration rewritten as deletions, step 0, a core programme and later items with triggers.
-- [ ] C6d Appendix C: fate of each of today's problem codes under v2.
+- [x] C6d Appendix C: fate of each of today's problem codes under v2.
 - [ ] C6e Consistency check across 05, 06, 07 and the appendices; appendix A route and feature tables brought to the revised contract.
 - [ ] D1 `writing-editor` over `docs/design-review/`.
 - [ ] D2 `README.md`: summary, the options appraisal (do nothing; fix in place with the conventions to adopt now; move to the target design), each with effort range, risks and the first two to four weeks, and the decisions left to the user. Appendices: trace table and disposition table.
