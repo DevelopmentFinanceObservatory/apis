@@ -32,6 +32,7 @@ import dfo_apis.datasets.wire.models.manifest as manifest_models
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
+from dfo_apis.datasets.analysis.roots import heads as roots_heads
 from dfo_apis.datasets.analysis.roots import version_facts
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.doors.computed import analysis_routes
@@ -436,7 +437,7 @@ def test_a_stale_head_resolves_pending_and_submits_one_check(
     rig = _Rig(monkeypatch)
     rig.heads.age_head(rig.spec_id, age=_PAST_INTERVAL)
     reads: list[str] = []
-    head_version = analysis_roots.stored_head_version
+    head_version = roots_heads.stored_head_version
     # In flight, the create waits until the request has read the head a second time. The
     # timeout only stops a hung run: a create released by it is recorded and fails the test
     # here, where an assert in the create would be swallowed as a failed create.
@@ -459,7 +460,7 @@ def test_a_stale_head_resolves_pending_and_submits_one_check(
             if len(reads) == 2:
                 read_twice.set()
 
-    monkeypatch.setattr(analysis_roots, "stored_head_version", reading)
+    monkeypatch.setattr(roots_heads, "stored_head_version", reading)
     root = {"spec_id": rig.spec_id, "rendering": _CUT}
     tree = {
         "verb": "sum_of",

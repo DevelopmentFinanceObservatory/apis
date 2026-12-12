@@ -2,7 +2,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from dfo_apis.datasets.analysis.runner.requests import AnalysisPending
+from dfo_apis.datasets.analysis.roots.plans import (
+    _RENDERED_ANEW_RETRY_AFTER_S,
+    _HeadSettledAgain,
+    _SettleNeeded,
+)
+from dfo_apis.datasets.analysis.runner.requests import (
+    AnalysisPending,
+    DatasetRoot,
+    HeadFrameUnreadable,
+    HeadsUnsettled,
+    RootPin,
+    SpecRoot,
+    StoredHead,
+)
+from dfo_apis.datasets.serving.heads.current import fresh_head_version
+from dfo_apis.datasets.serving.heads.head_freshness import stored_head_version
 from dfo_apis.datasets.serving.heads.heads import JudgedHead, judge_head, served_spec, settle_head
 from dfo_apis.datasets.serving.operations.submit import (
     OPERATION_SUBMIT_RETRY_AFTER_MS,
@@ -10,6 +25,7 @@ from dfo_apis.datasets.serving.operations.submit import (
 )
 from dfo_apis.datasets.serving.reads.definition_deps import DefinitionDeps
 from dfo_apis.datasets.wire.refusals.refresh import RefreshRebuildFailed
+from dfo_apis.stores.dataset_records.snapshot import SnapshotRevoked, StoredArtifactLocation
 from dfo_apis.stores.specs.reader import StoredDefinition
 
 __all__ = [
@@ -130,3 +146,175 @@ def _pending(operation_id: str) -> AnalysisPending:
     return AnalysisPending(
         operations=(operation_id,), retry_after_s=OPERATION_SUBMIT_RETRY_AFTER_MS / 1000
     )
+
+
+class RequestHeads:
+    """The heads of the newest datasets one source reads, and the version each reads, by its
+    served id. Given `settled`, it settles no head and reads the versions named there
+    (`settle_heads`); given none, it settles each head on the source's thread (`settle`), and
+    once more when a render finds the head version's stored frame gone
+    (`settle_unreadable`). Each source has its own."""
+
+    def __init__(self, *, deps: DefinitionDeps, settled: Mapping[str, str] | None) -> None:
+        self._deps = deps
+        # The stored head each dataset's first root under `latest: "stored"` resolved to, by
+        # its served id, or the refusal or pending answer it met, so every root of a dataset
+        # reads one version and its check is submitted once.
+        self._heads: dict[str, StoredHead | Exception] = {}
+        # Whether a newest dataset's head is settled here, and the version each newest dataset
+        # reads, by its served id, written once per dataset.
+        self._settles = settled is None
+        self._versions: dict[str, str] = dict(settled or {})
+        # The newest datasets whose head this source settled once more, by served id, so a
+        # head is settled again at most once a request.
+        self._settled_again: set[str] = set()
+
+    @property
+    def versions(self) -> Mapping[str, str]:
+        """The dataset version each newest dataset this source resolved reads, by its served
+        id, with every version it was given as `settled`."""
+        return dict(self._versions)
+
+    def settle(self, served: StoredDefinition, *, trace_id: str | None) -> None:
+        """Settle the head of `served` on this thread (`_settled`) and keep the version it
+        names for its served id."""
+        self._versions[served.spec_id] = _settled(served, deps=self._deps, trace_id=trace_id)
+
+    def stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
+        """The head of `root`'s dataset under `latest: "stored"`
+        (`current.stored_head_version`), which `root` is then read at as a dataset root naming
+        that version is (`_at_version`), so the two resolve to one record and one version. The
+        first root of a dataset reads the head and submits its check, and every later root of
+        it reads that version, judged for revocation under the id it posts. A head the rules
+        cannot serve answers pending on its queued rebuild, and a check or rebuild that failed
+        for good refuses as a dataset root whose queued rebuild failed does
+        (`RefreshRebuildFailed`).
+
+        Raises:
+            AnalysisPending: The dataset has no servable head, and its rebuild is queued.
+            RefreshRebuildFailed: The head's check or rebuild failed for good.
+            SnapshotRevoked: The head's version is taken down.
+        """
+        served = served_spec(spec_id=root.spec_id, deps=self._deps, trace_id=trace_id)
+        head = self._heads.get(served.spec_id)
+        if head is None:
+            head = self.head_of(served, posted=root.spec_id)
+            # A revocation is judged under the id each root posts (`_at_version` judges it for
+            # a head read already), so it is never shared with a root posted under another id.
+            if not isinstance(head, SnapshotRevoked):
+                self._heads[served.spec_id] = head
+        if isinstance(head, Exception):
+            raise head
+        return head
+
+    def head_of(self, served: StoredDefinition, *, posted: str) -> StoredHead | Exception:
+        """The stored head of `served`, read under revocations of `posted`, or the pending
+        answer or refusal it meets in its place."""
+        try:
+            version = stored_head_version(served, deps=self._deps, revoked_under=(posted,))
+        except OperationSubmitted as submitted:
+            operation = submitted.operation
+            if operation.state == "failed":
+                return RefreshRebuildFailed(
+                    operation_id=operation.id,
+                    refusal_code=operation.refusal_code,
+                    refusal=operation.refusal,
+                )
+            return _pending(operation.id)
+        except SnapshotRevoked as revoked:
+            return revoked
+        return StoredHead(
+            spec_id=served.spec_id,
+            content_version=version.content_version,
+            freshness=version.freshness,
+        )
+
+    def newest_version(self, served: StoredDefinition, *, posted: str, trace_id: str | None) -> str:
+        """The dataset version every newest root of `served` in this request reads: the one
+        `settled`, an earlier root or a settle here named, else the one its head's records
+        serve (`current.fresh_head_version`).
+
+        Raises:
+            HeadsUnsettled: Given `settled`, the head's records cannot serve it.
+            _SettleNeeded: Given no `settled`, only a settle names it (`Needs`, `head`).
+        """
+        version = self._versions.get(served.spec_id)
+        if version is None:
+            version = fresh_head_version(served, deps=self._deps)
+        if version is None and not self._settles:
+            raise HeadsUnsettled({served.spec_id: posted})
+        if version is None:
+            raise _SettleNeeded(served)
+        self._versions[served.spec_id] = version
+        return version
+
+    def settle_unreadable(
+        self,
+        spec_id: str,
+        content_version: str,
+        location: StoredArtifactLocation,
+        *,
+        reason: str,
+        trace_id: str | None,
+        pinned: RootPin | None,
+    ) -> None:
+        """Settle `spec_id`'s head once more with `location`'s frame named unusable
+        (`settle_head`), so the head rebuilds and stores its frame again, when
+        `content_version` is the version this source read for `spec_id`'s newest roots and
+        the source settles heads, the first time this request meets it. A rebuild that names
+        the same version has stored its frame again, so the caller reads it again. One that
+        names another version answers pending, as a render that names another frame does
+        (`_rendered`), since roots resolved before may have read the earlier version and a
+        request reads one version of a dataset: a retry keys it on the new one. A source given
+        `settled`, or one that settled the head again already, refuses as
+        `_refuse_unreadable_head`. Any other version returns, for the caller's refusal.
+
+        Raises:
+            _HeadSettledAgain: The head was settled again at the same version.
+            AnalysisPending: The head settled again names another version, with no operation
+                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `_settled`.
+            HeadFrameUnreadable: As `_refuse_unreadable_head`.
+            RefreshRebuildFailed: As `_settled`.
+        """
+        if (
+            self._versions.get(spec_id) != content_version
+            or not self._settles
+            or spec_id in self._settled_again
+        ):
+            self.refuse_unreadable(spec_id, content_version, location, reason=reason, pinned=pinned)
+            return
+        self._settled_again.add(spec_id)
+        served = served_spec(spec_id=spec_id, deps=self._deps, trace_id=trace_id)
+        settled = _settled(
+            served, deps=self._deps, trace_id=trace_id, unusable=location.artifact_digest
+        )
+        if settled != content_version:
+            raise AnalysisPending(operations=(), retry_after_s=_RENDERED_ANEW_RETRY_AFTER_S)
+        raise _HeadSettledAgain(spec_id)
+
+    def refuse_unreadable(
+        self,
+        spec_id: str,
+        content_version: str,
+        location: StoredArtifactLocation,
+        *,
+        reason: str,
+        pinned: RootPin | None,
+    ) -> None:
+        """Refuse `HeadFrameUnreadable` naming `location`, and the file a pinned root pins
+        (`pinned`), when `content_version` is the version
+        this source read for `spec_id`'s newest roots, whose head a settle can rebuild. Any
+        other version returns, for the caller's refusal.
+
+        Raises:
+            HeadFrameUnreadable: As above.
+        """
+        if self._versions.get(spec_id) != content_version:
+            return
+        raise HeadFrameUnreadable(
+            spec_id=spec_id,
+            content_version=content_version,
+            artifact_digest=location.artifact_digest,
+            reason=reason,
+            pin=pinned,
+        )

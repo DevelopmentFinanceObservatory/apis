@@ -27,9 +27,11 @@ from typing import Any
 
 import pytest
 
+from dfo_apis.datasets.analysis.roots import heads as roots_heads
 from dfo_apis.datasets.analysis.roots import plans as roots_plans
 from dfo_apis.datasets.analysis.roots import read_effects
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
+from dfo_apis.datasets.analysis.roots.heads import RequestHeads
 from dfo_apis.datasets.analysis.roots.plans import Needs
 from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
@@ -326,7 +328,7 @@ def _spec_head_settled() -> _Case:
         assert posted.status_code == 200
         monkeypatch.setattr(LiveRootSource, "__init__", init)
         deps, recipes = wired[0]
-        monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
+        monkeypatch.setattr(roots_heads, "fresh_head_version", lambda *_, **__: None)
 
         def read() -> _Answered:
             ref = analysis_roots.newest_spec_version(
@@ -689,7 +691,7 @@ def test_a_request_offers_each_refill_once() -> None:
 # gone (version).
 _LEARNED = {
     "sum_refused": (VersionFacts, "record_refusal", 3),
-    "head_settled": (LiveRootSource, "_settle_unreadable_head", 2),
+    "head_settled": (RequestHeads, "settle_unreadable", 2),
 }
 # The cases whose roots acquire while they resolve, each with what they acquire, so the bound
 # below is never checked over a corpus that acquires nothing. A verification makes its
