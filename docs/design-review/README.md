@@ -63,7 +63,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 | `evidence/`                 | Nineteen evidence notes (A1 to A19) and the mechanical measures behind them                                                                             |
 | `proposals/`                | Three independent designs the target was drawn from. They predate the review round                                                                      |
 | `reviews/`                  | Nine reviews of the target and the rulings on them                                                                                                      |
-| `run/`                      | Working notes: the brief with the owner's decisions verbatim, the plan, consultant records                                                              |
+| `run/`                      | Working notes: the brief with the owner's decisions verbatim, the plan, consultant records. The `derisk-` files are the same for the experiments                                                              |
 
 ## How far to trust it
 
