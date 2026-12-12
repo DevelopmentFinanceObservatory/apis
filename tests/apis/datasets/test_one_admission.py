@@ -1,4 +1,5 @@
-"""The byte ledger is the one admission for frame memory in `datasets_api`.
+"""The byte ledger is the one admission for frame memory in `dfo_apis.datasets` and
+`dfo_apis.maintenance`.
 
 A `threading` semaphore or condition built anywhere else could bound a frame holder a second
 time, as the groupby fold permit did before the ledger priced every fold. Only the ledger
@@ -12,13 +13,15 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-import dfo_apis.datasets
+import dfo_apis
 
-_SOURCE = Path(dfo_apis.datasets.__file__).parent
+_SOURCE = Path(dfo_apis.__file__).parent
+# The packages the guard reads, below `_SOURCE`.
+_PACKAGES = ("datasets", "maintenance")
 _ALLOWED = {
-    "admission/ledger.py",
-    "admission/door_executor.py",
-    "serving/operations/task_create_pool.py",
+    "datasets/admission/ledger.py",
+    "datasets/admission/door_executor.py",
+    "datasets/serving/operations/task_create_pool.py",
 }
 _PRIMITIVES = {"Semaphore", "BoundedSemaphore", "Condition"}
 
@@ -59,11 +62,12 @@ def _subclasses(trees: dict[str, ast.Module]) -> set[str]:
 
 
 def _constructions(source: Path) -> list[str]:
-    """`path:line` of each call under `source` that builds a `threading` semaphore or
+    """`path:line` of each call in `_PACKAGES` under `source` that builds a `threading` semaphore or
     condition, or a class of the package that subclasses one."""
     trees = {
         path.relative_to(source).as_posix(): ast.parse(path.read_text(), filename=str(path))
-        for path in sorted(source.rglob("*.py"))
+        for package in _PACKAGES
+        for path in sorted((source / package).rglob("*.py"))
     }
     subclasses = _subclasses(trees)
     built: list[str] = []
@@ -84,6 +88,6 @@ def test_only_the_ledger_and_the_work_seats_build_a_semaphore_or_condition() -> 
     assert outside == []
     # The scan finds the constructions it allows, so it reads the package it guards.
     assert {site.rpartition(":")[0] for site in built} >= {
-        "admission/door_executor.py",
-        "serving/operations/task_create_pool.py",
+        "datasets/admission/door_executor.py",
+        "datasets/serving/operations/task_create_pool.py",
     }
