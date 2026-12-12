@@ -21,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.analysis.roots import heads
+from dfo_apis.datasets.analysis.roots import heads, read_effects
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.requests import (
@@ -741,7 +741,7 @@ def _writes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     each renewal also listed as `renewed <digest>`, a version's StatVars recorded."""
     made: list[str] = []
     for name in ("mark_root_read", "mark_recorded_read", "renew_if_expiring"):
-        write = getattr(analysis_roots, name)
+        write = getattr(read_effects, name)
 
         def counted(*args: Any, _write: Any = write, _name: str = name, **kwargs: Any) -> Any:
             made.append(_name)
@@ -749,7 +749,7 @@ def _writes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
                 made.append(f"renewed {args[1].artifact_digest}")
             return _write(*args, **kwargs)
 
-        monkeypatch.setattr(analysis_roots, name, counted)
+        monkeypatch.setattr(read_effects, name, counted)
     record = LiveVersionLister.record_frame_stat_vars
 
     def recorded(self: Any, *args: Any, **kwargs: Any) -> Any:

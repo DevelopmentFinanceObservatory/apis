@@ -147,6 +147,7 @@ from dfo_apis.datasets.analysis.roots.plans import (
     _UnstoredFrameLayout,
     logger,
 )
+from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.recorded import (
     _data_artifact,
     _holds_earlier_format,
@@ -200,9 +201,6 @@ from dfo_apis.datasets.frames.groupby import (
     selected_contributors,
 )
 from dfo_apis.datasets.frames.move_facts import stored_judged
-from dfo_apis.datasets.render.bundle import (
-    states_rendered_move_facts,
-)
 from dfo_apis.datasets.render.recorded_rendering import (
     MintingOptions,
     mintings_rendered_under,
@@ -230,11 +228,8 @@ from dfo_apis.datasets.serving.heads.heads import (
     served_spec,
 )
 from dfo_apis.datasets.serving.heads.render_ahead import (
-    mark_recorded_read,
-    mark_root_read,
     read_recently,
 )
-from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
 from dfo_apis.datasets.serving.operations.submit import (
     OperationSubmitted,
 )
@@ -249,8 +244,6 @@ from dfo_apis.datasets.serving.reads.frame_rendering import (
     render_unstored,
 )
 from dfo_apis.datasets.serving.reads.move_facts_refill import (
-    offer_listed_reads,
-    offer_served_refills,
     refill_due,
 )
 from dfo_apis.datasets.serving.reads.snapshots import servable_snapshot_manifest
@@ -263,7 +256,6 @@ from dfo_apis.datasets.versions.manifests.manifest import (
     stored_output_profile,
 )
 from dfo_apis.datasets.wire.models.manifest import (
-    ArtifactEntryModel,
     FactsKey,
     Manifest,
     MoveFactsModel,
@@ -368,6 +360,7 @@ class LiveRootSource:
         # records, shared with its other sources.
         self._carried = CarriedReads() if carried is None else carried
         self._facts = self._carried.facts
+        self._effects = ReadEffects(deps=deps, render=render)
 
     @property
     def versions(self) -> Mapping[str, str]:
@@ -838,7 +831,9 @@ class LiveRootSource:
                 revoked_under=plan.revoked_under,
             )
             effects = (
-                () if recorded is None else self._read_marked(spec_id, content_version, recorded)
+                ()
+                if recorded is None
+                else self._effects.read_marked(spec_id, content_version, recorded)
             )
         if (refused := _pin_verdict(pinned, recorded)) is not None:
             return replace(plan, pin_refused=refused)
@@ -930,7 +925,7 @@ class LiveRootSource:
                 render=False,
                 revoked_under=resolution.revoked_under,
             )
-            effects.extend(self._read_marked(spec_id, content_version, recorded))
+            effects.extend(self._effects.read_marked(spec_id, content_version, recorded))
         if recorded is None:
             if mint.groupby is not None or mint.without_party_totals:
                 return replace(resolution, render="new_version")
@@ -1203,7 +1198,7 @@ class LiveRootSource:
                 revoked_under=revoked_under,
                 on_unreadable=unreadable.append,
             )
-            self._carried.apply(self._read_marked(spec_id, content_version, rendered))
+            self._carried.apply(self._effects.read_marked(spec_id, content_version, rendered))
         if rendered is None and unreadable:
             self._settle_unreadable_head(
                 spec_id,
@@ -1593,68 +1588,6 @@ class LiveRootSource:
             ),
         )
 
-    def _refills(
-        self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
-    ) -> tuple[_Effect, ...]:
-        """The refill queue of `artifacts`, files of `{spec_id, content_version}`, offered
-        (`_offer_refills`) once a request when one of them `refill_due` names, and the write of
-        the read of each bare frame-layout Parquet file among them, offered (`_offer_reads`)
-        once a request when there is one. A verification (`render` false) queues and records
-        nothing."""
-        if not self._render:
-            return ()
-        digests = tuple(sorted(artifact.artifact_digest for artifact in artifacts))
-        effects: list[_Effect] = []
-        if any(refill_due(entry) for entry in artifacts):
-            effects.append(
-                _Effect(
-                    key=("refill", spec_id, content_version, "", digests),
-                    run=partial(self._offer_refills, spec_id, content_version, artifacts),
-                )
-            )
-        if any(states_rendered_move_facts(entry.rendering) for entry in artifacts):
-            effects.append(
-                _Effect(
-                    key=("file_read", spec_id, content_version, "", digests),
-                    run=partial(self._offer_reads, spec_id, content_version, artifacts),
-                )
-            )
-        return tuple(effects)
-
-    def _offer_refills(
-        self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
-    ) -> None:
-        """Hand the refill queue of `artifacts`, files of `{spec_id, content_version}` one of
-        which `refill_due` names, to `deps.task_creates` (`offer_served_refills`), so its
-        links read, operation row and task create run beside the request on the surface's
-        pool. Every door that reads a root joins it before it answers, for at most
-        `move_facts_refill.REFILL_OFFER_JOIN_SECONDS`: the analysis door, the export door and
-        the Presentation frames, components and shares doors. A read with no join open refuses
-        (`move_facts_refill.OfferedOutsideJoin`). A create that outlives the join, or
-        one the full pool refuses, may queue nothing, and a later request's read of the root
-        queues it again. It is offered once a request (`_refills`)."""
-        offer_served_refills(
-            self._deps,
-            task_creates=self._deps.task_creates,
-            subject_id=spec_id,
-            content_version=content_version,
-            artifacts=artifacts,
-        )
-
-    def _offer_reads(
-        self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
-    ) -> None:
-        """Hand the write of the read of each bare frame-layout Parquet file of `artifacts` to
-        `deps.task_creates` (`offer_listed_reads`), as a pool job no door joins. It is offered
-        once a request (`_refills`)."""
-        offer_listed_reads(
-            self._deps,
-            task_creates=self._deps.task_creates,
-            subject_id=spec_id,
-            content_version=content_version,
-            artifacts=artifacts,
-        )
-
     def _linked_facts(
         self,
         spec_id: str,
@@ -1761,7 +1694,7 @@ class LiveRootSource:
             enrichment_digest=deps.code_index.enrichment_digest,
         )
         marked = (
-            self._unserved_marked(spec_id, content_version, recorded, found.keys)
+            self._effects.unserved_marked(spec_id, content_version, recorded, found.keys)
             if unserved
             else ()
         )
@@ -1774,7 +1707,10 @@ class LiveRootSource:
             assert frame is not None, "a version with no file of the rendering serves its frame"
             # The frame is served though the rendering's file is not, so the frame a later
             # render reads is renewed as a served rendering's is.
-            return left, (*self._renewals(spec_id, recorded.content_version, frame), *marked)
+            return left, (
+                *self._effects.renewals(spec_id, recorded.content_version, frame),
+                *marked,
+            )
         rendering = dict(artifact.rendering)
         last_read = next(
             (
@@ -1787,9 +1723,9 @@ class LiveRootSource:
         read = (
             ()
             if read_recently(last_read, now=found.now)
-            else self._read_marked(spec_id, content_version, found.manifest)
+            else self._effects.read_marked(spec_id, content_version, found.manifest)
         )
-        renewed = self._renewals(
+        renewed = self._effects.renewals(
             spec_id,
             recorded.content_version,
             *(() if frame is None else (frame,)),
@@ -1890,98 +1826,6 @@ class LiveRootSource:
             now=now,
         )
 
-    def _unserved_marked(
-        self,
-        spec_id: str,
-        content_version: str,
-        recorded: HeadVersion,
-        keys: Sequence[str],
-    ) -> tuple[_Effect, ...]:
-        """The record of the read from `content_version` of `recorded`, whose rendering keyed
-        by `keys` is not served (`_Unserved`), from the links in hand
-        (`render_ahead.mark_recorded_read`), so render ahead keeps rendering what stored
-        answers still read. A verification (`render` false) writes nothing."""
-        lister = self._deps.version_lister
-        if lister is None or not self._render:
-            return ()
-        deps = self._deps
-        return (
-            _Effect(
-                key=("unserved", spec_id, content_version, recorded.content_version, tuple(keys)),
-                run=lambda: mark_recorded_read(
-                    lister,
-                    subject_id=spec_id,
-                    recorded=recorded,
-                    head_content_version=content_version,
-                    rendering_keys=keys,
-                    enrichment_digest=deps.code_index.enrichment_digest,
-                    now=deps.now(),
-                ),
-            ),
-        )
-
-    def _renewals(
-        self, spec_id: str, content_version: str, *locations: StoredArtifactLocation
-    ) -> tuple[_Effect, ...]:
-        """The renewal of each of `locations`, linked under `{spec_id, content_version}`, queued
-        when its working-tier retention ends within the renewal margin
-        (`operations.renewal.renew_if_expiring`). A verification (`render` false) queues
-        nothing."""
-        if not self._render:
-            return ()
-        deps = self._deps
-        return tuple(
-            _Effect(
-                # A location renewed since, with a later `stored_at`, is judged again.
-                key=(
-                    "renew",
-                    spec_id,
-                    content_version,
-                    location.artifact_digest,
-                    (location.tier, location.stored_at.isoformat()),
-                ),
-                run=partial(
-                    renew_if_expiring,
-                    deps,
-                    location,
-                    subject_id=spec_id,
-                    content_version=content_version,
-                ),
-            )
-            for location in locations
-        )
-
-    def _read_marked(
-        self, spec_id: str, content_version: str, manifest: Manifest | None
-    ) -> tuple[_Effect, ...]:
-        """The record of a read of the rendering `manifest` lists as made from the dataset
-        version `content_version`, which a render ahead reads (`render_ahead.mark_root_read`).
-        A rendering that minted no separate version, and none at all, record nothing, and a
-        verification (`render` false) writes nothing."""
-        lister = self._deps.version_lister
-        if lister is None or manifest is None or not self._render:
-            return ()
-        deps = self._deps
-        return (
-            _Effect(
-                key=(
-                    "read",
-                    spec_id,
-                    content_version,
-                    manifest.content_version,
-                    tuple(sorted(artifact.artifact_digest for artifact in manifest.artifacts)),
-                ),
-                run=lambda: mark_root_read(
-                    lister,
-                    subject_id=spec_id,
-                    head_content_version=content_version,
-                    manifest=manifest,
-                    enrichment_digest=deps.code_index.enrichment_digest,
-                    now=deps.now(),
-                ),
-            ),
-        )
-
     def _stored_profile(self, spec_id: str, content_version: str) -> OutputProfile | None:
         """The stored output profile of the version `content_version`, from its record, `None`
         for a version stored without one or with no manifest facts."""
@@ -2015,7 +1859,7 @@ class LiveRootSource:
         judged record are queued by the next read of the root. A verification (`render` false)
         queues nothing. The queue runs beside the request (`_offer_refills`), as does the write
         of the listed files' read (`_offer_reads`)."""
-        self._carried.apply(self._refills(spec_id, content_version, manifest.artifacts))
+        self._carried.apply(self._effects.refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
         root = _root(
             spec_id=spec_id,

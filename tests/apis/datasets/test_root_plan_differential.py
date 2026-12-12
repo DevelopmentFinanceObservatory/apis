@@ -28,8 +28,10 @@ from typing import Any
 import pytest
 
 from dfo_apis.datasets.analysis.roots import plans as roots_plans
+from dfo_apis.datasets.analysis.roots import read_effects
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.plans import Needs
+from dfo_apis.datasets.analysis.roots.read_effects import ReadEffects
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner.requests import DatasetRoot
 from dfo_apis.datasets.doors.computed.analysis import RunningAnalyses
@@ -514,7 +516,7 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
     """Record every write the roots' reads make, with its key, and every file fetched."""
     writes: list[list[object]] = []
 
-    def marked_root(*args: Any, _write: Any = analysis_roots.mark_root_read, **kw: Any) -> Any:
+    def marked_root(*args: Any, _write: Any = read_effects.mark_root_read, **kw: Any) -> Any:
         manifest = kw["manifest"]
         writes.append(
             [
@@ -528,7 +530,7 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
         return _write(*args, **kw)
 
     def marked_recorded(
-        *args: Any, _write: Any = analysis_roots.mark_recorded_read, **kw: Any
+        *args: Any, _write: Any = read_effects.mark_recorded_read, **kw: Any
     ) -> Any:
         writes.append(
             [
@@ -541,15 +543,15 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
         )
         return _write(*args, **kw)
 
-    def renewed(*args: Any, _write: Any = analysis_roots.renew_if_expiring, **kw: Any) -> Any:
+    def renewed(*args: Any, _write: Any = read_effects.renew_if_expiring, **kw: Any) -> Any:
         writes.append(
             ["renew_if_expiring", kw["subject_id"], kw["content_version"], args[1].artifact_digest]
         )
         return _write(*args, **kw)
 
-    monkeypatch.setattr(analysis_roots, "mark_root_read", marked_root)
-    monkeypatch.setattr(analysis_roots, "mark_recorded_read", marked_recorded)
-    monkeypatch.setattr(analysis_roots, "renew_if_expiring", renewed)
+    monkeypatch.setattr(read_effects, "mark_root_read", marked_root)
+    monkeypatch.setattr(read_effects, "mark_recorded_read", marked_recorded)
+    monkeypatch.setattr(read_effects, "renew_if_expiring", renewed)
 
     record_stat_vars = LiveVersionLister.record_frame_stat_vars
 
@@ -574,7 +576,7 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
     monkeypatch.setattr(LiveVersionLister, "record_frame_stat_vars", recorded_stat_vars)
     monkeypatch.setattr(LiveVersionLister, "record_sum_refused", recorded_refused)
 
-    offer = LiveRootSource._offer_refills
+    offer = ReadEffects.offer_refills
 
     def offered(self: Any, spec_id: str, content_version: str, artifacts: Any) -> None:
         writes.append(
@@ -587,9 +589,9 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
         )
         offer(self, spec_id, content_version, artifacts)
 
-    monkeypatch.setattr(LiveRootSource, "_offer_refills", offered)
+    monkeypatch.setattr(ReadEffects, "offer_refills", offered)
 
-    offer_reads = LiveRootSource._offer_reads
+    offer_reads = ReadEffects.offer_reads
 
     def offered_reads(self: Any, spec_id: str, content_version: str, artifacts: Any) -> None:
         writes.append(
@@ -602,7 +604,7 @@ def _spied(monkeypatch: pytest.MonkeyPatch) -> tuple[list[list[object]], list[st
         )
         offer_reads(self, spec_id, content_version, artifacts)
 
-    monkeypatch.setattr(LiveRootSource, "_offer_reads", offered_reads)
+    monkeypatch.setattr(ReadEffects, "offer_reads", offered_reads)
 
     fetched: list[str] = []
     get = _RenderableArtifactStore.get
