@@ -72,7 +72,7 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 **Review.** The target was reviewed nine ways before this version. A consultant who knew the design history reviewed it. A disposition traced everything the API does today, row by row. A walkthrough tested every quality scenario. Two reviews were adversarial and two looked for over-engineering. Two used the ponytail method, one on the design and one on today's code. `reviews/rulings.md` records the findings, where the reviews disagreed, what was taken and what was left, with reasons. The review round cut the plan from 40 to 90 engineer-weeks to 30 to 50 and the contract from 27 routes to 20. It also changed the design in substance: format in the URL, answers served from an origin memo, small builds kept in the API process, one token issuer, and no database or bucket merge.
 
-**What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` ends with the list of today's behaviours the target does not yet serve.
+**What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` traces all 87 of today's routes and 73 features to the target. None is left without a home, and it ends with the list of what the design drops on purpose.
 
 ## Decisions for the owner
 

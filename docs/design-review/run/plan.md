@@ -87,10 +87,10 @@ A designer may add no capability that does not trace to a need id.
 - [x] C6b Fix pass: 06 target architecture revised to the rulings and to 05.
 - [x] C6c Fix pass: 07 migration rewritten as deletions, step 0, a core programme and later items with triggers.
 - [x] C6d Appendix C: fate of each of today's problem codes under v2.
-- [ ] C6e Consistency check across 05, 06, 07 and the appendices; appendix A route and feature tables brought to the revised contract.
-- [ ] D1 `writing-editor` over `docs/design-review/`.
-- [ ] D2 `README.md`: summary, the options appraisal (do nothing; fix in place with the conventions to adopt now; move to the target design), each with effort range, risks and the first two to four weeks, and the decisions left to the user. Appendices: trace table and disposition table.
-- [ ] D3 Commit and push to `cc/festive-bardeen-ga77ab`.
+- [x] C6e Consistency check across 05, 06, 07 and the appendices; appendix A route and feature tables brought to the revised contract.
+- [x] D1 `writing-editor` over `docs/design-review/`.
+- [x] D2 `README.md`: summary, the options appraisal (do nothing; fix in place with the conventions to adopt now; move to the target design), each with effort range, risks and the first two to four weeks, and the decisions left to the user. Appendices: trace table and disposition table.
+- [x] D3 Commit and push to `cc/festive-bardeen-ga77ab`.
 
 ## Order and parallelism
 
