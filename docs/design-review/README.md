@@ -19,24 +19,24 @@ The target keeps the engine and rewrites what callers see:
 - **Errors that say what to do.** Every failure has one action: `retry`, `fix` or `stop`.
 - **Bounded cost.** Anonymous callers get small builds, a daily limit and a global ceiling on model spend.
 
-The plan is about 30 to 50 engineer-weeks [estimate], four to seven months for two engineers:
+The plan is about 40 to 62 engineer-weeks [estimate], six to nine months for two engineers:
 
 | Part           | What                                                                                                                                                   | Engineer-weeks [estimate] |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
 | Deletions      | Eight removals that pay whatever is decided about `/v2`                                                                                                | 6 to 9                    |
-| Step 0         | Bound and hedge graph reads, warm before ready, per-call timings, and an eval gate that can be trusted                                                 | 3 to 5                    |
-| Core programme | Durable memo, one repository for the contract, identity, the data path with retention, the answer shape, clean-up, then a go or no-go on a public host | 21 to 36                  |
+| Step 0         | Bound and hedge graph reads, warm before ready, per-call timings, and an eval gate that can be trusted                                                 | 5 to 7                    |
+| Core programme | Durable memo, one repository for the contract, identity, the data path with retention, the answer shape, clean-up, then a go or no-go on a public host | 28.5 to 45                |
 
 Everything else waits for a trigger that the plan names: API keys, OAuth for hosted agents, a rewrite of the card store, generated SDKs, tracing, and a refactor of the Search internals.
 
 ## The options
 
-| Option                                      | Engineer-weeks [estimate]     | What it leaves                                                                                   | Risk                                                                   |
-| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
-| Do nothing                                  | 0                             | All sixteen problems. Engine p99 stays near 21 s and a wire change costs four repositories       | Consumers keep compensating                                            |
-| Deletions and step 0 only                   | 9 to 15                       | The contract, identity, the data path and the answer shape as they are                           | Low. Later fixes land on 87 routes and 788 answer fields               |
-| Core programme (recommended)                | 30 to 50                      | Access policy outside the API (P-07), Search internals (P-12), package boundaries in part (P-13) | Medium. Identity and the eval gate are the hard parts                  |
-| Core programme, public host and later items | 30 to 50, plus 30 to 55 later | Search accuracy, which is out of scope                                                           | Medium to high. The API becomes a public trust boundary for the first time |
+| Option                                      | Engineer-weeks [estimate]     | What it leaves                                                                                   | Risk                                                                       |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| Do nothing                                  | 0                             | All sixteen problems. Engine p99 stays near 21 s and a wire change costs four repositories       | Consumers keep compensating                                                |
+| Deletions and step 0 only                   | 11 to 17                      | The contract, identity, the data path and the answer shape as they are                           | Low. Later fixes land on 87 routes and 788 answer fields                   |
+| Core programme (recommended)                | 40 to 62                      | Access policy outside the API (P-07), Search internals (P-12), package boundaries in part (P-13) | Medium. Identity and the eval gate are the hard parts                      |
+| Core programme, public host and later items | 40 to 62, plus 30 to 55 later | Search accuracy, which is out of scope                                                           | Medium to high. The API becomes a public trust boundary for the first time |
 
 The recommendation is the deletions, step 0 and the core programme, with the public host at the owner's call and every later item on its trigger. The deletions and step 0 are worth doing whatever is decided about `/v2`. `07-migration.md` section 11 lists the problems and scenarios that every option closes.
 
@@ -46,19 +46,20 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 | ------------------ | --------------------------------------------------------------------------------------- |
 | Ten minutes        | This page, then `02-needs-one-page.md` and `03-problems-one-page.md`                    |
 | An hour            | `05-target-contract.md` sections 1 to 4, and `07-migration.md` sections 1, 5, 11 and 14 |
-| A decision to make | The decisions below, with the section that argues every one                               |
+| A decision to make | The decisions below, with the section that argues every one                             |
 
 | File                        | What it is                                                                                                                                              |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `01-current-system.md`      | The system as built: surfaces, stores, jobs, consumers, deployment                                                                                      |
 | `02-needs.md`               | Who calls the API and what they need (N-01 to N-15), quality scenarios with current values and targets (Q-01 to Q-17), invariants to preserve, features |
-| `03-problems.md`            | Sixteen problems (P-01 to P-16) with evidence, cost and cause. Patterns worth keeping (G-01 to G-16)                                              |
+| `03-problems.md`            | Sixteen problems (P-01 to P-16) with evidence, cost and cause. Patterns worth keeping (G-01 to G-16)                                                    |
 | `04-state-of-the-art.md`    | The standards the design uses, and which are drafts                                                                                                     |
 | `05-target-contract.md`     | The `/v2` contract: rules, routes, shapes, worked journeys, limits, errors, what is dropped from today                                                  |
 | `06-target-architecture.md` | Units, stores, retention, builds, answers, limits, edge, modules, performance budgets with arithmetic, cost, risks                                      |
 | `07-migration.md`           | Deletions, step 0, the core programme step by step, later items with triggers, options appraisal, the first four weeks                                  |
-| `appendix-a-disposition.md` | Where today's 87 routes, 73 features, 488 conformance clauses and invariants go                                                               |
-| `appendix-c-codes.md`       | The `/v2` code, status and action for all 140 of today's problem codes                                                                                 |
+| `appendix-a-disposition.md` | Where today's 87 routes, 73 features, 488 conformance clauses and invariants go                                                                         |
+| `appendix-c-codes.md`       | The `/v2` code, status and action for all 140 of today's problem codes                                                                                  |
+| `experiments/`              | Eight experiments on the target's riskiest assumptions, with scripts and results. Start with its `README.md`                                            |
 | `evidence/`                 | Nineteen evidence notes (A1 to A19) and the mechanical measures behind them                                                                             |
 | `proposals/`                | Three independent designs the target was drawn from. They predate the review round                                                                      |
 | `reviews/`                  | Nine reviews of the target and the rulings on them                                                                                                      |
@@ -66,11 +67,13 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 
 ## How far to trust it
 
-**Evidence.** Code, tests, git history, the infrastructure repository and the four consumer repositories were read directly. Product analytics were read but weighed lightly, because the platform is about ten weeks old. Cloud Logging and Langfuse could not be read, so production latency by stage is inferred from code paths and recorded measurements. Three questions rest on that gap and are flagged where they matter. Do 30 s graph reads happen in production or only in dev? Why does a new instance take 61 to 90 s to start in dev? Does anyone outside the team call the API?
+**Evidence.** Code, tests, git history, the infrastructure repository and the four consumer repositories were read directly. Product analytics were read but weighed lightly, because the platform is about ten weeks old. Cloud Logging and Langfuse could not be read, so production latency by stage is inferred from code paths and recorded measurements. Three questions rest on that gap and are flagged where they matter. Do 30 s graph reads happen in production or only in dev? How long does a new instance take to start? The 61 to 90 s on record for dev is a code comment with no method. Does anyone outside the team call the API?
 
 **Numbers.** Every number in 05 to 07 is marked [M] measured, [E] estimated or [A] assumed. Latency targets are provisional until step 0 records per-call timings. Effort ranges are sums of estimated parts and are no firmer than the parts.
 
 **Review.** The target was reviewed nine ways before this version. A consultant who knew the design history reviewed it. A disposition traced everything the API does today, row by row. A walkthrough tested every quality scenario. Two reviews were adversarial and two looked for over-engineering. Two used the ponytail method, one on the design and one on today's code. `reviews/rulings.md` records the findings, where the reviews disagreed, what was taken and what was left, with reasons. The review round cut the plan from 40 to 90 engineer-weeks to 30 to 50 and the contract from 27 routes to 20. It also changed the design in substance: format in the URL, answers served from an origin memo, small builds kept in the API process, one token issuer, and no database or bucket merge.
+
+**Experiments.** Eight experiments then tested the assumptions most likely to force a change once building starts: identity, rebuilds, inline builds, the answer shape, the platform, the eval gate, start time and freshness. The shape of the design survived. Three mechanisms failed as written and were replaced: how a stored version is known to be out of date, how the eval gate replays, and which fields the answer has. The estimate rose from 30 to 50 engineer-weeks to 40 to 62. `experiments/README.md` has the results, and what needs production data to settle.
 
 **What stays open.** The core programme leaves three problems for later items. Access policy stays outside the API (P-07) until the public host. The Search orchestration functions keep their size (P-12) until the trigger or review date. Package boundaries (P-13) are fixed in part. `appendix-a-disposition.md` traces all 87 of today's routes and 73 features to the target. None is left without a home, and it ends with the list of what the design drops on purpose.
 
@@ -79,10 +82,10 @@ The recommendation is the deletions, step 0 and the core programme, with the pub
 Three are decided, on 12 December 2026:
 
 - **The public host** opens as the last core step, in a light form: anonymous callers, website-issued tokens for writes, no keys. A go or no-go check sits in front of it.
-- **The id prefix stays `spec_`**, with a new identity version. `05-target-contract.md`, `06-target-architecture.md`, `07-migration.md` and the appendices were written with `ds_` and have not been revised, so read `ds_` there as a version 2 `spec_` id. The revision has to say how a caller tells a version 1 id from a version 2 id, and whether the concept keeps the name "dataset".
+- **The id prefix stays `spec_`**, with a new identity version that is recorded with the definition. The concept is called a dataset. A version 1 id redirects to its version 2 id where one maps.
 - **Keeping a version needs a signed-in caller.** The periods are 30 days for versions and 12 months for definitions.
 
-Six are open. `07-migration.md` section 14 says which step needs every one.
+Nine are open. `07-migration.md` section 14 says which step needs every one.
 
 1. **Model spend.** The daily ceiling, and whether answering from the memo alone is the right behaviour once it is reached.
 2. **Hosted agent clients.** Anonymous with a small card limit per address, or OAuth once a hosted client needs to act as a user.
@@ -90,6 +93,9 @@ Six are open. `07-migration.md` section 14 says which step needs every one.
 4. **The v1 freeze date**, once the day-one queries are in.
 5. **The Graph Explorer's model and checks.** Whether they are ever public.
 6. **Takedown and account deletion.** Who may order a takedown, and what happens to a deleted account's cards.
+7. **Tokens and the edge cache.** The design sends every request that has a token past the edge cache to the API, as today. The alternative serves signed-in reads from the edge, uncounted and unauthenticated.
+8. **Freshness windows.** Datasets from base Data Commons and UN sources go stale 24 hours after a build, and DFO imports after 7 days. Base Data Commons and UN sources publish no revision, so their window is a choice.
+9. **The website's preview chart.** The answer stream stops sending observation rows, so the website draws its chart from the version. That means a build for every definite answer it shows.
 
 ## The first four weeks
 
@@ -101,15 +107,15 @@ Six are open. `07-migration.md` section 14 says which step needs every one.
 
 ## Terms
 
-| Term        | Meaning                                                                                   |
-| ----------- | ----------------------------------------------------------------------------------------- |
+| Term        | Meaning                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------- |
 | Answer      | What a question returns: one or more parts that name a dataset or give the reason there is none |
-| Dataset     | A definition of data (measure, places, periods, breakdowns). It has no rows             |
-| Version     | The rows a dataset produced at one build, with stored facts                               |
-| Job         | A build that outlived its request                                                         |
-| Node        | An entry in the knowledge graph: a place, source, indicator or grouping                   |
-| Card        | A saved chart, table, source citation or page. Saving one keeps the version it shows      |
-| Core, later | In the first programme, or waiting for a named trigger                                    |
-| Step 0      | Latency and eval-gate work on today's contract, before any `/v2` route                    |
-| Memo        | Stored answers in Postgres, shared by every instance                                      |
-| Eval gate   | The corpus of 671 questions that checks Search behaviour before a merge                   |
+| Dataset     | A definition of data (measure, places, periods, breakdowns). It has no rows                     |
+| Version     | The rows a dataset produced at one build, with stored facts                                     |
+| Job         | A build that outlived its request                                                               |
+| Node        | An entry in the knowledge graph: a place, source, indicator or grouping                         |
+| Card        | A saved chart, table, source citation or page. Saving one keeps the version it shows            |
+| Core, later | In the first programme, or waiting for a named trigger                                          |
+| Step 0      | Latency and eval-gate work on today's contract, before any `/v2` route                          |
+| Memo        | Stored answers in Postgres, shared by every instance                                            |
+| Eval gate   | The corpus of 671 questions that checks Search behaviour before a merge                         |
