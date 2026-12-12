@@ -1,7 +1,7 @@
 """Acceptance cases for the frame store reading a version's description record (case 5).
 
 `LiveFrameStore` takes a `description_reader`, injected as `recipe_reader` is. Its type is
-`dfo_apis.presentation.frames.frame_store.DescriptionReader`, a protocol over
+`dfo_apis.presentation.frames.deps.DescriptionReader`, a protocol over
 `read_description(*, id, content_version)` and `read_descriptions(*, versions)` that `dfo_apis.datasets.versions.storage.description_store`'s
 `LiveDescriptionStore` satisfies. When it loads a frame it reads that version's record once and caches it
 with the frame, as `ResolvedFrame.description_record`. A version whose record is absent loads
@@ -136,7 +136,7 @@ def _put_with_inputs(reader: _FakeDescriptionReader, frame_ref: FrameRef) -> Non
 
 def _reader() -> _FakeDescriptionReader:
     """A reader that satisfies the description store's reader protocol."""
-    from dfo_apis.presentation.frames.frame_store import DescriptionReader
+    from dfo_apis.presentation.frames.deps import DescriptionReader
 
     reader: DescriptionReader = _FakeDescriptionReader()
     return reader

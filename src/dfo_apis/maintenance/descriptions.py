@@ -96,7 +96,7 @@ from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, store_fa
 from dfo_data_tools.release.serving.service import get_release_service
 
 if TYPE_CHECKING:
-    from dfo_apis.presentation.frames.frame_store import DescriptionReader
+    from dfo_apis.presentation.frames.deps import DescriptionReader
     from dfo_data_tools.assembler.core.ports import (
         FrameStore,
         ReleaseRegistry,

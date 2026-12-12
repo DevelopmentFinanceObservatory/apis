@@ -176,7 +176,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
-from typing import Protocol, cast
+from typing import cast
 
 from dfo_frame_grammar import (
     STAT_VAR_COLUMN,
@@ -231,6 +231,7 @@ from dfo_apis.presentation.frames.citations import (
     _source_documents,
 )
 from dfo_apis.presentation.frames.decode import _decode_frame, _structural_view
+from dfo_apis.presentation.frames.deps import DescriptionReader, FrameStoreDeps
 from dfo_apis.presentation.frames.labels import (
     _DESCRIPTION_LABEL_POOL,
     _DESCRIPTION_PROBES,
@@ -314,7 +315,6 @@ from dfo_data_tools.description.words.world_bank import WORLD_BANK_NAMESPACE
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
-from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import MeasureIndex
 from dfo_data_tools.indexes.code_index.views.labels import family_label
 from dfo_data_tools.materialise.output.formats import (
@@ -337,7 +337,6 @@ from dfo_data_tools.platform.wire.caller import Caller
 
 __all__ = [
     "FRAME1_MEDIA_TYPE",
-    "DescriptionReader",
     "LiveFrameStore",
     "frame_reads_bounded_by",
     "input_versions",
@@ -372,29 +371,6 @@ def input_versions(record: DescriptionRecord) -> list[tuple[str, str]]:
             (one.id, one.content_version) for one in record.computed.inputs if one.id is not None
         )
     )
-
-
-class DescriptionReader(Protocol):
-    """Reads versions' description records (`dfo_apis.datasets.versions.storage.description_store`)."""
-
-    def read_description(self, *, id: str, content_version: str) -> DescriptionRecord | None:
-        """Return the version's record, or `None` when it has none.
-
-        Raises:
-            DatasetsStoreUnavailable: The store could not be read.
-        """
-        ...
-
-    def read_descriptions(
-        self, *, versions: Sequence[tuple[str, str]]
-    ) -> dict[tuple[str, str], DescriptionRecord]:
-        """Return the records `versions` have, by `(id, content_version)`, in one read,
-        leaving out a version that has none.
-
-        Raises:
-            DatasetsStoreUnavailable: The store could not be read.
-        """
-        ...
 
 
 def _graph_deadline(seconds: float) -> float:
@@ -494,17 +470,19 @@ class LiveFrameStore:
         frame_max_rows: int = PUBLISH_MAX_ROWS,
         frame1_max_bytes: int = DEFAULT_FRAME1_DECODE_MAX_BYTES,
     ) -> None:
-        self._snapshots = snapshots
-        self._artifacts = artifacts
-        self._graph = graph
-        self._reference_writer = reference_writer
-        self._spec_reader = spec_reader
-        self._recipe_reader = recipe_reader
-        self._description_reader = description_reader
-        self._allowances = allowances
-        self._given_code_index = code_index
-        self._given_measure_index = measure_index
-        self._now = now
+        self._deps = FrameStoreDeps(
+            snapshots=snapshots,
+            artifacts=artifacts,
+            graph=graph,
+            reference_writer=reference_writer,
+            allowances=allowances,
+            spec_reader=spec_reader,
+            recipe_reader=recipe_reader,
+            description_reader=description_reader,
+            given_code_index=code_index,
+            given_measure_index=measure_index,
+            now=now,
+        )
         self._cache_max_bytes = cache_max_bytes
         self._read_budget_seconds = read_budget_seconds
         self._frame_max_rows = frame_max_rows
@@ -514,16 +492,6 @@ class LiveFrameStore:
         self._cache_bytes = 0
         self._refreshing: set[tuple[str, str]] = set()
         self._refresh_ended = threading.Condition(self._cache_lock)
-
-    @property
-    def _code_index(self) -> CodeIndex:
-        return self._given_code_index if self._given_code_index is not None else get_index()
-
-    @property
-    def _measure_index(self) -> MeasureIndex:
-        if self._given_measure_index is not None:
-            return self._given_measure_index
-        return get_measure_index()
 
     # -- FrameStore ---------------------------------------------------
 
@@ -624,7 +592,7 @@ class LiveFrameStore:
                 deadline=deadline,
                 rendering=rendering,
             )
-        if self._fresh(cached, now=self._now()):
+        if self._fresh(cached, now=self._deps.now()):
             return cached.resolved
         with self._refresh_turn(cache_key, deadline=deadline) as turn:
             if not turn:
@@ -633,7 +601,7 @@ class LiveFrameStore:
                 return cached.resolved
             # A load that waited takes the entry the refresh before it left.
             cached = self._cache_get(cache_key)
-            if cached is not None and self._fresh(cached, now=self._now()):
+            if cached is not None and self._fresh(cached, now=self._deps.now()):
                 return cached.resolved
             return self._resolve(
                 frame_ref,
@@ -689,15 +657,15 @@ class LiveFrameStore:
         facts = stored.facts
         if isinstance(facts, ManifestFacts):
             return served_record(record, warnings=facts.warnings)
-        if self._recipe_reader is None:
+        if self._deps.recipe_reader is None:
             return record
         return served_record(
             record,
             warnings=served_run_warnings(
-                self._recipe_reader,
+                self._deps.recipe_reader,
                 spec_id=frame_ref.spec_id,
                 content_version=frame_ref.content_version,
-                serving_policy=overlapping_reporters(self._code_index),
+                serving_policy=overlapping_reporters(self._deps.code_index),
             ),
         )
 
@@ -715,7 +683,7 @@ class LiveFrameStore:
         due, and cache the result in place of `cached` if the cache still has it. A frame
         loaded afresh includes `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
-        now = self._now()
+        now = self._deps.now()
         document = version_document(stored)
         if cached is None:
             refusal = frame_refusal(
@@ -759,9 +727,9 @@ class LiveFrameStore:
                 codes_by_label=_codes_by_label(
                     columns=cast("Sequence[str]", doc["columns"]),
                     rows=cast("Sequence[Sequence[object]]", doc["rows"]),
-                    index=lambda: self._code_index,
+                    index=lambda: self._deps.code_index,
                 ),
-                overlapping_reporters=_overlapping_under(doc, index=lambda: self._code_index),
+                overlapping_reporters=_overlapping_under(doc, index=lambda: self._deps.code_index),
             )
             citation_due, citation_retry_at, anchor_final = True, None, False
             recheck_at = (
@@ -953,7 +921,7 @@ class LiveFrameStore:
         (`dfo_data_tools.platform.generation.stamp.GenerationStamp.max_age_s`: a day for a known generation, an
         hour for an unknown one). Words whose last read failed are stale from `words_retry_at`
         on, and not before. A store with no graph reads no words that can change."""
-        if self._graph is None:
+        if self._deps.graph is None:
             return False
         if cached.words_retry_at is not None:
             return now >= cached.words_retry_at
@@ -967,9 +935,9 @@ class LiveFrameStore:
         """The graph generation token a graph read starts under now, and the build of the
         catalogue this load is bound to, joined to the bound release (`current_words_build`), or
         `(None, None)` for a store with no graph."""
-        if self._graph is None:
+        if self._deps.graph is None:
             return None, None
-        return self._graph.generation_stamp().token, current_words_build()
+        return self._deps.graph.generation_stamp().token, current_words_build()
 
     def _description_records(
         self, frame_ref: FrameRef
@@ -989,10 +957,10 @@ class LiveFrameStore:
         Raises:
             DatasetsStoreUnavailable: The record or an input record could not be read.
         """
-        if self._description_reader is None:
+        if self._deps.description_reader is None:
             return None, (), True
         try:
-            record = self._description_reader.read_description(
+            record = self._deps.description_reader.read_description(
                 id=frame_ref.spec_id, content_version=frame_ref.content_version
             )
         except ValidationError:
@@ -1006,7 +974,7 @@ class LiveFrameStore:
             return None, (), True
         if record is None:
             return None, (), False
-        inputs, inputs_final = self._input_records(record, reader=self._description_reader)
+        inputs, inputs_final = self._input_records(record, reader=self._deps.description_reader)
         return record, inputs, inputs_final and _settled(record)
 
     def _input_records(
@@ -1048,9 +1016,9 @@ class LiveFrameStore:
         coordinates (`_left_out_label`), over the frame's labels plus one `_label_refs` read of
         the refs the frame does not label. A label the recipe states is kept."""
         spec_id = frame.frame_ref.spec_id
-        if self._recipe_reader is None or not spec_id.startswith(_DERIVED_SPEC_PREFIX):
+        if self._deps.recipe_reader is None or not spec_id.startswith(_DERIVED_SPEC_PREFIX):
             return None, None, True, True
-        recipe = self._recipe_reader.read_recipe(
+        recipe = self._deps.recipe_reader.read_recipe(
             spec_id=spec_id, content_version=frame.frame_ref.content_version
         )
         if recipe is None:
@@ -1063,7 +1031,7 @@ class LiveFrameStore:
         coordinates = [cast("Mapping[str, str]", one["coordinates"]) for one in left_out]
         columns = tuple(dict.fromkeys(column for one in coordinates for column in one))
         rows = [[one.get(column) for column in columns] for one in coordinates]
-        coded = _code_labels(columns=columns, rows=rows, index=lambda: self._code_index)
+        coded = _code_labels(columns=columns, rows=rows, index=lambda: self._deps.code_index)
         refs = {
             ref: bare
             for ref, bare in _capped_refs(columns=columns, rows=rows).items()
@@ -1119,7 +1087,7 @@ class LiveFrameStore:
                     deadline=deadline,
                 )
             stored_manifest = {**stored_manifest, "citation": cited.model_dump(mode="json")}
-        if self._graph is None or "citation" not in stored_manifest:
+        if self._deps.graph is None or "citation" not in stored_manifest:
             return stored_manifest, {}, True
         stored_citation = CitationModel.model_validate(stored_manifest["citation"])
         described = frame.description_record is not None
@@ -1146,12 +1114,12 @@ class LiveFrameStore:
         """A derived frame's citation as the derived manifest gives it, its recipe roots'
         citations merged (`dfo_apis.datasets.analysis.derived.recipe_citation`), or `None` when the store
         reads no recipes, the frame has no recipe yet, or its roots cite no source."""
-        if self._recipe_reader is None:
+        if self._deps.recipe_reader is None:
             return None
-        record = self._recipe_reader.read_recipe(
+        record = self._deps.recipe_reader.read_recipe(
             spec_id=frame_ref.spec_id, content_version=frame_ref.content_version
         )
-        citation = recipe_citation(self._snapshots, record)
+        citation = recipe_citation(self._deps.snapshots, record)
         return citation if citation.sources else None
 
     def pin(self, *, frame_ref: FrameRef, component_id: str, caller: Caller | None = None) -> bool:
@@ -1240,7 +1208,7 @@ class LiveFrameStore:
         """
         if not frame_ref.spec_id.startswith(_DERIVED_SPEC_PREFIX):
             return []
-        if self._recipe_reader is None:
+        if self._deps.recipe_reader is None:
             raise FrameUnavailable(
                 reason="recipe_unreadable",
                 detail=(
@@ -1248,14 +1216,14 @@ class LiveFrameStore:
                     "this store reads no recipes"
                 ),
             )
-        recipe = self._recipe_reader.read_recipe(
+        recipe = self._deps.recipe_reader.read_recipe(
             spec_id=frame_ref.spec_id, content_version=frame_ref.content_version
         )
-        if recipe is None and self._reference_writer.holds_reference(
+        if recipe is None and self._deps.reference_writer.holds_reference(
             subject_id=frame_ref.spec_id, content_version=frame_ref.content_version
         ):
             # A recipe written after the first read names the roots after all.
-            recipe = self._recipe_reader.read_recipe(
+            recipe = self._deps.recipe_reader.read_recipe(
                 spec_id=frame_ref.spec_id, content_version=frame_ref.content_version
             )
             if recipe is None:
@@ -1299,12 +1267,12 @@ class LiveFrameStore:
         if canonical.tier != Tier.pinned.value:
             try:
                 copy_to_pinned(
-                    self._artifacts,
+                    self._deps.artifacts,
                     canonical.artifact_digest,
                     source=(canonical.bucket, canonical.object_name),
-                    allowances=self._allowances,
+                    allowances=self._deps.allowances,
                     caller=caller,
-                    clock=self._now,
+                    clock=self._deps.now,
                 )
             except (
                 PinBudgetExhausted,
@@ -1330,15 +1298,15 @@ class LiveFrameStore:
 
         principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
         try:
-            claim = getattr(self._reference_writer, "claim_reference_unless_revoked", None)
+            claim = getattr(self._deps.reference_writer, "claim_reference_unless_revoked", None)
             if claim is None:
-                self._reference_writer.record_reference_unless_revoked(
+                self._deps.reference_writer.record_reference_unless_revoked(
                     principal=principal,
                     artifact_digest=canonical.artifact_digest,
                     subject_id=frame_ref.spec_id,
                     content_version=frame_ref.content_version,
                     reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
-                    now=self._now(),
+                    now=self._deps.now(),
                     revoked_under=revoked_under,
                 )
                 return True
@@ -1348,7 +1316,7 @@ class LiveFrameStore:
                 subject_id=frame_ref.spec_id,
                 content_version=frame_ref.content_version,
                 reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
-                now=self._now(),
+                now=self._deps.now(),
                 revoked_under=revoked_under,
             )
         except SnapshotRevoked as exc:
@@ -1364,13 +1332,13 @@ class LiveFrameStore:
         """
         _, canonical = self._resolve_canonical_location(frame_ref)
         principal = f"{PRESENTATION_PRINCIPAL_PREFIX}{component_id}"
-        self._reference_writer.remove_reference(
+        self._deps.reference_writer.remove_reference(
             principal=principal,
             artifact_digest=canonical.artifact_digest,
             subject_id=frame_ref.spec_id,
             content_version=frame_ref.content_version,
             reference_kind=PRESENTATION_PIN_REFERENCE_KIND,
-            now=self._now(),
+            now=self._deps.now(),
         )
 
     # -- Resolution -----------------------------------------------------
@@ -1387,10 +1355,10 @@ class LiveFrameStore:
         refuses `quarantined`, and a registry that cannot answer raises
         `SpecRegistryUnavailable` or `SpecRegistryStoreError`, which the doors answer as
         retryable 503."""
-        if self._spec_reader is None:
+        if self._deps.spec_reader is None:
             return ()
         try:
-            return served_subject_ids(spec_id, spec_reader=self._spec_reader)
+            return served_subject_ids(spec_id, spec_reader=self._deps.spec_reader)
         except SpecNotFound:
             return ()
         except IdentityQuarantined as exc:
@@ -1406,10 +1374,10 @@ class LiveFrameStore:
         for a ref naming a posted id, its served id too (`_revoked_under`, read here unless the
         caller passes `revoked_under`). The stored frame is the version's `drawable_frame`.
         """
-        now = self._now()
+        now = self._deps.now()
         try:
             stored = read_servable_version(
-                self._snapshots,
+                self._deps.snapshots,
                 subject_id=frame_ref.spec_id,
                 content_version=frame_ref.content_version,
                 now=now,
@@ -1447,7 +1415,7 @@ class LiveFrameStore:
 
     def _fetch_bytes(self, canonical: StoredArtifactLocation) -> bytes:
         try:
-            return self._artifacts.get(
+            return self._deps.artifacts.get(
                 artifact_digest=canonical.artifact_digest, tier=Tier(canonical.tier)
             )
         except ArtifactIntegrityError as exc:
@@ -1504,7 +1472,7 @@ class LiveFrameStore:
                 )
             )
         live: dict[str, SourceCitation] = {}
-        if self._graph is not None and refs:
+        if self._deps.graph is not None and refs:
             read = self._source_citations(
                 refs[:_CITATION_READ_CAP], frame_ref=frame_ref, deadline=deadline
             )
@@ -1527,11 +1495,11 @@ class LiveFrameStore:
         `documented`), read from the origin catalogue, else the graph, within the absolute
         monotonic `deadline` and timed as the call's `citation` phase, or `None` when the read
         failed, which is logged. The store has a graph."""
-        assert self._graph is not None
+        assert self._deps.graph is not None
         try:
             with phase("citation"):
                 return read_source_citations(
-                    self._graph,
+                    self._deps.graph,
                     refs,
                     catalogue=current_catalogue(),
                     deadline=deadline,
@@ -1578,12 +1546,15 @@ class LiveFrameStore:
         if record is not None:
             indexed = self._vocabulary(labels={})
             worded = worded.union(
-                *(title_named(held, index=self._code_index, indexed=indexed) for held in inputs)
+                *(
+                    title_named(held, index=self._deps.code_index, indexed=indexed)
+                    for held in inputs
+                )
             )
             card_refs = graph_named_refs(
                 record,
                 inputs=inputs,
-                index=self._code_index,
+                index=self._deps.code_index,
                 indexed=indexed,
                 dimension_values=False,
             )
@@ -1625,10 +1596,14 @@ class LiveFrameStore:
         graph reads nothing."""
         variables = record.variables if record is not None else None
         variable = variables.variable if variables is not None else None
-        if self._graph is None or variable is None or not variable.startswith(WORLD_BANK_NAMESPACE):
+        if (
+            self._deps.graph is None
+            or variable is None
+            or not variable.startswith(WORLD_BANK_NAMESPACE)
+        ):
             return {}, True
         try:
-            arcs_by_dcid = self._graph.node_arcs_many(
+            arcs_by_dcid = self._deps.graph.node_arcs_many(
                 (variable,), properties=("description",), deadline=deadline
             )
         except GraphReadError:
@@ -1677,7 +1652,7 @@ class LiveFrameStore:
         if STAT_VAR_COLUMN not in columns:
             return {}, True, ()
         rows = tuple(cast("Sequence[Sequence[object]]", doc["rows"]))
-        coded = _code_labels(columns=columns, rows=rows, index=lambda: self._code_index)
+        coded = _code_labels(columns=columns, rows=rows, index=lambda: self._deps.code_index)
         refs = _capped_refs(
             columns=columns,
             rows=rows,
@@ -1746,8 +1721,8 @@ class LiveFrameStore:
     def _vocabulary(self, *, labels: Mapping[str, str]) -> Vocabulary:
         """`labels` and this store's indexes as a vocabulary, whose revision nothing reads."""
         return build_vocabulary(
-            index=self._code_index,
-            measure_index=self._measure_index,
+            index=self._deps.code_index,
+            measure_index=self._deps.measure_index,
             labels=labels,
             sources={},
             graph_generation=None,
@@ -1786,7 +1761,7 @@ class LiveFrameStore:
                 provenance_refs.setdefault(bare, []).append(ref)
             else:
                 graph_bare_to_refs.setdefault(bare, []).append(ref)
-        graph = self._graph
+        graph = self._deps.graph
         labels: dict[str, str] = {}
         family_read_ok = True
         if family_refs:
@@ -1870,9 +1845,9 @@ class LiveFrameStore:
             labels.update(family_labels)
             if not family_ok:
                 unread.update(family)
-        if self._graph is not None and graph_refs:
+        if self._deps.graph is not None and graph_refs:
             graph_labels, graph_unread = self._described_labels(
-                self._graph, graph_refs, _description_deadline(deadline)
+                self._deps.graph, graph_refs, _description_deadline(deadline)
             )
             labels.update(graph_labels)
             unread.update(graph_unread)
@@ -1955,11 +1930,11 @@ class LiveFrameStore:
         label without failing the load. A quarantined identity omits every label and counts as
         a successful read. An unavailable or failing registry returns `False`.
         """
-        if self._spec_reader is None:
+        if self._deps.spec_reader is None:
             return {}, True
         spec_ids = tuple(dict.fromkeys(family_refs.values()))
         try:
-            stored_by_id = self._spec_reader.read_definitions(spec_ids)
+            stored_by_id = self._deps.spec_reader.read_definitions(spec_ids)
         except IdentityQuarantined:
             return {}, True
         except (SpecRegistryUnavailable, SpecRegistryStoreError):
@@ -1971,7 +1946,7 @@ class LiveFrameStore:
             if stored is None:
                 continue
             label = family_label(
-                stored.identity, index=self._code_index, measure_index=self._measure_index
+                stored.identity, index=self._deps.code_index, measure_index=self._deps.measure_index
             )
             if label is not None:
                 labels[ref] = label
