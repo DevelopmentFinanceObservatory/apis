@@ -1,0 +1,700 @@
+{
+ "base_a: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "base_b vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "base_b: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "clock_2031 vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 0,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "clock_2031: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "facets_reversed vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "facets_reversed: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "labels_edited vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 0,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "labels_edited: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "release_alt vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "release_alt: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "rows_reversed vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "rows_reversed: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "seed_1 vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "seed_1: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "seed_random vs base_a (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "seed_random: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "window_open: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "window_open_clock_2020 vs window_open (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "content_version": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "csv": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "facts": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "statistics_parquet": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 0,
+   "content_version": 0,
+   "csv": 0,
+   "facts": 0,
+   "statistics_parquet": 0,
+   "trace_graph_revision": 13
+  }
+ },
+ "window_open_clock_2020: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ },
+ "window_open_clock_2031 vs window_open (build 0)": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ],
+   "statistics_parquet": [],
+   "trace_graph_revision": []
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 0,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 13
+  }
+ },
+ "window_open_clock_2031: build 0 vs build 1 in one process": {
+  "cases": 13,
+  "changed": {
+   "canonical_parquet": [],
+   "content_version": [],
+   "csv": [],
+   "facts": [],
+   "statistics_parquet": [],
+   "trace_graph_revision": [
+    "constrained-member",
+    "converted",
+    "inline-truncated",
+    "multi-facet",
+    "natively-satisfied",
+    "recorded-count-person-rural",
+    "role-bearing",
+    "role-bearing-collapsed",
+    "role-bulk",
+    "role-bulk-natively-satisfied",
+    "scope-bulk",
+    "scope-bulk-natively-satisfied",
+    "too-large"
+   ]
+  },
+  "kept": {
+   "canonical_parquet": 13,
+   "content_version": 13,
+   "csv": 13,
+   "facts": 13,
+   "statistics_parquet": 13,
+   "trace_graph_revision": 0
+  }
+ }
+}
