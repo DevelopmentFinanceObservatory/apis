@@ -570,7 +570,7 @@ def _recorded_facts(
     with `unread`, the roots with no facts whose file a later run may yet read
     (`ResolvedRoot.facts_unread`): a listed bare frame-layout Parquet file with no move facts
     row under the serving key (`move_facts_refill.refill_due`), or a rendering's file with
-    none (`analysis_roots._linked_facts`); `full` when there is none; and
+    none (`recorded.RecordedRenderings.linked_facts`); `full` when there is none; and
     `unwritten` when the version links no such file, so the next request of the answer does not find a
     record and may compute again.
 

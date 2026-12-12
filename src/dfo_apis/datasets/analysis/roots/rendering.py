@@ -1,3 +1,7 @@
+"""The functions that build a resolved analysis root from a rendering (`_root`) and report what
+it summed (`summed_count`, `root_reporters_summed`).
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence

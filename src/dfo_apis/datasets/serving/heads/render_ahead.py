@@ -5,7 +5,7 @@ rendering from the dataset version's stored frame (`current.head_rendering`), se
 dataset. The render depends only on the dataset version, the minting options and the stamp of
 the code index and render format (`versions.rendering_stamp`), and once a root has rendered it a
 later root reads the version it recorded with no render
-(`analysis_roots.LiveRootSource._recorded_rendering`). A new head, a new code index or a new
+(`recorded.RecordedRenderings.rendering`). A new head, a new code index or a new
 render format leaves every such record behind, so the first reader after each pays the render
 again.
 

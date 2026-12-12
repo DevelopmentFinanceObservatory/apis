@@ -1,3 +1,22 @@
+"""What a live root source learns of a dataset version besides its records (`VersionFacts`):
+the statistical variables its sums count and the sums the fold refused.
+
+When the sum a root is read with refuses
+`rollup_not_summable` the root is read unsummed and records the refusal
+(`ResolvedRoot.sum_refused`), and a source that renders logs one
+`datasets_analysis_root_sum_refused` line when it locates the root. A root whose groupby summed
+statistical variables names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
+records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
+mint options, the code index and render format it was folded under, the version of the fold
+(`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
+reads (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), and the first read that
+counts the statistical variables of a version whose trace counts no observations from its stored frame
+records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
+those statistical variables from the records, reading no frame, and reads a recorded refusal before any
+rendering is made or sum folded, so the root is read unsummed with no fold. A version read
+before either was recorded has it recorded by its first read on an analysis thread.
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -93,7 +112,7 @@ def stat_vars_frame(
     trace: Mapping[str, Any], locations: Sequence[StoredArtifactLocation], *, now: datetime
 ) -> StoredArtifactLocation | None:
     """The stored frame an analysis read counts a version's statistical variables from when no read has
-    recorded them (`LiveRootSource._contributing`): its servable stored frame
+    recorded them (`VersionFacts.contributing`): its servable stored frame
     (`render.servable_frame_location` of its `locations`) when its `trace` counts no
     observations, else `None`, as it then counts nothing from a frame."""
     if _counts_recorded(trace):
@@ -105,7 +124,7 @@ def frame_stat_vars(
     location: StoredArtifactLocation, *, artifact_store: ArtifactStore, max_rows: int
 ) -> list[str] | None:
     """The statistical variables with rows in the stored frame at `location`, as an analysis read records
-    them (`LiveRootSource._stored_stat_vars`): its distinct `stat_var` cells as sorted bare
+    them (`VersionFacts.stored_stat_vars`): its distinct `stat_var` cells as sorted bare
     dcids, a canonical frame read for that column alone. `None` when its bytes are gone.
 
     Raises:
@@ -136,11 +155,11 @@ class VersionFacts:
         a source of this request (`RequestFacts.stat_vars`) or an earlier read recorded, else,
         with no servable stored frame, every `StatVar` the trace resolved. `None` when only the
         stored frame names them, after the refusal the frame's records decide
-        (`_stat_vars_frame`): the caller reads them (`_stored_stat_vars`) where it may read a
+        (`stat_vars_frame`): the caller reads them (`stored_stat_vars`) where it may read a
         frame.
 
         Raises:
-            OverCeilingError: As `_stat_vars_frame`.
+            OverCeilingError: As `stat_vars_frame`.
         """
         if (recorded := recorded_contributors(trace)) is not None:
             return recorded
@@ -153,7 +172,7 @@ class VersionFacts:
             if self.stat_vars_frame(spec_id, content_version) is not None:
                 return None
             # No stored frame to read, so no read records any: the trace's statistical variables are all
-            # there is, as `_stored_stat_vars` answers.
+            # there is, as `stored_stat_vars` answers.
             recorded = _resolved_stat_vars(trace)
         self._facts.stat_vars[key] = recorded
         return recorded
@@ -179,7 +198,7 @@ class VersionFacts:
     ) -> list[str]:
         """The distinct `stat_var` cells of the stored frame of `content_version`, under the
         bounds of the sum that reads the same frame: a frame1 document past its decode bound
-        refuses on its recorded size (`_stat_vars_frame`), and a canonical frame of more rows
+        refuses on its recorded size (`stat_vars_frame`), and a canonical frame of more rows
         than `groupby_fold_max_rows` refuses on its Parquet row count
         (`refuse_past_fold_ceiling`), before any cell is decoded, as the sum's fold would. The
         frame is fetched and read inside a separate ledger reservation, priced from its

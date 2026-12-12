@@ -1,3 +1,17 @@
+"""How an analysis root's frame is named, and what its record keeps (`record_options`).
+
+The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
+party-totals cut, and for a frame-layout file from the render format its cells were written
+under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
+(`versions.SUM_RULE`), so two renderings of one version are two frames.
+
+A root that leaves `columns` to the default is read with the version's default enrichment
+(`default_enrichment`): the root asks the mint for `enrichment: "default"`, which resolves the
+columns from the roles the version's frame has, and its record keeps the resolved `columns`
+(`record_options`). The verbs read them to keep group totals out of a sum or rank and to rank
+places at one level.
+"""
+
 from __future__ import annotations
 
 import hashlib
