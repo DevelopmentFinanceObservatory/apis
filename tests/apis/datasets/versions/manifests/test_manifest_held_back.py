@@ -1,4 +1,4 @@
-"""The get_data manifest's `coverage.held_back` (`dfo_apis.datasets.versions.manifests.manifest.held_back_coverage`):
+"""The get_data manifest's `coverage.held_back` (`dfo_apis.datasets.versions.manifests.coverage.held_back_coverage`):
 the partly reported years a frame's source holds, whatever its window, served when the window
 opts in and holds a year of them.
 

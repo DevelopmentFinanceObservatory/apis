@@ -17,11 +17,13 @@ from pydantic import ValidationError
 
 from dfo_apis.datasets.render.reshape import DerivedVersion
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
+from dfo_apis.datasets.versions.manifests.coverage import (
+    coverage_model,
+)
 from dfo_apis.datasets.versions.manifests.manifest import (
     assemble_manifest,
     build_citation,
     collapsed_head_manifest,
-    coverage_model,
     definition_version_record,
     healed_citation,
     manifest_facts,

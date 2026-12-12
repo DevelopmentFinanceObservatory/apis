@@ -34,7 +34,8 @@ from dfo_apis.datasets.serving.heads.current import (
 from dfo_apis.datasets.serving.reads.definition_deps import (
     DefinitionDeps,
 )
-from dfo_apis.datasets.versions.manifests.manifest import version_document, year_members
+from dfo_apis.datasets.versions.manifests.coverage import year_members
+from dfo_apis.datasets.versions.manifests.manifest import version_document
 from dfo_apis.datasets.versions.storage.head_store import LiveHeadStore
 from dfo_apis.datasets.versions.storage.version_store import LiveVersionRecordWriter
 from dfo_apis.datasets.wire.models.manifest import Manifest, MissingYearCoverage

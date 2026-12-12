@@ -91,9 +91,11 @@ from datetime import UTC, datetime
 from typing import cast
 
 from dfo_apis.datasets.frames.frame_name import link_name
+from dfo_apis.datasets.versions.manifests.coverage import (
+    with_held_back,
+)
 from dfo_apis.datasets.versions.manifests.manifest import (
     version_body,
-    with_held_back,
     with_stat_vars_within_trace,
 )
 from dfo_apis.datasets.versions.storage.description_store import (

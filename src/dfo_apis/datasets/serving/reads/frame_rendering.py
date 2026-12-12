@@ -137,10 +137,12 @@ from dfo_apis.datasets.serving.reads.stored_reads import (
     refuse_located_frame_past_decode_bound,
     render_folds,
 )
-from dfo_apis.datasets.versions.manifests.manifest import (
+from dfo_apis.datasets.versions.manifests.coverage import (
     merged_warnings,
-    provenance_refs_of,
     reshape_warning_models,
+)
+from dfo_apis.datasets.versions.manifests.manifest import (
+    provenance_refs_of,
     source_refs_of,
 )
 from dfo_apis.datasets.wire.models.manifest import (

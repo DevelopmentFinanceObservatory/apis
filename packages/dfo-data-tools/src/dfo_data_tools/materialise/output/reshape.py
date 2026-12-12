@@ -391,7 +391,7 @@ class EnrichmentUnavailableWarning(MaterialisationWarning):
     affected `(entity_column, field)` request. `column` is that request's
     own output column name (`{entity_column}_{field}`), and `count` is how
     many rows left that column's cell empty.
-    `dfo_apis.datasets.versions.manifests.manifest.reshape_warning_models` reads both to name the
+    `dfo_apis.datasets.versions.manifests.coverage.reshape_warning_models` reads both to name the
     affected column and count in the wire `message` it composes.
     """
 

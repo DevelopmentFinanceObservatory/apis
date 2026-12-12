@@ -1,7 +1,7 @@
 """A mint whose window opts in to nothing holds no row of a source's partial period and no
 projected row, so every computation over the frame reads complete, actual years
 (`dfo_data_tools.indexes.source_facts.held_back`, `dfo_data_tools.materialise.frames.columnar.held_back_mask`), and the record of an opted-in
-frame names what it holds (`dfo_apis.datasets.versions.manifests.manifest.incomplete_after`).
+frame names what it holds (`dfo_apis.datasets.versions.manifests.coverage.incomplete_after`).
 
 Two fakes stand for the sources. A CRS-like source, marked partial for 2025 as the dev graph's
 CRS node marks it, holds ninety recipients from 2015, some ending in 2024 and some reaching
@@ -24,7 +24,7 @@ from dfo_analysis_engine.run.calls import admit
 from dfo_analysis_engine.spec.op_spec import RootPopulation
 from dfo_analysis_engine.verbs.aggregate import run_aggregate
 from dfo_analysis_engine.verbs.growth import run_growth
-from dfo_apis.datasets.versions.manifests.manifest import held_back_coverage, incomplete_after
+from dfo_apis.datasets.versions.manifests.coverage import held_back_coverage, incomplete_after
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
 from dfo_data_tools.indexes.binding import catalogue as catalogue_context
 from dfo_data_tools.indexes.binding.catalogue import CatalogueNotBound, bound_catalogue
