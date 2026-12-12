@@ -269,16 +269,22 @@ Two engineers, A and B [A].
 | Ownerless cards lose edit rights                          | Revisions of ownerless cards in the last 30 days (day one)                                                           | Above a handful, the claim route moves into step 6                                           |
 | Hedged reads overload the mixer                           | Mixer CPU and latency, and hedge rate                                                                                | Lower the hedge cap per endpoint                                                             |
 
-## 14. Open decisions for the owner
+## 14. Decisions for the owner
 
-1. **The public host:** go or no-go as step 7, or defer it until an outside caller appears.
-2. **Retention:** the expiry period (30 days for versions, 12 months for definitions, as starting values) and whether keeping needs a credential. Needed before step 4. Recommendation: keeping needs a credential.
-3. **The daily model-spend ceiling** and the behaviour on breach. Needed before step 5.
-4. **MCP authentication for hosted clients.** Needed before step 7.
-5. **Postgres high availability** and the durability targets. Needed before step 1 puts the memo on the answer path.
-6. **The v1 freeze date**, once the day-one evidence is in.
-7. **Whether the Graph Explorer's model and checks are ever public.** This is the trigger for two `later` routes.
-8. **Takedown authority and account deletion.** Needed before step 6, when cards gain owners.
-9. **The token and cache rule.** Confirm that the edge cache rule excludes requests with `Authorization` or `x-api-key`, so a signed-in read always reaches `api`. Recommended, and written as the design. Needed before step 7.
-10. **The freshness windows.** Confirm 24 hours for base Data Commons and UN System sources and 7 days for DFO imports, with an hourly sweep of base refresh dates. Needed before step 4.
-11. **The preview chart source.** Confirm that the website draws its preview chart from the version's facts after the answer. It means a build for every definite answer the website shows. Needed before step 5.
+Three are decided, on 12 December 2026.
+
+- **The public host** opens as step 7, in a light form, behind a go or no-go check.
+- **The id prefix stays `spec_`**, with identity version 2 recorded with the definition.
+- **Keeping a version needs a signed-in caller.** A version lasts 30 days and a definition 12 months.
+
+Nine are open.
+
+1. **The daily model-spend ceiling** and the behaviour on breach. Needed before step 5.
+2. **MCP authentication for hosted clients.** Needed before step 7.
+3. **Postgres high availability** and the durability targets. Needed before step 1 puts the memo on the answer path.
+4. **The v1 freeze date**, once the day-one evidence is in.
+5. **Whether the Graph Explorer's model and checks are ever public.** This is the trigger for two `later` routes.
+6. **Takedown authority and account deletion.** Needed before step 6, when cards gain owners.
+7. **The token and cache rule.** Confirm that the edge cache rule excludes requests with `Authorization` or `x-api-key`, so a signed-in read always reaches `api`. Recommended, and written as the design. Needed before step 7.
+8. **The freshness windows.** Confirm 24 hours for base Data Commons and UN System sources and 7 days for DFO imports, with an hourly sweep of base refresh dates. Needed before step 4.
+9. **The preview chart source.** Confirm that the website draws its preview chart from the version's facts after the answer. It means a build for every definite answer the website shows. Needed before step 5.
