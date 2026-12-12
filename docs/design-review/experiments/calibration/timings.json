@@ -1,0 +1,80 @@
+{
+  "environment": "scratch worktree wt-cal (detached origin/main), worktree-local venv, uv sync --frozen (1-2 s, cached); uv 0.11.32 locally vs 0.13.13 in CI",
+  "D3": {
+    "status": "claim_false, stopped before editing",
+    "start": "2026-12-12T21:25:31Z",
+    "end": "2026-12-12T21:27:00Z (approx; end not logged)",
+    "minutes_wall": 2,
+    "minutes_reading": 2,
+    "minutes_editing": 0,
+    "minutes_waiting_tests_env": 0,
+    "files_changed": 0,
+    "source_lines_removed_added": [
+      0,
+      0
+    ],
+    "test_lines_removed_added": [
+      0,
+      0
+    ],
+    "checks_run": "none (no change)",
+    "not_run": "everything",
+    "false_claims": [
+      "'nothing calls it': website/db/share-migrate.ts, migrate-shares.ts, share-export.ts, scripts/share-migration-round-trip.ts call PUT /api/presentation/shares/{id}/import; infra stacks/website/share_migrate_job.tf runs it as a Cloud Run Job; infra stacks/apis/share_import_principal.tf grants the principal",
+      "share-sample: infra stacks/apis/verify_principal.tf and stacks/telemetry/analytics_jobs.tf (dfo_analytics.replay Job, VERIFY_PRINCIPAL) call GET /api/presentation/share-sample; the verify principal also opens analysis verify mode (not D3)"
+    ],
+    "note": "the plan's gate (production share migration finished) cannot be checked from the repo"
+  },
+  "D1": {
+    "status": "done with concerns (3 tests red; two wait on a spec-kit pin bump, one on a SUM_FOLD_VERSION decision)",
+    "start": "2026-12-12T21:28:00Z (approx)",
+    "end": "2026-12-12T22:36:14Z",
+    "minutes_wall": 68,
+    "minutes_reading": 12,
+    "minutes_editing": 31,
+    "minutes_waiting_tests_env": 25,
+    "minutes_note": "split is an estimate; the rate-limit pause is not in the wall figure by design; includes about 20 min of a full-suite run that was wasted and about 10 min of a targeted run killed by my own 580 s timeout",
+    "files_changed": 82,
+    "source_lines_removed_added": [
+      3503,
+      783
+    ],
+    "test_lines_removed_added": [
+      6502,
+      1653
+    ],
+    "checks_run": {
+      "ruff check .": "pass",
+      "ruff format --check .": "pass (2659 files)",
+      "ty check": "pass",
+      "uv lock --check": "pass",
+      "mdformat --check on changed md": "pass",
+      "pytest tests/datasets_api tests/platform tests/conformance tests/live_refresh tests/presentation_api tests/presentation_store tests/dataset_store tests/description (-n 3)": "10872 passed, 756 skipped, 3 failed in 10m16s",
+      "failures": "3 failed: test_registry_binding::test_every_datasets_endpoint_binds_a_door and ::test_datasets_served_codes_match_registry_by_status[datasets.publish] (need dfo-spec-kit, a git-pinned dependency, to drop datasets.publish from its registry first); test_analysis_roots::test_the_sum_fold_version_moves_with_the_code_that_refuses_a_sum (the sum-fold code fingerprint moved because some function reachable from the fold modules changed, likely the pricing PriceKind/publish removal; fix means bumping SUM_FOLD_VERSION 9 -> 10 and pinning, which invalidates recorded rollup_not_summable refusals, so left for a reviewer decision)"
+    },
+    "full_suite": "attempted tests+packages -n 4 with 20 min cap: stopped at about 36 percent, 3 F seen, kernel OOM-killed a process; not completed",
+    "not_run": [
+      "full suite",
+      "tests/ outside the dirs above",
+      "newest FastAPI minor (venv168 with fastapi 0.168.0 built but no tests run; the plan's check is unmet)",
+      "CI sharding"
+    ],
+    "false_claims": [
+      "3,591 lines removable: doors/publish.py shared helpers (store_published_frame, record_published_frame, write_frame_recipe, frame_lineage, StoredFrame, refusals) are still used by the Analysis run and the recipe door, so it became published_frames.py (~690 lines)",
+      "codes_publish.py (21 lines) must stay: publish_conflict, publish_not_permitted, recipe_not_found are still raised",
+      "publish_models.py partly stays (Recipe, PostedRecipe, MAX_STEPS, MAX_RECIPE_BYTES)",
+      "'search of ai, sdk, website finds generated types only': also fixtures (ai live_refresh wire_pairs, test_run_completion PUBLISH_PATH, website wire-pairs.json, datasetsFetch.test.ts) and spec-kit registry/served openapi; deploy/README.md says older dfo-ai releases still publish frames"
+    ],
+    "surprises": [
+      "the door was the setup harness for about 100 tests; replaced by tests/datasets_api/_published_frames.py in-process helper",
+      "wire_pairs.json regenerated (publish.with_recipe pair gone) so ai/website copies diverge",
+      "refusal_wire_golden.json renumbered",
+      "dead door-only tests deleted: gzip, body size, admission, steps validation, posted reporters_summed refusal, empty-steps refusal, label-read bound, reservation-holder tests for publish",
+      "git mv/rm/checkout used in the scratch worktree"
+    ]
+  },
+  "D7": {
+    "status": "not started",
+    "reason": "latest coordinator message: finish the piece in progress, then hand back"
+  }
+}

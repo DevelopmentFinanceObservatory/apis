@@ -1,0 +1,4 @@
+FAILED tests/datasets_api/test_analysis_roots.py::test_the_sum_fold_version_moves_with_the_code_that_refuses_a_sum
+FAILED tests/platform/test_registry_binding.py::test_every_datasets_endpoint_binds_a_door
+FAILED tests/platform/test_registry_binding.py::test_datasets_served_codes_match_registry_by_status[datasets.publish]
+3 failed, 10872 passed, 756 skipped, 55 warnings in 616.83s (0:10:16)

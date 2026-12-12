@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -206,6 +207,23 @@ def alternative_line(api: Api, alt: dict) -> str:
     return f"- {label}" + (f": node {alt['node']}" if alt.get("node") else "")
 
 
+# Second wording, tried after the first round of the trial. `DFO_WORDING=2` turns it on.
+W2 = os.environ.get("DFO_WORDING") in ("2", "3")
+# Third wording: a series with one value prints that value alone.
+W3 = os.environ.get("DFO_WORDING") == "3"
+W2_PROBLEM = {
+    "version_expired": "A rebuild returns the same version id only when its rows are identical. "
+    "Another id means the rows changed.",
+    "version_withdrawn": "Nothing more is published about a withdrawn version, and describe "
+    "returns this same answer. For current data call get_data with the dataset id alone, and "
+    "tell the user it is another version.",
+}
+
+W2_GET_DATA = (
+    " For a question across more series than a page shows (highest, largest rise, top N), "
+    "use run_steps."
+)
+
 ACTION_LINE = {
     "retry": "Action retry: make the same call again after {retry_after} s.",
     "fix": "Action fix: change the call{how}.",
@@ -238,6 +256,8 @@ def render_problem(api: Api, body: dict) -> str:
         how = " at the pointer"
     else:
         how = ""
+    if W2 and body["code"] in W2_PROBLEM:
+        lines.append(W2_PROBLEM[body["code"]])
     lines.append(
         ACTION_LINE[body["action"]].format(retry_after=body.get("retry_after", "?"), how=how)
     )
@@ -378,6 +398,12 @@ def answer_text(api: Api, ans: dict, *, choose: bool) -> tuple[str, dict | None]
 
 
 def series_line(s: dict) -> str:
+    first, latest = s.get("first"), s.get("latest")
+    if W3 and first and latest and first["period"] == latest["period"]:
+        return (
+            f"- {fence(s['label'])}, {s.get('unit', '')}: {latest['value']} "
+            f"(one value, {latest['period']})"
+        )
     parts = [
         f"{k} {s[k]['period']} {s[k]['value']}"
         for k in ("first", "latest", "lowest", "highest")
@@ -415,7 +441,13 @@ def render_facts(
             lines.append(
                 "Stale: newer data may exist. The figures below are from the stored version."
             )
-    if facts.get("changed"):
+    if facts.get("changed") and W2:
+        lines.append(
+            "The rows of this version differ from the last build of the dataset (a version id "
+            "names its rows). What changed underneath: " + ", ".join(facts["changed"]) + ". The "
+            "earlier rows are deleted, so which values moved cannot be shown."
+        )
+    elif facts.get("changed"):
         lines.append(
             "Changed in this build against an earlier build of the dataset: "
             + ", ".join(facts["changed"])
@@ -446,11 +478,22 @@ def render_facts(
     else:
         lines.append(f"No series on page {page}.")
     more = start + 5 < total
+    if W2 and more:
+        lines.append(
+            f"series_total {total}, five shown. A question across series (highest, largest rise, "
+            'top N) is one run_steps call on this dataset: for the largest rise, a "growth" step '
+            f'then a "rank" step. Pages are for reading: "page": {page + 1} shows the next five.'
+        )
+    else:
+        lines.append(
+            f"series_total {total}."
+            + (f' Call get_data with "page": {page + 1} for the next five.' if more else "")
+        )
     lines.append(
-        f"series_total {total}."
-        + (f' Call get_data with "page": {page + 1} for the next five.' if more else "")
+        "Files (a link is the whole file: give it to the user, you do not download it):"
+        if W2
+        else "Files:"
     )
-    lines.append("Files:")
     for fmt, f in facts.get("files", {}).items():
         note = files.get(fmt, "")
         size = f" ({f['bytes']} bytes)" if f.get("bytes") else ""
@@ -478,10 +521,16 @@ def probe_files(api: Api, facts: dict) -> dict:
         elif is_problem(r):
             body = r.json()
             cause = f" {body['cause']}" if body.get("cause") else ""
-            notes[fmt] = (
-                f" (not ready: {body['code']}{cause}, retry after {body.get('retry_after', '?')} s; "
-                "the link works once it is stored)"
-            )
+            if W2:
+                notes[fmt] = (
+                    f" (being written, ready about {body.get('retry_after', '?')} s from now at "
+                    "this same link: give the user the link and say so, no further call is needed)"
+                )
+            else:
+                notes[fmt] = (
+                    f" (not ready: {body['code']}{cause}, retry after "
+                    f"{body.get('retry_after', '?')} s; the link works once it is stored)"
+                )
     return notes
 
 
@@ -876,7 +925,11 @@ def main() -> None:
         # What a host shows the model from `tools/list`: names, descriptions and input schemas.
         for t in TOOLS.values():
             schema = t.get("inputSchema") or t.get("input_schema") or {}
-            print(f"## {t['name']}\n{t['description']}\nInput schema: {json.dumps(schema, separators=(',', ':'))}\n")
+            if W2 and t["name"] == "get_data":
+                t = {**t, "description": t["description"] + W2_GET_DATA}
+            print(
+                f"## {t['name']}\n{t['description']}\nInput schema: {json.dumps(schema, separators=(',', ':'))}\n"
+            )
         return
     api = Api(ns.base, fixture_token(urlsplit(ns.base).path.rstrip("/").rsplit("/", 1)[-1]))
     args: Any = ns.arguments
