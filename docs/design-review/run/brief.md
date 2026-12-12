@@ -87,3 +87,15 @@ Coordinator's answer given: call it v2; do not reuse the v1 name; ship v2 as a p
 "It would be great to run the contracts and designs by independent adversarial (one type) and over engineering (another type) agents to see what we learn"
 
 Done as four reviewers that see only the committed design documents and evidence, with the run notes and proposals withheld so they are not anchored: two adversarial (contract and callers; architecture and migration) and two over-engineering (contract; architecture and migration). They run beside the consultant's review, which has read the synthesis. Findings land in `review-redteam-*.md` and `review-simplicity-*.md`.
+
+## Owner direction on retention (during the review round)
+
+Verbatim: "just btw i'm not sure i want 'Every version is kept for ever,' When talking about data commons that's one of the questions they raise about our system. At their scale they are concerned about things that stay forever and how they grow. So i think our idea of things not being permanent unless taking an action that makes them so is good"
+
+Effect on the design: retention is temporary by default and permanent only after an action that makes it so. This reverses "every version kept" in 05, 06 and 07 and the synthesis choice behind it. The fix pass must define the keeping actions, the expiry clock, what an expired id answers, and how a rebuild of unchanged upstream data returns the same `cv_`. It must stay one rule, not today's tiers and pins.
+
+## Owner request for ponytail reviews (during the review round)
+
+Verbatim: "do you have access to the ponytail skills? if not could you have an agent go fetch them (i don't necessarily want you to have them in your context) and then use them to run a couple of additional reviews based on how they work. We don't need to install everything, their contents are available via github"
+
+Done as: public repo `DietrichGebert/ponytail` cloned read-only into the scratchpad, nothing installed or run. Two Opus agents read the skill files themselves and apply them: `ponytail-review` to the target contract, architecture and migration; `ponytail-audit` and `ponytail-debt` to the current codebase, scored against the target design. Both blind to the run notes, proposals and earlier reviews.
