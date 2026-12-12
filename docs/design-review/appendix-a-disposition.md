@@ -262,7 +262,7 @@ Every clause has a home or a stated reason for its retirement. The clauses on to
 
 | Id    | Change                                                                                                                                                      | Where the design says so                           |
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| I-01  | Prefix `spec_`, identity version 2. The answer route makes two named writes, the memo and a daily count                                                                           | 05 sections 1 (rule 2) and 5 Dataset               |
+| I-01  | Prefix `spec_`, identity version 2. `GET /v2/answers` is the one read that writes. It fills the memo and counts the caller's daily answers                                                                           | 05 sections 1 (rule 2) and 5 Dataset               |
 | I-02  | Identity version 2 keys slots from an append-only taxonomy, with a node-alias table, so no graph state enters the id                                        | 05 section 5 Dataset, 06 section 15                |
 | I-11  | First durable use is the first version request, card or `POST /v2/datasets`. Datasets an answer only names live in the memo for 7 days                      | 05 section 5 Retention, 06 sections 5 and 15       |
 | I-14  | Resubmit goes. `interpret.describe` composes the answer for a stored dataset without a model                                                                | 06 sections 7 and 15                               |

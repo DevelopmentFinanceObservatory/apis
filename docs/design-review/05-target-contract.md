@@ -262,7 +262,7 @@ The dataset ids an answer names are kept in the answer memo. A dataset row is wr
  "links":{"versions":"/v2/datasets/spec_c13e.../versions","options":"/v2/datasets/spec_c13e.../options"}}
 ```
 
-`newest_version` is the newest stored version, and reading it never builds. `stale: true` means the next version request builds. A dataset is marked stale when a graph release or origin catalogue changes the revision of a source its newest version read, or when a deploy changes a recipe it used. It is also marked stale when its newest version passes the window of a source that publishes no revision. The window is 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO imports. `release` says which release the version was built under. The definition's `identity_version` names the rules its id was hashed under, so a caller tells a version 1 id from a version 2 id by reading the dataset. Member labels are inline (I-12).
+`newest_version` is the newest stored version, and reading it never builds. `stale: true` means the next version request builds. A dataset is marked stale when a graph release or origin catalogue changes the revision of a source its newest version read, or when a deploy changes a recipe it used. It is also marked stale when its newest version passes the window of a source that publishes no revision. The window is 24 hours [A] for base Data Commons and UN System sources. An hourly task also reads the refresh dates of base sources and marks a dataset stale when one moves. A DFO dataset is marked stale 7 days [A] after its newest build, which catches edits made to the graph without an import. `release` says which release the version was built under. The definition's `identity_version` names the rules its id was hashed under, so a caller tells a version 1 id from a version 2 id by reading the dataset. Member labels are inline (I-12).
 
 The base definition grammar, with the invariant that applies to every member:
 
@@ -311,7 +311,7 @@ The facts, stored at build:
             "highest":{"period":"1990","value":214.8},"change":-0.519,"change_value":-111.5}],
  "series_total":1,"preview":[{"period":"1990","place":"Chad","value":214.8}, ...up to 50 rows...],
  "citation":[{"source":"UN IGME","level":"compiled","licence":"CC-BY-4.0"}],
- "files":{"csv":{"href":".../rows?format=csv","bytes":1840,"sha256":"..."},"parquet":{...},"xlsx":{...},"bundle":{...}},
+ "files":{"csv":{"href":".../rows?format=csv","bytes":1840,"sha256":"..."},"parquet":{...},"xlsx":{"href":"..."},"bundle":{"href":"..."}},
  "dimensions":[...],"trace":{...},"warnings":[],
  "next":[{"action":"run_steps","method":"POST","href":"/v2/datasets"}]}
 ```
@@ -758,5 +758,5 @@ Eight are open for the contract.
 4. **v1 freeze date**, once the day-one key query and 30 days of request logs are in.
 5. **The Graph Explorer's model and checks.** Whether they are ever public, which is the trigger for two `later` routes.
 6. **Takedown authority and account deletion.** Who may order a takedown, and what happens to an owner's cards and the versions they keep when the account is deleted.
-7. **Freshness windows.** 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO imports, with an hourly sweep of base refresh dates (section 5, Dataset). The owner confirms the windows.
+7. **Freshness windows.** 24 hours [A] for base Data Commons and UN System sources and 7 days [A] for DFO datasets, with an hourly sweep of base refresh dates (section 5, Dataset). The owner confirms the windows.
 8. **The website's preview chart.** The website draws it from the version's facts after the answer (section 10), which means a build for every definite answer it shows. The owner confirms the source.

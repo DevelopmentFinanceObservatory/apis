@@ -94,7 +94,7 @@ Nine are open. `07-migration.md` section 14 says which step needs every one.
 5. **The Graph Explorer's model and checks.** Whether they are ever public.
 6. **Takedown and account deletion.** Who may order a takedown, and what happens to a deleted account's cards.
 7. **Tokens and the edge cache.** The design sends every request that has a token past the edge cache to the API, as today. The alternative serves signed-in reads from the edge, uncounted and unauthenticated.
-8. **Freshness windows.** Datasets from base Data Commons and UN sources go stale 24 hours after a build, and DFO imports after 7 days. Base Data Commons and UN sources publish no revision, so their window is a choice.
+8. **Freshness windows.** Datasets from base Data Commons and UN sources go stale 24 hours after a build, and DFO datasets after 7 days, which catches edits made to the graph without an import. Base Data Commons and UN sources publish no revision, so their window is a choice.
 9. **The website's preview chart.** The answer stream stops sending observation rows, so the website draws its chart from the version. That means a build for every definite answer it shows.
 
 ## The first four weeks

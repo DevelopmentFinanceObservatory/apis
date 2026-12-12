@@ -27,7 +27,7 @@ Cut after consultation: the trial deletion (it sizes a week-one task and no resu
 
 - [x] F1 `docs/design-review/experiments/README.md`: one table of results, and the design changes they force.
 - [x] F2 Apply forced changes to 05, 06, 07 (and the `spec_` decision if E1 settles how).
-- [ ] F3 Commit, push, hand back with the remaining unknowns and who can close them.
+- [x] F3 Commit, push, hand back with the remaining unknowns and who can close them.
 
 ## Untestable here
 

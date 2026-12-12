@@ -249,7 +249,7 @@ Two engineers, A and B [A].
 - **Week 1.** A runs the day-one queries and reports them to the owner with a proposed v1 freeze date. B deletes the publish door (D1) and lifts the FastAPI cap, then starts D2 with the tasks whose verify lines A has found. The owner is asked to confirm the token and cache rule and the freshness windows (section 14) so steps 3 and 4 can start on time.
 - **Week 2.** B continues D2 task by task. A deletes the one-off routes (D3) and the dead discovery plumbing (D4), then starts turning unset settings into constants (D5).
 - **Week 3.** A finishes D5. B keys caches on the release id and deletes `graph_generation` (D6), then merges the recheck loops (D7). The guide authors confirm the move to files.
-- **Week 4.** B moves guides to files (D8). A starts step 0 with the per-call log line, then begins recording the full-corpus bank. Step 0 closes in weeks 6 to 8.
+- **Week 4.** B moves guides to files (D8). A starts step 0 with the per-call log line, then begins recording the full-corpus bank. Step 0 closes in weeks 7 to 8.
 
 ## 13. Risks
 
@@ -286,5 +286,5 @@ Nine are open.
 5. **Whether the Graph Explorer's model and checks are ever public.** This is the trigger for two `later` routes.
 6. **Takedown authority and account deletion.** Needed before step 6, when cards gain owners.
 7. **The token and cache rule.** Confirm that the edge cache rule excludes requests with `Authorization` or `x-api-key`, so a signed-in read always reaches `api`. Recommended, and written as the design. Needed before step 7.
-8. **The freshness windows.** Confirm 24 hours for base Data Commons and UN System sources and 7 days for DFO imports, with an hourly sweep of base refresh dates. Needed before step 4.
+8. **The freshness windows.** Confirm 24 hours for base Data Commons and UN System sources and 7 days for DFO datasets, with an hourly sweep of base refresh dates. Needed before step 4.
 9. **The preview chart source.** Confirm that the website draws its preview chart from the version's facts after the answer. It means a build for every definite answer the website shows. Needed before step 5.
