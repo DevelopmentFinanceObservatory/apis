@@ -1130,7 +1130,7 @@ class ResolvedRoot:
     head: StoredHead | None = field(default=None, compare=False)
     carried: CarriedFacts | None = field(default=None, compare=False)
     # Whether the file its facts are read from has no move facts row under the serving key,
-    # which a refill may yet make a read of facts (`analysis_roots._root`).
+    # which a refill may yet make a read of facts (`rendering.resolved_root`).
     facts_unread: bool = field(default=False, compare=False)
     # The most groups the root's version records: its roles' member counts multiplied, times
     # the statistical variables its trace resolved (`recorded_groups`), `None` where it records none. A

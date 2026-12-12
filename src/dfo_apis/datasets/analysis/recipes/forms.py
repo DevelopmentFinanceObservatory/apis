@@ -208,7 +208,7 @@ ROOT_RECORD_MEMBERS = (
     "scope",
     "enrichment_stamp",
 )
-"""The members of the record the analysis runner writes for a root (`analysis_roots._root`).
+"""The members of the record the analysis runner writes for a root (`rendering.resolved_root`).
 A stored root may carry others: `read_options` (`root_options.READ_OPTIONS`) and a copied
 `PINNED_FILE`, which locate the file it read (`root_merge_key`), and `stat_var_count` or
 `rendering_shared`, which name how it was judged and locate nothing."""
@@ -481,7 +481,7 @@ the kinds as `default_enrichment.KIND_COLUMNS`. The door refuses it as `column_u
 MINT_RECORD_KEY = "stat_var_count"
 """The member every root a recipe copied from a data-mcp mint record carries
 (`common.materialisation.mint_record.MintRecord`, which dumps it even when `None`). The
-analysis route's runner records its roots itself (`analysis_roots._root`) and writes none."""
+analysis route's runner records its roots itself (`rendering.resolved_root`) and writes none."""
 
 
 RENDERING_SHARED = "rendering_shared"
@@ -586,7 +586,7 @@ def form_faults(body: Mapping[str, Any]) -> list[FormFault]:
 
 def states_scope(root: Mapping[str, Any]) -> bool:
     """Whether the recipe root record `root` states a `scope` other than `{}`, the empty scope
-    the analysis runner records (`analysis_roots._root`)."""
+    the analysis runner records (`rendering.resolved_root`)."""
     return root.get("scope") not in (None, {})
 
 
