@@ -170,7 +170,6 @@ from __future__ import annotations
 
 import datetime
 import logging
-import threading
 import time
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
@@ -224,7 +223,7 @@ from dfo_apis.presentation.frames.admission import (
     frame_refusal,
     recorded_frame_rows,
 )
-from dfo_apis.presentation.frames.cache import _FRAME_CACHE_MAX_BYTES, _CachedFrame
+from dfo_apis.presentation.frames.cache import _FRAME_CACHE_MAX_BYTES, FrameCache, _CachedFrame
 from dfo_apis.presentation.frames.citations import (
     _CITATION_READ_CAP,
     _documented,
@@ -483,15 +482,10 @@ class LiveFrameStore:
             given_measure_index=measure_index,
             now=now,
         )
-        self._cache_max_bytes = cache_max_bytes
         self._read_budget_seconds = read_budget_seconds
         self._frame_max_rows = frame_max_rows
         self._frame1_max_bytes = frame1_max_bytes
-        self._cache_lock = threading.Lock()
-        self._cache: dict[tuple[str, str], _CachedFrame] = {}
-        self._cache_bytes = 0
-        self._refreshing: set[tuple[str, str]] = set()
-        self._refresh_ended = threading.Condition(self._cache_lock)
+        self._cache = FrameCache(max_bytes=cache_max_bytes)
 
     # -- FrameStore ---------------------------------------------------
 
@@ -557,9 +551,9 @@ class LiveFrameStore:
             if record is not None:
                 manifest["incomplete_after"] = record
             updated = replace(frame, manifest=manifest)
-            entry = self._cache_get(cache_key)
+            entry = self._cache.get(cache_key)
             if entry is not None and entry.resolved is frame:
-                self._cache_put(cache_key, replace(entry, resolved=updated), expected=entry)
+                self._cache.put(cache_key, replace(entry, resolved=updated), expected=entry)
             frame = updated
         described = self._served_record(
             frame.description_record,
@@ -582,7 +576,7 @@ class LiveFrameStore:
         """The cached frame while it is fresh, else the frame `_resolve` loads or refreshes,
         a frame loaded afresh with `rendering`."""
         cache_key = (frame_ref.spec_id, frame_ref.content_version)
-        cached = self._cache_get(cache_key)
+        cached = self._cache.get(cache_key)
         if cached is None:
             return self._resolve(
                 frame_ref,
@@ -594,13 +588,13 @@ class LiveFrameStore:
             )
         if self._fresh(cached, now=self._deps.now()):
             return cached.resolved
-        with self._refresh_turn(cache_key, deadline=deadline) as turn:
+        with self._cache.refresh_turn(cache_key, deadline=deadline) as turn:
             if not turn:
                 # Another load's refresh of this frame outlasted this load's budget, so this
                 # load serves the words the cache has, as a failed refresh does.
                 return cached.resolved
             # A load that waited takes the entry the refresh before it left.
-            cached = self._cache_get(cache_key)
+            cached = self._cache.get(cache_key)
             if cached is not None and self._fresh(cached, now=self._deps.now()):
                 return cached.resolved
             return self._resolve(
@@ -621,28 +615,6 @@ class LiveFrameStore:
             and not cached.described_due(now)
             and not self._words_stale(cached, now=now)
         )
-
-    @contextmanager
-    def _refresh_turn(self, cache_key: tuple[str, str], *, deadline: float) -> Generator[bool]:
-        """Run one refresh of a cached frame at a time: wait until no other load refreshes the
-        frame under `cache_key`, then have the turn for the body. Yields `False`, with no
-        turn, when the wait reaches the monotonic `deadline` first."""
-        with self._refresh_ended:
-            turn = self._refresh_ended.wait_for(
-                lambda: cache_key not in self._refreshing,
-                timeout=max(0.0, deadline - time.monotonic()),
-            )
-            if turn:
-                self._refreshing.add(cache_key)
-        if not turn:
-            yield False
-            return
-        try:
-            yield True
-        finally:
-            with self._refresh_ended:
-                self._refreshing.discard(cache_key)
-                self._refresh_ended.notify_all()
 
     def _served_record(
         self, record: DescriptionRecord | None, *, stored: StoredVersion, frame_ref: FrameRef
@@ -865,7 +837,7 @@ class LiveFrameStore:
             # A failed refresh of stale words keeps the cached words and their stamps, so no
             # card falls back where it already has a label, and tries again once
             # `_RECHECK` has passed.
-            self._cache_put(
+            self._cache.put(
                 cache_key,
                 replace(
                     cached,
@@ -895,7 +867,7 @@ class LiveFrameStore:
             # are tried again, and the record read again, once `_RECHECK` has passed.
             recheck_at = words_retry_at = now + _RECHECK
         if labels_resolved or relabel_failed:
-            self._cache_put(
+            self._cache.put(
                 cache_key,
                 _CachedFrame(
                     size_bytes=size_bytes,
@@ -1951,35 +1923,3 @@ class LiveFrameStore:
             if label is not None:
                 labels[ref] = label
         return labels, True
-
-    # -- Cache ------------------------------------------------------------
-
-    def _cache_get(self, cache_key: tuple[str, str]) -> _CachedFrame | None:
-        with self._cache_lock:
-            return self._cache.get(cache_key)
-
-    def _cache_put(
-        self, cache_key: tuple[str, str], entry: _CachedFrame, *, expected: _CachedFrame | None
-    ) -> None:
-        """Byte-bounded insertion-order cache keyed by `(spec_id, content_version)`. Frame refs
-        identify immutable bytes, so entries do not need any expiry; `load` refreshes an entry's words
-        and record in place (`_words_stale`, `_CachedFrame.description_due`). `entry` replaces
-        the entry under `cache_key` only while that entry is `expected`, the one its load read
-        (`None` for a key it found absent), so a load never overwrites a newer entry another
-        load cached meanwhile. Eviction follows insertion order and can drop hot entries. Keep
-        one oversized frame. Adjust byte counts on replacement.
-        """
-        with self._cache_lock:
-            prior = self._cache.get(cache_key)
-            if prior is not expected:
-                return
-            if prior is not None:
-                self._cache_bytes -= prior.size_bytes
-            self._cache[cache_key] = entry
-            self._cache_bytes += entry.size_bytes
-            while self._cache_bytes > self._cache_max_bytes and self._cache:
-                oldest_key = next(iter(self._cache))
-                if oldest_key == cache_key and len(self._cache) == 1:
-                    # Keep one oversized frame so repeated reads can hit the cache.
-                    break
-                self._cache_bytes -= self._cache.pop(oldest_key).size_bytes

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import datetime
-from collections.abc import Mapping
+import threading
+import time
+from collections.abc import Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from dfo_data_tools.assembler.core.ports import ResolvedFrame
@@ -58,3 +61,69 @@ class _CachedFrame:
     def described_due(self, now: datetime.datetime) -> bool:
         """Whether a load at `now` reads the refs in `unread_described` again."""
         return self.described_retry_at is not None and now >= self.described_retry_at
+
+
+class FrameCache:
+    """One store's frame cache under `(spec_id, content_version)`: the entries, their byte
+    count against `max_bytes`, and the keys a load is refreshing. One lock guards them all,
+    and the condition a load waits on for its refresh turn is built over it."""
+
+    def __init__(self, *, max_bytes: int) -> None:
+        self._max_bytes = max_bytes
+        self._lock = threading.Lock()
+        self._entries: dict[tuple[str, str], _CachedFrame] = {}
+        self._bytes = 0
+        self._refreshing: set[tuple[str, str]] = set()
+        self._refresh_ended = threading.Condition(self._lock)
+
+    def get(self, cache_key: tuple[str, str]) -> _CachedFrame | None:
+        with self._lock:
+            return self._entries.get(cache_key)
+
+    def put(
+        self, cache_key: tuple[str, str], entry: _CachedFrame, *, expected: _CachedFrame | None
+    ) -> None:
+        """Byte-bounded insertion-order cache keyed by `(spec_id, content_version)`. Frame refs
+        identify immutable bytes, so entries do not need any expiry; `load` refreshes an entry's words
+        and record in place (`_words_stale`, `_CachedFrame.description_due`). `entry` replaces
+        the entry under `cache_key` only while that entry is `expected`, the one its load read
+        (`None` for a key it found absent), so a load never overwrites a newer entry another
+        load cached meanwhile. Eviction follows insertion order and can drop hot entries. Keep
+        one oversized frame. Adjust byte counts on replacement.
+        """
+        with self._lock:
+            prior = self._entries.get(cache_key)
+            if prior is not expected:
+                return
+            if prior is not None:
+                self._bytes -= prior.size_bytes
+            self._entries[cache_key] = entry
+            self._bytes += entry.size_bytes
+            while self._bytes > self._max_bytes and self._entries:
+                oldest_key = next(iter(self._entries))
+                if oldest_key == cache_key and len(self._entries) == 1:
+                    # Keep one oversized frame so repeated reads can hit the cache.
+                    break
+                self._bytes -= self._entries.pop(oldest_key).size_bytes
+
+    @contextmanager
+    def refresh_turn(self, cache_key: tuple[str, str], *, deadline: float) -> Generator[bool]:
+        """Run one refresh of a cached frame at a time: wait until no other load refreshes the
+        frame under `cache_key`, then have the turn for the body. Yields `False`, with no
+        turn, when the wait reaches the monotonic `deadline` first."""
+        with self._refresh_ended:
+            turn = self._refresh_ended.wait_for(
+                lambda: cache_key not in self._refreshing,
+                timeout=max(0.0, deadline - time.monotonic()),
+            )
+            if turn:
+                self._refreshing.add(cache_key)
+        if not turn:
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            with self._refresh_ended:
+                self._refreshing.discard(cache_key)
+                self._refresh_ended.notify_all()
