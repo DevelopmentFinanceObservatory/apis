@@ -3081,7 +3081,7 @@ def test_a_cached_frame_regroups_once_its_stored_continuations_arrive(
     assert filled is not None
     if steps_late:
         reader.record = filled.model_copy(update={"steps": None})
-    snapshots = cast("_FakeSnapshotReader", store._snapshots)
+    snapshots = cast("_FakeSnapshotReader", store._deps.snapshots)
     key = (frame_ref.spec_id, frame_ref.content_version)
 
     first = store.load(frame_ref=frame_ref)
@@ -3112,7 +3112,7 @@ def test_a_cached_frame_regroups_under_the_read_of_its_stored_cells(
 ) -> None:
     clock = _Clock()
     store, frame_ref, _reader = _zambia_growth_store(clock=clock, continuations=None)
-    snapshots = cast("_FakeSnapshotReader", store._snapshots)
+    snapshots = cast("_FakeSnapshotReader", store._deps.snapshots)
     key = (frame_ref.spec_id, frame_ref.content_version)
     store.load(frame_ref=frame_ref)
     version = snapshots.versions[key]
@@ -3530,7 +3530,7 @@ def test_a_retry_names_the_computed_variables_from_the_refs_it_read():
     reader.record = reader.record.model_copy(
         update={"caveats": [CaveatFact(kind="coverage_gap", series=[_FAMILY_ON_A_SIDE])]}
     )
-    spec_reader = cast("_FakeSpecReader", store._spec_reader)
+    spec_reader = cast("_FakeSpecReader", store._deps.spec_reader)
     spec_reader.unavailable = True
     first = store.load(frame_ref=frame_ref)
     spec_reader.unavailable = False
@@ -3605,7 +3605,7 @@ def test_a_slow_description_label_read_leaves_the_later_reads_their_time():
     )
     recipes.put(frame_ref, anchor=cast("dict[str, object]", _ANCHOR))
     graph = _HeldDescriptionGraph(labels={"country/ETH": "Ethiopia", "country/TCD": "Chad"})
-    store._graph = cast("Any", graph)
+    store._deps.graph = cast("Any", graph)
 
     thread, loaded = _load_on_a_thread(store, frame_ref, timeout_seconds=30)
     assert graph.entered.wait(timeout=30)
@@ -3633,7 +3633,7 @@ def test_a_load_whose_frame_label_read_fails_does_not_wait_for_its_description_r
         rows=_summed_rows(["country/ETH"]), steps=_joined_sums_steps()
     )
     graph = _HeldDescriptionGraph(raise_for=frozenset({"country/ETH"}))
-    store._graph = cast("Any", graph)
+    store._deps.graph = cast("Any", graph)
     # A pool and probe slots of the test's own, so the held read ends within the test, whether
     # it was cancelled, ran or is still starting, and holds no slot past it.
     pool = ThreadPoolExecutor(max_workers=8)
@@ -3707,7 +3707,7 @@ def test_a_description_label_read_run_on_the_loads_thread_takes_its_share_when_i
         rows=_summed_rows(["country/ETH"]), steps=_joined_sums_steps()
     )
     graph = _SlowRowReadGraph(clock=clock, advance=advance, labels={"country/ETH": "Ethiopia"})
-    store._graph = cast("Any", graph)
+    store._deps.graph = cast("Any", graph)
 
     try:
         with frame_reads_bounded_by(timeout_seconds=30):
@@ -6653,8 +6653,8 @@ def test_a_frame_s_partial_flag_needs_no_read_beyond_its_stored_record(fixture, 
     store = _store(snapshots=snapshots, artifacts=artifacts)
     loaded = store.load(frame_ref=frame_ref)
 
-    store._snapshots = _RaisingReader()
-    store._recipe_reader = _RaisingReader()
+    store._deps.snapshots = _RaisingReader()
+    store._deps.recipe_reader = _RaisingReader()
     marking = documenting(
         {"src_oecd_dac": {"typeOf": ("Provenance",), "partialObservationDate": ("2000",)}}
     )
