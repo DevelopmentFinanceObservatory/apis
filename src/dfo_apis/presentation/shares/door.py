@@ -177,26 +177,17 @@ import asyncio
 import contextlib
 import hashlib
 import json
-import math
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Annotated, Literal, Self, cast
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Header, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from pydantic import (
     AwareDatetime,
-    BaseModel,
-    ConfigDict,
-    Field,
-    JsonValue,
-    StrictBool,
-    StrictInt,
-    field_validator,
-    model_validator,
 )
 
 from dfo_apis.datasets.admission.allowance import (
@@ -211,7 +202,6 @@ from dfo_apis.datasets.admission.allowance import (
 from dfo_apis.datasets.admission.door_executor import DoorExecutor, build_door_executor
 from dfo_apis.datasets.admission.principals import (
     Grant,
-    Principal,
     Principals,
     VerifyNotPermitted,
     granted_route_class,
@@ -225,7 +215,6 @@ from dfo_apis.datasets.admission.retention_admission import (
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.shutdown import ShutdownBudget
 from dfo_apis.datasets.serving.operations.task_create_pool import joining_creates
-from dfo_apis.datasets.wire.records.artifact_delivery import artifact_content_disposition
 from dfo_apis.datasets.wire.refusals.store_errors import DatasetsStoreUnavailable
 from dfo_apis.presentation.config import (
     PRESENTATION_COMPONENTS_MAX_CONCURRENCY,
@@ -241,7 +230,6 @@ from dfo_apis.presentation.doors.components import (
     DRAW_EXEMPLARS,
     LOOKUP_EXEMPLARS,
     STORE_EXEMPLARS,
-    WRITE_TOKEN_HEADER,
     classify_components_exception,
 )
 from dfo_apis.presentation.frames.frame_store import (
@@ -251,15 +239,43 @@ from dfo_apis.presentation.reads.live import build_live_frame_store
 from dfo_apis.presentation.reads.newest_frames import NewestFrames
 from dfo_apis.presentation.reads.retention import stated_retention
 from dfo_apis.presentation.reads.vocabulary import LiveVocabularySource
+from dfo_apis.presentation.shares.access import (
+    ShareImportNotPermitted,
+    WriteTokenHeader,
+    WriteTokenInvalid,
+    WriteTokenRequired,
+    _share_import_gate,
+    authorise_share_write,
+)
+from dfo_apis.presentation.shares.models import (
+    MAX_LIVE_SHARE_DATA_CARDS,
+    CreateShareBody,
+    ShareCardBody,
+    ShareCardsBody,
+    _card_count_refusal,
+)
+from dfo_apis.presentation.shares.responses import (
+    _CardIdQuery,
+    _ContentVersionQuery,
+    _locations,
+    _matches,
+    _named_read,
+    _named_state,
+    _read_document,
+    _renderings,
+    _RevisionQuery,
+    _slot_headers,
+    _slot_response,
+    _SlotState,
+    _SpecIdQuery,
+)
 from dfo_apis.presentation.shares.slots import (
     HISTORY_PAGE_DEFAULT,
     HISTORY_PAGE_MAX,
     FrameExpired,
     FrameNotServed,
-    NamedFrame,
     RetentionUnavailable,
     ShareSlotEmpty,
-    SlotData,
     SlotFormat,
     history_document,
     history_position,
@@ -284,12 +300,10 @@ from dfo_apis.presentation.store.share_import import (
 )
 from dfo_apis.presentation.store.shares import (
     MAX_SHARE_PAYLOAD_BYTES,
-    Freshness,
     LiveShareStore,
     Renderings,
     ShareCard,
     ShareIdTaken,
-    ShareKind,
     ShareNotFound,
     ShareNotReplaceable,
     ShareRecord,
@@ -313,27 +327,21 @@ from dfo_apis.presentation.wire.models import (
 )
 from dfo_apis.presentation.wire.openapi_examples import (
     BUNDLE,
-    COMPONENT_ID,
-    CONTENT_VERSION,
     CREATE_SHARE_BODY,
     CREATED_AFTER,
     CREATED_BEFORE,
     FORMAT,
     HISTORY_LIMIT,
     REPLACE_SHARE_BODY,
-    REVISION,
     SAMPLE_LIMIT,
     SHARE_IMPORT_BODY,
     SLOT,
-    SPEC_ID,
     ShareIdPath,
 )
 from dfo_apis.presentation.wire.path_params import (
     PathParamInvalid,
     require_component_id,
-    require_content_version,
     require_share_id,
-    require_spec_id,
 )
 from dfo_apis.presentation.wire.refusals import FRAME_UNAVAILABLE_EXEMPLARS
 from dfo_apis.presentation.wire.routes import (
@@ -378,10 +386,8 @@ from dfo_data_tools.assembler.core.write_token import (
     SHARE_WRITE_TOKEN_PREFIX,
     CreateRequestInvalid,
     mint_write_token,
-    request_digest,
     require_client_write_token,
     write_token_digest,
-    write_token_matches,
 )
 from dfo_data_tools.assembler.pipeline.export_component import (
     ComponentExportMismatch,
@@ -402,8 +408,6 @@ from dfo_data_tools.platform.wire.caller import (
 from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
 
 __all__ = [
-    "MAX_LIVE_SHARE_DATA_CARDS",
-    "MAX_SHARE_CARDS",
     "MAX_SHARE_PAYLOAD_BYTES",
     "SHARES_DEPS_SLOT",
     "SHARE_SAMPLE_DEFAULT",
@@ -413,229 +417,16 @@ __all__ = [
     "classify_shares_exception",
 ]
 
-MAX_SHARE_CARDS = 24
-"""The most cards one create or replace takes, and so the most slots a write adds."""
-
-MAX_LIVE_SHARE_DATA_CARDS = 20
-"""The most data cards, those that draw a frame, a live share holds. It matches the website's
-`LIVE_SHARE_MAX_DATA_CARDS`, since each one's slot checks for newer data on read."""
-
 SHARE_SAMPLE_MAX = 500
 """The most shares one sample draws."""
 
 SHARE_SAMPLE_DEFAULT = 100
 """The shares a sample draws when its request names no `limit`."""
 
-_MAX_TITLE_LENGTH = 300
-
 # The principals a door built with none admits: nobody, so the import route refuses every caller.
 _NO_PRINCIPALS = Principals(header="x-dfo-principal", secrets=())
 
-_FRESHNESS_HEADER = "x-dfo-freshness"
-_CHECKED_AT_HEADER = "x-dfo-checked-at"
-_SLOT_DATA_EXPOSED = f"ETag, {_FRESHNESS_HEADER}, {_CHECKED_AT_HEADER}"
-_LIVE_CACHE_CONTROL = "no-cache"
-_SNAPSHOT_CACHE_CONTROL = "public, max-age=300"
-# A read naming a frame states the share's mode, the frame's retention and its standing in the
-# slot's history as they are now, so caches revalidate it as often as a snapshot's reply and a
-# takedown, an expiry or a newer frame reaches them within five minutes.
-_NAMED_FRAME_CACHE_CONTROL = _SNAPSHOT_CACHE_CONTROL
-
 _EXEMPLAR_FRAME = FrameRef(spec_id="spec_" + "0" * 32, content_version="cv_" + "0" * 32)
-
-# How many cards each kind takes, on create and on replace.
-_KIND_CARDS: Mapping[str, tuple[int, int]] = {
-    "card": (1, 1),
-    "canvas": (0, MAX_SHARE_CARDS),
-    "search": (0, 0),
-    "conversation": (0, MAX_SHARE_CARDS),
-}
-
-
-def _card_count_refusal(kind: str, count: int) -> str | None:
-    """Why a share of `kind` cannot show `count` cards, or `None` when it can. The create
-    body and a replace both ask it."""
-    least, most = _KIND_CARDS[kind]
-    if least <= count <= most:
-        return None
-    if most == 0:
-        wanted = "no cards"
-    elif least == most:
-        wanted = f"exactly {least} card" + ("" if least == 1 else "s")
-    else:
-        wanted = f"{least} to {most} cards"
-    return f"a {kind} share takes {wanted}, not {count}"
-
-
-def _holds_non_finite(value: JsonValue) -> bool:
-    """Whether `value` has a NaN or an infinite number anywhere."""
-    if isinstance(value, float):
-        return not math.isfinite(value)
-    if isinstance(value, list):
-        return any(_holds_non_finite(item) for item in value)
-    if isinstance(value, dict):
-        return any(_holds_non_finite(item) for item in value.values())
-    return False
-
-
-class ShareCardBody(BaseModel):
-    """One card revision a share shows."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    component_id: str = Field(description="the card's cmp_ id")
-    revision: StrictInt = Field(ge=1, description="the card revision the slot shows")
-
-
-class ShareCardsBody(BaseModel):
-    """A replace's body: the cards the share's next revision shows, slot 1 first. The share's
-    kind sets how many it takes, as on create, and several cards make a card share a canvas."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    cards: list[ShareCardBody] = Field(
-        max_length=MAX_SHARE_CARDS,
-        description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes one, and several make it a canvas share for good. A canvas share takes any "
-        "number, a search share none",
-    )
-
-
-class CreateShareBody(BaseModel):
-    """A create's body. `latest` has no default, because a live link and a fixed one answer
-    different questions under a public URL."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    cards: list[ShareCardBody] = Field(
-        default_factory=list,
-        max_length=MAX_SHARE_CARDS,
-        description="the cards in slot order. Two entries may name the same revision. A card "
-        "share takes exactly one, a canvas or conversation share any number, a search share none",
-    )
-    latest: StrictBool = Field(
-        description="true for a live share that follows new data and takes replacements, "
-        "false for a snapshot that keeps the versions its cards draw now, for good"
-    )
-    title: str | None = Field(
-        default=None, min_length=1, max_length=_MAX_TITLE_LENGTH, description="the share's title"
-    )
-    kind: Literal["card", "canvas", "search", "conversation"] | None = Field(
-        default=None,
-        description="what the share publishes. Left out, one card makes a card share and "
-        "several a canvas share. A card share takes exactly one card, so kind card with several "
-        "is refused, except the exact retry of an earlier create stored with several. A replace "
-        "giving a live card share several cards makes it a canvas share, which it stays. The "
-        "website renders a canvas, search or conversation share "
-        "from its payload, drawing a slotted card from its slot. A conversation share is a "
-        "snapshot",
-    )
-    payload: JsonValue = Field(
-        default=None,
-        description="website-owned JSON stored with the share as given and read back on GET, "
-        f"at most {MAX_SHARE_PAYLOAD_BYTES} bytes as compact UTF-8",
-    )
-    write_token: str | None = Field(
-        default=None,
-        description='a shw_ token this client minted for the new share: "shw_" + '
-        "secrets.token_urlsafe(16) or an equivalent CSPRNG, 22 url-safe base64 characters "
-        "after the prefix. It becomes the share's write token and keys the create. A retry "
-        "with the same write_token and body answers the first share, spending no allowance, "
-        "and a different body with it is refused as request_invalid. Mint a new one for each "
-        "create.",
-    )
-
-    @field_validator("payload")
-    @classmethod
-    def _finite(cls, payload: JsonValue) -> JsonValue:
-        # Python's JSON parser reads NaN and Infinity, which JSON and Postgres's jsonb lack.
-        if _holds_non_finite(payload):
-            raise ValueError("the payload holds NaN or Infinity, which JSON cannot carry")
-        return payload
-
-    @model_validator(mode="after")
-    def _snapshot_conversation(self) -> Self:
-        if self.kind == "conversation" and self.latest:
-            raise ValueError("a conversation share is a snapshot: send latest=false")
-        return self
-
-    @property
-    def share_kind(self) -> ShareKind:
-        """The kind the share is made as: `kind`, or with none a canvas for several cards and
-        a card otherwise."""
-        if self.kind is not None:
-            return self.kind
-        return "canvas" if len(self.cards) > 1 else "card"
-
-    def card_count_refusal(self) -> str | None:
-        """Why the share's kind cannot show these cards, or `None` when it can. The create
-        asks after it answers an exact retry, so the retry of a card share stored with several
-        cards answers that share."""
-        return _card_count_refusal(self.share_kind, len(self.cards))
-
-    def request_digest(self) -> bytes:
-        """The digest a client's write token keys: the body as sent, less the token, with its
-        defaults filled. An absent `kind` enters as `card`, so the retry of a create that named
-        no kind matches the digest its share was stored with, whatever kind it was made as.
-
-        Raises:
-            CreateRequestInvalid: The payload has a value RFC 8785 cannot represent.
-        """
-        body = self.model_dump(mode="json", exclude={"write_token"})
-        if body["kind"] is None:
-            body["kind"] = "card"
-        return request_digest(body, pointer="/payload")
-
-
-class WriteTokenRequired(Exception):
-    """A replace or delete has no write token. Maps to 403 `write_token_required`."""
-
-    def __init__(self, share_id: str) -> None:
-        self.share_id = share_id
-        super().__init__(
-            f"replacing or deleting share {share_id!r} needs its write token in "
-            f"{WRITE_TOKEN_HEADER}"
-        )
-
-
-class WriteTokenInvalid(Exception):
-    """The token sent is not the share's, or the share has none. Maps to 403
-    `write_token_invalid`."""
-
-    def __init__(self, share_id: str) -> None:
-        self.share_id = share_id
-        super().__init__(
-            f"the {WRITE_TOKEN_HEADER} sent does not grant changing share {share_id!r}; send "
-            "the write_token its create returned"
-        )
-
-
-class ShareImportNotPermitted(Exception):
-    """The caller lacks the `share_import` grant. Maps to 403 `share_import_not_permitted`."""
-
-    def __init__(self, *, presented: bool) -> None:
-        self.presented = presented
-        detail = "the share import is restricted to its first-party principal"
-        if not presented:
-            detail = f"no principal header was presented; {detail}"
-        super().__init__(detail)
-
-
-def _share_import_gate(principals: Principals) -> Callable[[Request], Principal]:
-    """The check the import route runs before FastAPI reads its body: the caller must have
-    `share_import` under `principals`.
-
-    Raises:
-        ShareImportNotPermitted: The caller lacks the grant.
-    """
-
-    def check(request: Request) -> Principal:
-        principal = principals.parse(request)
-        if Grant.share_import not in principal.grants:
-            raise ShareImportNotPermitted(presented=principal.presented is not None)
-        return principal
-
-    return check
 
 
 class SharePayloadTooLarge(Exception):
@@ -682,21 +473,6 @@ SHARES_DEPS_SLOT: StateSlot[SharesDeps] = StateSlot(
 )
 
 SharesDepsDep = Annotated[SharesDeps, Depends(SHARES_DEPS_SLOT)]
-
-WriteTokenHeader = Annotated[str | None, Header(alias=WRITE_TOKEN_HEADER)]
-
-
-def authorise_share_write(share: ShareRecord, *, presented: str | None) -> None:
-    """Refuse a replace or delete of `share` unless `presented` is its write token.
-
-    Raises:
-        WriteTokenRequired: No token was sent.
-        WriteTokenInvalid: The token is not the share's, or the share has none.
-    """
-    if presented is None:
-        raise WriteTokenRequired(share.id)
-    if not write_token_matches(presented=presented, stored_digest=share.write_token_sha256):
-        raise WriteTokenInvalid(share.id)
 
 
 def _read_cards(
@@ -762,73 +538,6 @@ def _pin(cards: Iterable[ShareCard], *, caller: Caller, deps: SharesDeps) -> Non
             frame_store=deps.frame_store,
             caller=caller,
         )
-
-
-def _renderings(share: ShareRecord, *, revision_store: RevisionStore) -> Renderings:
-    """The rendering each data card revision `share` shows recorded."""
-    keys = (
-        (slot.card.component_id, slot.card.revision)
-        for slot in share.slots
-        if slot.card is not None and slot.card.frame is not None
-    )
-    return {
-        (component_id, revision): read_stored_revision(
-            component_id=component_id, revision=revision, revision_store=revision_store
-        ).frame_rendering
-        for component_id, revision in dict.fromkeys(keys)
-    }
-
-
-def _locations(share: ShareRecord, *, site: str) -> dict[str, object]:
-    return {
-        "id": share.id,
-        "url": f"{site}/s/{share.id}",
-        "embed_url": f"{site}/embed/{share.id}",
-        "data_urls": [
-            _data_url(share.id, slot, site=site) for slot in range(1, len(share.slots) + 1)
-        ],
-        "revision": share.revision,
-        "latest": share.mode == "live",
-    }
-
-
-def _data_url(share_id: str, slot: int, *, site: str) -> str:
-    return f"{site}/api/v1/presentation/shares/{share_id}/slots/{slot}/data"
-
-
-def _read_document(share: ShareRecord, *, site: str) -> dict[str, object]:
-    return {
-        "id": share.id,
-        "kind": share.kind,
-        "mode": share.mode,
-        "title": share.title,
-        "revision": share.revision,
-        "slots": [
-            {
-                "slot": slot.slot,
-                "card": (
-                    {
-                        "component_id": slot.card.component_id,
-                        "revision": slot.card.revision,
-                        "frame": (
-                            {
-                                "spec_id": slot.card.frame.spec_id,
-                                "content_version": slot.card.frame.content_version,
-                            }
-                            if slot.card.frame is not None
-                            else None
-                        ),
-                    }
-                    if slot.card is not None
-                    else None
-                ),
-                "data_url": _data_url(share.id, slot.slot, site=site),
-            }
-            for slot in share.slots
-        ],
-        "payload": share.payload,
-        "created_at": share.created_at.isoformat(),
-    }
 
 
 async def _run[R: Response](deps: SharesDeps, job: Callable[[], R], /) -> R:
@@ -1160,28 +869,6 @@ async def read_share_sample(
     return await _run(deps, job)
 
 
-def _matches(if_none_match: str | None, etag: str) -> bool:
-    """Whether `If-None-Match` names `etag`, compared weakly as RFC 9110 says for it."""
-    if if_none_match is None:
-        return False
-    tags = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
-    return "*" in tags or etag in tags
-
-
-@dataclass(frozen=True)
-class _SlotState:
-    """What a slot serves: the frame (`None` for a note's card), its freshness, and when a live
-    slot's check ran (`None` for a snapshot or a note)."""
-
-    frame: FrameRef | None
-    freshness: Freshness
-    checked_at: datetime | None
-
-    @classmethod
-    def of(cls, data: SlotData) -> Self:
-        return cls(frame=data.frame, freshness=data.freshness, checked_at=data.checked_at)
-
-
 def _settled_state(
     share: ShareRecord, *, slot: int, card: ShareCard, deps: SharesDeps
 ) -> _SlotState | None:
@@ -1250,126 +937,6 @@ def _slot_etag(
     }
     encoded = json.dumps(validator, sort_keys=True, separators=(",", ":")).encode()
     return f'"{hashlib.sha256(encoded).hexdigest()[:32]}"'
-
-
-def _slot_headers(
-    share: ShareRecord, *, state: _SlotState, etag: str, named: bool = False
-) -> dict[str, str]:
-    """A slot reply's headers. `named` marks a read that named its frame."""
-    if named:
-        cache_control = _NAMED_FRAME_CACHE_CONTROL
-    elif share.mode == "live":
-        cache_control = _LIVE_CACHE_CONTROL
-    else:
-        cache_control = _SNAPSHOT_CACHE_CONTROL
-    headers = {
-        "ETag": etag,
-        _FRESHNESS_HEADER: state.freshness,
-        "Cache-Control": cache_control,
-        "Access-Control-Expose-Headers": _SLOT_DATA_EXPOSED,
-    }
-    if state.checked_at is not None:
-        headers[_CHECKED_AT_HEADER] = state.checked_at.isoformat()
-    return headers
-
-
-def _slot_response(
-    data: SlotData,
-    *,
-    share: ShareRecord,
-    etag: str,
-    if_none_match: str | None,
-    named: bool = False,
-) -> Response:
-    """A slot read's reply: its freshness, caching and strong ETag, 304 when `If-None-Match`
-    names that ETag."""
-    headers = _slot_headers(share, state=_SlotState.of(data), etag=etag, named=named)
-    if _matches(if_none_match, etag):
-        return Response(status_code=304, headers=headers)
-    if data.file_name is not None:
-        headers["Content-Disposition"] = artifact_content_disposition(data.file_name)
-    return Response(content=data.body, media_type=data.media_type, headers=headers)
-
-
-_FRAME_QUERY_DESCRIPTION = (
-    "with spec_id and content_version both set, serve the slot on that frame, one the share's "
-    "history lists for the slot's card, as the history's frame states it"
-)
-type _SpecIdQuery = Annotated[
-    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=SPEC_ID)
-]
-type _ContentVersionQuery = Annotated[
-    str | None, Query(description=_FRAME_QUERY_DESCRIPTION, openapi_examples=CONTENT_VERSION)
-]
-type _CardIdQuery = Annotated[
-    str | None,
-    Query(
-        description="with revision, spec_id and content_version, serve the frame only while "
-        "the slot holds this card, as the slot's card read states its component_id",
-        openapi_examples=COMPONENT_ID,
-    ),
-]
-type _RevisionQuery = Annotated[
-    int | None,
-    Query(
-        ge=1,
-        description="with component_id, spec_id and content_version, serve the frame only "
-        "while the slot holds this card revision, as the slot's card read states its revision",
-        openapi_examples=REVISION,
-    ),
-]
-
-
-@dataclass(frozen=True)
-class _NamedRead:
-    """What a slot read names: a frame, and the card it was given the frame for, when named."""
-
-    frame: FrameRef
-    card: tuple[str, int] | None
-
-
-def _missing(name: str, msg: str) -> RequestValidationError:
-    return RequestValidationError(
-        [{"type": "missing", "loc": ("query", name), "msg": msg, "input": None}]
-    )
-
-
-def _named_read(
-    spec_id: str | None,
-    content_version: str | None,
-    component_id: str | None,
-    revision: int | None,
-) -> _NamedRead | None:
-    """The frame a slot read's `spec_id` and `content_version` name, with the card its
-    `component_id` and `revision` name, or `None` when it names none.
-
-    Raises:
-        RequestValidationError: One of `spec_id` and `content_version` is given without the
-            other, one of `component_id` and `revision` without the other, or a card without a
-            frame.
-        PathParamInvalid: An id is not well formed.
-    """
-    if (component_id is None) != (revision is None):
-        missing = "component_id" if component_id is None else "revision"
-        raise _missing(missing, "component_id and revision name a card together")
-    if spec_id is None and content_version is None:
-        if component_id is not None:
-            raise _missing("spec_id", "a card is named with the frame it was served on")
-        return None
-    if spec_id is None or content_version is None:
-        missing = "spec_id" if spec_id is None else "content_version"
-        raise _missing(missing, "spec_id and content_version name a frame together")
-    frame = FrameRef(
-        spec_id=require_spec_id(spec_id), content_version=require_content_version(content_version)
-    )
-    if component_id is None or revision is None:
-        return _NamedRead(frame=frame, card=None)
-    return _NamedRead(frame=frame, card=(require_component_id(component_id), revision))
-
-
-def _named_state(named: NamedFrame) -> _SlotState:
-    """What a read naming a frame the slot served serves."""
-    return _SlotState(frame=named.frame, freshness=named.freshness, checked_at=None)
 
 
 async def read_share_slot_data(
