@@ -28,10 +28,14 @@ from dfo_apis.datasets.render.reshape import (
 )
 from dfo_apis.datasets.runtime.config import DatasetsConfigError, DatasetsSettings
 from dfo_apis.datasets.serving.operations.store import Clock, utc_now
+from dfo_apis.datasets.versions.manifests.description_facts import (
+    unrecorded_sets,
+)
 from dfo_apis.datasets.versions.manifests.description_record import (
     backfill_record,
+)
+from dfo_apis.datasets.versions.manifests.description_steps import (
     computed_inputs,
-    unrecorded_sets,
 )
 from dfo_apis.datasets.versions.manifests.version_descriptions import mint_title
 from dfo_apis.datasets.versions.storage.description_store import (

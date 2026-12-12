@@ -39,7 +39,8 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.versions.manifests.description_record import CHOICE_RANKING, collapse_steps
+from dfo_apis.datasets.versions.manifests.description_facts import CHOICE_RANKING
+from dfo_apis.datasets.versions.manifests.description_record import collapse_steps
 from dfo_data_tools.assembler.core.errors import ResourceExhausted, SchemaInvalid
 from dfo_data_tools.assembler.core.ports import FrameRef, ResolvedFrame, RevisionRecord
 from dfo_data_tools.assembler.core.write_token import (
