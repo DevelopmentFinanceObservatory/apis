@@ -1,5 +1,5 @@
-"""The functions that build a resolved analysis root from a rendering (`_root`) and report what
-it summed (`summed_count`, `root_reporters_summed`).
+"""The functions that build a resolved analysis root from a rendering (`resolved_root`) and
+report what it summed (`summed_count`, `root_reporters_summed`).
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ def carried_facts(facts: MoveFactsModel | None) -> CarriedFacts | None:
     )
 
 
-def _root(
+def resolved_root(
     *,
     spec_id: str,
     content_version: str,

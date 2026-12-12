@@ -825,7 +825,7 @@ def test_a_pair_holding_another_frame_than_the_run_computes_is_not_reused(
 
 class _NamedRootSource(FakeRootSource):
     """`FakeRootSource` whose roots are named as `analysis_roots.LiveRootSource` names them
-    (`analysis_roots._root`), each frame-layout file stamped with `_STAMP` and stating
+    (`rendering.resolved_root`), each frame-layout file stamped with `_STAMP` and stating
     `move_facts`."""
 
     move_facts: MoveFactsModel | None = None
@@ -839,7 +839,7 @@ class _NamedRootSource(FakeRootSource):
             move_facts_stamp=None if self.move_facts is None else _STAMP,
             move_facts_judged=_STAMP,
         )
-        named = roots_rendering._root(
+        named = roots_rendering.resolved_root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,
             options=resolved.record["options"],

@@ -90,9 +90,9 @@ from dfo_apis.datasets.analysis.roots.rendering import (
     _pinned_handle,
     _recorded_groups,
     _rendered_count,
-    _root,
     _trace_composite,
     _with_summed,
+    resolved_root,
     root_reporters_summed,
     summed_count,
 )
@@ -789,7 +789,7 @@ class LiveRootSource:
         version names `base`, the dataset version it was made from, else its record's base,
         and counts what it summed over `stat_vars`, the statistical variables with data in the dataset
         version it renders (`RootPlan.stat_vars`). `stamp` names a file `manifest` does not
-        list (`_root`), whose file has `linked`, its facts and whether they are unread
+        list (`resolved_root`), whose file has `linked`, its facts and whether they are unread
         (`RecordedRenderings.linked_facts`), else the root includes the facts `manifest` states, unread when a
         listed file may yet be refilled. A file `manifest` lists with no move facts row under
         the serving key queues their refill
@@ -800,7 +800,7 @@ class LiveRootSource:
         of the listed files' read (`ReadEffects.offer_reads`)."""
         self._carried.apply(self._effects.refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
-        root = _root(
+        root = resolved_root(
             spec_id=spec_id,
             content_version=content_version,
             options=options,
@@ -905,7 +905,7 @@ class LiveRootSource:
             source = _UnstoredFrame(unstored.frame)
         else:
             source = _LocatedFrame(location)
-        root = _root(
+        root = resolved_root(
             spec_id=spec_id,
             content_version=unstored.content_version,
             options=options,
