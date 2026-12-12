@@ -1,516 +1,423 @@
 # 06 Target architecture
 
-This document states the internal architecture that serves the `/v2` contract in `05-target-contract.md`. The names are fixed there: answer, dataset (`ds_`), version (`cv_`), job (`job_`), node and card (`card_`), plus the protocol terms problem, key, owner and release. Infrastructure facts come from `evidence/A17-infra.md` (A17) and latency facts from `evidence/A18-performance.md` (A18). Problems (P-), patterns to keep (G-), needs (N-), scenarios (Q-), invariants (I-), constraints (K-) and lessons are defined in `03-problems.md`, `02-needs.md` and `evidence/A16-rationale-invariants.md` (A16).
+This document states the internal architecture that serves the `/v2` contract in `05-target-contract.md`. The names are fixed there: answer, dataset (`ds_`), version (`cv_`), job (`job_`), node and card (`card_`), plus problem, owner and release. Infrastructure facts come from `evidence/A17-infra.md` (A17), latency facts from `evidence/A18-performance.md` (A18) and test facts from `evidence/A19-test-portability.md` (A19). Problems (P-), patterns (G-), needs (N-), scenarios (Q-), invariants (I-) and constraints (K-) are defined in `03-problems.md`, `02-needs.md` and `evidence/A16-rationale-invariants.md` (A16). The order of work is in `07-migration.md`.
 
-Every latency and cost figure carries a label. [M] is measured, with its source named. [E] is estimated from structure or arithmetic. [A] is assumed, either a design parameter or a list price not checked against billing.
+Every latency and cost figure carries a label. [M] is measured, with its source. [E] is estimated from structure or arithmetic. [A] is assumed: a design parameter or a list price not checked against billing. Every latency target is provisional until step 0 has logged per-call timings.
+
+The design has two tiers. **Core** is what the core programme builds. **Later** is added when a named trigger fires, and not before. Section 2 lists the later items.
 
 ## 1. The architecture in one page
 
 ```
- Browsers      SDK and scripts      MCP hosts      Studio harness (ai)
-     \               |                  |                 /
-      v              v                  v                v
- Cloudflare   api.developmentfinance.org   mcp.developmentfinance.org/mcp
-   WAF, per-IP backstop, cache of public GETs, purge by Cache-Tag
-      |  adds x-dfo-edge-auth
-      v
- External ALB -> Cloud Armor (edge header) -> host rule api. -> serverless NEG
-      |
-      v
- api  (Cloud Run, 2 to 5 instances, 2 vCPU, CPU always allocated)
-   http, mcp           adapters: routes, policy, views, SSE, MCP tools
-   interpret datasets build compute cards access      domain
-   graph               release, nodes, one Data Commons client and read cache
-   platform            settings, budget, memo, jobs, storage, telemetry, LLM port
-      |  job row + task                 |  Gemini, Jev        |  Data Commons mixer
-      v                                 |                     |  (graph, SDMX), UN DC
- Cloud Tasks (one queue) --OIDC--> worker (Cloud Run, 1 to 4 instances, 2 vCPU)
-                                    builds, derived datasets, refreshes
- Postgres `dfo`: datasets, versions, jobs, cards, access, memo
- GCS: frames (canonical Parquet, renderings), releases (release parts, current)
- release job (scheduled): builds and gates the graph release and catalogue
- admin job (deploy or by hand): migrate, takedown, backfill, purge
- Website: pages, sign-in, guest cookie, issues short-lived tokens (JWKS)
+ Browsers        SDK and scripts       MCP hosts        Studio harness (ai)
+     |                  |                   |                   |
+     v                  v                   v                   v
+ core, before the public host:  website gateway and ai call `api` by run.app URL with
+                                Google ID tokens (IAM), as today
+ core, last step:               Cloudflare (Pro) -> api.developmentfinance.org -> ALB host
+                                rule -> Cloud Armor (edge header) -> serverless NEG
+     |
+     v
+ api   dfo-<env>-apis, Cloud Run, min 1, CPU always allocated, one uvicorn process
+   http, mcp (with the host)     adapters: routes, limits, problems, SSE, MCP tools
+   interpret datasets build cards compute    domain
+   graph                         release, nodes, one Data Commons client and read cache
+   rules                         election, projection, held-back and window predicates
+   platform                      settings, budget, memo, jobs, storage, log line, LLM port
+     | job row + task                        | Gemini, Jev     | Data Commons mixer, UN DC
+     v
+ Cloud Tasks (existing queue, plus a background queue) --OIDC--> datasets worker (existing)
+ Postgres, existing shared instance: Datasets database (+ memo, id map, holds, counts),
+          Presentation database (cards, unchanged until the cards rewrite)
+ GCS, existing: datasets-working (30-day lifecycle rule), datasets-pinned (kept versions),
+          graph-release, origin-catalogue
+ existing jobs: graph-release (every 2 min), datasets-maintenance (daily tasks), migrate jobs
+ Website: pages, sign-in, guest cookie, the one token issuer (ES256, JWKS)
 ```
 
 Five rules shape it.
 
-1. **The API never builds.** Fetching upstream rows and writing a new version happens on the worker. The `api` process interprets questions, reads stored state and streams stored bytes. CPU-bound frame work no longer shares a process with interpretation (A18 C8).
-2. **One rule in one module.** Facet election, held-back years, identity, units, summable axes and card tracing each have one owning module that every reader calls (G-05, A16 lesson 1). Import contracts in CI hold this.
-3. **Reads change nothing.** A `GET` changes no resource. Two named writes are allowed and tested by name. The answer route inserts the content-addressed datasets it names, and the limiter counts the request.
-4. **One request budget.** Each request class has one deadline, set at admission and divided among every downstream call. No layer adds its own timeout on top (A18 C19).
-5. **Everything a request can wait on is loaded before ready.** An instance answers `/readyz` only when the release, issuer keys, model key check and policy are loaded. No request waits on lazily built state (A18 C14).
+1. **Large builds leave the API.** Builds over the synchronous estimate (100,000 rows, 40 requests, K-25) run on the worker. Smaller builds run inline in `api`, in a thread, with `pyarrow.csv`, which releases the GIL, at most one per vCPU.
+2. **One rule in one place.** Facet election, held-back years, windows, absent readings, identity and units each have one owning function in `rules` or `datasets`, which every reader calls (G-05, A16 lesson 1). Section 10 lists each copy and the step that deletes it.
+3. **Reads change nothing.** No `GET` builds, starts a job, stores a dataset or moves a pointer. Two `GET` writes are named and exempt by name in CI: `GET /v2/answers` fills the memo and counts the caller's daily answers; the first request for a small version's xlsx or bundle writes that file once.
+4. **One budget per answer.** The answer request carries one deadline, divided among its calls. Other request classes keep today's timeouts until one is shown to stack (C19).
+5. **Ready means warm.** An instance answers `/readyz` only after the release, the guides and the model document are loaded. Readiness does not depend on the model key, the token issuer or the memo (K-13, G-15).
 
-## 2. Deployable units
+## 2. Later items
+
+Each later item comes in when its trigger fires. Costs are per month at list price, europe-west1.
+
+| Later item                                                   | Trigger                                                                                                   | Added running cost                         |
+| ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| Second warm `api` instance                                   | More than 1% of requests served by an instance under 60 s old, from the log line                          | +$90 to +$140 [E]                          |
+| Every build on the worker                                    | Interactive answer p95 more than 2 s worse while a build runs in the same instance                        | dev worker min 1, +$40 to +$60 [E]         |
+| Job cancel (`DELETE /v2/jobs/{id}`)                          | Abandoned builds measurably hold worker slots                                                             | none                                       |
+| API keys (`/v2/keys`)                                        | The first outside developer who needs a higher rate or unattended writes                                  | under $1 [E], one table                    |
+| OAuth for hosted MCP clients                                 | A hosted client needs user identity                                                                       | none                                       |
+| Edge-cached answers                                          | About 1,000 answers a day                                                                                 | none on Pro                                |
+| Graph model and checks routes (`/v2/model`, `/v2/checks`)    | The owner rules the Explorer's model public, or an outside data engineer asks                             | none                                       |
+| Cards and pages rewrite, cards in the Datasets database      | Listing one's saved work is asked for, or owners are needed beyond cards                                  | none                                       |
+| SDK generated from OpenAPI                                   | PyPI or npm downloads show users outside the team                                                         | none                                       |
+| Job and schedule consolidation                               | A job's feature is deleted, or a schedule needs a second copy of a fix                                    | a small saving                             |
+| Tracing (Cloud Trace), SLO alerts, nightly benchmark         | A question the log line cannot answer; daily volume high enough for a p95 alert to mean something        | Trace under $5 [E]; benchmark model spend $5 to $30 [A] |
+| Interpretation refactor (context object, `ResolveState` split) | Search fix-to-feature ratio above 3 for a quarter, or a feature that cannot land without adding to `ResolveState`; checked again six months after step 0 | none |
+| Layer and independence import contracts                      | The package cycles have gone by deletion                                                                  | none                                       |
+| Cloud SQL high availability                                  | Owner decision                                                                                            | +$90 to +$130 [A]                          |
+| Cloudflare Business plan                                     | A third rate-limit rule, regex matching, or an origin wait over 100 s is needed                           | +$175 to +$225 [A]                         |
+| Dual-region copy of kept versions                            | Owner decision on regional loss of cited data                                                             | under $5 [E]                               |
+
+Until the cards rewrite, today's card `PATCH` takes `If-Match`, and Presentation stops writing Datasets tables. Until the interpretation refactor, P-12 stays open.
+
+## 3. Deployable units
 
 All units run one image. Today's values are from A17 §2 and §3.
 
-| Unit              | Today                                                                                                                                                                                                                     | Target                                                                                                                                                                                                                                                                                                            | Serves                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `api` service     | `dfo-<env>-apis`: 1 vCPU, 4 GiB, min 1, max 5, request-based CPU throttled between requests, concurrency default 80, TCP startup probe 240 s one try, no liveness probe, timeout 300 s, ingress all with IAM invoker only | 2 vCPU, 4 GiB, min 2, max 5 (shared across revisions), CPU always allocated, startup CPU boost, concurrency 40, HTTP startup probe on `/readyz` every 2 s up to 180 s, liveness on `/livez`, timeout 300 s, ingress internal and load balancer in prod, authentication in the application                         | All 27 routes, `POST /v2/mcp`, SSE, file bytes, the `/api/v1` adapter until removal |
-| `worker` service  | `datasets-worker`: 2 vCPU, 6 GiB, min 0 dev and 1 prod, max 4, concurrency 1, request-based CPU, no probe, timeout 1,860 s, internal ingress                                                                              | 2 vCPU, 6 GiB, min 1 in both environments, max 4, concurrency 4 under the byte ledger, request-based CPU (all work runs inside the task request), HTTP startup probe on `/readyz`, timeout 1,860 s, internal ingress, invoker the Cloud Tasks account                                                             | Builds, derived datasets, refreshes, default renderings                             |
-| `release` job     | `graph-release` (2 vCPU, 8 GiB, every 2 min), `origin-catalogue` and its candidate (1 vCPU, 2 GiB, every 15 min), `search-catalogue` (1 vCPU, 4 GiB)                                                                      | One job, 2 vCPU, 8 GiB, 1,800 s, scheduled every 2 min. A run exits at once when no upstream changed. It rebuilds only changed parts, gates the release, flips `current`, enqueues background refresh jobs for datasets that live cards draw on, and deletes expired memo rows and terminal jobs over 30 days old | Graph release, catalogue, entity pack, model document                               |
-| `admin` job       | `datasets-migrate`, `presentation-migrate`, `datasets-reference-gate`, `datasets-maintenance` (2 vCPU, 6 GiB, four schedules)                                                                                             | 1 vCPU, 2 GiB, run by deploy or by hand: `migrate`, `takedown`, `backfill`, `purge`                                                                                                                                                                                                                               | Schema migrations, takedown, one-off copies                                         |
-| Cloud Tasks queue | 4 concurrent dispatches, 4 per second, 3 attempts, backoff 1,680 s                                                                                                                                                        | One queue, 16 concurrent dispatches (4 instances by 4 slots), 16 per second [A], 3 attempts, backoff 1,680 s kept for a dead worker                                                                                                                                                                               | Build dispatch and retries                                                          |
-
-Deployable moving parts go from 2 services, 8 jobs, 6 scheduler triggers and 1 queue to 2 services, 2 jobs, 1 trigger and 1 queue. The `dc-workshop` backend and the website and ai units are outside this count.
-
-Running cost of each change at list prices for europe-west1 before discounts. Prices are [A]: Cloud Run instance-based billing $0.000018 per vCPU-second and $0.000002 per GiB-second, Standard storage $0.020 per GB-month, internet egress $0.085 to $0.12 per GB, load balancer data processing $0.008 per GB, Cloud Trace $0.20 per million spans after 2.5 million free.
-
-| Change                                                                 | Arithmetic                                                                                                                 | Prod, per month                                             | Dev, per month                                                                                                |
-| ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `api` at 2 warm instances, 2 vCPU, 4 GiB, CPU always allocated         | 2 x (2 x 0.000018 + 4 x 0.000002) x 2.63 million s = about $231, less today's idle-billed instance and its request billing | +$180 to +$200 [E]                                          | +$70 to +$90 [E] for one always-allocated instance, so the nightly benchmark measures the production CPU mode |
-| `worker` min 1, concurrency 4                                          | Prod already keeps one instance. Concurrency changes only time billed under load                                           | $0 at the floor [E]                                         | +$40 to +$60 [E] for one idle-billed instance                                                                 |
-| Every version kept in `frames`                                         | 5 MB per version, 10,000 new versions a month [A]                                                                          | about +$1 a month per month of growth, $12 after a year [E] | negligible [E]                                                                                                |
-| Bytes streamed through `api` on edge misses                            | Volume unmeasured (risk 1)                                                                                                 | about $10 per 100 GB of first reads [E]                     | none                                                                                                          |
-| ALB host rule and serverless NEG                                       | Data processing only                                                                                                       | under $1 [E]                                                | none (dev has no load balancer)                                                                               |
-| Cloud Trace spans                                                      | 30 spans per answer [A], 100,000 requests a month [A]                                                                      | under $5 [E]                                                | under $1 [E]                                                                                                  |
-| Memo, access and job tables in the existing Postgres                   | a few GB at $0.17 per GB-month [A]                                                                                         | under $2 [E]                                                | under $1 [E]                                                                                                  |
-| Retired jobs and schedules, the website no longer relaying API traffic | Unmeasured                                                                                                                 | small saving, not counted                                   | small saving, not counted                                                                                     |
-| **Total**                                                              |                                                                                                                            | **+$190 to +$230 [E]**, excluding unmeasured egress         | **+$110 to +$150 [E]**                                                                                        |
-
-No Memorystore, no new database instance and no new network path are added.
-
-## 3. Edge and public policy
-
-**Hostnames.** `api.developmentfinance.org` is a new proxied Cloudflare record, covered by the existing wildcard certificate (A17 §8). `mcp.developmentfinance.org/mcp` routes to `api` path `/v2/mcp`, replacing the route through the website to ai. The apex stays the website.
-
-**Load balancer.** The existing external ALB gains one host rule, `api.` to a serverless NEG for `dfo-<env>-api`. The default service stays the website. The `api` service moves to ingress "internal and load balancer" in prod and allows unauthenticated invocation, because a NEG calls Cloud Run without an identity token (A17 §8). Authentication happens in the application. Dev has no load balancer or Cloudflare (A17 §1), so dev `api` keeps ingress all with the same application authentication.
-
-**Cloud Armor.** The existing policy stays. It admits only requests carrying `x-dfo-edge-auth`, so nothing reaches the origin around Cloudflare.
-
-**Cloudflare cache.** One rule on the `api.` host for `GET` and `HEAD`. Origin `Cache-Control` is authoritative. The cache key is the URL with its query and ignores `Authorization`, because every cacheable route returns the same bytes for every caller and sends `public` with `s-maxage` (RFC 9111 §3.5). Answers are cached only when `Accept` is JSON. SSE and markdown go to the origin, where the memo answers repeats.
-
-| Class          | Routes                                                                                                  | Origin header                                                       | Invalidated by                           |
-| -------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
-| Immutable      | `/v2/datasets/{id}/versions/{cv}`, `.../rows`, `/v2/releases/{release}`, `/v2/releases/{release}/model` | `public, max-age=31536000, immutable`                               | Takedown only, purge by tag              |
-| Release-scoped | `/v2/answers?q=` (JSON), `/v2/nodes*`, `/v2/datasets/{id}/options`, `/v2`, `/v2/openapi.json`           | `public, s-maxage=300`, strong `ETag` from release and engine build | ETag change, engine purge by tag         |
-| Revisable      | `/v2/datasets/{id}`, `/v2/datasets/{id}/versions`, `/v2/cards/{id}`                                     | `public, s-maxage=60`, `ETag`                                       | Purge by tag on card revise and withdraw |
-| Never          | `/v2/keys*`, `/v2/jobs/*`, every `POST`, `PATCH`, `DELETE`, `/v2/mcp`, `/v2/releases/current` (307)     | `no-store` or `private`                                             | n/a                                      |
-
-Every cacheable response carries `Cache-Tag` with its `ds_`, `cv_`, `card_`, release and engine-build tags. Takedown, card withdrawal and an engine purge call Cloudflare purge by tag. Logpush extends to `/v2` so edge hits are counted (A17 §8).
-
-**Where each check runs.**
-
-| Check               | Where             | How                                                                                                                                                                                                                                                                                                          |
-| ------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Denial of service   | Cloudflare        | Per-IP rule at ten times the anonymous rate, WAF managed rules as today                                                                                                                                                                                                                                      |
-| Origin reachability | Cloud Armor       | Edge header                                                                                                                                                                                                                                                                                                  |
-| API key             | `api`, `access`   | `Authorization: Bearer` key hashed and looked up in `access.key`, one indexed read [E 2 to 5 ms]                                                                                                                                                                                                             |
-| Issuer token        | `api`, `access`   | Short-lived JWT verified locally against the published keys of two issuers, the website and the Studio harness. `iss`, `aud` and `exp` checked, lifetime at most 15 minutes [A]. Issuer keys load before ready and reload on an unknown `kid`                                                                |
-| Owner               | `cards`, `access` | Every card and key row names its owner. `PATCH` needs the owner and `If-Match`                                                                                                                                                                                                                               |
-| Limits              | `api`, `access`   | One limiter. `policy.yaml` maps tier (anonymous, key, first-party) and class (answer, build, read, write) to a per-minute rate and daily write allowances. One Postgres upsert per origin request [E 2 to 5 ms]. Per-instance concurrency per class with a queue of up to 2 s, then `503` with `Retry-After` |
-| Anonymous tier      | `api`, `access`   | No `Authorization`: every read, answers, dataset edits and version requests at the anonymous rate, counted per HMAC of the client address Cloudflare reports (G-14). Card and key writes need a key or an issuer token                                                                                       |
-
-Edge hits never reach the limiter, so per-key usage in `GET /v2/keys` covers origin requests only.
-
-**What the website keeps.** Pages, Better Auth sign-in and sessions, the guest cookie and consent, the Studio prompt allowance and relay to ai, issuing short-lived tokens for signed-in and guest visitors and publishing its JWKS, drawing cards from their payload, analytics. The browser calls `api.` directly. The website's gateway is removed with `/api/v1`.
-
-## 4. Modules and the dependency rule
-
-One Python distribution from one image. Modules are stated by responsibility and dependency rule. A separate code reorganisation that moves files with no behaviour change is in flight, and these boundaries can inform its layout.
-
-```
- mcp  ->  http                                   adapters
-            |
-            v
- interpret -> datasets <- build <- cards         domain
-     |          |          |
-     |          v          v
-     |       compute    compute                  (pure, imports nothing)
-     v
- graph                                           reference graph and Data Commons
- platform                                        infrastructure ports
- access                                          (domain, imports platform only)
-```
-
-| Module      | Responsibility                                                                                                                                                                                                                                                                            | May import                                                                       | Owns alone                                                                                          |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `platform`  | Settings, request budget and structured concurrency (G-16), problem type and code registry, one ETag recipe, Postgres pools, GCS, Cloud Tasks, job lease and fencing (G-07), memo store, LLM port with model memo and token accounting, telemetry                                         | Third-party SDKs only                                                            | Async fencing, deadlines, memo                                                                      |
-| `graph`     | Release loading and swap, nodes, members, the model document, release checks, entity resolution, code index, coverage, origin catalogue views. One Data Commons client (graph, SDMX, UN) with bounded, hedged reads and the one read cache. A builder half used only by the `release` job | `platform`                                                                       | Release gating, every Data Commons read                                                             |
-| `datasets`  | Identity version 2 (canonicalise, hash, vectors), the old-id map, registry (insert if absent, server recompute, byte compare), edits as document surgery, members from the identity alone, derived definitions from steps                                                                 | `graph`, `compute`, `platform`                                                   | Identity (I-01 to I-11), members (I-12)                                                             |
-| `build`     | Materialise (SDMX fetch, frame build), facet election and latest period, held-back years, units and conversion, content version, facts (series summary, citation, licence, trace), rendering and cell safety, the version store, `read_frame`                                             | `datasets`, `compute`, `graph`, `platform`                                       | Facet election (I-49 to I-55), held-back years (I-37), units (I-44 to I-48), content version (I-15) |
-| `compute`   | The analysis engine: verbs, step grammar, rolling periods, summable axes                                                                                                                                                                                                                  | Nothing in this repo (G-11)                                                      | Summable axes (I-41), rolling periods                                                               |
-| `interpret` | The question pipeline behind one facade (section 8), the sentence and honest outcomes, part folding, previews                                                                                                                                                                             | `datasets`, `build.elect`, `build.held_back`, `build.units`, `graph`, `platform` | Sentence and outcomes (I-23 to I-35)                                                                |
-| `cards`     | Cards and pages, revisions, `If-Match`, assembly of intent into a resolved payload, limits                                                                                                                                                                                                | `datasets`, `build.read_frame`, `graph`, `platform`                              | Card tracing (I-42, I-65 to I-67)                                                                   |
-| `access`    | Keys, issuer tokens, owners, tiers, the policy file, the limiter, the address digest                                                                                                                                                                                                      | `platform`                                                                       | Access and rationing (I-62, I-63)                                                                   |
-| `http`      | Routes, middleware (trace, auth, limiter, budget, problems, cache headers, compression, CORS), the brief and full views, the one markdown renderer, the SSE writer, the committed OpenAPI document, the `/api/v1` adapter until removal                                                   | All domain modules, `graph`, `platform`                                          | Representation of every resource                                                                    |
-| `mcp`       | Seven tools over the `http` handlers in process, stateless Streamable HTTP at `/v2/mcp`, guides read from files in the image                                                                                                                                                              | `http`, `platform`                                                               | Tool shapes and the 2,000-character budget                                                          |
-
-Entry points (`api`, `worker` task route, `release`, `admin`) are thin and import adapters or domain modules. No serving module imports the `graph` builder half.
-
-**CI contracts.** import-linter runs on every pull request with a layers contract (adapters over domain over `graph` over `platform`), an independence contract over the domain modules with the edges above as the only exceptions, and a forbidden contract that keeps FastAPI, Starlette, Gemini, httpx and Google Cloud SDKs out of domain modules. A rule-owner test lists each owned rule's entry point and fails when another module defines or imports the owner's internals. The other gates are `oasdiff` against the last tag, Schemathesis over the committed document, "GET changes nothing" (a write counter on the connection, with the two named writes exempt), the cache-header matrix, "stream result equals buffered body" over the eval corpus, brief views under 2,000 characters, the route budget (every route appears in a journey or disposition table), API calls per MCP tool call on the eval corpus, every documented example run against dev, the invariant grids and the eval gate.
-
-**Where today's responsibilities go.**
-
-| Today                                                                                                        | Goes to                                                                                                                                                                                                                    |
-| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Search engine pipeline, render prose, unit binder                                                            | `interpret`. Its Data Commons clients and SDMX caches go to `graph`. Its LLM client goes to the `platform` LLM port. Its response caches and stores go to the memo. The search catalogue builder goes to the `release` job |
-| Datasets identity, `spec_registry`, definition reads                                                         | `datasets`                                                                                                                                                                                                                 |
-| Datasets build core, `materialise`, current version, render, statistics, `dataset_store`, `artifact_store`   | `build`                                                                                                                                                                                                                    |
-| Datasets operations, lease, dispatch                                                                         | `platform` jobs and the `worker` entry point                                                                                                                                                                               |
-| Datasets doors, tiers, pins, signing, exports, publish, maintenance sweeps, allowances, principals           | Deleted. Sweeps become `admin` subcommands, allowances become `policy.yaml`                                                                                                                                                |
-| Datasets analysis binding, recipes, `analysis_answer`                                                        | `datasets` derived definitions and `build` jobs. The engine stays in `compute`                                                                                                                                             |
-| Graph routes and node views                                                                                  | `graph` serving half                                                                                                                                                                                                       |
-| Graph schema documents, usage, terms, variables                                                              | The model document, built by the `release` job                                                                                                                                                                             |
-| `graph_release`, `origin_catalogue`, `code_index`, `series_coverage`, `statvar_members`, `entity_resolution` | `graph`, split into serving views and the builder half                                                                                                                                                                     |
-| `graph_generation` (Cloud Run revision stamp)                                                                | Deleted. The release id keys every cache                                                                                                                                                                                   |
-| `unit_words`                                                                                                 | `build.units`                                                                                                                                                                                                              |
-| Presentation, `presentation_store`, `assembler`, `description`                                               | `cards`, with descriptions composed in `interpret` and `http` views                                                                                                                                                        |
-| Skills surface and `skills_index`                                                                            | Deleted. Guides are files read by `mcp`                                                                                                                                                                                    |
-| `dfo_platform`                                                                                               | `platform` and the `http` middleware. Its domain content (roles, columns) moves to `datasets`                                                                                                                              |
+| Unit                 | Today                                                                                                                                     | Core                                                                                                                                                                                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api` (`dfo-<env>-apis`) | 1 vCPU, 4 GiB, min 1, max 5, request-based CPU, concurrency 80 (default), TCP startup probe 240 s, timeout 300 s, IAM invoker only | Prod: min 1, max 5 shared across revisions, CPU always allocated, startup CPU boost, container concurrency 250 with per-class limits in the application, HTTP startup probe on `/readyz` every 2 s up to 240 s, liveness on `/livez`, timeout 300 s. vCPU and memory set from the sweep below. Dev: request-based CPU, min 1, IAM-only, as today |
+| `worker` (`dfo-<env>-datasets-worker`) | 2 vCPU, 6 GiB, min 0 dev and 1 prod, max 4, concurrency 1, timeout 1,860 s, internal ingress                           | Unchanged. The lease is renewed with each progress write                                                                                                                                                                                                              |
+| Cloud Tasks          | One queue: 4 dispatches, 4 a second, 3 attempts, constant backoff 1,680 s                                                                 | The same queue with backoff 180 s [A], since a renewed lease lapses within 120 s of a dead worker. A second queue for `priority=background` with 1 concurrent dispatch                                                                                               |
+| Jobs and schedules   | graph-release every 2 min, origin-catalogue every 15 min, search-catalogue, datasets-maintenance (daily tasks), two migrate jobs, reference gate | graph-release also marks stale datasets (section 6). datasets-maintenance `age-operations` runs the daily deletes (section 5). The reference gate goes with the reference table. Other jobs stay                                                         |
 
-**The two cycles.** The 12-package cycle (A8 §5) ends for three reasons. Builders leave the serving packages, `graph_generation` is deleted so `platform` imports nothing above it, and `materialise` reads the release through `graph` ports instead of binding the catalogue itself. The Datasets and Presentation cycle (P-13) ends because `cards` imports `datasets` and `build.read_frame` one way, and nothing writes `artifact_reference` once every version is kept.
+**`api` size.** Interpretation is Python in one uvicorn process (`Dockerfile:120`), so a second vCPU serves only work that releases the GIL: `pyarrow.csv`, Parquet writes, gzip and socket I/O. Two vCPU earns its cost only if inline builds overlap answers. The concurrency sweep in step 0 runs at 1 and 2 vCPU, with and without an inline build, and picks the smaller size that holds the answer targets. The start value is 2 vCPU [A].
 
-## 5. State and stores
+Memory, from the repository's own measurements [M where marked]:
 
-One Postgres database, `dfo`, on the existing shared instance (prod `db-custom-2-7680`, 300 connections, A17 §3). Six schemas, one per owner.
+| Item                                                                 | MiB                  |
+| -------------------------------------------------------------------- | -------------------- |
+| Composed app before the catalogue [M, `deploy/origin-catalogue.md:142`] | 1,170             |
+| Two catalogue builds resident during a swap, 2 x 1.64 x 384 [M]      | 1,260                |
+| Two graph release parts on the in-memory filesystem, 2 x 240 MB [M]  | about 460            |
+| Graph read cache [A]                                                 | 256                  |
+| Before any request                                                   | about 3,150 (3.1 GiB) |
 
-| Schema     | Tables                                                                                                                                                                                                                                    | Mutability                                                                                |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `datasets` | `dataset` (`ds_`, canonical definition, identity version), `id_map` (old `spec_` to `ds_`)                                                                                                                                                | Append-only                                                                               |
-| `versions` | `version` (`cv_`, `ds_`, frame digest, facts JSON, citation, rows, bytes), `takedown` (`cv_`, time, reason), `head` (`ds_` to latest `cv_`, dependency fingerprint, last check), `rendering` (`cv_`, format, layout, columns, object key) | `version`, `takedown` and `rendering` append-only. `head` moves by compare-and-set (G-07) |
-| `jobs`     | `job` (`job_`, kind, `ds_`, fingerprint, priority, status, attempt as fencing token, lease, progress, result `cv_`, problem JSON, owner)                                                                                                  | Mutable state machine. Terminal rows kept 30 days                                         |
-| `cards`    | `card` (`card_`, kind, owner, current revision, withdrawn), `revision` (intent, resolved payload, `ds_` and `cv_` references)                                                                                                             | `revision` append-only. `card` pointer moves with `If-Match`                              |
-| `access`   | `owner`, `key` (hash, tier, revoked), `usage` (key or address digest, class, window, count)                                                                                                                                               | Counters mutable. Windows kept 35 days                                                    |
-| `memo`     | `entry` (key hash, kind, release, engine build, value, created, expires)                                                                                                                                                                  | Rows written once, expire after 7 days                                                    |
+That sits at the 80% memory alert of a 4 GiB instance (3.28 GiB) before one request or one inline build. `api` runs at 8 GiB while two releases are resident during a swap, as they are today [E]. A swap that loads without a second full copy would allow 4 GiB, and the sweep measures resident memory to decide.
 
-About 14 tables replace 27 in `datasets`, 9 in `presentation` and the website's share and key tables. The website keeps its own database for sign-in and Library editorial content, and ai keeps `ai_sessions`.
+**Start time.** A dev instance takes 61 to 90 s to start, p10 to p90 [M, `src/graph_api/config.py:74-77`]. Import alone is 3.3 s offline [M, A18 §2g]; A18 estimates 6 to 25 s to ready [E]. The gap is unexplained. Step 0 logs `apis_startup_begin`, `apis_app_built` and ready in prod and splits the time by stage. Until that exists, a crash or scale-out leaves up to about 90 s on the remaining capacity, and the second warm instance is the fix if the trigger in section 2 fires.
 
-Two buckets replace seven. `frames` holds canonical Parquet and stored renderings, content-addressed, with no age rule and soft delete at 90 days. It replaces the working and pinned buckets and the ai `definition_store` and `materialisation_store`. `releases` holds release parts, the catalogue, the entity pack and the model document under a `current` pointer, and replaces the graph release, origin catalogue and search catalogue buckets. Takedown deletes the objects and purges the edge. Soft delete keeps an operator copy for 90 days that is never served.
+## 4. Stores
 
-**Connection budget.**
+No new database, bucket or service. Today's databases and buckets stay (A17 §3).
 
-| Unit                                           | Pool | Instances | Connections    |
-| ---------------------------------------------- | ---- | --------- | -------------- |
-| `api`                                          | 10   | 5         | 50             |
-| `api` listener for job wake (later, section 7) | 1    | 5         | 5              |
-| `worker`                                       | 6    | 4         | 24             |
-| `release` job                                  | 5    | 1         | 5              |
-| `admin` job                                    | 5    | 1         | 5              |
-| website                                        | 5    | 5         | 25             |
-| ai                                             | 10   | 2         | 20             |
-| Reserve                                        |      |           | 10             |
-| **Total**                                      |      |           | **144 of 300** |
-
-A request holds a connection only for its statements. A request held by `Prefer: wait` holds none (section 7).
-
-## 6. Caches
-
-Three caches replace about 30 mechanisms.
-
-| Cache       | Where                                                | Key                                                                                                                                                                                                        | Stored                                                                                                     | Invalidation                                                                                                                                                        |
-| ----------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Edge        | Cloudflare                                           | URL and query                                                                                                                                                                                              | Responses of the cacheable routes in section 3                                                             | Immutable never. Release-scoped by ETag and TTL. Purge by `Cache-Tag` on takedown, withdrawal and engine purge                                                      |
-| Memo        | Postgres `memo.entry`                                | Answers: normalised input, release, engine build, view, and the UTC day only for relative dates. Model calls: prompt hash, model, sample. Extraction and exclusion readings: normalised text, engine build | Complete answers whose samples agree and whose reads all finished. Model call outputs. Agreed readings     | A new release or engine build makes old keys unreachable. Rows expire after 7 days. `admin purge --engine-build` deletes a bad build's rows and purges its edge tag |
-| Graph reads | In process, one per instance, shared by every module | Release id, endpoint, canonical arguments                                                                                                                                                                  | Data Commons responses, bounded at 256 MiB [A], single flight per key, failures and cut reads never stored | Release change. At most 86,400 s for UN reads (K-23)                                                                                                                |
-
-The engine build is a hash of the interpretation code, prompts, model names and answer-changing settings, computed at image build. Any change that can change an answer changes the key (risk 5).
-
-What today's mechanisms become (A3a §5.1, A6 §9.3, `01-current-system.md` §8):
-
-| Today                                                                                                                          | Becomes                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| Search response cache L1 and L2                                                                                                | Memo, kind answer, and the edge for JSON `GET`                       |
-| Search LLM memo, Studio verdict memo                                                                                           | Memo, kind model                                                     |
-| Extraction store, exclusion-read store                                                                                         | Memo, kinds extraction and exclusion                                 |
-| Part memo                                                                                                                      | Deleted. Edits read the stored dataset                               |
-| Options response cache, options population memo                                                                                | Graph read cache, and the edge for `GET .../options`                 |
-| SDMX role-series cache, materialise SDMX cache, graph client LRUs, default place scope memo                                    | Graph read cache                                                     |
-| Graph `node_entries`, `provenance_docs`, `node_views` and miss caches, `schema_search`, card reads, shared facet profile cache | Graph read cache                                                     |
-| Graph `schema`, `dataset_usage`, `un_terms`, `origin_usage`, `variables`, `sources`, `members` lists, `json_schema`            | Release artefacts built by the `release` job and loaded before ready |
-| Conversion catalogue, entity resolver pack, rate tables                                                                        | Release state loaded before ready                                    |
-| Request-scoped memos and ContextVars                                                                                           | Values held in the request's interpretation context                  |
-| Datasets head                                                                                                                  | `versions.head`, a stored fact                                       |
-| Signed URL reuse, `analysis_answer`                                                                                            | Deleted                                                              |
-| Website gateway CDN rules                                                                                                      | The `api.` cache rule                                                |
-| ai frame store and definition store                                                                                            | Deleted. Versions and datasets live in the API                       |
-| Lazily generated OpenAPI document                                                                                              | A committed file                                                     |
-
-## 7. Jobs and the build path
-
-**Admission.** `POST /v2/datasets/{id}/versions` reads the dataset and its `head` before any graph read. A head checked within 15 minutes answers at once. An older head gets one bounded fingerprint read and answers if unchanged. Otherwise the exact cost estimate from the coverage index runs (G-07). Over 2,000,000 rows or 800 requests refuses with a problem (K-25). Within the ceiling, the API inserts or finds the job row keyed by dataset and fingerprint under an advisory lock, so an identical request joins the running job (Q-03). Queued interactive jobs are capped at 64 [A] and background jobs at 20 (today's backlog), each answering `503` with `Retry-After` when full.
-
-**Dispatch.** After the commit the API creates one Cloud Task named by job and attempt. Background jobs stay in the table without a task until a worker slot is free and Data Commons read latency is under its threshold (risk 6). A worker that finishes a job dispatches the oldest waiting background job. Interactive jobs are always dispatched at once.
-
-**Lease and fencing.** The worker claims with a fenced update: attempt count as fencing token, lease 1,620 s over a 1,500 s work deadline, a task name unique per attempt. Transient failures retry after 60 s and then 900 s. The queue's 1,680 s backoff exists only to outlast a dead worker's lease (A16 §4, lesson 5).
-
-**Progress, cancel, failure.** The worker builds in 8,192-row slices, writes rows written against rows estimated every 1.5 s, and checks for `cancelling` between slices. `DELETE /v2/jobs/{id}` sets `cancelling`. The job ends `cancelled` at the next slice and every joined waiter sees it. A client that disconnects cancels nothing, because others may have joined. A failure stores the same problem document the synchronous path would raise (Q-08). The job is marked `succeeded` only after the version, its facts and its default rendering are readable (I-22).
-
-**Priorities.** Interactive is the default. Background is for work prepared ahead of need, such as Studio preparing a dataset when a card is offered (F-60, lesson 16). Background never takes the last free worker slot.
-
-**Holding `Prefer: wait`.** The request registers its job id with one poller per `api` instance and holds no database connection. The poller reads every awaited job in one statement every 200 ms [A] and wakes the waiters whose job changed. A request is released on a terminal state or when its wait ends, which is capped at 60 s [A] inside the 300 s request timeout. On release without a result it answers `202` with `Location` and a `Retry-After` computed from the estimate and progress (O10). `GET /v2/jobs/{id}` with `Prefer: wait` uses the same poller. When poller queries exceed 50 per second per instance or wake latency p95 exceeds 300 ms, the poller is replaced by `LISTEN job_done` on one dedicated connection per instance, with the worker sending `NOTIFY` on commit.
-
-**Small builds.** Every build goes through this path, including tables of a few hundred rows. The gate in `07-migration.md` measures created-to-claimed time. Dispatch p95 above 1 s, or interactive builds waiting behind background or bulk ones, switches builds under the synchronous estimate (100,000 rows, 40 requests, K-25) to a direct OIDC call from `api` to the worker, with Cloud Tasks kept for retries and large builds.
-
-**Rendering.** The worker writes the canonical Parquet and the default CSV at build. Other formats, layouts and column choices are rendered by `api` as a stream from the canonical Parquet in 8,192-row slices with pyarrow, which releases the GIL. The output is cached at the edge under its immutable URL and is never written by the API. This is a representation of a stored version, so no `GET` starts a build.
-
-## 8. The answer path
-
-**One facade.** `interpret` exposes two entry points to the adapters: `answer(question or parts, context)` yields events, and `describe(dataset)` composes the answer for an edited or derived dataset without a model call (I-14). The `http` routes, the MCP tools and the `/api/v1` adapter call only these.
-
-**Pipeline.** Normalise the input. Look up the memo. Emit `accepted`. Run the exclusion read and extraction in parallel (first sample served, second off the critical path, A18 §2a). Emit `interpretation`. Fan out one task per part (at most 8): recall, shapes and place probe, the Gemini quantity read started before recall (O3), bind, settle, unit hold, then `build.elect` and `build.held_back` choose the series, then a hedged observations preview. Emit `part`. Combine, insert the named datasets (insert if absent, content-addressed), emit `result`. Write the memo after the response, with CPU still allocated.
-
-**Stream events.** Five kinds: `accepted` before any upstream call, `interpretation`, `part` (the last per index wins), `result` (equal to the buffered body, tested over the corpus, Q-17) and `error` after the stream has started. A heartbeat comment every 15 s.
-
-**The request budget.** One 15 s deadline per answer request [A, from Q-01's hard deadline], carried by the request context. Each call takes the smaller of its own cap and the time left less the finalise reserve.
-
-| Component                            | Cap                                                       | Basis                                  |
-| ------------------------------------ | --------------------------------------------------------- | -------------------------------------- |
-| Admission, key, limiter, memo lookup | 50 ms                                                     | [A], typical 10 to 20 ms [E]           |
-| Exclusion read and extraction        | 5 s                                                       | [A], typical 1.0 to 1.4 s [M A18 §1]   |
-| Each Data Commons graph read         | 2.5 s, one hedge after 0.5 s, hedges at most 10% of reads | [A], mixer p95 0.39 s [M K-09]         |
-| Each Gemini call                     | 4 s                                                       | [A], bind 1.0 to 1.7 s cold [M A18 §1] |
-| Each Jev call                        | 1.5 s                                                     | [A], p95 0.62 s [M A18 §1]             |
-| Observations preview                 | 3 s                                                       | [A], typical 0.6 to 1.5 s [M A18 §1]   |
-| Finalise reserve                     | 1 s                                                       | [A], today 2 s                         |
-
-A read that is cut marks its part partial in one field and makes the answer unstorable in the memo (Q-16, lesson 6). The other request classes carry their own single budgets: version request at the caller's wait plus 1 s, read 10 s, write 10 s, MCP tool call 44 s under the 45 s host cap (K-27) [A].
-
-**Bounded and hedged graph reads.** Every Data Commons graph read (detect, arcs, observation probes, node reads) gets the 2.5 s cap and one hedge, as SDMX `/data` reads have today (O1). The client is shared by every module and reads through the one cache (O6).
-
-**Refactoring inside, in order.** Each step preserves behaviour and passes the eval gate with paired base and head runs before merge.
-
-1. Bound and hedge graph reads, emit `accepted`, move caches to the memo. Gate: eval gate, invariant grids, and a latency benchmark showing no 30 s reads.
-2. Replace the hand-threaded dependencies with one frozen interpretation context. The 56-parameter `_run_variables_streaming` and its 20 to 52-parameter callers take the context and their own arguments. Gate: byte-identical corpus outputs.
-3. Delete the resubmit and promote assemblers (4,784 lines, A3b) once edits read stored datasets. Gate: the 10 resubmit corpus cases and the grids reproduce through `describe`.
-4. Split the 207-field `ResolveState` (367 mutation sites) into per-phase results, one phase at a time. Each phase returns a value and the state becomes a fold of them. Gate: byte-identical outputs and stream equals buffered.
-5. Start the quantity read early (O3). Then, once pass counts are logged (A18 §6 item 7), start the UN gap-fill and default-after-others passes beside the first pass and keep the existing precedence rules (O4). Gate: byte-identical answers and the nightly benchmark.
-
-## 9. Performance design
-
-| Opportunity (A18 §4)                               | Status                                                                                         | Scenario          | Expected gain as A18 states it                                                   |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------- |
-| O1 Bound and hedge every graph read                | Adopted                                                                                        | Q-01, Q-16        | Large on the tail, engine p99 from about 21 s towards 8 to 10 s [E]              |
-| O2 Shared, durable Search caches                   | Adopted, Postgres memo                                                                         | Q-01 repeat, Q-14 | Repeats from 2.7 s engine p50 to about 0.1 to 0.2 s on every instance [E from M] |
-| O3 Quantity read before recall                     | Adopted                                                                                        | Q-01              | 0.3 to 0.8 s off each part per pass [E]                                          |
-| O4 Extra passes speculative and parallel           | Adopted later, after pass counts are measured                                                  | Q-01 no-data tail | Medium to large on no-data answers [E]                                           |
-| O5 Warm everything before traffic                  | Adopted. Guides become static files and the model document a release artefact                  | Q-01 cold, Q-16   | Removes waits up to 22.5 s and 20 s or more [M from code bounds]                 |
-| O6 One graph client and read cache                 | Adopted                                                                                        | Q-02              | 0.3 to 1.5 s on a cold build after a search [E]                                  |
-| O7 Head first, then resolve                        | Adopted. Seeding the build from the interpreting process is moot once builds run on the worker | Q-02              | Small to medium on built versions [E]                                            |
-| O8 CPU-heavy work off the latency path             | Adopted. pyarrow CSV and gzip off the event loop first, async Data Commons clients after       | Q-02, Q-09        | Medium on contention tails [E]                                                   |
-| O9 No trace export inside the response             | Adopted, export after the response with CPU allocated                                          | Q-01              | Up to 1 s per traced request [E]                                                 |
-| O10 Pacing from the job's estimate                 | Adopted with long poll                                                                         | Q-02, Q-03        | Removes up to 25% poll quantisation, at most 8 s [E]                             |
-| O11 Sign longer, reuse longer                      | Declined. No signed URL on the main path                                                       | Q-02              | Small [E]                                                                        |
-| O12 Compress the stream                            | Adopted later, after the smaller events ship and Cloudflare pass-through is tested             | Q-01              | 58 KB p50 event to about 10 KB [M sizes]                                         |
-| O13 One read returns data and summary              | Adopted as `POST .../versions` with facts                                                      | Q-02, Q-15        | 0.8 to 2 s per `get_data` plus poll quantisation [E]                             |
-| O14 Cacheable answer `GET`                         | Adopted as `GET /v2/answers?q=`                                                                | Q-01, Q-04        | About 3 s to under 0.2 s from the edge [E]                                       |
-| O15 Long poll and single flight for builds         | Adopted                                                                                        | Q-02, Q-03, Q-15  | Completion seen in milliseconds, no duplicate builds [E]                         |
-| O16 Early event and agent-sized answer             | Adopted, `accepted` and the brief view                                                         | Q-01, Q-15        | First event from 1 to 1.4 s to under 0.3 s [E]                                   |
-| O17 Memorystore Redis                              | Declined, flip condition in section 15                                                         | Q-01              | Same as O2 with sub-millisecond reads [E]                                        |
-| O18 Minimum instances, CPU always allocated        | Adopted                                                                                        | Q-01, Q-12        | Medium, removes cold waits and throttled background work [E]                     |
-| O19 Split interpretation from builds into services | Declined. Builds leave the API instead                                                         | Q-01, Q-09        | Medium on mixed-load tails [E]                                                   |
-| O20 Upstream asks                                  | Adopted later, owned by others                                                                 | All               | Medium per Data Commons read if the federation hop goes [E]                      |
-| O21 Distributed tracing                            | Adopted                                                                                        | Q-12, Q-14        | None alone. Makes O1 to O8 measurable                                            |
-
-Totals: 15 adopted, 3 adopted later, 3 declined.
-
-**Cold question, streamed (browser or SDK).**
-
-| Hop                                             | Budget                                                 | Basis                                         |
-| ----------------------------------------------- | ------------------------------------------------------ | --------------------------------------------- |
-| Client to Cloudflare to ALB to `api`            | 30 to 80 ms                                            | [E]. The Next.js gateway hop of today is gone |
-| Key or token check, limiter upsert, memo lookup | 10 to 20 ms                                            | [E] three indexed Postgres statements         |
-| `accepted` flushed                              | by 0.1 s server time, 0.1 to 0.3 s at the client       | [E]                                           |
-| Exclusion read and extraction in parallel       | 1.0 to 1.4 s                                           | [M A18 §1]                                    |
-| `interpretation` flushed                        | about 1.3 s at the client                              | [E]                                           |
-| Recall                                          | 0.3 to 0.6 s, capped 2.5 s                             | [M K-07], cap [A]                             |
-| Shapes and place probe                          | 0.3 to 0.6 s, capped 2.5 s                             | [M K-07], cap [A]                             |
-| Quantity read (overlapped) and bind             | 1.0 to 1.7 s Gemini, 0.28 s p50 Jev                    | [M A18 §1]                                    |
-| `part` flushed                                  | about 3.0 to 3.2 s at the client                       | [E]                                           |
-| Observations preview, hedged                    | 0.6 to 1.5 s                                           | [M A18 §1]                                    |
-| Dataset inserts, `result`                       | 10 to 20 ms. Memo write after the response             | [E]                                           |
-| Total                                           | p50 about 4 s complete, p95 under 10 s, hard stop 15 s | [E]                                           |
-
-**Agent data on a stored version (`get_data` on a known dataset, or `POST .../versions`).**
-
-| Hop                                                                                 | Budget                             | Basis                              |
-| ----------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------- |
-| MCP host or client to `api`                                                         | 30 to 80 ms, host location unknown | [E]                                |
-| JSON-RPC dispatch, auth, limiter                                                    | 5 to 10 ms                         | [E]                                |
-| Dataset and head rows                                                               | 5 to 10 ms, one query              | [E]                                |
-| Fingerprint check, only when the last is over 15 minutes old                        | 0, or 0.5 to 1 s capped 2.5 s      | [M K-02], cap [A]                  |
-| Facts from stored JSON, labels from the release in memory, brief or markdown render | under 5 ms                         | [E]                                |
-| Total                                                                               | p50 0.1 to 0.2 s, p95 1.2 s        | [E] against target 0.6 s and 1.5 s |
-
-**All journeys against A18 §5.**
-
-| Journey                               | A18 target p50 / p95            | Design budget                                                            | Mechanism                                                                                                   |
-| ------------------------------------- | ------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| a. First event                        | 0.3 s / 0.5 s                   | 0.1 to 0.3 s [E]                                                         | `accepted` before any upstream call                                                                         |
-| a. Interpretation shown               | 1.3 s / 2.5 s                   | 1.3 s / 2.5 s [E from M]                                                 | Extraction stage capped at 5 s                                                                              |
-| a. First definite part                | 3 s / 6 s                       | 3.0 to 3.2 s / 6 s [E]                                                   | O1, O3, warm instances                                                                                      |
-| a. Complete with observations         | 4 s / 10 s, hard 15 s           | 4 s / 10 s, hard 15 s [E]                                                | O1, hedged preview, one budget                                                                              |
-| a. Repeat wording                     | 0.2 s / 0.5 s                   | 0.1 s edge, 0.1 to 0.2 s memo [E]                                        | Edge for JSON, memo for SSE and MCP                                                                         |
-| b. Refine                             | 0.6 s / 2 s                     | 0.6 s / 2 s [E]                                                          | Edit by surgery, graph cache, no model                                                                      |
-| c. Bytes of a stored version, browser | 0.3 s TTFB / 1 s                | 0.1 s edge hit, 0.3 s miss [E]                                           | Immutable URL at the edge, GCS TTFB 30 to 100 ms on a miss [E]                                              |
-| c. Small build under 100k rows        | 5 s / 15 s                      | 5 s / 15 s [E]                                                           | Worker, dispatch 0.1 to 0.5 s [A], 44-member fetch 4.1 s [M K-07]                                           |
-| c. Async build, completion seen       | build + 1 s / build + 3 s       | build + 0.2 to 0.5 s [E]                                                 | Long poll, 200 ms poller                                                                                    |
-| d. Agent, stored version              | 0.6 s / 1.5 s                   | 0.1 to 0.2 s / 1.2 s [E]                                                 | One call, stored facts                                                                                      |
-| d. Agent, small build                 | 5 s / 15 s                      | 5 s / 15 s [E]                                                           | `Prefer: wait` within one tool call                                                                         |
-| e. Studio turn                        | API tools under 20% of the turn | one in-region hop per tool call, 20 to 60 ms [E] against a 38 s turn [M] | Fewer tool calls, faster tool p90                                                                           |
-| f. Explorer usable                    | 1 s / 2 s                       | under 1 s [E]                                                            | Immutable model document per release at the edge                                                            |
-| f. Node read                          | 0.3 s cached, 1.5 s cold / 3 s  | same [E]                                                                 | Graph cache, parallel bounded reads                                                                         |
-| g. Instance ready                     | 10 s / 20 s                     | 6 to 20 s [E]                                                            | Imports 3.3 s [M offline], release load, heap freeze 0.6 to 0.8 s [M], no runtime OpenAPI build (1.1 s [M]) |
-| g. Request on a new instance          | no extra wait                   | no extra wait [E]                                                        | Startup probe on `/readyz`                                                                                  |
-
-## 10. Cold start and readiness
-
-Lifespan loads, in parallel where independent: settings validation, the policy file, Postgres pools and a schema version check (the instance refuses to start against a database older than its image expects, K-24), issuer keys, the release (graph views, code index, coverage, origin catalogue part, conversion catalogue, model document, entity pack), the Gemini and Jev key checks (token-free, 10 s, only 400, 401, 403 and 404 block start, K-13, G-15), and then the heap freeze. Guides are files in the image and the OpenAPI document is a committed file, so neither is built at runtime.
-
-`/livez` returns a constant and tells Cloud Run the process is alive. `/readyz` returns 200 only after lifespan completes. The startup probe polls it every 2 s for up to 180 s, so scale-out instances take traffic only when warm. With two warm instances and CPU always allocated, release swaps, memo writes and trace export run between requests (K-28).
-
-A release swap rechecks the `current` pointer every 60 s on a background task, builds the new views in a thread, drains requests bound to the old release, and refreezes the heap. The instance keeps serving the old release throughout and stays ready. A deploy needs no warm-up probe script.
-
-The worker uses the same lifespan without the interpretation state. The `release` and `admin` jobs load only what their subcommand needs.
-
-## 11. Configuration
-
-One `Settings` object, validated at start. An unknown, missing or invalid setting stops start-up and names itself (Q-12). The settings reference page is generated from the class in CI.
-
-| Kind                               | Examples                                                                                           | Count [E]                      |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------ |
-| Upstream locations and model names | mixer graph and SDMX URLs, UN Data Commons URL, Jev URL, extraction, bind and decision model names | 8                              |
-| Secrets (Secret Manager)           | Gemini key, Jev key, client-address HMAC key, Langfuse keys                                        | 5                              |
-| Store locations                    | Cloud SQL instance, database, `frames` and `releases` buckets, queue, worker URL, invoker account  | 7                              |
-| Request budgets                    | answer, wait cap, read, write, MCP tool call                                                       | 5                              |
-| Worker capacity                    | slots, byte ledger, background reserve                                                             | 3                              |
-| Identity                           | website and Studio JWKS URLs, audience                                                             | 3                              |
-| Telemetry                          | project, trace sampling, log level, Langfuse host and environment                                  | 5                              |
-| Deployment facts                   | CORS origins, public base URL, build commit, environment name                                      | 4                              |
-| **Total**                          |                                                                                                    | **about 40 against 289 today** |
-
-Everything else is a constant with a test, or an entry in `policy.yaml` in the repo: limits per tier and class, daily allowances, list caps, job backlog caps, card limits (I-66), and the hedge share, about 20 entries. The six principal secrets, the share-import, verify and live-refresh secrets, the caller HMAC vouching and every `DFO_*_SURFACE` flag go.
-
-## 12. Observability
-
-**Trace propagation.** W3C `traceparent` is accepted from every caller and propagated to the worker (task header), Gemini, Jev and Data Commons calls as OpenTelemetry spans exported to Cloud Trace (O21). The website and the Studio harness send it, so one Studio turn shows model time against tool time against API time. Langfuse keeps prompt-level traces for evaluation, linked by trace id. Every response, cached ones included, carries `Trace-Id` and `Server-Timing`.
-
-**One log line per request** with route template, method, status, problem code, tier, key id, cache result (memo and graph cache hits, edge hits from Logpush), model calls, tokens in and out, model milliseconds, Data Commons calls, hedges fired, reads cut, Postgres milliseconds, compute (CPU) milliseconds, wall milliseconds, time to first event, instance age, a cold flag, release and engine build. The worker writes one line per job phase: created, dispatched, claimed, built, readable, first waiter released.
-
-**Metrics.** Log-based distributions per route class, time to first event, memo and graph cache hit ratios, graph reads cut at 2.5 s, hedges sent, job dispatch latency, job queue length by priority, share of `429` and `503` with `Retry-After`, Postgres CPU from memo and access writes, and Cloud Run CPU, concurrency and instance count joined to latency.
-
-**Latency objectives**, with burn-rate alerts to the existing channel.
-
-| Objective                             | Target             | From |
-| ------------------------------------- | ------------------ | ---- |
-| First event                           | p95 0.5 s          | Q-01 |
-| First definite part, cold             | p95 6 s            | Q-01 |
-| Complete answer                       | p95 10 s           | Q-01 |
-| Repeat wording                        | p95 0.5 s          | Q-01 |
-| Stored version, agent                 | p95 1.5 s          | Q-02 |
-| Small build                           | p95 15 s           | Q-02 |
-| Background build completion seen      | p50 1 s after done | Q-02 |
-| Overload responses with `Retry-After` | 100%               | Q-09 |
-| Cost recorded per answer and build    | 100% of requests   | Q-14 |
-
-**Nightly benchmark.** The A18 §6 protocol runs in dev beside the eval: 60 raw questions matched to the production outcome mix, 20 parsed requests, 10 refinements, 10 datasets at 10k, 100k and 250k rows, the Explorer documents and 20 nodes, each cold and warm, JSON and SSE, plus a concurrency sweep at 1, 4, 8 and 16 with a 250k build running in half the runs, and a cold-start run on a tagged revision. Results are kept as JSON baselines with commit, release and engine build. A p95 regression over 20% [A] fails the nightly job.
-
-**What becomes answerable.** The production distribution of every step, how often a graph read is cut, the Studio turn split, cold-start frequency and duration, hit rates per cache, job lifecycle timings, passes per part, and model calls, tokens and compute per answer and per build. None of these can be read today (A18 §6, P-15).
-
-## 13. Where each invariant family lives
-
-| Family (`02-needs.md` §4)                                                 | Home                                                                    | Change                                                                                                                                                                                                                                                                          |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. One computed id (I-01 to I-07, I-09 to I-11)                           | `datasets` identity and registry                                        | I-02 is repaired. Identity version 2 keys slots from a fixed taxonomy, so ids no longer move with a graph release (issue #177). New `ds_` prefix, old `spec_` ids map once. I-11's reason ("keep resolve free of writes") no longer holds, because an answer inserts the datasets it names |
-| 2. Deterministic edits and replays (I-08, I-12 to I-14, I-29, I-30, I-33) | `datasets` edits, `interpret.describe`, memo stores only agreed answers | I-14 and I-30 change form. A replay reads the stored dataset, so parts stop carrying resubmit entries                                                                                                                                                                           |
-| 3. Immutable versions (I-15 to I-22)                                      | `build` content version and store, `platform` jobs                      | I-18 and I-20 simplify. There are no tiers, every version is kept and "pin" means nothing. I-19 takedown is immediate at the origin and reaches the edge within purge latency [A seconds]                                                                                                       |
-| 4. Sentence and honest outcomes (I-23 to I-28, I-31, I-32, I-34, I-35)    | `interpret`                                                             | None                                                                                                                                                                                                                                                                            |
-| 5. When a number may be stated (I-36 to I-43)                             | `build` held-back years, election, facts, `compute` summable axes       | I-43 is strengthened. The series summary is a stored fact of every version                                                                                                                                                                                                         |
-| 6. Units (I-24, I-44 to I-48)                                             | `build.units`, unit binder in `interpret`                               | None                                                                                                                                                                                                                                                                            |
-| 7. One facet election (I-49 to I-55)                                      | `build.elect` only                                                      | The second and third copies are deleted (P-06)                                                                                                                                                                                                                                  |
-| 8. Provenance and citation (I-56 to I-59)                                 | `build` facts and bundle                                                | None                                                                                                                                                                                                                                                                            |
-| 9. Safe files and links (I-60, I-61)                                      | `build` rendering                                                       | I-61 changes. The main path has no signed URL. The size-threshold fallback, if enabled, keeps five-minute, single-object, `no-store` URLs                                                                                                                                       |
-| 10. Access and refusals (I-62 to I-64)                                    | `access`, the code registry in `contract/`                              | I-62 changes. A card id still grants read, and write needs the owner. I-63 keeps per-caller daily rationing in one policy, with first-party keys in their own tier                                                                                                              |
-| 11. Cards trace to data (I-42, I-65 to I-67)                              | `cards` assembly                                                        | None. A live card whose latest version fails I-67 draws on the last compatible version and says so                                                                                                                                                                              |
-
-IW-01 (closed request schemas) stays as a convention. IW-02 to IW-10 describe today's wire and are replaced by `05-target-contract.md`.
-
-## 14. The new boundary with each consumer
-
-| Consumer                                                                | Owns afterwards                                                                                                                                                                                   | Deletes                                                                                                                                                                                                                                                                                                              |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SDK, Python 25,503 and TypeScript 19,749 hand-written lines today (A10) | Types generated from the released OpenAPI document, `ask`, `edit`, `data` to a dataframe, `compute`, `cards`, one job wait helper, three exception classes by `action`, local cache by `cv_`, CLI | `fetch.py` (1,182 lines) and its TypeScript twin, `strict-fields.json`, the version walk and five-step recovery ladder, redirect and storage handling, identity prediction, four code-to-action tables, the second Search call for the sentence, hand ports of member stacking and column order                      |
-| MCP adapter                                                             | Lives in `api` as `mcp`: seven tools, the brief text from the shared renderer, `get_skill` over files in the image, waits inside the 45 s host cap                                                | From ai: data, analysis and presentation MCP services, `get_data` (about 5,000 lines), `run_steps` (2,762), `chart` (2,843), refusal mapping (about 5,000), digests (about 4,500), four HTTP clients (about 2,400), the mint ledger (288), frame and definition stores, engine and spec-kit pins                     |
-| Studio harness (ai)                                                     | Agent loop, planner, plan cards, approvals, conversation store, turn budgets, its token issuer and JWKS. Calls `/v2/mcp` over one in-region hop                                                   | Early-build settle, live-refresh principal, recipe replay, the release pairing check, caller-principal forwarding                                                                                                                                                                                                    |
-| Website                                                                 | Section 3 list                                                                                                                                                                                    | The 6,131-line gateway when `/api/v1` is removed, rate-limit counters, `proxy-codes.json`, the OpenAPI rewrite, share and share-token tables, share clean-up job, download pin, write-token storage, the hand-written stream union, `view.ts` (2,897 lines) replaced by a small mapper over the brief and full views |
-| spec-kit                                                                | Retired                                                                                                                                                                                           | Identity vectors (138 plus version 2), the code registry, unit vectors and scenarios move into `apis/contract/`. The 1.3 MB OpenAPI snapshot and ten pins go. The SDK pulls the document and vectors from tagged apis releases                                                                                       |
-
-## 15. Decisions and the alternatives considered
-
-**AD-1. A Postgres memo, no Redis.** The memo lives in the existing Postgres, which stayed under 15% CPU in 99% of dev minutes (A17 §7). Alternatives: Memorystore Basic 1 GB at about $35 to $40 a month [E], rejected because it needs private services access the applier lacks (A17 §8) and adds a failure mode. Per-instance caches, rejected because they cause C2. Reversal: memo lookup p95 above 20 ms, or memo and access writes above 30% of database CPU.
-
-**AD-2. One API service and one worker.** Alternatives: splitting interpretation into its own service (O19), rejected because once builds leave the API the remaining contention is interpretation with itself, and a second warm service doubles the floor cost and splits the graph cache. A separate synchronous build service, and two queues, rejected as more moving parts than the gate needs. Reversal: interactive p95 above the Q-01 objectives under load with no builds in the process splits the service. For small builds, dispatch p95 above 1 s, or interactive builds waiting behind bulk ones, switches them to a direct call from `api` to the worker.
-
-**AD-3. Every build runs off the API.** Alternatives: inline small builds as today, rejected because CSV parsing under the GIL shares a process with interpretation (C8, the eval-gate stall at 45 s). Cost: a dispatch hop on every first build, 0.1 to 0.5 s [A]. Reversal: the AD-2 gate.
-
-**AD-4. The MCP adapter in the API process.** Alternatives: MCP in ai as a thin HTTP client, rejected because it keeps a hop, a deploy and a contract mirror. Tools generated from OpenAPI, rejected for poor agent ergonomics (`04-state-of-the-art.md`). Cost: MCP specification changes land in an API release. Reversal: a second MCP product with different tools.
-
-**AD-5. One database.** Today Presentation reads the Datasets database through a second pool, and two migration jobs run. Alternatives: keep the two databases, rejected for the cross-database pool and the coupled migrations. A database per module, rejected for the connection budget. Reversal: one schema's load above 40% of instance CPU, or a schema needing different availability, moves that schema to its own instance. Schemas make that a move without a rewrite.
-
-**AD-6. File bytes streamed by `api` and cached at the edge.** Alternatives: the Files door with a 302 to a five-minute signed URL, rejected for the extra hop, `signBlob`, and redirect handling in two repos (A12 C17). A public bucket behind Cloud CDN, rejected because takedown and access policy would live in two places. Cost: first reads of large files hold an `api` connection and pay Cloud Run egress. Reversal: files over 100 MB above 5% of first reads, or `api` memory alerts during streams, adds a 307 to a signed URL above a size threshold.
-
-**AD-7. CPU always allocated with two warm instances.** Alternatives: request-based CPU at min 1 as today, rejected because background work stalls (C15, K-28) and scale-out instances start cold. One always-allocated instance, rejected because a single instance has no redundancy during a release swap or crash. Reversal: a month with peak concurrency under 10 per instance and no request routed to a starting instance allows min 1.
-
-**AD-8. One graph read cache per process.** Alternatives: per-module caches (C9), rejected for repeated reads. A shared Redis read cache, rejected with AD-1. Reversal: Data Commons read volume dominated by repeats across instances, measured by the per-request log line.
-
-**AD-9. The origin authenticates every caller.** Alternatives: a gateway Cloud Run service in front of an IAM-only API (A17 §8), rejected because public policy belongs in the API and a gateway adds a hop. Keeping the website gateway, rejected by P-07. Reversal: Cloud Armor logs showing origin requests without the edge header, or a compliance need for IAM at the service.
-
-**AD-10. Guides static, the model document a release artefact.** Alternatives: the Skills routes and in-memory index, rejected for a 22.5 s cold wait (C14) for content that changes only with commits. Reversal: guides that must vary per release.
-
-**AD-11. Renderings streamed by `api` from the canonical Parquet.** Alternatives: rendering on the worker on request, rejected because a `GET` would start a build. Every format stored at build, rejected for storage. Reversal: rendering above 20% of `api` CPU, or render p95 above 1 s for files under 10,000 rows, adds formats to the build.
-
-## 16. Risks and what is unverified
-
-| #   | Risk                                                                                                               | Measurement that retires it                                                                                                                                                  |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Storage and egress for keeping every version and streaming files are unmeasured                                    | Version count, bytes per version and first-read bytes per month from the first migration step. Flip at 2 TB a year (Archive class after 180 days unread) or AD-6's threshold |
-| 2   | Small builds wait behind large ones in one queue                                                                   | Created-to-claimed p95 and queued time by priority, the AD-2 gate                                                                                                            |
-| 3   | Identity version 2 touches every stored dataset, card and share                                                    | A rehearsal on a production snapshot that checks every reference maps to exactly one new id                                                                                  |
-| 4   | The API becomes a public, authenticating service for the first time. Guest users are about half of Studio sessions | Token verification failures, anonymous model calls per day and cost per anonymous answer in the first month. A penetration test before the website moves                     |
-| 5   | A shared memo serves a wrong answer on every instance until its key changes                                        | Only complete, agreed answers stored. Key on release and engine build. A purge drill per release                                                                             |
-| 6   | Data Commons mixer capacity is one or two instances in prod, and 16 concurrent builds plus hedges multiply reads   | Mixer read p95 and concurrent read count. Background admission off when mixer p95 exceeds 1 s [A]                                                                            |
-| 7   | Per-step production latency is unreadable today                                                                    | The log line and traces of section 12 in the first step                                                                                                                      |
-| 8   | Cloudflare purge by tag on the current plan is unverified [A]                                                      | A purge test on the `api.` host before takedown depends on it. Fallback is purge by URL prefix                                                                               |
-| 9   | Cloudflare does not key the cache on `Accept` [A]                                                                  | A test that SSE and markdown requests to `/v2/answers` never receive a cached JSON body                                                                                      |
-| 10  | Streaming renders cost `api` CPU                                                                                   | Render CPU share and p95 by size, AD-11                                                                                                                                      |
-| 11  | The 256 MiB graph read cache and release state fit in 4 GiB with 40 concurrent requests [A]                        | Memory p99 under the existing 80% alert in the concurrency sweep                                                                                                             |
-| 12  | Issuer key rotation or a website outage blocks signed-in writes                                                    | Token failure rate. Issuers publish the next key before use                                                                                                                  |
-
-## 17. Trace
-
-| Decision                                     | Problems               | Needs              | Scenarios              |
-| -------------------------------------------- | ---------------------- | ------------------ | ---------------------- |
-| AD-1 Postgres memo                           | P-03                   | N-01, N-10         | Q-01, Q-14             |
-| AD-2 One API service and one worker          | P-05, P-11, P-15       | N-03a, N-13        | Q-02, Q-09, Q-12       |
-| AD-3 Builds off the API, `Prefer: wait`      | P-03, P-05             | N-03a, N-03b, N-10 | Q-02, Q-03, Q-09, Q-15 |
-| AD-4 MCP in process                          | P-01, P-04, P-08, P-09 | N-10               | Q-08, Q-15             |
-| AD-5 One database                            | P-13, P-16             | N-13, N-15         | Q-10, Q-12             |
-| AD-6 Edge-streamed bytes                     | P-07, P-11             | N-03a, N-04        | Q-02, Q-04             |
-| AD-7 CPU always allocated, two warm          | P-03                   | N-01, N-13         | Q-01, Q-12, Q-16       |
-| AD-8 One graph read cache                    | P-03, P-06             | N-01, N-03a        | Q-01, Q-02             |
-| AD-9 Origin authenticates                    | P-07                   | N-11, N-15         | Q-09, Q-13             |
-| AD-10 Static guides, model artefact          | P-03, P-13, P-16       | N-06, N-10, N-12   | Q-01, Q-16             |
-| AD-11 Streamed renderings                    | P-03, P-05             | N-03a              | Q-02, Q-04             |
-| Five rules (section 1)                       | P-01, P-03, P-06, P-11 | N-01, N-03a        | Q-01, Q-04, Q-10       |
-| Module boundaries and CI contracts           | P-06, P-12, P-13       | N-14               | Q-10, Q-11             |
-| One job protocol with cancel and joining     | P-01, P-05             | N-03b, N-10        | Q-03, Q-08             |
-| One request budget, bounded hedged reads     | P-03                   | N-01               | Q-01, Q-16             |
-| One settings object, policy file             | P-11, P-14             | N-13               | Q-12                   |
-| Tracing, log line, objectives, benchmark     | P-15                   | N-13               | Q-12, Q-14             |
-| One limiter, keys, issuer tokens, owners     | P-05, P-07             | N-11, N-15         | Q-09, Q-13             |
-| Six schemas, two buckets, every version kept | P-01, P-10             | N-04, N-09         | Q-04, Q-05             |
-
-## Points for the coordinator
-
-1. **Readiness probe.** The fixed choices name an HTTP readiness probe. Cloud Run offers startup and liveness probes. The design uses an HTTP startup probe on `/readyz` and a liveness probe on `/livez`, and keeps an instance serving its old release during a swap.
-2. **Public ingress.** Public policy in the API conflicts with today's IAM-only `apis` service, since a load balancer NEG sends no identity token (A17 §8 infers a gateway service as the likelier path). The design sets ingress to internal and load balancer, allows unauthenticated invocation and authenticates in the application, with Cloud Armor's edge header as the network gate. Dev has no edge and keeps ingress all.
-3. **Edge cache and bearer keys.** Every caller sends a bearer, and today's Cloudflare rule bypasses the cache when `Authorization` is present. The design caches routes whose bytes are the same for every caller regardless of `Authorization`. Edge hits are then not counted per key, so key usage in `GET /v2/keys` covers origin requests only. `05-target-contract.md` should say so.
-4. **Answers and `Accept`.** Cloudflare does not vary its cache on `Accept` [A], so only JSON answers are edge-cached. SSE and markdown repeats are served from the memo.
-5. **Two writes on reads.** The rule "GET changes nothing" carries two named exceptions: the answer route inserts the datasets it names, and the limiter counts every origin request. The CI test exempts both by name.
-6. **Rendering versus "no GET builds".** `GET .../rows` renders formats and layouts from the canonical Parquet in `api` as a stream. The design treats this as a representation and keeps the default CSV on the worker, with a measured flip (AD-11).
-7. **Release cadence.** The fixed choices are silent on it. Folding the three catalogue jobs into one `release` job at a 15-minute tick would delay new imports compared with today's 2-minute tick (K-23). The design keeps the 2-minute tick, with each run exiting at once when nothing changed.
-8. **Schema list.** "Schemas for datasets, versions and jobs, cards, access, memo" is read as six schemas: `datasets`, `versions`, `jobs`, `cards`, `access`, `memo`.
-9. **Worker concurrency and dev cost.** The fixed choices give the worker min 1 and max 4 without a concurrency. The design sets concurrency 4 under the byte ledger and 16 dispatches, which multiplies concurrent mixer reads (risk 6). Min 1 in dev adds about $40 to $60 a month [E].
-10. **Backlog cap.** Today's cap of 20 applies to asynchronous builds only. With every build passing through jobs, interactive jobs get a cap of 64 [A] and background jobs keep 20.
-11. **`interpret` imports from `build`.** The earlier rule allowed `build.elect` and `build.held_back` only. The unit binder also needs the declared unit recipes, so the design allows `build.units` as a third entry point.
+| Store                         | Holds                                                                                                                                            | New in core                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Datasets database             | Definitions, versions, heads, operations (jobs), allowances                                                                                      | `memo`; `id_map` (`spec_` to `ds_`); `hold` (version or dataset, holder); version columns `kept_at`, `released_at`, `withdrawn_at`, `withdrawn_by`, `withdrawn_reason`, `replaced_by`; dataset columns `last_used_at`, `stale_at`; job columns (below); `daily_count` |
+| Presentation database         | Cards, compositions, shares                                                                                                                      | `If-Match` on `PATCH`. Card writes call `datasets.hold` and `datasets.release` in process, never Datasets tables                               |
+| `datasets-working` bucket     | Built versions: canonical Parquet, default CSV, xlsx and bundle once written                                                                     | Its 30-day lifecycle rule is the version expiry                                                                                                  |
+| `datasets-pinned` bucket      | Pinned objects today                                                                                                                             | Copies of kept versions                                                                                                                          |
+| Release buckets               | graph-release, origin-catalogue, search-catalogue                                                                                                 | None                                                                                                                                             |
+
+Job columns on the operation row: `kind`, `lease_until` (renewed), `oom_attempts`, `priority`, `caller`. Today's `dispatched_at` stays. A partial unique index on (dataset, fingerprint) where status is not terminal makes an identical request join a running job and a repeat after a finished or failed job start a new one (I-22).
+
+`daily_count` holds one row per caller, UTC day and class (`answer`, `build`, `card`), and one global row per day for model spend. Only `answer`, `build` and card requests write it, and they write already.
+
+`memo` holds one row per answer or extraction reading: key hash, kind, value, created and expiry at 7 days [A]. Object keys follow from the `cv_` (`{cv}/canonical.parquet`, `{cv}/default.csv`, `{cv}/data.xlsx`, `{cv}/bundle.zip`), so no rendering table exists.
+
+**Connection budget.** `api` 12 per instance (today's 10 plus 2), up to 5 instances, 60; worker 10 by 4, 40; website 25; ai 20; jobs 10; reserve 10. Total 165 of 300, as today's budget comment (A17 §3). A request held by `Prefer: wait` holds a connection only for each 250 ms job read.
+
+## 5. Retention
+
+Data are temporary by default and kept by a card (05 §5 Retention).
+
+1. **Expiry is the bucket's.** A built version's objects go to `datasets-working`, whose lifecycle rule deletes them at 30 days. No sweep code runs for objects.
+2. **Keeping is a copy.** When a card holds a version, `datasets.hold(cv, holder)` inserts a `hold` row, copies the version's objects to `datasets-pinned` with `if_generation_match=0`, so a repeat is free, and sets `kept_at`. Holders are a fixed card or page, a `source` card, and a kept derived version that takes the version as an input. A live card holds its dataset; the build of a held dataset's new version copies and holds that version and releases the live card's hold on the one before. Cards made without a token hold nothing.
+3. **Release restarts the clock.** When the last hold on a version goes, `released_at` is set. The daily delete removes pinned objects of versions released more than 30 days ago.
+4. **The daily delete**, in the existing `age-operations` task: unkept version rows built more than 30 days ago; released versions' pinned objects and rows after 30 days; dataset definitions with no hold and no kept version whose `last_used_at` (creation, version request, card) is more than 12 months old [A]; job rows over 30 days; expired memo rows; `daily_count` rows over 35 days. Statements are batched by index; at today's volume each runs in seconds [E].
+5. **No purge on expiry.** A stored-class response lives one day in any cache (`max-age=86400`), so an expired version leaves every cache within a day.
+6. **Expired reads.** A version row past expiry, or a missing object, answers `410 version_expired`, action `fix`, `next` the build request. A rebuild from unchanged data returns the same `cv_` and bytes.
+7. **First durable use.** Datasets an answer only names live in the memo. A dataset row is written at the first version request, card or `POST /v2/datasets` (I-11).
+8. **Migration.** Today's pins become kept versions with a hold from the card or share that made them. Frames that cards cite in ai's stores are back-filled as kept versions before those stores go. Nothing else moves between buckets.
+
+What today's tier, pin, renewal, reference and export code reduces to [E, from a count of the files]:
+
+| Today                                                                                            | Lines today      | After                    |
+| ------------------------------------------------------------------------------------------------ | ---------------- | ------------------------ |
+| `doors/pin.py` (frame promotion walk, three budgets, repair paths)                               | 465              | about 60                 |
+| `retention_admission.py` (copy claims, leases, refunds)                                          | 556              | 0                        |
+| Pin kinds and claim code in `allowance.py`                                                       | about 400 of 737 | 0                        |
+| `retention.py` (serving-frame walk)                                                              | 152              | about 10                 |
+| `operations/renewal.py` and renewal call sites                                                   | about 550        | 0                        |
+| `reference_store.py`, `reference-gate`, `list-frame-references`                                  | about 775        | 0, the `hold` table      |
+| `reconciliation.py`, `sweep` and `sweep-export-claims`                                           | about 250        | 0, the lifecycle rule    |
+| Exports (`exports.py`, `doors/exports.py`, `export_store.py`, `codes_exports.py`)                | 1,675            | about 150                |
+| Tier branches in `artifact_store/store.py`, pin paths in `presentation_store/frame_store.py`      | about 600        | about 100                |
+| **Total**                                                                                        | **about 5,400**  | **about 320**            |
+
+About 10,000 to 15,000 test lines go with them [E]. So do the copy-claim table, `artifact_reference`, two scheduled tasks, three budget settings and the website's tier header logic.
+
+## 6. Builds and jobs
+
+**Admission.** `POST /v2/datasets/{id}/versions` reads the dataset and its newest version. A stored version that is not stale is served at once, with no upstream read. Otherwise the cost estimate runs (G-07). Over 2,000,000 rows or 800 source requests the request refuses with `422 too_many_rows`. Anonymous callers stop at 100,000 rows; larger builds answer `401 unauthenticated`. A caller may hold 4 queued jobs; the fifth answers `429 rate_limited`.
+
+**Inline builds.** Under the synchronous estimate the build runs in `api`, in a thread, with `pyarrow.csv`, at most one per vCPU. It writes the canonical Parquet and the default CSV to `datasets-working`, the facts with labels frozen and a 50-row preview, then the version row. A build that outlasts the caller's wait continues in its thread, and the request answers `202` with a job whose row the thread updates. Inline builds reuse the instance's graph read cache, so a build after an answer reads members the answer already read (O6). The first request for a small version's xlsx or bundle takes the same slot, writes the file once and stores it. xlsx above 1,048,576 rows refuses with `422 too_many_rows`.
+
+**Worker builds.** Larger builds insert a job row and create a Cloud Task, as today. The worker builds in 8,192-row slices, writes progress every 1.5 s, and renews `lease_until` (120 s [A]) with each progress write. A claim on a job whose lease has lapsed takes it with the attempt count as fencing token (G-07). At the end of the build the worker writes the Parquet, the CSV, the xlsx (up to 1,048,576 rows) and the bundle, so no `GET` renders more than 100,000 rows. The job is `succeeded` only once the version and its facts are readable (I-22). A failure stores the problem the synchronous call would raise (Q-08).
+
+**Out of memory.** A worker killed for memory leaves the job's lease to lapse; the retry increments `oom_attempts`. After two such attempts the job fails with `422 too_many_rows`, and a repeat for the same dataset and fingerprint within 24 hours [A] gets the same problem without a build.
+
+**Lost dispatch.** Today's recovery stays: `dispatched_at`, and `claim_dispatch_retry` run by job reads and joins (`operations/dispatch.py`). The daily maintenance task also re-dispatches queued jobs with no claim for 10 minutes [A].
+
+**Background work.** `priority=background` answers `202` at once and goes to the background queue, which dispatches one task at a time.
+
+**Waits.** `Prefer: wait=N` on the version request and the job read, at most 60. The version request waits 25 s when `Prefer` is absent; a job read without `Prefer` returns at once. A waiting request reads its own job row every 250 ms through a pooled connection it releases between reads. Held waits are capped at 3 per caller and at a per-instance figure set from the sweep; over either cap the reply is `202` at once with `Location` and `Retry-After` from the estimate and progress (O10). MCP `get_data` on a job id waits `min(25, 44 - elapsed - 2)` seconds.
+
+**One release per build (I-21).** A build reads one release from start to end. If the source changes under it, the build fails with `503 upstream_version_changed`, action `retry`.
+
+**Stale marking.** When graph-release flips the release, it compares the source revisions in the new release with those in each stored version's trace and sets `stale_at` on datasets whose sources moved. A derived dataset is stale when an input is. UN Data Commons data are outside the release (K-23), so the daily task marks datasets with UN sources stale. A stale dataset's version request builds; a derived build first builds any input with no stored version or a stale one, in the same job, and its progress counts both. Nothing reads upstream on a request to decide freshness.
+
+**Release swap.** Today a swap enters `ByteLedger.exclusive`: it waits for every frame in flight, and no frame starts until the flip ends (`graph_release/service.py:15-17`). In `api` that guard stays. A swap waits for at most one inline build per vCPU, each under 100,000 rows and a few seconds [E], and new inline builds and file writes wait for the flip. Answers and reads carry on with the old release throughout. On the worker a swap happens only between jobs, so a 1,500 s build never blocks a flip and never sees one. If swap waits show in the log line, frames hold a reference to their release and the exclusion goes (risk 9).
+
+## 7. Answers
+
+**One facade.** `interpret` exposes `answer(question or parts, context)`, which yields events, and `describe(dataset)`, which composes the answer for an edited or derived dataset without a model call (I-14). Routes, MCP tools and the remaining `/api/v1` answer routes call only these.
+
+**Order.** Emit `accepted`, then take an answer slot (per-instance class limit), so the first event never waits on the slot (Q-01). Normalise, look up the memo, run the exclusion read and extraction in parallel, emit `interpretation`, run the parts (at most 6), emit `part`, write the memo, emit `result`. Text edits (`POST /v2/answers` with `base`) read the stated scope once with a model and echo the `set`. `POST /v2/datasets` never calls a model.
+
+**Memo key.** The key is the normalised input, the release content the interpreter read (the code index, catalogue and coverage parts, not the release id, so a flip that changes only other parts keeps the memo), a hand-assigned answer version, and the resolved model names, including the model version the provider returns. Model names and binder settings are read at start, so a Terraform change of model moves the key. A CI test fails when a prompt or output schema changes without an answer-version bump.
+
+**Dated and undated keys.** An answer that read a relative date ("last year", "latest", "past five years") is stored under a key that adds the UTC day, with `read_on` set. Lookups try the undated key, then the dated key for today. An answer is stored under the undated key only when the interpretation states that it read no date.
+
+**What is stored.** Complete answers whose samples agree and whose reads all finished. A part cut by the deadline sets `partial: true` and the answer is not stored (Q-16, lesson 6). A wrong stored answer is removed by `admin purge --question` or `--dataset`, or for all answers by an answer-version bump.
+
+**Write before `result`.** The memo is written before the final `result` event, and an answer runs to completion after its client disconnects, with CPU still allocated. A repeat after the run is a memo hit. There is no single flight across instances: a repeat during a run starts a second run. At about five searches a day [M, A15] that is rare, and its cost is one more model run.
+
+**Deadline.** The answer keeps today's 45 s soft deadline until the eval corpus has run under 15 s and the share of answers that change is known. The 15 s deadline is adopted only then, with a guard objective holding partial answers under 2%. The headline Q-01 metric is the time until `interpretation` is shown.
+
+**Graph reads.** Every Data Commons graph read gets a cap of 2.5 s [A] and is paged where it walks members, so a large-scope read is several bounded reads, not one cut read. Hedging starts once step 0 has per-endpoint timings: each endpoint hedges at its own measured p90, which keeps hedges near 10% of reads by construction. Until then only SDMX `/data` hedges, as today (O1). The client is the one Data Commons client in `graph`, shared by every module and read through one cache per process (O6).
+
+**Stream.** Five events: `accepted`, `interpretation`, `part`, `result` and `error`, and a comment every 15 s. The buffered body drains the same generator, so `result` equals it by construction (Q-17).
+
+## 8. Limits and cost control
+
+| Control                  | Where                                    | How                                                                                                                                                                                                                                                                   |
+| ------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Per-minute rate          | `api`, in process                        | A token bucket per caller and class (`answer`, `build`) at the tier rate in 05 §7. Each instance holds its own buckets, so during a scale-out a caller can briefly exceed the rate. Reads are not metered beyond the edge flood guard                                 |
+| Daily allowance          | Datasets database, `daily_count`         | One upsert per `answer` or `build` request, which writes already. A failed write returns its unit (I-63). Resets at 00:00 UTC                                                                                                                                        |
+| Card writes              | `daily_count`, class `card`              | 500 a day per owner; a guest's writes also count against its address at 500; MCP cards without a token count against the address at 50 a day                                                                                                                       |
+| Model-spend breaker      | `daily_count`, global row                | Each answer that calls a model adds its token cost. At the owner's ceiling, answers come from the memo only and other questions answer `503 model_unavailable` with `Retry-After` until 00:00 UTC                                                                  |
+| Anonymous builds         | Admission                                | Stop at 100,000 rows; 4 queued jobs and 3 held waits per caller                                                                                                                                                                                                       |
+| Caller key               | `api`                                    | Token subject, else an HMAC of the client address (G-14), IPv6 keyed by its /64. The address header is trusted only on requests that carry the edge header; before the public host it comes from the website's existing `x-dfo-caller` digest                       |
+| Per-class concurrency    | `api`, per instance                      | Answers, inline builds (one per vCPU), held waits and open streams counted apart, each from the sweep. A full answer class answers `503 capacity_exhausted` with `Retry-After` after `accepted`                                                                       |
+
+**Postgres fault.** Daily counts, the spend row and the memo lookup run with a 50 ms statement timeout [A]. On a fault or timeout the per-minute rate stays in force, the daily count and the memo lookup are skipped, and the request goes on. Routes that need a stored row answer `503 upstream_unavailable`. The edge keeps serving what it holds.
+
+**Dev** stays IAM-only (`allow_unauthenticated = false`). Tests, the eval and the benchmark call it with ID tokens. The dev Gemini key and mixer are not reachable from the internet.
+
+## 9. Edge and public host
+
+**Before the public host.** Browsers reach `/v2` through the website's server-side gateway, which forwards to the `api` run.app URL with an ID token and the `x-dfo-caller` digest, as it forwards `/api/v1` today. ai calls the run.app URL with its ID token. ai's MCP server keeps `/mcp` and calls the one-call data path, and loses its frame store, definition store and mint ledger. The PNG renderer stays in ai's presentation-mcp. `/v2` responses carry their cache headers, but nothing at the edge stores them.
+
+**The public host** is the last step of the core programme, behind an owner go or no-go once the data path and answers are in use through the internal path. In its light form it adds:
+
+- A proxied Cloudflare record `api.developmentfinance.org`, covered by the wildcard certificate, and one host rule on the existing ALB to a serverless NEG (A17 §8).
+- `api` ingress "internal and load balancer" with unauthenticated invocation, since a NEG sends no identity token. Authentication moves into the application. Internal callers (website, ai, telemetry jobs, the deployer warm-up) use the public host, because their direct VPC egress carries private ranges only and their calls to a run.app URL count as external. Their hop goes through Cloudflare: 30 to 80 ms [E] against 20 to 60 ms direct.
+- Every remaining `/api/v1` and Graph Explorer route requires the existing caller-principal header, a Secret Manager secret the website and ai already hold, because IAM does not guard the service once it is open to the load balancer.
+- Cloud Armor's edge-header rule, with the header value rotated through Secret Manager.
+- The flood guard merged into the existing data-API rate-limit rule's expression. The Pro plan allows two rate-limit rules and both are in use; it has no regex, so paths match by wildcard (`cloudflare_rules.tf:127,173`). The rule's custom response is a problem body with `Retry-After`.
+- A cache rule on the host for `GET` and `HEAD` that follows origin `Cache-Control`. Version facts and stored card revisions are cached by URL. Purge is by URL; purge by tag also works on this plan (`cloudflare_rules.tf:236`).
+- The 100 s origin timeout of the Pro plan is respected because no response computes for that long before its first byte: SSE flushes `accepted` first, waits are at most 60 s, and inline files are under 100,000 rows.
+- The MCP adapter moves into `api` at `/v2/mcp`, the only MCP address; `mcp.developmentfinance.org/mcp` redirects there. The PNG renderer moves into `cards` (39 to 105 ms a render [M, ai]): a card revision's image is rendered on first request and stored in `datasets-pinned`; a live card's image is rendered per request under the short class.
+- The website gateway shrinks to page concerns. `X-Robots-Tag: noindex` and a robots disallow on the host. `q` is redacted in logs.
+
+Before it opens to everyone, the host runs behind Cloudflare Access, as `preview.` does today, for edge tests: cache-class headers, purge by URL, the flood guard's body.
+
+**Access.** One issuer, the website. Tokens are JWTs, ES256, lifetime 10 minutes, audience `api.developmentfinance.org`, with a `scope` claim (`cards`, `builds`). The Studio harness obtains a website-signed token for its user on each relayed turn, or acts as a guest. `api` verifies in process against the website's published keys, which load at start and are cached in the image's last known copy; an issuer outage degrades writes and leaves the instance ready. A token with an unknown `kid` triggers at most one reload per 60 s across the instance. MCP callers are anonymous by default, counted per address. CORS sends `Access-Control-Allow-Origin: *` on public reads and an allow-list of first-party origins on writes, with `Access-Control-Max-Age`.
+
+**Cache classes**, set by route in one place and checked by a CI test per route class:
+
+| Class    | `Cache-Control`                                   | Validator   | Routes                                                                                  | Removed from the edge                    |
+| -------- | ------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------- | ---------------------------------------- |
+| stored   | `public, max-age=86400`                           | strong ETag | 10; 18 with `revision=`                                                                 | ages out in a day; purged by URL on takedown |
+| short    | `public, max-age=0, must-revalidate, s-maxage=60` | ETag        | 1, 2, 6, 7, 9, 11, 13, 14, 15; 17 with `listed=true`; 18 without `revision=`            | ages out in 60 s                         |
+| no-store | `no-store`                                        | none        | 3, 4, 5, 8, 12, 16, 19, 20, MCP; 17 with `owner=me`; 18 when unpublished; every problem | never stored                             |
+
+Any response built from a cut read is `no-store` whatever its route. Files are not cached by URL at all: route 11 answers `302` to a storage URL signed for 5 minutes, and storage serves the bytes.
+
+## 10. Modules and duplicate rules
+
+One Python distribution, one image. Each module is stated by responsibility and what it may import.
+
+| Module      | Responsibility                                                                                                                                       | May import                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `platform`  | Settings, answer budget, problem registry, Postgres pools, GCS, Cloud Tasks, job lease and fencing, memo store, LLM port, log line                  | third-party libraries                           |
+| `rules`     | Pure predicates: facet election and ranking, projection, held-back years, windows, absent readings, the five-tuple type                              | nothing in this repository                      |
+| `compute`   | The analysis engine: verbs, step grammar, rolling periods, summable axes (G-11)                                                                      | nothing in this repository                      |
+| `graph`     | Release loading and swap, nodes, coverage, code index, origin catalogue views, the one Data Commons client and read cache                            | `rules`, `platform`                             |
+| `datasets`  | Identity version 2, id map, registry, edits, derived definitions, holds and retention                                                                | `graph`, `rules`, `compute`, `platform`         |
+| `build`     | Materialise, frame build, units, content version, facts, file writers, cell safety                                                                   | `datasets`, `graph`, `rules`, `compute`, `platform` |
+| `interpret` | The question pipeline behind one facade, sentence and outcomes                                                                                       | `datasets`, `build.units`, `graph`, `rules`, `platform` |
+| `cards`     | Today's Presentation store and assembler, PNG renderer (with the host)                                                                               | `datasets`, `build`, `graph`, `platform`        |
+| `http`, `mcp` | Routes, token check, limits, problems, cache headers, SSE, the `/api/v1` code until each group is removed; MCP tools (with the host)              | everything above                                |
+
+`graph` imports `materialise` in 25 places today, including the Data Commons client `materialise.graph`, facet profiles and `is_projection`. The first pull request moves the Data Commons client into `graph` with a shim. The predicates move into `rules` one per pull request behind the eval gate.
+
+**One import contract** runs as a ratchet: FastAPI, Starlette, Gemini, httpx and the Google Cloud SDKs may not be imported by `rules`, `compute` or the identity module. Its exception list only shrinks.
+
+**Duplicate-rule inventory.** Each copy, its owner and the step in `07-migration.md` that deletes it. Steps: pre-step deletions, step 0, memo, contract fold, identity, data path, answers, clean-up, public host.
+
+| Rule                     | Copies (path)                                                                                                                                                         | Owner                                   | Deleted in       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ---------------- |
+| Absent readings          | `src/search/engine/options/population.py:93`, `src/search/engine/retrieval/read_plan.py:287`, `src/datasets_api/adapter.py:179`                                       | `rules.absent_readings`                 | data path        |
+| Window                   | `packages/dfo-data-tools/src/materialise/window.py` mirrors `src/search/models/grammar.py:129` `in_window`                                                            | `rules.window`                          | data path        |
+| Held-back years          | Readers `src/search/engine/retrieval/held_back.py:93`, `src/datasets_api/manifest.py:592`, `materialise.held_runs`. The readers keep different inputs (facet metadata, rows) | `rules.held_back` predicate          | data path, readers stay |
+| Facet election           | Owner `materialise/group_facets.py` (`elect_probes`, `elect_group`, `rank_group`); Search's `retrieval/facet_election.py` composes over it; family election in `retrieval/bound_values.py` "matches the mint" by docstring | `rules.election`  | answers          |
+| Five-tuple               | `src/search/engine/retrieval/facts.py:28`, `packages/dfo-data-tools/src/statvar_members/types.py:34`, `packages/dfo-data-tools/src/code_index/export.py:1744`         | `rules.FiveTuple`                       | clean-up         |
+| Identity role keys       | `materialise/recipes.py:46` copies `search.models.identity._IDENTITY_ENTITY_ROLE_KEYS`                                                                               | `datasets` identity                     | identity         |
+| Rolling periods          | `packages/dfo-analysis-engine/src/dfo_analysis_engine/rolling.py`, `packages/dfo-data-tools/src/assembler/rolling.py`, spec-kit `dfo_frame_grammar.rolling`, a copy in ai | `compute.rolling`                    | spec-kit copy at contract fold; ai copy at data path; assembler copy at the cards rewrite (later) |
+| Bound unit gate          | `phase_answer`, `promote_finalize`, `candidate_unit_election` around `src/search/engine/region/bound_unit_gate.py`                                                    | `bound_unit_gate.py`                    | answers          |
+| Result assembly          | Resubmit and promote assemblers (`engine/entry/dataset_resubmit.py`, `region/resubmit*.py`, `region/promote_*.py`, 4,784 lines); `_preview_reader` at `phase_answer.py:895` and `promote_finalize.py:92` | `interpret.describe` | answers, once edits read stored datasets |
+| Pointer recheck loop     | `graph_release/service.py:650-672`, `origin_catalogue/service.py:150-185`, `src/search/catalogue/service.py:98-125`                                                   | one follower in `artifact_publication`  | pre-step deletions |
+| `version.py`             | Five copies (`datasets_api`, `graph_api`, `presentation_api`, `skills_api`, platform)                                                                                | `platform`                              | pre-step deletions |
+
+About 50 "Mirrors" comments and 152 mentions of the Datasets mint in `src/search` mark further parallel rules [M, count]. Each is added to the inventory when its owner is named.
+
+## 11. Cold start, readiness and rollout
+
+Lifespan loads, in parallel where independent: settings validation, Postgres pools and a schema version check (an instance stops start against a database older than its image, K-24), the release (graph views, code index, coverage, origin catalogue part, conversion catalogue, model document, entity pack), the guides, the website's keys, and the heap freeze. The Gemini and Jev key checks run beside it; a rejected key makes the answer class unavailable and leaves the instance ready. An unreachable database at start leaves the schema check to the first request that needs it.
+
+`/livez` returns a constant. `/readyz` returns 200 after lifespan. The startup probe polls it every 2 s for up to 240 s, so a scale-out instance takes traffic only when warm. With CPU always allocated, release swaps, memo writes and log export run between requests (K-28).
+
+**Rollout.** Each deploy makes a new revision take all traffic, as today (A17 §6). Cloud Run drains the old revision; streams and long polls cut by the drain are retried by the client, which a dropped stream already needs. With min 1 and a shared max of 5, the new revision needs one instance slot. A new answer version changes the memo key, so a deploy that bumps it starts with an empty memo.
+
+## 12. Observability and CI gates
+
+**One log line per request** into the existing BigQuery log sink: route template, status, problem code, tier, cache result (memo hit), per-upstream timings (stage, model or endpoint, latency, hedged, cut), model calls and tokens, Postgres milliseconds, CPU milliseconds, wall milliseconds, time to `accepted` and to `interpretation`, instance age, release and answer version. The worker writes one line per job phase. `q` is redacted. `Server-Timing` and `Trace-Id` go on every origin response, and `traceparent` is passed to the worker, Gemini and Data Commons calls.
+
+**A weekly saved query** reads percentiles per journey against the targets in section 14, the share of partial answers, memo hit rate, release flips per day, cut reads by class, and model spend. A 20-question, 5-dataset benchmark script runs on demand against dev.
+
+**CI gates.**
+
+- The eval gate: a full-corpus model and SDMX bank recorded once and replayed offline for byte-identity on every pull request; the live gate runs nightly as a trend.
+- "GET changes nothing": every `GET` in the suite runs against a snapshot of the resource tables, exempting the two named writes. A ratchet over routes as they move.
+- Stream equals buffered body, one test on recorded model responses.
+- Invariant grids and identity vectors, including version 2 vectors and a test that every old vector maps to one new id.
+- An invariant register, I-01 to I-67, with a test id per new or changed row; CI fails on such a row without one.
+- A cache-class assert per route class, including `no-store` on a cut read.
+- Golden byte vectors for the Parquet, CSV and facts writers.
+- An MCP text size test on the largest corpus answer (six parts) and a 44-series version.
+- The prompt-without-version-bump test (section 7), and the import contract (section 10).
+- `oasdiff breaking` joins when v2 is declared stable.
+
+## 13. Operations
+
+**Region and recovery.** Prod runs in one region, `europe-west1`, with Cloud Run, Cloud SQL, GCS and the mixer in it (A17 §7). Cloud SQL is zonal with point-in-time recovery on. A zone or instance loss is restored from PITR to a new instance: RTO 4 hours [A], RPO 5 minutes [A] for Postgres. Built but unkept versions need no backup, because they rebuild to the same `cv_`. Kept versions sit in the regional pinned bucket with 90-day soft delete; a regional loss loses them until the owner chooses a dual-region copy (section 2). HA is an owner decision at +$90 to +$130 a month [A]; without it, a Postgres outage stops builds, cards and stored reads, and the edge and the per-minute rate keep working. A restore drill runs once before the public host.
+
+**Takedown** is a closure, run by `admin takedown cv_...` in the maintenance job. It marks the version withdrawn with who, why and when (`withdrawn_by`, `withdrawn_reason`, `withdrawn_at`, and `replaced_by` for a correction), finds every derived version that names it in `inputs`, recursively, and every fixed card that holds any of them, marks those withdrawn, deletes their objects from both buckets, and purges their URLs at the edge. A withdrawn version answers `410 version_withdrawn`; a corrected one `410 version_replaced`. Private caches may hold its facts for up to a day; a signed file URL lapses in 5 minutes. The version columns are the audit record and are never deleted.
+
+**Account deletion.** The website calls one first-party operation when an account is deleted: the owner's cards are withdrawn, their holds released (the 30-day clock restarts), and the subject's `daily_count` rows deleted. Address digests in `daily_count` are deleted after 35 days. Who may order a takedown, and whether a deleted owner's cited versions stay kept, are owner decisions.
+
+**Runbooks.** Today's `deploy/*.md` stay for the jobs that stay. The takedown, purge and restore commands each get one page.
+
+## 14. Performance budgets
+
+Targets are A18 §5's, all provisional. Hop costs: client to Cloudflare to `api` 30 to 80 ms [E]; a Postgres statement 2 to 10 ms [E]; a token check under 1 ms [E].
+
+**(a) Cold question, streamed.** At A18 §1 midpoints:
+
+| Step                             | Time at the client                                   | Basis           |
+| -------------------------------- | ---------------------------------------------------- | --------------- |
+| Network and admission            | 0.08 + 0.02 = 0.10 s                                 | [E]             |
+| `accepted`                       | about 0.1 s                                          | [E]             |
+| Extraction (parallel with exclusion read) | + 1.2 s = 1.3 s, `interpretation` shown     | [M, A18 §1]     |
+| Re-extraction when the exclusion read blanks text (C6) | + 1.0 to 1.4 s on that path    | [M]             |
+| Recall, shapes and place probe   | + 0.45 + 0.45 = 2.2 s                                | [M, K-07]       |
+| Quantity read and bind           | + 1.35 = 3.55 s, first definite part                 | [M, A18 §1]     |
+| Observations preview             | + 1.05 = 4.6 s complete                              | [M, A18 §1]     |
+
+Targets: first event 0.3 / 0.5 s; interpretation 1.3 / 2.5 s; first part 3 / 6 s; complete 4 / 10 s. The arithmetic gives 3.55 s and 4.6 s at p50, above the targets; the quantity read before recall (O3) and the Jev binder's early start bring the first part to about 3.2 s server time [E, A18 §5]. The p95 is not derivable: the per-call caps chain to 5 + 2.5 + 2.5 + 4 + 1.5 + 3 = 18.5 s, and Gemini's tail is unmeasured. Step 0's per-call log line decides it.
+
+**Repeat wording.** Network 0.03 to 0.08 s, admission, one memo read 2 to 10 ms [E]: 0.1 to 0.3 s at the client [E], against a target of 0.2 / 0.5 s. Today's in-process cache answers in 1 to 4 ms of service time [M, A18 §2a] on the same instance only. Each memo-key change empties the memo, so the hit rate depends on release flips per day and answer-version bumps, which step 0 measures.
+
+**(b) Refine.** A `set` edit is document surgery and reads of the edited scope, no model: 0.65 s p50, 2.0 s p90 today [M, A15]. Target 0.6 / 2 s.
+
+**(c) Stored version.** Facts: network 0.03 to 0.08 s, two Postgres reads 4 to 20 ms, no upstream read: 0.1 to 0.3 s [E]. A file adds `303`, `302` and a storage first byte of 30 to 100 ms [E]: 0.2 to 0.5 s. Target 0.6 / 1.5 s. A stale dataset builds instead.
+
+**(c) First build under 100,000 rows, inline.** 7.16 s at 10 members today [M, A18 §2c], of which about a third is CSV parsing under the GIL [M]. `pyarrow.csv` removes most of it: 7.16 s less 1.7 to 2.4 s = about 4.8 to 5.5 s [E], with no dispatch hop. Target 5 / 15 s, at the edge of the arithmetic. The 15.11 s measurement is 44 members and 250,000 rows, which goes to the worker.
+
+**(c) Large build, completion seen.** The waiting request reads the job row every 250 ms, so completion is seen within about 0.25 s [E] against up to 8 s of poll quantisation today [M, A18 C12]. A burst over the prod worker floor of one instance starts workers cold. Target build + 1 s / build + 3 s.
+
+**(d) Agent, one `get_data`.** Stored data, repeat question: memo read plus stored facts in process, under 0.6 s p50 [E] against 1.5 to 3 s today [E, A18 §2d]. New question, new data: cold answer 3.5 to 4.6 s plus an inline build of 4.8 to 5.5 s, less 0.3 to 1.5 s of member reads already in the instance's graph cache (O6): about 8 to 9 s p50 [E]. Inside the 45 s host cap (K-27) the job wait is `min(25, 44 - elapsed - 2)`.
+
+**(e) Studio turn.** API tools are 15 to 30% of a 38 s median turn [E, A18 §2e]. Before the public host each tool call is one in-region hop of 20 to 60 ms [E]; after it, 30 to 80 ms through Cloudflare [E]. Target: API tools under 20% of the turn.
+
+**(f) Explorer.** Today's Graph routes, with the schema and usage documents built before ready: under 1 s warm [E]. Target 1 / 2 s.
+
+**(g) Instance ready.** Measured 61 to 90 s in dev [M]; target 10 / 20 s; A18 estimates 6 to 25 s once nothing builds lazily [E]. The difference is what step 0 must measure. A request on a new instance waits for nothing, because the probe holds traffic until ready.
+
+## 15. Where each invariant family lives
+
+| Family (`02-needs.md` §4)                                      | Home                                    | Test today                                                                                     | Change                                                                                                                                                                                        |
+| -------------------------------------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. One computed id (I-01 to I-07, I-09 to I-11)                | `datasets` identity and registry        | `tests/engine/test_identity_vectors.py`, `tests/spec_registry/test_identity_vectors_cross_check.py` | I-02 repaired by identity version 2 (no graph state in the id). I-11's first durable use holds: answer-named datasets live in the memo, and a row is written at the first version request, card or `POST /v2/datasets` |
+| 2. Deterministic edits and replays (I-08, I-12 to I-14, I-29, I-30, I-33) | `datasets` edits, `interpret.describe` | resubmit corpus cases in the eval                                                | I-14 and I-30 change form: a replay reads the stored dataset                                                                                                                                 |
+| 3. Immutable versions (I-15 to I-22)                           | `build`, `datasets` retention, `platform` jobs | `tests/materialise/test_content_version.py`, `test_content_version_stability.py`        | I-15: `cv_` hashes the dataset id and the canonical bytes, so a `cv_` belongs to one dataset. I-18 and I-20: tiers and pins become holds. I-19: takedown is a closure over derived versions and fixed cards. I-21: one release per build, `503 upstream_version_changed` |
+| 4. Sentence and honest outcomes (I-23 to I-28, I-31, I-32, I-34, I-35) | `interpret`                     | `tests/render/test_sentence_golden.py`                                                         | I-27 drops `confidence`. I-34: catalogue questions are declined with `next` naming `GET /v2`                                                                                                  |
+| 5. When a number may be stated (I-36 to I-43)                  | `rules.held_back`, `build` facts, `compute` | `tests/materialise/test_held_back.py`, `tests/engine/test_held_back_agreement.py`, `tests/engine/test_slot_summable.py` | I-37's predicate has one owner; its two readers keep different inputs. I-43 strengthened: every fact equals a row                                                        |
+| 6. Units (I-24, I-44 to I-48)                                  | `build.units`, binder in `interpret`    | `tests/engine/test_streamed_unit_conversion_parity_e2e.py`                                     | None                                                                                                                                                                                          |
+| 7. One facet election (I-49 to I-55)                           | `rules.election`                        | `tests/engine/test_facet_election.py`, `tests/engine/test_dataset_election_grid.py`            | Copies deleted per section 10                                                                                                                                                                 |
+| 8. Provenance and citation (I-56 to I-59)                      | `build` facts and bundle                | `tests/materialise/test_source_citations.py`                                                   | None                                                                                                                                                                                          |
+| 9. Safe files and links (I-60, I-61)                           | `build` file writers                    | cell-safety tests in `tests/materialise`                                                       | I-61 holds: files are served by `302` to a URL signed for 5 minutes                                                                                                                           |
+| 10. Access and refusals (I-62 to I-64)                         | `http`, `platform` registry             | `tests/platform/test_code_registry.py`                                                         | I-62: a card id grants read while published. I-63: daily rationing in `daily_count`, tiers anonymous, authenticated and first-party, a failed write returns its unit. I-64: a retired code is never reused |
+| 11. Cards trace to data (I-42, I-65 to I-67)                   | `cards`                                 | `tests/assembler/test_count_vectors.py`                                                        | I-42: `payload.rows` lists the rows shown. I-65: the card catalogue version is retired; the card schema is versioned with the contract                                                         |
+
+## 16. The boundary with each consumer
+
+| Consumer        | Keeps                                                                                       | Deletes in core                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ai              | Agent loop, planner, plan cards, conversation store; the MCP server until the public host    | Frame store, definition store, mint ledger (288 lines), early-build settle, most refusal mapping (about 5,000 lines) and digests (about 4,500); its MCP services with the host     |
+| Website         | Pages, sign-in, guest cookie, the token issuer and JWKS, Library editorial content          | `view.ts` (2,897 lines) shrinks to a mapper; `proxy-codes.json`, the OpenAPI rewrite and download pin; the gateway shrinks to page concerns with the host                          |
+| SDK             | Hand-written client, deletes workarounds route by route                                     | `strict-fields.json`, the version walk and recovery ladder, the second Search call, code-to-action tables                                                                           |
+| spec-kit        | Retired                                                                                     | Vectors, the code registry and the contract move into `apis/contract/`; ten pins go                                                                                                 |
+
+## 17. Cost
+
+List prices, europe-west1, before discounts [A]: Cloud Run instance-based billing $0.000018 per vCPU-second and $0.000002 per GiB-second; a month is 2.63 million seconds.
+
+| Core change                                       | Arithmetic                                                                                         | Prod, per month       | Dev, per month   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- | --------------------- | ---------------- |
+| `api` CPU always allocated, 2 vCPU, 8 GiB, min 1  | (2 x 0.000018 + 8 x 0.000002) x 2.63 million = $137, less today's idle instance, about $30 to $45 | +$90 to +$110 [E]     | +$5 to +$10 [E], memory only |
+| The same at 1 vCPU, if the sweep allows           | (0.000018 + 8 x 0.000002) x 2.63 million = $89, less today's                                      | +$45 to +$60 [E]      | as above         |
+| Worker, queue, background queue                   | Unchanged settings; a queue under a million operations is free                                     | $0                    | $0               |
+| New tables in the Datasets database               | A few GB at $0.17 per GB-month [A]                                                                 | under $2 [E]          | under $1 [E]     |
+| Kept versions in the pinned bucket                | Under 10 GB at $0.020 per GB-month [A]                                                             | under $1 [E]          | negligible       |
+| Public host: ALB host rule, NEG, Cloudflare rule  | Data processing only; the rule merges into an existing one on Pro                                  | under $1 [E]          | none             |
+| Model spend from anonymous answers (with the host)| Bounded by the breaker: the daily ceiling x 30; at $5 to $20 a day [A]                             | up to $150 to $600 [A]| none, IAM-only   |
+| Retired tasks, reference gate, website relay      | Unmeasured                                                                                         | small saving          | small saving     |
+| **Total before model spend**                      |                                                                                                    | **+$50 to +$115 [E]** | **+$5 to +$11 [E]** |
+
+Later items add the costs in section 2: a second warm instance +$90 to +$140, Cloud SQL HA +$90 to +$130, the Cloudflare Business plan +$175 to +$225, tracing under $5, a nightly benchmark $5 to $30 in model spend, a dev worker at min 1 +$40 to +$60 [all E or A].
+
+## 18. Decisions
+
+**AD-1. Postgres memo, no Redis.** The existing instance stayed under 15% CPU in 99% of dev minutes (A17 §7). Memorystore needs private services access the applier lacks (A17 §8). Reversal: memo lookup p95 above 20 ms, or memo and count writes above 30% of database CPU; the fallback is a per-instance cache in front of Postgres.
+
+**AD-2. One `api` service and the existing worker.** Small builds stay inline; large ones on the worker. A separate interpretation service would double the floor cost and split the graph cache. Reversal: the every-build-on-the-worker trigger.
+
+**AD-3. Existing databases and buckets.** A merge moves 36 tables and seven buckets for no scenario. Retention needs the two dataset buckets as they are. Reversal: the cards rewrite moves cards into the Datasets database.
+
+**AD-4. Files by redirect.** Storage serves bytes through a URL signed for 5 minutes, as today. `api` never streams a large file, so the 300 s timeout, Range and the 100 s edge timeout never bind.
+
+**AD-5. One warm instance.** At under one origin request a minute [E, A15], a second warm instance buys only redundancy. Reversal: the trigger in section 2.
+
+**AD-6. The origin authenticates, with the public host.** Policy lives in `api`; Cloud Armor's edge header is the network gate. Before the host, IAM is the gate.
+
+**AD-7. Guides as files, the model document from the release.** No request waits on a lazy build (C14).
+
+## 19. Risks
+
+| #   | Risk                                                                                      | Measurement                                                       | Trigger and response                                                                  |
+| --- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 1   | Start time of 61 to 90 s leaves a gap after a crash or scale-out                         | Startup stages in prod, step 0                                    | Over 1% of requests on young instances: a second warm instance                         |
+| 2   | Two resident releases exceed memory                                                       | Resident memory in the sweep; the 80% alert                       | p99 over 80%: load swaps without a full second copy, or more memory                    |
+| 3   | Inline builds slow answers (C8)                                                           | Answer p95 with and without a concurrent build, from the log line | More than 2 s worse: every build on the worker                                         |
+| 4   | Postgres is one zonal instance shared with the website and ai                             | Statement failures and latency in the log line                    | An outage longer than the RTO, or the owner's call: HA                                 |
+| 5   | Anonymous model spend after the host                                                      | The daily spend row                                               | The breaker trips on more than a few days a month: the owner resets the ceiling or requires tokens for answers |
+| 6   | A stored wrong answer serves every caller until its key changes                           | Replay of the corpus against stored answers                       | A reported wrong answer: `admin purge --question`; a class of them: an answer-version bump |
+| 7   | The 15 s deadline changes answers                                                         | Corpus run under 15 s: share changed, share partial               | Partial over 2%: keep 45 s and ship the parallel passes first                          |
+| 8   | Release flips empty the memo                                                              | Flips a day and memo survival, step 0                             | Hit rate under half of repeats: narrow the key to the parts read                       |
+| 9   | A release swap blocks inline builds                                                       | Swap wait time in the log line                                    | Median wait over 5 s: frames hold a release reference                                  |
+| 10  | Identity version 2 merges two old ids into one                                            | The snapshot rehearsal's collision report                         | Any collision without byte-equal frames: a named successor, or the spike reopens       |
+| 11  | The eval gate is green in 10 of 30 runs (A19 §5)                                          | Replay bank runs per pull request                                 | Replay disagreement with no code change: the bank is re-recorded before any merge      |
+| 12  | Hedges add load on a mixer of one or two instances                                        | Hedge share and mixer p95 per endpoint                            | Hedges over 10% of reads: raise that endpoint's hedge delay                            |
+| 13  | Paged member walks still cut large-scope answers                                          | Cut reads by class in the log line                                | Cuts above 1% of answers: raise that class's budget                                    |
+| 14  | The Pro plan cannot carry a third edge rule                                               | Edge tests behind Cloudflare Access                               | A rule that cannot merge: the Business plan                                            |
