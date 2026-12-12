@@ -6,23 +6,33 @@ import dataclasses
 
 import pytest
 
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape, five_tuple_key
 from search.engine.spec_build import build_spec
-from search.models import (
+from search.models.coverage import (
+    CoverageBare,
+)
+from search.models.entity import (
+    Entity,
+    EntityRoleDirectional,
+)
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    CoverageBare,
-    Entity,
-    EntityOptions,
-    EntityRoleDirectional,
-    ResolvedQualifier,
     Slot,
     SlotKey,
+    SlotValue,
+)
+from search.models.options import (
+    EntityOptions,
     SlotOption,
     SlotOptions,
-    SlotValue,
+)
+from search.models.statvar import (
     StatVar,
+)
+from search.models.trace import (
+    ResolvedQualifier,
 )
 from tests.engine._builders import binding_set_slot as _set_slot
 from tests.engine._builders import conjoin_spec as _spec

@@ -179,7 +179,8 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
     """A resubmit posting a group checks its members against the graph. A second one,
     posting the same group, makes no graph request."""
     from search.engine.spec_id import build_spec_identity
-    from search.models import EntityGroup, ResubmitIdentityPayload
+    from search.models.entity import EntityGroup
+    from search.models.request import ResubmitIdentityPayload
     from tests.engine._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     group = EntityGroup(ref="complete/LEAD", label="posted label")
@@ -266,7 +267,8 @@ def _group_payload():
     """A resubmit of one entity `a` posting a group on its role, with a label and a type
     the graph does not hold."""
     from search.engine.spec_id import build_spec_identity
-    from search.models import EntityGroup, ResubmitIdentityPayload
+    from search.models.entity import EntityGroup
+    from search.models.request import ResubmitIdentityPayload
     from tests.engine._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(
@@ -418,7 +420,8 @@ def test_resubmit_groups_drop_a_group_naming_no_graph_node() -> None:
     """A posted group with no dcid has nothing that ties its label to the role's entities,
     so a resubmit drops it without a read."""
     from search.engine.spec_id import build_spec_identity
-    from search.models import EntityGroup, ResubmitIdentityPayload
+    from search.models.entity import EntityGroup
+    from search.models.request import ResubmitIdentityPayload
     from tests.engine._base_identity import PERSON_COUNT_SHAPE, subject_entity
 
     _spec_id, identity = build_spec_identity(

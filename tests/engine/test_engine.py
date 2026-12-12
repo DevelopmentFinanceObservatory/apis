@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from search.engine.retrieval.retrieve import Materialised
-from search.models import CoverageBare
+from search.models.coverage import CoverageBare
 from tests.engine._harness import make_request, offline_resolve
 
 

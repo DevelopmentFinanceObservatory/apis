@@ -22,7 +22,7 @@ from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmx
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.concurrency import scoped_concurrency
-from search.engine.region import promote_ground, resolve_spec_resubmit
+from search.engine.region import promote_ground
 from search.engine.region.codes import (
     DATE_COVERAGE_PARTIAL,
     ENTITY_LABEL_UNRESOLVED,
@@ -33,6 +33,7 @@ from search.engine.region.codes import (
 from search.engine.region.convertibility import elected_unit_refs
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.promote_relaunch import bind_relaunches, without_relaunches
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.unit.conversion_catalogue import (
@@ -40,17 +41,23 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.models import (
-    DatasetResubmitInput,
+from search.models.coverage import (
+    YearsWithData,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     IdentityBindingValue,
     IdentityFacetValueAbsent,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
-    Warning,
-    YearsWithData,
 )
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from tests.data_tools.materialise._rate_table_support import (

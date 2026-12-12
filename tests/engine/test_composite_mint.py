@@ -29,7 +29,10 @@ from search.engine.retrieval.bound_values import served_members
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import DiscoveredScope
 from search.engine.spec_id import identity_spec_id
-from search.models import BaseIdentity, CoverageBare, Spec, Warning
+from search.models.coverage import CoverageBare
+from search.models.envelope import Warning
+from search.models.identity import BaseIdentity
+from search.models.spec import Spec
 from search.scope import composite
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import offline_resolve

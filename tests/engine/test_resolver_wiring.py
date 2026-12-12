@@ -7,8 +7,10 @@ from unittest.mock import AsyncMock, patch
 
 from search.engine.core import resolve_async
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
-from search.engine.region import RegionResult, resolve_variable
-from search.models import CoverageExact, RawTextInput, ResolveRequest
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
+from search.models.coverage import CoverageExact
+from search.models.request import RawTextInput, ResolveRequest
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

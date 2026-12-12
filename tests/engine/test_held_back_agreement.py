@@ -56,7 +56,8 @@ from search.engine.retrieval.read_plan import (
     plan_pairs,
 )
 from search.engine.spec_build import build_spec
-from search.models import BaseIdentity, IdentityWindow, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import BaseIdentity, IdentityWindow
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

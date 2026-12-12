@@ -25,11 +25,15 @@ from search.engine.retrieval.bound_values import MeasurePartition
 from search.engine.spec_build import _measure_alternatives
 from search.engine.unit.conversion_catalogue import bound_conversion_catalogue
 from search.engine.unit.price_bases import served_prices
-from search.models import (
+from search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    PriceBasisRoute,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.spec import (
+    PriceBasisRoute,
 )
 from tests.data_tools.materialise._rate_table_support import CONVERTIBLE_STAT_VAR_ARCS
 from tests.engine.test_resubmit_promote_elected_unit_narrowing import (

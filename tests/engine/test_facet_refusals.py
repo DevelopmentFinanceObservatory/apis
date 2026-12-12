@@ -12,7 +12,7 @@ from search.engine.facet_refusals import (
     facet_satisfies_bindings,
     role_index_facets,
 )
-from search.models import (
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,

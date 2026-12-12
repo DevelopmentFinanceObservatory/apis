@@ -32,11 +32,13 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     grouping_of,
 )
 from dfo_data_tools.indexes.code_index.views.members import identity_family_query, query_family
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    Entry,
     IdentityBindingSet,
     IdentityBindingValue,
+)
+from search.models.scope import (
+    Entry,
     Option,
     OptionAvailability,
     SlotBinding,

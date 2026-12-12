@@ -13,10 +13,12 @@ import pytest
 
 from search.engine.entry.dataset_entries import resolve_candidates_entry
 from search.engine.errors import EngineInputError
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.spec_id import build_spec_identity
-from search.models import (
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.request import (
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityPayload,

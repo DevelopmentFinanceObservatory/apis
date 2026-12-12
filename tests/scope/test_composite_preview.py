@@ -11,14 +11,18 @@ from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    DownloadFacts,
+)
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
     SeriesStatVarRef,
     SpecObservations,
     omitted_observations,
+)
+from search.models.spec import (
+    DownloadFacts,
 )
 from search.scope.composite import (
     ServedComponent,

@@ -7,26 +7,41 @@ those fields on every model that has them.
 
 from __future__ import annotations
 
+import importlib
+import pkgutil
+
 from pydantic import BaseModel
 
 import search.models
-from search.models import (
-    ChoiceOrigin,
-    ConversionCurrency,
-    Entry,
-    GraphRef,
+from search.models.base import required_nullable_fields
+from search.models.coverage import (
     HeldBack,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.identity import (
     IdentityFacetValueAbsent,
-    LedgerStep,
-    RoleAxisFact,
-    ShapeBinding,
-    StatVar,
+)
+from search.models.response import (
     StudioRoute,
 )
-from search.models.base import required_nullable_fields
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    LedgerStep,
+    ShapeBinding,
+)
+from search.models.spec import (
+    ConversionCurrency,
+    RoleAxisFact,
+)
+from search.models.statvar import (
+    StatVar,
+)
 
-# One instance per exported model with a required, nullable field, each of those fields
-# None. A model added to the exports with such a field fails the walk until it is listed.
+# One instance per public model with a required, nullable field, each of those fields
+# None. A public model added with such a field fails the walk until it is listed.
 _NULL_INSTANCES: dict[type[BaseModel], BaseModel] = {
     ConversionCurrency: ConversionCurrency(
         code="SYP",
@@ -69,14 +84,44 @@ _NULL_INSTANCES: dict[type[BaseModel], BaseModel] = {
 }
 
 
-def test_every_required_null_field_survives_exclude_none_and_validates_back():
-    exported = {
-        model
-        for name in search.models.__all__
-        if isinstance(model := getattr(search.models, name), type)
-        and issubclass(model, BaseModel)
-        and required_nullable_fields(model)
+# The public models with a required, nullable field that the `search.models` package exported
+# when it re-exported its submodules' names. The walk below must find exactly these, so a walk
+# that finds nothing fails.
+_EXPECTED_MODELS = frozenset(
+    {
+        ConversionCurrency,
+        HeldBack,
+        IdentityFacetValueAbsent,
+        LedgerStep,
+        RoleAxisFact,
+        ShapeBinding,
+        StatVar,
+        StudioRoute,
     }
+)
+
+
+def _public_models_with_required_null_fields() -> set[type[BaseModel]]:
+    """Every public model of every `search.models` module that has a required, nullable field."""
+    found: set[type[BaseModel]] = set()
+    for info in pkgutil.walk_packages(search.models.__path__, prefix=search.models.__name__ + "."):
+        if info.name.rsplit(".", 1)[-1].startswith("_"):
+            continue
+        module = importlib.import_module(info.name)
+        for name, value in vars(module).items():
+            if (
+                not name.startswith("_")
+                and isinstance(value, type)
+                and issubclass(value, BaseModel)
+                and required_nullable_fields(value)
+            ):
+                found.add(value)
+    return found
+
+
+def test_every_required_null_field_survives_exclude_none_and_validates_back():
+    exported = _public_models_with_required_null_fields()
+    assert exported == _EXPECTED_MODELS
     assert exported == set(_NULL_INSTANCES)
 
     for model, instance in _NULL_INSTANCES.items():

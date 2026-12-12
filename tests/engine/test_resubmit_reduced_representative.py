@@ -13,17 +13,20 @@ import pytest
 
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facts import read_constraints
 from search.engine.spec_id import build_spec_identity
-from search.models import (
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (

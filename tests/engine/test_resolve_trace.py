@@ -33,19 +33,23 @@ from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, resolve_line
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.events import ResponseEvent
-from search.models import (
-    RESOLVE_RESPONSE_ADAPTER,
+from search.models.outcomes import (
     CandidateSet,
-    CandidatesPart,
-    DatasetResubmitInput,
     NoData,
-    NoDataPart,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveRequest,
     ResubmitPlaceholderEntry,
+)
+from search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    CandidatesPart,
+    NoDataPart,
+    Resolution,
 )
 from tests.engine._harness import EMPTY_SDMX, make_request, resolve_log_lines
 from tests.engine._search_app import search_app

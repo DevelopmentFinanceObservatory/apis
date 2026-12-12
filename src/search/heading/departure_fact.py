@@ -11,12 +11,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from search.models import (
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from search.models.vocab import (
     DEPARTURE_ORDER,
     DepartureCode,
     OperationVerb,
     PartyClass,
-    RoleAxis,
     UndirectedRule,
 )
 

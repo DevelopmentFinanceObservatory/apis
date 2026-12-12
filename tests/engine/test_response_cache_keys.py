@@ -22,15 +22,17 @@ from search.engine.response_cache_keys import (
     scope_document,
 )
 from search.engine.stated_scope import intake_key_document, part_scope_intakes
-from search.models import (
-    ChoiceOrigin,
-    Entry,
+from search.models.request import (
     Operation,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     SourceMention,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
 )
 
 

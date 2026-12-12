@@ -14,14 +14,16 @@ import pytest
 
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
-from search.models import (
-    DefinitePart,
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
-    Resolution,
     ResolveRequest,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve

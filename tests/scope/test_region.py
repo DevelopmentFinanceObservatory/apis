@@ -17,7 +17,10 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.spec_id import identity_spec_id
-from search.models import BaseIdentity, EntityGroup, Operation, PartScope
+from search.models.entity import EntityGroup
+from search.models.identity import BaseIdentity
+from search.models.request import Operation
+from search.models.scope import PartScope
 from search.scope.build import build_part_scope
 from search.scope.compile import Refusal
 from search.scope.region import is_residual, published_residuals, without_residuals

@@ -11,7 +11,7 @@ from pydantic import SecretStr
 
 from search.engine import app, binders, config, core
 from search.engine.binders import GeminiBinder
-from search.models import ParsedEntity, ParsedInput, ParsedPart
+from search.models.request import ParsedEntity, ParsedInput, ParsedPart
 from tests.engine._harness import make_request, offline_resolve
 
 _SRC = Path(__file__).parents[2] / "src"

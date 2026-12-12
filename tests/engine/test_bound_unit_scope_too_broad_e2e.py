@@ -18,12 +18,12 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.vocabulary.errors import UpstreamResponseError
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import (
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
 )
 from search.engine.region.observations import fetch as fetch_module
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from tests.engine._binders import elected_reply

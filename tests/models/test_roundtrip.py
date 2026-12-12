@@ -3,20 +3,24 @@
 import pytest
 from pydantic import ValidationError
 
-from search import (
-    RESOLVE_RESPONSE_ADAPTER,
-    CandidatesPart,
+from search.models.identity import BaseIdentity, IdentityBindingExact, IdentityBindingValue
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    NoDataPart,
     ParsedInput,
     RawTextInput,
-    Resolution,
     ResolveRequest,
     ResubmitIdentityPayload,
+)
+from search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+)
+from search.models.spec import (
     Spec,
 )
-from search.models import BaseIdentity, IdentityBindingExact, IdentityBindingValue
 from search.scope.build import served_scope
 from search.scope.compile import Compiled, compile
 from tests.conftest import base_response, minimal_spec

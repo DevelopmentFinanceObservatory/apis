@@ -14,10 +14,11 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_SYSTEM
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.derive import derive_shapes
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

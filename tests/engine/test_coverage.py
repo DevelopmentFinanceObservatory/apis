@@ -26,7 +26,8 @@ from search.engine.retrieval.read_plan import (
     plan_years,
     role_election,
 )
-from search.models import BreadthDim, CoverageBare, CoverageBreadth, CoverageExact, TimeWindow
+from search.models.coverage import BreadthDim, CoverageBare, CoverageBreadth, CoverageExact
+from search.models.grammar import TimeWindow
 from tests.engine._fake_coverage import build_coverage_index
 from tests.engine._harness import dimensions_of
 from tests.engine._role_candidates import role_candidate

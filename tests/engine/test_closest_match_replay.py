@@ -17,7 +17,8 @@ from pathlib import Path
 
 from scripts.sentence_golden import golden_parts
 from search.engine.closest_match import spec_closest_match_fact
-from search.models import CandidatesPart, DefinitePart, Spec
+from search.models.response import CandidatesPart, DefinitePart
+from search.models.spec import Spec
 from search.render.heading import heading_for
 
 PANEL_DIR = Path(__file__).parents[1] / "fixtures" / "sentence_panel"

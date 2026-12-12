@@ -47,7 +47,8 @@ from search.engine.region.observations import bulk_role_series as bulk_role_seri
 from search.engine.region.observations import fetch as fetch_module
 from search.engine.region.observations.fetch import _at_latest_periods, _SeriesRead
 from search.engine.region.state import EngineOptions
-from search.models import TimeWindow, Warning
+from search.models.envelope import Warning
+from search.models.grammar import TimeWindow
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import documenting
 from tests.data_tools.materialise._rate_table_support import recipe_table_bodies
 from tests.data_tools.materialise.conversion.test_conversion_finish import (

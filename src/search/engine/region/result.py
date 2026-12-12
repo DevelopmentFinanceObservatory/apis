@@ -10,7 +10,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+)
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.clients.graph import Facet
 from search.engine.departures import (
@@ -40,31 +43,52 @@ from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import AmbiguousSource, SourceRefusal, SourceScope
 from search.engine.spec_build import RoleAxisFactInput
 from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models import (
+from search.models.asked import (
     AskedExclusion,
     AskedReading,
+    PartAsked,
+)
+from search.models.assumption import (
     Assumption,
-    EntityRoleKey,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
-    NearestRealSpec,
+)
+from search.models.options import (
+    SlotOptions,
+)
+from search.models.outcomes import (
     NoDataDenominator,
+    UnitAlternative,
+)
+from search.models.request import (
+    Operation,
+    ParsedPart,
+    PartOrigin,
+    ResubmitIdentityEntry,
+)
+from search.models.response import (
+    Unsupported,
+)
+from search.models.scope import (
+    PartScope,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    EntityRoleKey,
     NoDataGate,
     NoDataReason,
-    Operation,
     Ordering,
-    ParsedPart,
-    PartAsked,
-    PartOrigin,
-    PartScope,
-    ResolvedQualifier,
-    ResubmitIdentityEntry,
-    RoleAxis,
-    SlotOptions,
-    Spec,
     StatusLiteral,
-    UnitAlternative,
-    Unsupported,
-    Warning,
 )
 from search.render.assumptions import NameCorrection
 from search.render.no_data import UnlistedPopulation

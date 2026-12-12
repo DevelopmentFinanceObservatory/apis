@@ -98,7 +98,7 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from dfo_data_tools.platform.wire.problem import Refusal
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from search.role_kinds import RoleKindRefused, check_role_kinds, graph_types
 from search.scope_window import WindowTooLong, role_read_years
 

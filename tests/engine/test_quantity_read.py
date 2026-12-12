@@ -13,7 +13,7 @@ from search.engine.bind import (
     _UniversalBindOutput,
 )
 from search.engine.quantity_read import QuantityOutput, build_quantity_prompt
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine.test_bind import shape_draft

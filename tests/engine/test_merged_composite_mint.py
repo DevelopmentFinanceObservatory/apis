@@ -12,14 +12,18 @@ from typing import Any
 
 import pytest
 
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
+)
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
 )
 from tests.engine._harness import offline_resolve
 from tests.engine.test_aid_dataset_bind_e2e import ScriptedLLM

@@ -63,7 +63,10 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population_memo import OptionsPopulationMemo, PopulationInFlight
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from search.engine.options.surface import ComputedOptions, compute_options
-from search.models import BaseIdentity, DefinitePart, OptionsRequest, ResolveResponse, Spec
+from search.models.identity import BaseIdentity
+from search.models.options_door import OptionsRequest
+from search.models.response import DefinitePart, ResolveResponse
+from search.models.spec import Spec
 
 logger = logging.getLogger(__name__)
 

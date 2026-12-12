@@ -30,14 +30,18 @@ from __future__ import annotations
 
 from collections.abc import Hashable, Mapping, Sequence
 
-from search.models import (
+from search.models.grammar import (
+    SentenceToken,
+)
+from search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
     Part,
-    SentenceSegment,
-    SentenceToken,
     UnsupportedPart,
+)
+from search.models.vocab import (
+    SentenceSegment,
 )
 from search.render.assumptions import clause_tokens
 from search.render.heading import Byline, HeadingPlan, heading_for

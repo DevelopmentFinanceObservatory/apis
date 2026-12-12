@@ -8,7 +8,7 @@ import pytest
 
 from search.engine.retrieval.bound_values import OpenAxisFact
 from search.engine.same_shape import collapse_same_shape
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 from tests.engine._conjoin_fixtures import region_result
 from tests.engine.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
 

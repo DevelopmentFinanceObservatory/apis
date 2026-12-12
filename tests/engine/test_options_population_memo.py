@@ -27,13 +27,15 @@ from search.engine.options.population_memo import (
     _population_key,
 )
 from search.engine.options.resolve import resolve_options_target
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingUnbound,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
 )

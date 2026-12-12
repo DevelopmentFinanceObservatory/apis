@@ -47,13 +47,15 @@ from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import is_bundle_storable
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
-    Warning,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._fake_sdmx import FakeSdmxClient

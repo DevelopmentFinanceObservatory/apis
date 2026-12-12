@@ -13,15 +13,17 @@ from search.engine.conjoin import BINDING_FOLDED, NESTED_SHAPE_STEPS
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
-    CandidatesPart,
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    NoDataPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader

@@ -40,7 +40,7 @@ from search.engine.clients.llm import LLM, SupportsLLM
 from search.engine.errors import EngineInputError
 from search.engine.extract import Extraction
 from search.eval.cases import Case, load_cases, validate_case
-from search.models import DatasetResubmitInput, RawTextInput
+from search.models.request import DatasetResubmitInput, RawTextInput
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 from tests.fixtures.keys import fixture_key

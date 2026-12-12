@@ -191,17 +191,25 @@ from search.engine.unit.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from search.models import (
+from search.models.options_door import (
     OptionsRequest,
     OptionsResponse,
+)
+from search.models.request import (
     RawTextInput,
     ResolveRequest,
+)
+from search.models.response import (
     ResolveResponse,
+)
+from search.models.scope import (
+    TextOrigin,
+)
+from search.models.stated_scope_door import (
     StatedScopeEntry,
     StatedScopeReading,
     StatedScopeRequest,
     StatedScopeResponse,
-    TextOrigin,
 )
 
 logger = logging.getLogger(__name__)

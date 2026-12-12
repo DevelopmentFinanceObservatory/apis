@@ -32,19 +32,22 @@ from dfo_data_tools.materialise.run.request import MaterialisationRequest
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInfraError, EngineInputError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit, resolve_variable
 from search.engine.region.convertibility import (
     decide_option_units,
     decide_spec_unit,
     elected_unit_refs,
 )
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.read_plan import plan_window
 from search.engine.unit.base_year import TABLE_PROVENANCES
-from search.models import (
+from search.models.identity import (
     IdentityBindingSet,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
 )
 from tests.engine import _answer_invariants_world as world_module
@@ -1314,7 +1317,8 @@ def test_role_shaped_currency_naming_undeclared_axis_raises_request_invalid():
     from search.engine.retrieval.member_facts import ArcsMemberFacts
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.shape import ShapeDraft
-    from search.models import CoverageBare, IdentityCurrencyRole
+    from search.models.coverage import CoverageBare
+    from search.models.identity import IdentityCurrencyRole
     from tests.engine._builders import subject_place_roles
 
     obs = {f"{_SV}|{_ENTITY}": [obs_facet(unit="CurrencyUSD")]}

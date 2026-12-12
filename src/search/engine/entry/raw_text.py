@@ -32,6 +32,9 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.assemble import (
     _surviving_qualifier_warnings,
     build_no_data_part,
@@ -179,24 +182,33 @@ from search.engine.studio_router import JevRead, RouteRecord, decide
 from search.engine.surface_resolution import corrected_surfaces, is_surface, named_dcids
 from search.engine.unit.bind import names_price_basis, names_unit_request
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.asked import (
     MAX_EXCLUSION_ORGANISATIONS,
     MAX_EXCLUSION_PHRASE_CHARS,
     MAX_ORGANISATION_PARTIES,
     AskedExclusion,
     AskedOrganisation,
-    CatalogueAnswer,
-    DeclinedAnswer,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.request import (
     Operation,
     RawTextInput,
-    RoleAxis,
+    SourceMention,
+)
+from search.models.response import (
+    CatalogueAnswer,
+    DeclinedAnswer,
     Scope,
     ScopeSource,
-    SourceMention,
-    Spec,
     StudioRoute,
-    Warning,
+)
+from search.models.spec import (
+    Spec,
 )
 from search.render.assumptions import NameCorrection
 from search.render.no_data import alternate_preserves_bound_role

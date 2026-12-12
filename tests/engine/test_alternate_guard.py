@@ -26,7 +26,6 @@ from search.engine.quantity import (
     with_stated_form,
 )
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.alternate_guard import (
     AlternateJudge,
     QueryPins,
@@ -39,10 +38,12 @@ from search.engine.region.alternate_guard import (
     shape_measure_class,
 )
 from search.engine.region.phase_rank_bind import judge_value_requirements
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.requirements import judge, meets_stray_values
 from search.engine.region.state import Requirement, ValueRule, unapplied_departure
 from search.engine.shape import ShapeDraft
-from search.models import GraphRef, ResolvedQualifier
+from search.models.grammar import GraphRef
+from search.models.trace import ResolvedQualifier
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

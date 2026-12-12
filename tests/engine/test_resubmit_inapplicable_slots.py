@@ -8,17 +8,21 @@ never declare an axis their members lack, so they prove the wiring and an empty 
 
 from __future__ import annotations
 
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.arcs import inapplicable_slots_from_arcs
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.spec_id import compute_spec_id
-from search.models import (
-    BindingUnbound,
+from search.models.entity import (
     Entity,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingUnbound,
     GraphRef,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (
     GDP_SHAPE,

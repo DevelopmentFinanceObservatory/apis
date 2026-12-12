@@ -38,20 +38,28 @@ from search.engine.retrieval.retrieve import UnsupportedDraft
 from search.engine.shape import ShapeDraft, entities_by_role
 from search.engine.spec_build import build_spec
 from search.heading.departure_fact import DepartureFact
-from search.models import (
-    Axis,
+from search.models.coverage import (
+    CoverageBare,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
-    CoverageBare,
-    EntityRoleKey,
     GraphRef,
     Shape,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.statvar import (
     StatVar,
-    Warning,
+)
+from search.models.vocab import (
+    Axis,
+    EntityRoleKey,
 )
 from search.scope.state import ScopeState
 

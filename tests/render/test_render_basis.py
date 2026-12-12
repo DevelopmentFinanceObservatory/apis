@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import UNIT_REF, ResolvedFacet, Shape, StatVar
+from search.models.departure import UNIT_REF
+from search.models.grammar import Shape
+from search.models.spec import ResolvedFacet
+from search.models.statvar import StatVar
 from search.render.heading import heading_from_parts
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import plan_tokens, sentence_from_plan

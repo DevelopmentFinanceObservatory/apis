@@ -25,7 +25,7 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.indexes.statvar_members.member_groups import MemberGroup
 from search.engine.retrieval.bound_values import StatedMembers, WalkedMembers, stated_members
-from search.models import BaseIdentity
+from search.models.identity import BaseIdentity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.doors.minting.test_definition_door import (

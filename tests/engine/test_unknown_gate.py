@@ -9,7 +9,8 @@ import asyncio
 
 from search.engine.bind import _UniversalBindOutput
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY

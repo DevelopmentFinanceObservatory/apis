@@ -19,7 +19,7 @@ from dfo_data_tools.materialise.reads.graph import (
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import GraphInfraError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.state import EngineOptions
 from tests.data_tools.materialise.conftest import FakeGraphReader

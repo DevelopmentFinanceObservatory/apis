@@ -9,16 +9,22 @@ from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.region.codes import DEFLATOR_PROJECTED
 from search.engine.region.observations.dispatch import _attach_observations
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     IdentityUnitRequest,
+)
+from search.models.observations import (
     ObservationSeries,
     ObservationSeriesConversion,
     SeriesEntityRef,
     SeriesFacetRef,
     SeriesStatVarRef,
-    Spec,
     SpecObservations,
-    Warning,
+)
+from search.models.spec import (
+    Spec,
 )
 from tests.conftest import minimal_spec
 from tests.data_tools.materialise._rate_table_support import (

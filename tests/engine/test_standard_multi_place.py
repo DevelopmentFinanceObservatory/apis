@@ -12,9 +12,11 @@ from typing import ClassVar
 import pytest
 
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import BindingSet, BindingValue, CoverageExact
+from search.models.coverage import CoverageExact
+from search.models.grammar import BindingSet, BindingValue
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

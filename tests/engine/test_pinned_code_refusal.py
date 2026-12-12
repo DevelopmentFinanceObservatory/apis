@@ -52,7 +52,12 @@ from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialis
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.unit.conversion import bound_prices, served_prices
 from search.heading.departure_fact import DepartureFact
-from search.models import CoverageBare, GraphRef, ResolvedQualifier, Spec, StatVar, Warning
+from search.models.coverage import CoverageBare
+from search.models.envelope import Warning
+from search.models.grammar import GraphRef
+from search.models.spec import Spec
+from search.models.statvar import StatVar
+from search.models.trace import ResolvedQualifier
 from tests.conftest import minimal_spec
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.fixtures import FakeGraph

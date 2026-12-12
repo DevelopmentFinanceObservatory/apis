@@ -24,9 +24,10 @@ from search.engine.conjoin import _build_part
 from search.engine.departures import DepartureFact
 from search.engine.extract import DateRequest, dates_to_request
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import phase_answer, resolve_variable
+from search.engine.region import phase_answer
 from search.engine.region.facets import FacetAdmission, FilteredAnswer
 from search.engine.region.grounding import requested_window_from_date_request
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.trailing import settle_trailing
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
@@ -37,7 +38,9 @@ from search.engine.retrieval.role_resolve import _zero_observation_carrier
 from search.engine.retrieval.standard import _newest_year_ahead, _no_data_in_years
 from search.engine.time_bind import parse_time_text
 from search.engine.unit.conversion import ConversionPeriod
-from search.models import CoverageBare, HeldKind, Part, TimeWindow
+from search.models.coverage import CoverageBare
+from search.models.grammar import HeldKind, TimeWindow
+from search.models.response import Part
 from search.render.plan import render_sentence
 from search.scope_window import ScopeWindowSettings
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

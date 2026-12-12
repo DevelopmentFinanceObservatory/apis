@@ -24,7 +24,8 @@ from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.retrieval.bound_values import served_members
 from search.engine.shape import ShapeDraft, shape_draft_from
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import ParsedEntity, ParsedInput, ParsedPart, Resolution, ResolveRequest
+from search.models.request import ParsedEntity, ParsedInput, ParsedPart, ResolveRequest
+from search.models.response import Resolution
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY, NO_RATING

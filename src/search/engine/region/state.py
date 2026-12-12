@@ -34,6 +34,9 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.facets.selection import FacetSelection
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, BindResult, GeminiBinder
@@ -134,35 +137,56 @@ from search.engine.source_code import SeriesCodeMembers, not_held
 from search.engine.source_scope import SourceScope
 from search.engine.unit.bind import BoundUnitRequest, RequestBasis
 from search.heading.departure_fact import DepartureFact, UndirectedReading
-from search.models import (
-    BaseIdentity,
-    CandidateBasis,
+from search.models.coverage import (
     Coverage,
+    Headline,
+)
+from search.models.entity import (
     Entity,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    GraphRef,
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityUnitRequest,
+)
+from search.models.options import (
+    SlotOptions,
+)
+from search.models.outcomes import (
+    NoDataDenominator,
+    UnitAlternative,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    ResolvedFacet,
+    Spec,
+)
+from search.models.statvar import (
+    StatVar,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from search.models.vocab import (
+    CandidateBasis,
     EntityRoleKey,
     EntryPath,
     FacetBasis,
-    GraphRef,
-    Headline,
-    IdentityFacetBinding,
-    IdentityUnitRequest,
-    NearestRealSpec,
-    NoDataDenominator,
     NoDataGate,
     NoDataReason,
-    Operation,
-    ProvenanceRef,
-    ResolvedFacet,
-    ResolvedQualifier,
-    RoleAxis,
-    Shape,
-    Slot,
-    SlotOptions,
-    Spec,
-    StatVar,
-    TraceDefaultReading,
-    UnitAlternative,
-    Warning,
 )
 from search.scope.state import ScopeState
 

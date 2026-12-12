@@ -25,7 +25,8 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine import source_scope, spec_build
 from search.engine.region.option_coverage import _maybe_build_facet_options
 from search.engine.retrieval import bound_values
-from search.models import IdentityBindingValue, Spec
+from search.models.identity import IdentityBindingValue
+from search.models.spec import Spec
 from tests.engine import _answer_invariants_world as world_module
 from tests.engine._answer_invariants_world import ALAND, ALT, BLAND, IDS, SOURCE_LABELS, World
 
@@ -274,7 +275,7 @@ def test_a_window_holding_only_unrecorded_points_is_no_disagreement(
     answers `no_observations`."""
     from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
     from search.engine.extract import DateRequest
-    from search.models import TimeWindow
+    from search.models.grammar import TimeWindow
 
     world = _electing(monkeypatch, search_settings, route, provenance=IDS, recorded=(IDS,))
     window = DateRequest(window=TimeWindow(start_year=2022, end_year=2023), latest=False)

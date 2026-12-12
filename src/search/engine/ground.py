@@ -10,7 +10,7 @@ import contextlib
 
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import GroundingMiss
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 
 
 def _ref_from_label(dcid: str, label: str | None) -> GraphRef:

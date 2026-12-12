@@ -19,29 +19,41 @@ from dfo_data_tools.indexes.skills_index.types import (
 from search.engine.assemble import build_no_data_part
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, make_response, now_ms
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.skills import project_spec_dcids
 from search.engine.spec_build import build_spec
-from search.models import (
-    BindingValue,
-    CandidatesPart,
+from search.models.coverage import (
     CoverageBare,
-    DefinitePart,
+)
+from search.models.entity import (
     Entity,
     EntityRoleSubject,
-    Expansion,
-    NearestRealSpec,
+)
+from search.models.envelope import (
     QueryEcho,
-    Relaxation,
-    ResolvedFacet,
+)
+from search.models.grammar import (
+    BindingValue,
+    Expansion,
     Shape,
     Slot,
     SlotKey,
     SlotValue,
+    TimeWindow,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+    ResolvedFacet,
     Spec,
+)
+from search.models.statvar import (
     StatVar,
     StatVarSlotValue,
-    TimeWindow,
 )
 from tests.engine._builders import (
     binding_set_slot,

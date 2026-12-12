@@ -40,7 +40,7 @@ from search.engine.errors import EngineInputError
 from search.engine.extract import EXTRACTION_CALLS, Extraction, dates_to_request, extract
 from search.eval.cases import Case, ShapeKey
 from search.eval.runner import build_request
-from search.models import ResolveRequest
+from search.models.request import ResolveRequest
 
 
 async def _run_concurrently(coros: Iterable[Coroutine[Any, Any, None]]) -> None:

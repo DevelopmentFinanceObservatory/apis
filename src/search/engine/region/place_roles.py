@@ -39,7 +39,10 @@ from dfo_data_tools.indexes.code_index.views.members import (
     reports_overlapping_accounts,
 )
 from dfo_data_tools.indexes.entity_resolution.types import Group, Kind, Resolved, entity_kind
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+)
 from search.engine.bind import SlotBindingDraft
 from search.engine.bind_repair import word_stated
 from search.engine.function_words import (
@@ -87,13 +90,18 @@ from search.engine.shape import (
     role_names_by_axis,
 )
 from search.heading.departure_fact import UndirectedRule
-from search.models import (
-    MAX_DIRECTION_READINGS,
+from search.models.asked import (
     AskedReading,
     AskedReadingKind,
-    EntityRoleKey,
+)
+from search.models.request import (
+    MAX_DIRECTION_READINGS,
+)
+from search.models.scope import (
     Entry,
-    RoleAxis,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.role_kinds import entity_kind_of, role_takes
 from search.scope.region import (

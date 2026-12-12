@@ -18,34 +18,52 @@ from typing import Any
 from scripts.sentence_golden import spec_stating_facts
 from search.engine.spec_build import _resolved_entities, _resolved_stat_vars
 from search.engine.spec_id import build_spec_identity
-from search.models import (
-    Axis,
-    BindingUnbound,
-    BindingValue,
+from search.models.coverage import (
     Coverage,
     CoverageBare,
+)
+from search.models.definition import (
+    SpecDefinition,
+)
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingUnbound,
+    BindingValue,
     GraphRef,
-    IdentityFacetBinding,
-    OpenConstraintAxisFact,
     ProvenanceRef,
     RequestedWindow,
-    ResolutionTrace,
-    ResolvedFacet,
-    ResolvedScope,
-    ResolvedSpec,
     SentenceToken,
     Shape,
     Slot,
     SlotKey,
     SlotValue,
-    Spec,
-    SpecDefinition,
-    SpecObservations,
-    StatVar,
     TimeWindow,
+)
+from search.models.identity import (
+    IdentityFacetBinding,
+)
+from search.models.observations import (
+    SpecObservations,
+)
+from search.models.spec import (
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    ResolvedSpec,
+    Spec,
+)
+from search.models.statvar import (
+    StatVar,
+)
+from search.models.trace import (
+    ResolutionTrace,
+)
+from search.models.vocab import (
+    Axis,
 )
 from search.render.plan import render_sentence, render_sentence_plan
 

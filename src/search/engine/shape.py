@@ -19,9 +19,9 @@ from search.engine.errors import RoleEntityUnplaced
 from search.engine.reading_coverage import ReadingCoverage
 from search.engine.unit.count import is_count_unit, is_person_count_unit
 
-# search.models.Axis is the binder's slot axis (what/how/where/when), unrelated
+# search.models.vocab.Axis is the binder's slot axis (what/how/where/when), unrelated
 # to dfo_data_tools.platform.vocabulary.declared_roles.RoleAxis (origin/destination) imported above.
-from search.models import Axis
+from search.models.vocab import Axis
 
 # Fallback label when the shape group has no ->name arc. This leaf is imported
 # by bind.py and derive.py, keeping resolution modules out of the bind path.

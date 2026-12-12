@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from search.models import IdentityFacetBinding
+from search.models.identity import IdentityFacetBinding
 
 if TYPE_CHECKING:
     from search.engine.retrieval.elected_dataset import ElectedDatasets

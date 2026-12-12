@@ -24,6 +24,9 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
@@ -37,9 +40,10 @@ from search.engine.interpret import Detected
 from search.engine.leg_phase import LegPhase, enter_phase, track_leg_phase
 from search.engine.options.population_memo import OptionsPopulationMemo
 from search.engine.qualifier_match import CodedQualifier, recall_text
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import (
+    RegionResult,
     empty_scope_result,
     source_code_refusal_result,
     source_refusal_result,
@@ -63,16 +67,19 @@ from search.engine.source_code import (
 from search.engine.source_scope import SourceRefusal, SourceScope, without_source_words
 from search.engine.stated_scope import without_scope_phrases
 from search.engine.surface_resolution import resolve_names
-from search.models import (
-    EntryPath,
+from search.models.identity import (
     IdentityBindingValue,
-    NoDataReason,
+)
+from search.models.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
-    RoleAxis,
     SourceMention,
     asked_open_axes,
+)
+from search.models.vocab import (
+    EntryPath,
+    NoDataReason,
 )
 from search.scope.state import ScopeIntake
 

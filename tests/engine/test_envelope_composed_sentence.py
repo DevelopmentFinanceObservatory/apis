@@ -15,7 +15,9 @@ from search.engine.clients.llm import SupportsLLM
 from search.engine.core import _quick_no_data
 from search.engine.envelope import make_diagnostics, make_response, now_ms
 from search.engine.extract import Extraction, ExtractionResult
-from search.models import QueryEcho, ResubmitIdentityEntry, Slot
+from search.models.envelope import QueryEcho
+from search.models.grammar import Slot
+from search.models.request import ResubmitIdentityEntry
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
 from tests.engine._base_identity import (
     GDP_SHAPE,

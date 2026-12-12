@@ -32,6 +32,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     PROVIDER_CONVENTIONS,
     PROVIDER_SCOPE_RULES,
     PUBLISHED_PROVIDER_SCOPES,
+    ProviderScope,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
@@ -51,35 +52,44 @@ from search.engine.region.scope_decision import (
 from search.engine.response_cache import ResponseCache
 from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     BaseIdentity,
-    ChoiceOrigin,
-    DatasetResubmitInput,
-    DefinitePart,
-    Entry,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityWindowRange,
-    NoDataPart,
+)
+from search.models.request import (
+    _MAX_EXCLUDED_SOURCES,
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     PartOrigin,
-    PartScope,
-    ProviderBinding,
-    ProviderScope,
-    Resolution,
     ResolveRequest,
     ResubmitIdentityEntry,
+    SourceMention,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    PartScope,
+    ProviderBinding,
     ScopeChoice,
     SlotBinding,
-    SourceMention,
-    Spec,
     TextOrigin,
-    Warning,
 )
-from search.models.asked import MAX_EXCLUDED_DATASETS, MAX_MEASURE_AXES
-from search.models.request import _MAX_EXCLUDED_SOURCES
+from search.models.spec import (
+    Spec,
+)
 from search.render.departures import departure_text
 from search.scope import provider
 from search.scope.basis import BASIS_RULE

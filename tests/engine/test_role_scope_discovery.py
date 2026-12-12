@@ -21,7 +21,7 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.data_tools.indexes.series_coverage.support import BUILD_EPOCH_YEAR
 from tests.engine._fake_coverage import (
     CoverageRow,

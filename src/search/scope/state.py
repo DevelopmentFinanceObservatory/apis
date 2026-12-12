@@ -6,7 +6,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-from search.models import ChoiceProvenance, Entry, ScopeAxis, TextOrigin
+from search.models.scope import Entry, TextOrigin
+from search.models.vocab import ChoiceProvenance, ScopeAxis
 
 _PRECEDENCE = {"explicit": 0, "carried": 1}
 

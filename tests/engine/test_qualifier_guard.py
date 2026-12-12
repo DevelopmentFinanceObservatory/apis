@@ -89,7 +89,12 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import CoverageBare, GraphRef, NoData, NoDataPart, ResolvedQualifier, Spec
+from search.models.coverage import CoverageBare
+from search.models.grammar import GraphRef
+from search.models.outcomes import NoData
+from search.models.response import NoDataPart
+from search.models.spec import Spec
+from search.models.trace import ResolvedQualifier
 from tests.conftest import minimal_spec
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,

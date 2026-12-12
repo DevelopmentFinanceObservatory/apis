@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from search.engine.assemble import build_definite_part
-from search.models import Headline, HeadlineYear
+from search.models.coverage import Headline, HeadlineYear
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.engine._assemble_fixtures import make_spec

@@ -53,7 +53,7 @@ from search.engine.clients.graph import Facet as EngineFacet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.models import Spec
+from search.models.spec import Spec
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, ObservationSettings
 from tests.apis.datasets._app_factories import make_client
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

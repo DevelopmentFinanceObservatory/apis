@@ -36,13 +36,17 @@ from search.engine.options.options_response_cache import (
 from search.engine.options.population import OptionsPopulation
 from search.engine.options.resolve import ResolvedOptionsTarget
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     BaseIdentity,
     IdentityWindowAll,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
     OptionsSet,
-    Warning,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
@@ -353,7 +357,7 @@ class TestCacheKeyMovesWithTheNationalCurrencies:
             ConversionCatalogue,
             bound_conversion_catalogue,
         )
-        from search.models import IdentityCurrencyRole, IdentityFacetValueNationalCurrency
+        from search.models.identity import IdentityCurrencyRole, IdentityFacetValueNationalCurrency
 
         req = _peers_request(KENYA_DCID)
         unit = IdentityFacetValueNationalCurrency(

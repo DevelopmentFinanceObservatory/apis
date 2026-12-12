@@ -37,13 +37,19 @@ from search.engine.region.place_options import (
     PlaceOptionsPool,
     build_place_options_events,
 )
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     GraphRef,
-    IdentityWindowAll,
-    OptionsRequest,
-    SlotOption,
     SlotValue,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityWindowAll,
+)
+from search.models.options import (
+    SlotOption,
+)
+from search.models.options_door import (
+    OptionsRequest,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot

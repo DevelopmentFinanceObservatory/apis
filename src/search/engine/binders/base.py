@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
     from search.engine.quantity_read import QuantityOutput
     from search.engine.shape import Pool, ShapeDraft
-    from search.models import GraphRef
+    from search.models.grammar import GraphRef
 
 
 class ApplyPolicies(Protocol):

@@ -33,8 +33,10 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.shape import ShapeDraft
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.identity import (
     IdentityCurrencyRole,
     IdentityFacetValueRequest,
     IdentityUnitRequest,

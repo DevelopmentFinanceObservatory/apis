@@ -15,10 +15,10 @@ from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.departures import warning_key
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import DIRECTION_DISCARDED
+from search.engine.region.codes import DIRECTION_DISCARDED
 from search.engine.region.pipeline import resolve_variable
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,

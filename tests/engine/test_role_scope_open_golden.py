@@ -26,7 +26,7 @@ from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from search.observations import observation_settings
 from tests.data_tools.indexes.series_coverage.support import COVERAGE_SLICE_BUILD, slice_index
 from tests.engine._fake_sdmx import CountingSdmxClient, plan_observations

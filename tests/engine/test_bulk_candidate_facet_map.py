@@ -6,7 +6,8 @@ from dataclasses import dataclass
 
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
 from search.engine.region.facets import _bulk_candidate_facet_map
-from search.models import DataCommonsRef, SeriesFacetRef, SourceRef
+from search.models.grammar import DataCommonsRef, SourceRef
+from search.models.observations import SeriesFacetRef
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

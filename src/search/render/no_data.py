@@ -10,20 +10,33 @@ from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
 from dfo_data_tools.materialise.facets.candidates import nominal_currency
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
-from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
-from search.models import (
+from dfo_data_tools.platform.vocabulary.roles import (
+    ROLE_PREPOSITIONS,
+    RoleAxis,
+    role_axis_for_text,
+)
+from search.models.departure import (
     Departure,
-    EntityRoleKey,
+)
+from search.models.grammar import (
     GraphRef,
-    NearestRealSpec,
+    SentenceToken,
+)
+from search.models.outcomes import (
     NoDataDenominator,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    EntityRoleKey,
     NoDataGate,
     NoDataReason,
     PartyClass,
-    ResolvedQualifier,
-    RoleAxis,
-    SentenceToken,
-    Spec,
 )
 from search.render.departures import departure_tokens
 from search.render.heading import Heading, heading_for, sibling_how_properties

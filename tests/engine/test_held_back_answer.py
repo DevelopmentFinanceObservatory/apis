@@ -21,7 +21,7 @@ from dfo_data_tools.indexes.origin_catalogue.tables.origins import DFO
 from search.engine.departures import DepartureFact, spec_departure_facts
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest, dates_to_request
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.resubmit_request import (
     _date_request_for_resubmit,
     _requested_window_from_identity,
@@ -29,7 +29,10 @@ from search.engine.region.resubmit_request import (
 from search.engine.region.result import RegionResult
 from search.engine.spec_id import _requested_window_member
 from search.engine.time_bind import parse_time_text
-from search.models import HeldBack, IdentityWindowLatest, IdentityWindowRange, Spec, TimeWindow
+from search.models.coverage import HeldBack
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityWindowLatest, IdentityWindowRange
+from search.models.spec import Spec
 from search.render.departures import departure_text
 from search.render.plan import render_sentence
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
@@ -515,8 +518,8 @@ def test_a_resubmitted_role_identity_states_the_years_the_parsed_answer_states(
     """The identity of a parsed answer reading 2010 to 2012, resubmitted as it stands with no
     parse, states the same years with data, its gap included."""
     from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
-    from search.engine.region import resolve_spec_resubmit
-    from search.models import ResubmitIdentityPayload
+    from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.models.request import ResubmitIdentityPayload
     from tests.engine import test_role_bearing_pipeline_e2e as role_bearing
     from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
     from tests.engine._harness import walk_options

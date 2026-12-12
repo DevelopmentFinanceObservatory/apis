@@ -16,7 +16,8 @@ from search.engine.region import resubmit_request
 from search.engine.region.resubmit_request import resubmit_named_groups
 from search.engine.spec_build import NamedGroup
 from search.engine.spec_id import build_spec_identity
-from search.models import EntityGroup, ResolvedEntity, ResubmitIdentityPayload
+from search.models.entity import EntityGroup, ResolvedEntity
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._base_identity import DECLARING_SHAPE, origin_entity
 from tests.engine.test_departures import served_spec
 from tests.fixtures import FakeGraph

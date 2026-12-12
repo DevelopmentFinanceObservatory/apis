@@ -19,12 +19,14 @@ from search.engine.region import (
     promote_shape,
     promote_survivors,
     promote_validate,
-    resolve_spec_resubmit,
     resubmit_promote,
+)
+from search.engine.region.resubmit import (
+    resolve_spec_resubmit,
 )
 from search.engine.region.resubmit_promote import _PROMOTE_PHASES
 from search.engine.region.state import EngineOptions
-from search.models import (
+from search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,

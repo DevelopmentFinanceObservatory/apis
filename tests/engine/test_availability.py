@@ -22,7 +22,7 @@ from search.engine.errors import GraphCapExceededError, GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.reading_coverage import observed_years
-from search.engine.region import availability, resolve_spec_resubmit, resolve_variable
+from search.engine.region import availability
 from search.engine.region.availability import (
     _subject_has_data,
     has_data_where_asked,
@@ -31,11 +31,14 @@ from search.engine.region.availability import (
     read_menu_availability,
 )
 from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft
-from search.models import RawTextInput, ResolveRequest, ResubmitIdentityPayload, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.request import RawTextInput, ResolveRequest, ResubmitIdentityPayload
 from tests.engine._base_identity import make_identity
 from tests.engine._binders import elected_reply
 from tests.engine._fail_open_deadline import (

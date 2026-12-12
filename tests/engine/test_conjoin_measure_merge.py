@@ -14,17 +14,23 @@ from dfo_data_tools.indexes.code_index.model.types import (
 from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
-from search.models import (
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
+)
+from search.models.grammar import (
+    BindingValue,
     GraphRef,
     ProvenanceRef,
     Shape,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.statvar import (
     StatVar,
 )
 from tests.engine._conjoin_fixtures import region_result

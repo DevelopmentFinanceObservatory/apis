@@ -60,16 +60,30 @@ from search.engine.source_scope import (
     source_label,
 )
 from search.heading.departure_fact import PartyReason
-from search.models import (
+from search.models.asked import (
     AskedExclusion,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
-    PartScope,
-    ResolvedQualifier,
+)
+from search.models.request import (
     SourceMention,
+)
+from search.models.scope import (
+    PartScope,
+)
+from search.models.spec import (
     Spec,
-    Warning,
+)
+from search.models.trace import (
+    ResolvedQualifier,
 )
 from search.render.heading import heading_for
 

@@ -26,13 +26,14 @@ from search.engine.errors import EngineInputError, GraphCapExceededError, GraphI
 from search.engine.options import surface
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response
-from search.engine.region import OPTION_COVERAGE_PROBE_FAILED
-from search.engine.region.codes import UN_SYSTEM_UNAVAILABLE
+from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED, UN_SYSTEM_UNAVAILABLE
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
-from search.models import (
-    BaseIdentity,
+from search.models.coverage import (
     CoverageBreadth,
     CoverageExact,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingSet,
     IdentityBindingUnbound,
     IdentityBindingValue,
@@ -44,6 +45,8 @@ from search.models import (
     IdentityUnitRequest,
     IdentityWindowAll,
     IdentityWindowRange,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
 )

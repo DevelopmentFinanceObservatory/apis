@@ -9,7 +9,9 @@ import pytest
 from dfo_data_tools.platform.vocabulary.roles import role_axis_for_text
 from search.engine.source_code import SourceCodeRefusal
 from search.engine.source_scope import SourceReference
-from search.models import GraphRef, NoDataReason, ResolvedQualifier
+from search.models.grammar import GraphRef
+from search.models.trace import ResolvedQualifier
+from search.models.vocab import NoDataReason
 from search.render.no_data import (
     _GENERIC_NO_DATA,
     _NO_DATA_PHRASES,

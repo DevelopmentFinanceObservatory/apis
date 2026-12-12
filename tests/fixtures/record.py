@@ -852,7 +852,7 @@ def main() -> None:
     from search.eval.cases import load_case_files
     from search.eval.live_clients import bind_run_catalogue
     from search.eval.runner import build_request
-    from search.models import ResolveRequest
+    from search.models.request import ResolveRequest
 
     parser = argparse.ArgumentParser(description="Search fixture recorder")
     parser.add_argument(

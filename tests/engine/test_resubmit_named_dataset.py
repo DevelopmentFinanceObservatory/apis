@@ -23,16 +23,23 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from dfo_data_tools.materialise.vocabulary.errors import FacetNotAvailableError
 from search.engine.errors import EngineInputError
-from search.engine.region import promote_ground, resolve_spec_resubmit
+from search.engine.region import promote_ground
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import identity_query, observed_measure_family
 from search.engine.spec_id import mint_identity
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     BindingValue,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingValue,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.spec import (
     Spec,
 )
 from search.render.plan import render_sentence_plan

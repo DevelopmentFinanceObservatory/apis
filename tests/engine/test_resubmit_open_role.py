@@ -29,25 +29,35 @@ from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTA
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.departures import served_datasets
 from search.engine.region import scope_decision, whole_totals
 from search.engine.region.whole_totals import containing_reading, with_containing_total
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    ChoiceOrigin,
-    DatasetResubmitInput,
-    DefinitePart,
-    Entry,
     IdentityBindingValue,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
-    RoleAxis,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.engine._fake_coverage import patch_coverage

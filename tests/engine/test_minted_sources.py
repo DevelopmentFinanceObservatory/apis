@@ -28,18 +28,26 @@ from search.engine.retrieval import bound_values
 from search.engine.sources import mint as mint_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer, mint_sources
 from search.engine.spec_id import identity_spec_id
-from search.models import (
+from search.models.asked import (
     AskedMeasure,
-    Assumption,
-    BaseIdentity,
-    DatasetResubmitInput,
-    DefinitePart,
-    IdentityBindingValue,
     PartAsked,
+)
+from search.models.assumption import (
+    Assumption,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     PartOrigin,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
 )
 from tests.engine._fake_coverage import CoverageRow, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

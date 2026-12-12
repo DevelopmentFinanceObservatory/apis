@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from search.models import GraphRef, ResolutionTrace, ResolvedQualifier
+from search.models.grammar import GraphRef
+from search.models.trace import ResolutionTrace, ResolvedQualifier
 
 
 def _minimal_trace(**overrides: object) -> ResolutionTrace:

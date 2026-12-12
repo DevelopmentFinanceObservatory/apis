@@ -5,24 +5,28 @@ from __future__ import annotations
 import pytest
 
 from search.engine.errors import EngineInputError
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     BindingSet,
-    DatasetResubmitInput,
     GraphRef,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentitySlot,
-    IdentityWindowRange,
-    ResolveRequest,
-    ResubmitIdentityEntry,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentitySlot,
+    IdentityWindowRange,
+)
+from search.models.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    ResubmitIdentityPayload,
 )
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (

@@ -6,21 +6,25 @@ import pytest
 
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
-    CandidatesPart,
+from search.models.grammar import (
+    SentenceToken,
+)
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    EntityRefs,
-    NoDataPart,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Part,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
-    SentenceToken,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    EntityRefs,
+    NoDataPart,
+    Part,
 )
 from search.render.tokens import sentence_from_plan
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity

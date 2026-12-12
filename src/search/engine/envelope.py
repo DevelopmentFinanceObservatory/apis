@@ -18,20 +18,26 @@ from search.engine.events import (
     ResponseEvent,
     StepEvent,
 )
-from search.models import (
+from search.models.envelope import (
+    Diagnostics,
+    QueryEcho,
+    Timing,
+    Warning,
+)
+from search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
-    Diagnostics,
-    EntryPath,
     Part,
-    PipelineStepName,
-    QueryEcho,
     Resolution,
     ResolveResponse,
     Skill,
+)
+from search.models.spec import (
     Spec,
-    Timing,
-    Warning,
+)
+from search.models.vocab import (
+    EntryPath,
+    PipelineStepName,
 )
 from search.render.envelope import compose_envelope_sentence
 

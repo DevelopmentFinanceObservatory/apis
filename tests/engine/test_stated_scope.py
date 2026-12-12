@@ -13,7 +13,7 @@ from search.engine.stated_scope import (
     read_stated_scope,
     without_scope_phrases,
 )
-from search.models import ChoiceOrigin, Entry, TextOrigin
+from search.models.scope import ChoiceOrigin, Entry, TextOrigin
 
 _NET = "measure_basis:net"
 _GROSS = "measure_basis:gross"

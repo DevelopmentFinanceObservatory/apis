@@ -15,7 +15,7 @@ from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import CoverageRow, FakeCoverageService, patch_coverage

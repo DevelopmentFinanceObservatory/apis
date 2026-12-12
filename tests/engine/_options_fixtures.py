@@ -14,13 +14,15 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingUnbound,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
 )

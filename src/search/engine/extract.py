@@ -65,14 +65,20 @@ from search.engine.role_text import Party, role_axis_for_text, span_starts
 from search.engine.time_bind import parse_time_text
 from search.engine.unit.bind import names_price_basis, names_unit_request
 from search.engine.unit.lexicon import MAX_YEAR, MIN_YEAR
-from search.models import (
-    MAX_FORECAST_TARGET_YEAR,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     HeldKind,
+    TimeWindow,
+)
+from search.models.request import (
+    MAX_FORECAST_TARGET_YEAR,
     Operation,
+)
+from search.models.vocab import (
     OperationAxis,
     OperationVerb,
-    TimeWindow,
-    Warning,
 )
 from search.scope_window import scope_window_settings
 

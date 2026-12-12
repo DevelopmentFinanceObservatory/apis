@@ -42,21 +42,39 @@ from search.engine.shape import ShapeDraft
 from search.engine.spec_build import RoleAxisFactInput
 from search.engine.unit.bind import RequestBasis
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.coverage import (
     Coverage,
-    Entity,
-    EntityOptions,
-    FacetBasis,
     Headline,
+)
+from search.models.entity import (
+    Entity,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     ProvenanceRef,
-    ResubmitIdentityPayload,
     Shape,
     Slot,
-    SlotOptions,
-    Spec,
+)
+from search.models.observations import (
     SpecObservations,
+)
+from search.models.options import (
+    EntityOptions,
+    SlotOptions,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.statvar import (
     StatVar,
-    Warning,
+)
+from search.models.vocab import (
+    FacetBasis,
 )
 
 if TYPE_CHECKING:

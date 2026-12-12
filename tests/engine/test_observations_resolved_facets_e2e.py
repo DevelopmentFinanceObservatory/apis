@@ -5,8 +5,10 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from search.engine.core import resolve_async
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
+)
+from search.models.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,

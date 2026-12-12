@@ -115,7 +115,7 @@ from search.eval.checks.base import (
     unverifiable,
 )
 from search.eval.checks.specs import SpecView
-from search.models import HeldKind, TimeWindow, in_window
+from search.models.grammar import HeldKind, TimeWindow, in_window
 
 _FACET_AXIS_FIELDS = {
     "provenance": "provenance_id",

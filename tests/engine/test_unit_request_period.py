@@ -17,7 +17,8 @@ from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, served_dates
 from search.engine.unit.conversion import ConversionPeriod
 from search.engine.unit.conversion_catalogue import ConversionCatalogue, RecipeTables
-from search.models import IdentityCurrencyRole, IdentityUnitRequest, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityCurrencyRole, IdentityUnitRequest
 
 _SV = "TEST/Period_Flow"
 _CRS = "provenance/OECD_CRS"

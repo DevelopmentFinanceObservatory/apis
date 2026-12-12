@@ -80,16 +80,24 @@ from search.engine.unit.conversion_catalogue import (
     current_conversion_catalogue,
 )
 from search.engine.unit.price_bases import with_price_bases
-from search.models import (
-    ConversionCurrency,
-    EntityRoleKey,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.spec import (
+    ConversionCurrency,
     Spec,
-    TimeWindow,
     UnitConversion,
-    Warning,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 
 type PriceBasis = Literal["current", "constant"]

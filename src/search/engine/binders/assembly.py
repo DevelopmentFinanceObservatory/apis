@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from search.engine.binders.house_policy import PolicyChoice, PolicyPool
     from search.engine.qualifier_match import QualifierMatch
     from search.engine.shape import ShapeDraft
-    from search.models import Axis
+    from search.models.vocab import Axis
 
 
 def anchored_draft(

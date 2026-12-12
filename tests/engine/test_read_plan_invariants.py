@@ -38,7 +38,9 @@ from search.engine.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope
-from search.models import BreadthDim, CoverageBreadth, CoverageExact, Spec, TimeWindow
+from search.models.coverage import BreadthDim, CoverageBreadth, CoverageExact
+from search.models.grammar import TimeWindow
+from search.models.spec import Spec
 from search.render.plan import render_sentence
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_role_bearing_pipeline_e2e as role_bearing

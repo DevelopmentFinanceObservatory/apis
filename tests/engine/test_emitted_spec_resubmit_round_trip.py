@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._axis_doubles import TOTAL_POPULATION_INDIA_FAMILY, axis_confirming_reader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

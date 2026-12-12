@@ -25,6 +25,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine import bind as bind_module
 from search.engine.bind import (
     _MEASURING_BIND_SYSTEM_PROMPT,
@@ -89,7 +90,7 @@ from search.engine.retrieval.bound_values import shape_vocabulary
 from search.engine.role_text import DoorRole
 from search.engine.shape import Pool, ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import UndirectedReading
-from search.models import Operation, RoleAxis
+from search.models.request import Operation
 from tests.engine._binders import FakeAsk
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._quantity import NO_QUANTITY

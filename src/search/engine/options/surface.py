@@ -39,6 +39,9 @@ from dfo_data_tools.materialise.vocabulary.errors import (
     FacetNotAvailableError,
 )
 from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.materialise_bridge import observation_facets_via_materialise
 from search.engine.config import settings
@@ -56,7 +59,7 @@ from search.engine.facet_refusals import (
     facets_satisfy_bindings,
 )
 from search.engine.place import REGION_MEMBER_TYPE, expand_places
-from search.engine.region import OPTION_COVERAGE_PROBE_FAILED
+from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED
 from search.engine.region.convertibility import (
     BoundFacetCombinationsCeilingExceededError,
     bound_facet_refs,
@@ -82,21 +85,30 @@ from search.engine.retrieval.read_plan import (
     reads_dates,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
+from search.models.entity import (
+    ResolvedEntity,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+    RequestedWindow,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
+)
+from search.models.options import (
+    SlotOption,
+)
+from search.models.options_door import (
     OptionsRequest,
     OptionsResponse,
     OptionsSet,
-    RequestedWindow,
-    ResolvedEntity,
-    RoleAxis,
-    SlotOption,
-    SlotValue,
-    TimeWindow,
-    Warning,
 )
 
 from .resolve import ResolvedOptionsTarget

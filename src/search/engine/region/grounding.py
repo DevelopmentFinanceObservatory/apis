@@ -24,6 +24,7 @@ from dfo_data_tools.platform.vocabulary.columns import plural_noun, role_noun
 from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun, roles_by_axis
 from dfo_data_tools.platform.vocabulary.roles import (
     GENERIC_ROLE_WORDING,
+    RoleAxis,
     residual_members_text,
     role_key_axis,
 )
@@ -99,26 +100,39 @@ from search.engine.spec_build import (
     pair_slot_drafts,
 )
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    Confidence,
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
-    EntityRoleKey,
     EntityRoleSubject,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
-    IdentityUnitRequest,
-    NearestRealSpec,
-    Operation,
     ProvenanceRef,
-    Relaxation,
     RequestedWindow,
-    RoleAxis,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.identity import (
+    IdentityUnitRequest,
+)
+from search.models.options import (
     SlotOption,
     SlotOptions,
-    SlotValue,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
     Spec,
-    TimeWindow,
-    Warning,
+)
+from search.models.vocab import (
+    Confidence,
+    EntityRoleKey,
 )
 from search.observations import provenance_refs
 from search.scope.state import ScopeState

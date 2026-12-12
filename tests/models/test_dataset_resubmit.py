@@ -8,19 +8,23 @@ import pytest
 from pydantic import ValidationError
 
 from search.engine.codes import WARNING_CODES
-from search.models import (
+from search.models.entity import (
+    EntityGroup,
+)
+from search.models.request import (
     _PARSED_MAX_CODE_PARTS,
     _PARSED_MAX_PARTS,
     _RESUBMIT_MAX_CANDIDATES,
     DatasetResubmitInput,
-    EntityGroup,
-    EntryPath,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
+)
+from search.models.vocab import (
+    EntryPath,
 )
 
 
@@ -280,7 +284,7 @@ class TestResubmitCandidatesEntry:
 
     def test_ordering_does_not_gain_a_value(self):
         """The request accepts exactly the two ordering values."""
-        from search.models import Ordering
+        from search.models.vocab import Ordering
 
         assert set(get_args(Ordering)) == {"broadest_first", "intent_rank"}
 

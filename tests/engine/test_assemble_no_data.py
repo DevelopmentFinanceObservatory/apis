@@ -8,17 +8,27 @@ from pydantic import ValidationError
 from search.engine.assemble import build_no_data_part
 from search.engine.departures import window_gap_fact
 from search.engine.retrieval.read_plan import WindowGap
-from search.models import (
-    EntityRoleKey,
+from search.models.grammar import (
     GraphRef,
-    NearestRealSpec,
-    NoData,
-    NoDataPart,
-    Relaxation,
-    ResolvedFilter,
     SlotKey,
-    Spec,
     TimeWindow,
+)
+from search.models.outcomes import (
+    NoData,
+)
+from search.models.response import (
+    NoDataPart,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+    Spec,
+)
+from search.models.trace import (
+    ResolvedFilter,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.render.plan import render_sentence
 from tests.engine._assemble_fixtures import (

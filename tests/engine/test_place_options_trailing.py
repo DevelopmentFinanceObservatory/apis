@@ -20,7 +20,7 @@ from search.engine.enrichment import PLACE_OPTIONS_BUDGET_S, _stream_slot_option
 from search.engine.events import PlaceOptionsEvent
 from search.engine.options.options_response_cache import OptionsResponseCache
 from search.engine.region.result import RegionResult
-from search.models import ResubmitIdentityEntry
+from search.models.request import ResubmitIdentityEntry
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import value_slot

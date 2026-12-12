@@ -40,7 +40,10 @@ from search.engine.retrieval.read_plan import facets_served
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.shape import ShapeDraft, SlotKeyDraft, is_role_bearing
 from search.engine.spec_build import NamedGroup
-from search.models import CoverageBare, EntityGroup, EntityRoleKey, TimeWindow
+from search.models.coverage import CoverageBare
+from search.models.entity import EntityGroup
+from search.models.grammar import TimeWindow
+from search.models.vocab import EntityRoleKey
 from search.scope.state import ScopeState
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader

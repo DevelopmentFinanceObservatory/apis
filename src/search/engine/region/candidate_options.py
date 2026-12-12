@@ -24,7 +24,9 @@ from search.engine.region.un_system import member_labels
 from search.engine.retrieval.elected_dataset import elected_datasets
 from search.engine.retrieval.read_plan import preview_years
 from search.engine.retrieval.retrieve import NoDataDraft
-from search.models import EntityOptions, SlotOptions, Spec, Warning
+from search.models.envelope import Warning
+from search.models.options import EntityOptions, SlotOptions
+from search.models.spec import Spec
 
 
 def _candidate_facet_probe(

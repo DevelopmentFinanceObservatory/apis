@@ -9,7 +9,7 @@ from search.engine.config import SearchSettings
 from search.engine.entry.parsed import _dedupe_parts_with_indices
 from search.engine.extract import MAX_OPERATIONS
 from search.engine.fanout import _placeholder_no_data
-from search.models import (
+from search.models.request import (
     _PARSED_MAX_OPERATION_PHRASE_CHARS,
     _PARSED_MAX_PART_OPERATIONS,
     MAX_FORECAST_TARGET_YEAR,
@@ -17,11 +17,13 @@ from search.models import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveRequest,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
+)
+from search.models.response import (
+    Resolution,
 )
 from tests.engine._harness import offline_resolve
 

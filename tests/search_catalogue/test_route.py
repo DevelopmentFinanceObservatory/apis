@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.app import create_app
-from search.models import ResolveRequest, ResolveResponse
+from search.models.request import ResolveRequest
+from search.models.response import ResolveResponse
 from tests.engine._harness import EMPTY_SDMX
 from tests.fixtures import FakeGraph, FakeLLM
 from tests.search_catalogue.support import definite, publish_catalogue

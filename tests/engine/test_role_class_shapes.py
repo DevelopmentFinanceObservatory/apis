@@ -36,6 +36,9 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNam
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine import core as search_core
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder, GeminiBinder
@@ -51,8 +54,6 @@ from search.engine.region import (
     phase_election,
     phase_place_materialise,
     promote_materialise,
-    resolve_spec_resubmit,
-    resolve_variable,
 )
 from search.engine.region.candidates import _Alternate, _materialise_alt_shapes
 from search.engine.region.phase_place_materialise import (
@@ -60,8 +61,14 @@ from search.engine.region.phase_place_materialise import (
     _members_holding_bound_values,
 )
 from search.engine.region.phase_rank_bind import _phase_prune_and_rank
+from search.engine.region.pipeline import (
+    resolve_variable,
+)
 from search.engine.region.promote_materialise import _phase_materialise
 from search.engine.region.promote_state import _PromoteState
+from search.engine.region.resubmit import (
+    resolve_spec_resubmit,
+)
 from search.engine.region.result import with_runnable_operations
 from search.engine.region.state import EngineOptions, shape_vocabulary
 from search.engine.region.unrealisable import unbind_unrealisable
@@ -98,12 +105,16 @@ from search.engine.shape import (
 )
 from search.engine.stated_words_read import StatedWordsOutput, restricting
 from search.heading.departure_fact import DepartureFact
-from search.models import (
-    BaseIdentity,
+from search.models.coverage import (
     CoverageBare,
-    DatasetResubmitInput,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingValue,
     IdentitySlot,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     Operation,
     ParsedEntity,
     ParsedPart,
@@ -112,7 +123,6 @@ from search.models import (
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
-    RoleAxis,
 )
 from search.scope.state import ScopeState
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

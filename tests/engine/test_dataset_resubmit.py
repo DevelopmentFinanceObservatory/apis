@@ -27,19 +27,27 @@ from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.events import StepEvent
 from search.engine.region import pipeline as _pipeline_mod
 from search.engine.region import relaunch as _relaunch_mod
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.facet_probe import facet_probe
 from search.engine.region.observations import dispatch as _observations_dispatch_mod
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.spec_id import build_spec_identity
-from search.models import (
-    BaseIdentity,
-    ChoiceOrigin,
-    DatasetResubmitInput,
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    Slot,
+    TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     Operation,
-    Option,
-    OptionAvailability,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -51,14 +59,18 @@ from search.models import (
     ResubmitIdentityPayload,
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
-    Slot,
-    SlotBinding,
-    TimeWindow,
-    Unsupported,
-    Warning,
     WholeRequest,
 )
-from search.models import Entry as ScopeEntry
+from search.models.response import (
+    Unsupported,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Option,
+    OptionAvailability,
+    SlotBinding,
+)
+from search.models.scope import Entry as ScopeEntry
 from search.render.plan import render_sentence
 from search.scope import rules as scope_rules
 from search.scope.tables import AxisTable

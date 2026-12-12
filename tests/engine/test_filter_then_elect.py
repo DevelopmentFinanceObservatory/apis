@@ -9,20 +9,27 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.extract import DateRequest
-from search.engine.region import _build_observations, resolve_spec_resubmit
 from search.engine.region.facets import FacetAdmission, filter_answer
+from search.engine.region.observations.fetch import _build_observations
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard
 from search.engine.retrieval.retrieve import Materialised
-from search.models import (
-    BaseIdentity,
+from search.models.coverage import (
     CoverageExact,
-    IdentityBindingValue,
-    ResubmitIdentityPayload,
+)
+from search.models.grammar import (
     TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._fake_coverage import (
     FakeCoverageService,

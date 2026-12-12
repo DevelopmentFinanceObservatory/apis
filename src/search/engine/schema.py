@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.declarations import DATASETS
-from search.models import RESOLVE_RESPONSE_ADAPTER, SCHEMA_VERSION, ResolveRequest
+from search.models.request import ResolveRequest
+from search.models.response import RESOLVE_RESPONSE_ADAPTER
+from search.models.vocab import SCHEMA_VERSION
 
 
 def _with_declared_datasets(request_schema: dict) -> dict:

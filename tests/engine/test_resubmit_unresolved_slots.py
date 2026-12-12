@@ -9,7 +9,7 @@ from search.engine.region.arcs import (
     inapplicable_slots_from_arcs,
     unresolved_slots_from_arcs,
 )
-from search.models import BindingUnbound, Slot, SlotKey
+from search.models.grammar import BindingUnbound, Slot, SlotKey
 from tests.engine._builders import unbound_slot as _unbound_slot
 from tests.engine._builders import value_slot as _value_slot
 

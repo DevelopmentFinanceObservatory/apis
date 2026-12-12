@@ -9,7 +9,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.retrieval.bound_values import OpenAxisFact, open_constraint_axes
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.engine.spec_build import _open_axis_facts
-from search.models import GraphRef, OpenConstraintAxisFact
+from search.models.grammar import GraphRef
+from search.models.spec import OpenConstraintAxisFact
 from search.render.plan import render_sentence
 from tests.engine._builders import conjoin_spec, shape_five_tuple
 from tests.render._helpers import _spec, _what_slot

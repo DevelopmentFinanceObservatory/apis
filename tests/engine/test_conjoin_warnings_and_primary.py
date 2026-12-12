@@ -10,16 +10,20 @@ from search.engine.region.candidate_options import _elected_sibling_warning
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
-from search.models import (
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
     CoverageExact,
+)
+from search.models.grammar import (
+    BindingValue,
     Shape,
     Slot,
     SlotKey,
     SlotValue,
-    StatVar,
     TimeWindow,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from tests.engine._builders import constraint_value_slot as _value_slot
 from tests.engine._builders import gref as _gr

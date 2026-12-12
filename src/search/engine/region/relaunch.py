@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Mapping
 
 from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import SlotBindingDraft
 from search.engine.events import PlaceOptionsEvent
 from search.engine.extract import DateRequest
@@ -17,7 +18,8 @@ from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _launch_slot_options_task
 from search.engine.region.state import ResolveState
 from search.engine.shape import ShapeDraft
-from search.models import EntityOptions, RoleAxis, SlotOptions, Spec
+from search.models.options import EntityOptions, SlotOptions
+from search.models.spec import Spec
 
 
 def _relaunch_slot_options(

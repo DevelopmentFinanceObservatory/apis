@@ -7,16 +7,20 @@ from pydantic import ValidationError
 
 from search.engine.errors import EngineInputError
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
-from search.models import (
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingUnbound,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
     IdentityWindowRange,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
-    TimeWindow,
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader, kenya_reader
 from tests.data_tools.materialise.conftest import FakeGraphReader

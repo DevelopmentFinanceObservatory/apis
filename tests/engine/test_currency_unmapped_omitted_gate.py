@@ -25,7 +25,8 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.read_plan import BulkPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.unit.bind import BoundUnitRequest
-from search.models import CoverageBare, ResubmitIdentityPayload
+from search.models.coverage import CoverageBare
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine.test_unit_coverage import (
     DONOR,

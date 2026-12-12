@@ -42,19 +42,34 @@ from dataclasses import dataclass
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.labels import without_property_suffix
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis, role_wording
-from search.models import (
-    MAX_ASSUMPTION_TEXT_CHARS,
-    WHERE_REF,
-    Assumption,
-    Operation,
-    ResolvedEntity,
-    ResolvedFilter,
+from dfo_data_tools.platform.vocabulary.roles import (
     RoleAxis,
-    SentenceToken,
-    Spec,
-    asked_open_axes,
+    role_key_axis,
+    role_wording,
+)
+from search.models.assumption import (
+    MAX_ASSUMPTION_TEXT_CHARS,
+    Assumption,
+)
+from search.models.departure import (
+    WHERE_REF,
     role_ref,
+)
+from search.models.entity import (
+    ResolvedEntity,
+)
+from search.models.grammar import (
+    SentenceToken,
+)
+from search.models.request import (
+    Operation,
+    asked_open_axes,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.trace import (
+    ResolvedFilter,
 )
 from search.render.heading import Heading, heading_for
 from search.render.labels import _humanize_ref, join_labels
@@ -280,7 +295,7 @@ def _open_roles(
     (`resolved.scope` on a flow axis), named or counted ("to Norway", "to 2 recipients"),
     and a role stated with no entity ("from 164 providers", "owed to all
     creditors"). A role is asked when the identity binds it in `entities`, or when
-    `search.models.asked_open_axes` contains it: the identity lists it in `open_roles`, it is
+    `search.models.request.asked_open_axes` contains it: the identity lists it in `open_roles`, it is
     in ``asked_axes``, or one of ``operations`` runs over it. The noun is the role's in the
     answer's flow family (`role_wording`). A role a spoken how value narrows ("owed to bondholders")
     states no open role, so it assumes none. The destination shares the where slot, so a

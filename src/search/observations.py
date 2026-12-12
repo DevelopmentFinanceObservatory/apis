@@ -40,22 +40,26 @@ from dfo_data_tools.materialise.download.bundle_sources import composite_bundle_
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
 from dfo_data_tools.platform.vocabulary.roles import axis_for_role
-from search.models import (
+from search.models.grammar import (
     DataCommonsRef,
-    EntityRoleKey,
+    ProvenanceRef,
+    SourceRef,
+)
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
     ObservationSeriesConversion,
-    PreviewOrder,
-    ProvenanceRef,
     SeriesAxisRef,
     SeriesConversionFallbackExample,
     SeriesEntityRef,
     SeriesFacetRef,
     SeriesStatVarRef,
-    SourceRef,
     SpecObservations,
     omitted_observations,
+)
+from search.models.vocab import (
+    EntityRoleKey,
+    PreviewOrder,
 )
 from search.render.labels import _humanize_ref, join_labels
 

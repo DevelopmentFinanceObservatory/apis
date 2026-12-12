@@ -42,7 +42,10 @@ from dfo_data_tools.indexes.code_index.model.types import (
     PartyRow,
 )
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
 from search.engine.extract import DateRequest
 from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
 from search.engine.region.coverage_series import series_held
@@ -60,14 +63,21 @@ from search.engine.retrieval.whole_reading import (
     whole_total_set_of,
 )
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.departure import (
+    role_ref,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     BaseIdentity,
     IdentityWindow,
-    RoleAxis,
+)
+from search.models.spec import (
     Spec,
-    TimeWindow,
-    Warning,
-    role_ref,
 )
 from search.render.departures import (
     WHOLE_MEMBER_NOUNS,

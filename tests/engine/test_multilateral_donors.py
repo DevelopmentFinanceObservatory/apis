@@ -25,16 +25,20 @@ from dfo_data_tools.indexes.code_index.model.multilaterals import (
 )
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
-from search.models import (
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    NoDataPart,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.engine._fake_coverage import patch_coverage

@@ -15,7 +15,7 @@ from search.engine.region.grounding import _build_entity, _ground_answer
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import compute_spec_id
-from search.models import BindingSet, BindingUnbound, BindingValue
+from search.models.grammar import BindingSet, BindingUnbound, BindingValue
 from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
 from tests.engine._base_identity import PERSON_COUNT_SHAPE
 from tests.fixtures import FakeGraph

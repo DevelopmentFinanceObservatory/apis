@@ -55,7 +55,8 @@ from search.engine.retrieval.read_plan import BulkPlan, PairPlan, PlanSeries, Pl
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from search.models import CoverageBare, CoverageExact, TimeWindow
+from search.models.coverage import CoverageBare, CoverageExact
+from search.models.grammar import TimeWindow
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

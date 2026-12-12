@@ -29,7 +29,7 @@ from search.eval.cases import (
     unconfirmed_paths,
     validate_case,
 )
-from search.models import StatusLiteral
+from search.models.vocab import StatusLiteral
 
 FAMILIES = {
     "crs.yaml": """

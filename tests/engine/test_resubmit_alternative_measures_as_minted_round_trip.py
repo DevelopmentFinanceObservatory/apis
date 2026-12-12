@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import (
     elect_default_partition,
@@ -15,15 +15,19 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.shape import ShapeDraft, identity_shape_for
 from search.engine.spec_build import _measure_alternatives
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
-    IdentityBindingValue,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.identity import (
+    IdentityBindingValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import destination_entity, make_base

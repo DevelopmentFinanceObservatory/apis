@@ -17,6 +17,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -29,10 +32,11 @@ from search.engine.region.option_coverage import _launch_slot_options_task
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.shape import ShapeDraft
-from search.models import (
+from search.models.options import (
     EntityOptions,
-    RoleAxis,
     SlotOptions,
+)
+from search.models.spec import (
     Spec,
 )
 

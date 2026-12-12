@@ -16,7 +16,7 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 
 from search.engine.retrieval.read_plan import BulkPlan, ReadPlan
-from search.models import NoDataReason
+from search.models.vocab import NoDataReason
 
 
 @dataclasses.dataclass(frozen=True)

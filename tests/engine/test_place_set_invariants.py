@@ -34,18 +34,26 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.errors import EngineInputError, GraphInfraError
-from search.models import (
+from search.models.asked import (
     AskedQuestion,
-    CandidatesPart,
-    DefinitePart,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.request import (
     Operation,
     ParsedEntity,
+    ResubmitCandidatesEntry,
+    ResubmitIdentityEntry,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
     Part,
     Resolution,
     ResolveResponse,
-    ResubmitCandidatesEntry,
-    ResubmitIdentityEntry,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.engine import _place_set_world as world

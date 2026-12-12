@@ -33,6 +33,9 @@ from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.materialise.run.request import PreviewResult
 from dfo_data_tools.materialise.vocabulary.window import Coverage as MaterialisePreviewCoverage
 from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine import config
 from search.engine import deadline as deadline_mod
 from search.engine import envelope as envelope_mod
@@ -76,21 +79,30 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.retrieval.role_scope import role_index_for_named_entities
 from search.engine.role_text import DoorRole
-from search.models import (
-    BindingValue,
+from search.models.coverage import (
     BreadthDim,
     Coverage,
     CoverageBreadth,
     CoverageExact,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    BindingValue,
     GraphRef,
+    Slot,
+    TimeWindow,
+)
+from search.models.observations import (
+    SpecObservations,
+)
+from search.models.request import (
     RawTextInput,
     ResolveRequest,
+)
+from search.models.response import (
     ResolveResponse,
-    RoleAxis,
-    Slot,
-    SpecObservations,
-    TimeWindow,
-    Warning,
 )
 from search.observations import observation_settings
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

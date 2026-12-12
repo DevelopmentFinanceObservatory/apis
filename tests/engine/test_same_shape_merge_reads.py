@@ -16,7 +16,13 @@ import pytest
 from search.engine.core import resolve_events
 from search.engine.events import FacetOptionsEvent, ResponseEvent
 from search.engine.region import option_coverage
-from search.models import ParsedEntity, ParsedInput, ParsedPart, ResolveOptions, ResolveRequest
+from search.models.request import (
+    ParsedEntity,
+    ParsedInput,
+    ParsedPart,
+    ResolveOptions,
+    ResolveRequest,
+)
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
 

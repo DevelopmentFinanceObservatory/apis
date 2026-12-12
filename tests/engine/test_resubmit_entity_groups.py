@@ -12,15 +12,24 @@ from pydantic import ValidationError
 
 from dfo_data_tools.indexes.entity_resolution.types import Entity, Group
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import confirmed_named_sets, resubmit_named_groups
 from search.engine.spec_id import build_spec_identity
-from search.models import (
+from search.models.asked import (
     AskedSet,
-    BaseIdentity,
-    DatasetResubmitInput,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.grammar import (
     RequestedWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,

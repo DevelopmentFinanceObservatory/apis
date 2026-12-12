@@ -20,23 +20,31 @@ from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.errors import EngineInputError
 from search.engine.interpretation import Interpretation
 from search.engine.region import (
-    RegionResult,
     grounding,
     phase_place_materialise,
     phase_shared,
     reading,
     resubmit,
 )
+from search.engine.region.result import (
+    RegionResult,
+)
 from search.engine.region.state import ResolveState
 from search.engine.retrieval import role_resolve
 from search.engine.spec_id import identity_spec_id
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     IdentityBindingValue,
-    NearestRealSpec,
+)
+from search.models.response import (
     NoDataPart,
+)
+from search.models.spec import (
+    NearestRealSpec,
     Relaxation,
     Spec,
-    Warning,
 )
 from tests.engine._harness import offline_resolve
 from tests.engine.test_dac2a_destination_populations import (

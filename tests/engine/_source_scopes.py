@@ -6,7 +6,7 @@ from collections.abc import Collection
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.source_scope import SourceReference, SourceScope, source_label
-from search.models import SourceMention
+from search.models.request import SourceMention
 
 
 def part_scope(named: str | None = None, excluded: Collection[str] = ()) -> SourceScope | None:

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from search.engine.region.grounding import _ground_answer
 from search.engine.shape import ShapeDraft
-from search.models import DefinitePart, RawTextInput, ResolveRequest
+from search.models.request import RawTextInput, ResolveRequest
+from search.models.response import DefinitePart
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_resolve
 from tests.fixtures import FakeGraph

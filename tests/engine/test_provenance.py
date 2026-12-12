@@ -10,8 +10,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
 from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from search.engine.region.refs import provenance_labels
-from search.models import DataCommonsRef, ProvenanceRef
-from search.models import SourceRef as WireSourceRef
+from search.models.grammar import DataCommonsRef, ProvenanceRef
+from search.models.grammar import SourceRef as WireSourceRef
 from search.observations import composite_facet_ref, provenance_refs
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

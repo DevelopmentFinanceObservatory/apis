@@ -40,7 +40,7 @@ from search.engine.unit.lexicon import (
     MIN_YEAR,
     PRICE_BASIS_PHRASES,
 )
-from search.models import IdentityCurrencyRole
+from search.models.identity import IdentityCurrencyRole
 from tests.engine._assemble_fixtures import make_spec
 
 # The base year the conversion tables declare in these tests.
@@ -820,7 +820,7 @@ class TestTypedRefusals:
     def test_unit_not_resolved_is_a_registered_no_data_reason(self) -> None:
         from typing import get_args
 
-        from search.models import NoDataReason
+        from search.models.vocab import NoDataReason
 
         assert "unit_not_resolved" in get_args(NoDataReason)
 

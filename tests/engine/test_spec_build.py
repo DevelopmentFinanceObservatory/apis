@@ -36,21 +36,29 @@ from search.engine.spec_build import (
     spec_named_groups,
 )
 from search.engine.spec_id import mint_identity
-from search.models import (
-    BindingUnbound,
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
-    DateRange,
+)
+from search.models.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
+)
+from search.models.grammar import (
+    BindingUnbound,
+    BindingValue,
     GraphRef,
-    MembersNotStated,
-    RoleAxisFact,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.spec import (
+    MembersNotStated,
+    RoleAxisFact,
     Spec,
+)
+from search.models.statvar import (
+    DateRange,
     StatVar,
 )
 from tests.data_tools.indexes.code_index.aid_identity import (

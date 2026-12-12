@@ -61,7 +61,10 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval import bound_values, derive
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.unit import refs
-from search.models import EntityRoleKey, Spec, Warning, omitted_observations
+from search.models.envelope import Warning
+from search.models.observations import omitted_observations
+from search.models.spec import Spec
+from search.models.vocab import EntityRoleKey
 from search.scope.state import ScopeState
 from tests.engine import _fail_open_deadline
 from tests.engine._fail_open_deadline import FAIL_OPEN_REQUESTS, assert_fail_open_deadline

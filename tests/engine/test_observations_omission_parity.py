@@ -11,7 +11,7 @@ from search.engine.region.codes import (
     OBSERVATIONS_PROBE_FAILED,
 )
 from search.engine.region.result import FacetAxisFilter
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from search.observations import (
     OBSERVATIONS_PREVIEW_TOO_LARGE,
     OBSERVATIONS_WINDOWED_SCOPE_UNSUPPORTED,

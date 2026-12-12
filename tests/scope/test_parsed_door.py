@@ -7,17 +7,21 @@ from __future__ import annotations
 import pytest
 
 from search.engine.region import phase_answer
-from search.models import (
-    ChoiceOrigin,
-    DefinitePart,
-    DroppedEntry,
-    Entry,
-    Option,
-    OptionAvailability,
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
+)
+from search.models.response import (
+    DefinitePart,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    DroppedEntry,
+    Entry,
+    Option,
+    OptionAvailability,
     ShapeBinding,
     SlotBinding,
     TextOrigin,

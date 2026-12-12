@@ -4,14 +4,18 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import (
+from search.models.grammar import (
     BindingValue,
+    Slot,
+    SlotValue,
+)
+from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.spec import (
     ResolvedFacet,
-    Slot,
-    SlotValue,
 )
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan

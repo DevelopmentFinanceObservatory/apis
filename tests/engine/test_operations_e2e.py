@@ -20,10 +20,8 @@ from search.engine.events import ResponseEvent, SentenceEvent
 from search.engine.extract import ExtractedDate, ExtractedEntity, ExtractedOperation, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
-from search.models import (
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    NoDataPart,
     Operation,
     ParsedEntity,
     ParsedInput,
@@ -33,6 +31,10 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
 )
 from tests.engine._binders import elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient

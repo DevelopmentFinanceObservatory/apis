@@ -23,6 +23,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
 from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import Binder
 from search.engine.clients.graph import EngineGraphClient
@@ -33,7 +34,7 @@ from search.engine.qualifier_match import QualifierMatch, QualifierReadings, dec
 from search.engine.quantity import DenominatorRead, NamedDenominator, quantity_requirement
 from search.engine.quantity_read import QuantityOutput
 from search.engine.reading_coverage import ObservedYears
-from search.engine.region import alternate_guard, resolve_variable
+from search.engine.region import alternate_guard
 from search.engine.region.admissibility import (
     judge_measure_and_roles,
     judge_pinned_parts,
@@ -52,6 +53,7 @@ from search.engine.region.alternate_guard import (
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER, EquivalentCluster
 from search.engine.region.phase_rank_bind import _named_measure_nouns
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.qualifier_readings import shape_carries_measure_match
 from search.engine.region.state import ResolveState
 from search.engine.region.status_rule import CLOSED_AXES, OpenAxes
@@ -66,7 +68,9 @@ from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
 from search.engine.series_declarations import declared_measurement_qualifier
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import DefinitePart, Operation, Resolution, RoleAxis, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.request import Operation
+from search.models.response import DefinitePart, Resolution
 from tests.engine._binders import FixedBindReplyLLM, ReplyBinder, elected_reply
 from tests.engine._builders import place_sets
 from tests.engine._fake_coverage import empty_coverage_snapshot

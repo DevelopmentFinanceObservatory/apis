@@ -17,20 +17,34 @@ import pytest
 from pydantic import ValidationError
 
 from scripts.sentence_golden import golden_parts
-from search.models import (
+from search.models.assumption import (
     Assumption,
-    BindingValue,
+)
+from search.models.coverage import (
     BreadthDim,
-    CandidatesPart,
     CoverageBreadth,
-    DefinitePart,
-    GraphRef,
-    Operation,
+)
+from search.models.entity import (
     ResolvedEntity,
-    ResolvedFilter,
-    ResolvedScope,
+)
+from search.models.grammar import (
+    BindingValue,
+    GraphRef,
     SlotValue,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+)
+from search.models.spec import (
+    ResolvedScope,
     Spec,
+)
+from search.models.trace import (
+    ResolvedFilter,
 )
 from search.render.assumptions import NameCorrection, assumptions_for, common_assumptions
 from search.render.candidates import candidates_sentence_plan

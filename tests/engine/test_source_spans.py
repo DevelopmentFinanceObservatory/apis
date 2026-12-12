@@ -28,7 +28,7 @@ from search.engine.source_spans import (
     unclaimed_stretches,
     unclaimed_words,
 )
-from search.models import RawTextInput
+from search.models.request import RawTextInput
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_raw_text_handle_close_order import params, stub_region
 from tests.engine.test_response_cache_flow import make_scope

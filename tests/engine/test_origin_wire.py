@@ -62,21 +62,33 @@ from search.engine.region.withheld import with_withheld_warning
 from search.engine.shape import ShapeDraft
 from search.engine.spec_build import build_shape_model
 from search.heading.departure_fact import DepartureFact
-from search.models import (
-    BindingValue,
-    DataCommonsId,
-    DataCommonsRef,
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingValue,
+    DataCommonsRef,
     GraphRef,
-    ResolvedFacet,
-    ResubmitIdentityPayload,
+)
+from search.models.grammar import SourceRef as WireSourceRef
+from search.models.observations import (
     SeriesFacetRef,
-    StatVar,
     omitted_observations,
 )
-from search.models import SourceRef as WireSourceRef
+from search.models.request import (
+    ResubmitIdentityPayload,
+)
+from search.models.spec import (
+    ResolvedFacet,
+)
+from search.models.statvar import (
+    StatVar,
+)
+from search.models.vocab import (
+    DataCommonsId,
+)
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
@@ -1078,7 +1090,7 @@ def test_a_streamed_read_states_the_refused_places_on_done(
     from search.engine.conjoin import assemble_region
     from search.engine.enrichment import late_departures, part_sources
     from search.engine.events import ObservationsEvent
-    from search.models import Departure
+    from search.models.departure import Departure
 
     spec = conjoin_spec(
         shape_five_tuple("Person", "count"),

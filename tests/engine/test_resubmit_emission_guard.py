@@ -8,15 +8,17 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE
-from search.models import (
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (
     PERSON_COUNT_SHAPE,

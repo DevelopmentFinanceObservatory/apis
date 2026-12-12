@@ -9,7 +9,7 @@ from dfo_data_tools.indexes.series_coverage.coverage_types import BoundRoles
 from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.region.coverage_series import _filing_provenances
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.data_tools.indexes.series_coverage.support import KEN
 from tests.data_tools.indexes.series_coverage.test_index import WINDOW_SV, donor, election_index
 

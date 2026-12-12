@@ -86,10 +86,15 @@ from search.engine.source_code import (
 from search.engine.source_scope import SourceReference, SourceScope
 from search.engine.spec_build import build_shape_model
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
-    BaseIdentity,
-    DatasetResubmitInput,
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
@@ -98,7 +103,6 @@ from search.models import (
     ResubmitIdentityEntry,
     SourceMention,
 )
-from search.models.identity import IdentityBindingSet
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index

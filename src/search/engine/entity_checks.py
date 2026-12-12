@@ -9,12 +9,13 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import NoReturn
 
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.engine.qualifier_match import _normalize
 from search.engine.role_text import role_axis_for_text
 from search.engine.surface_resolution import is_surface
-from search.models import ParsedPart, RoleAxis
+from search.models.request import ParsedPart
 
 
 def _member_entities_for_part(part: ParsedPart, *, pointer_prefix: str) -> frozenset[str]:

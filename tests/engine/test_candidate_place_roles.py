@@ -85,13 +85,17 @@ from search.engine.retrieval.read_plan import PairPlan, ReadPlan
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import UndirectedReading
-from search.models import (
-    DatasetResubmitInput,
-    Operation,
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
+)
+from search.models.request import (
+    DatasetResubmitInput,
+    Operation,
     RawTextInput,
     ResolveRequest,
+)
+from search.models.response import (
     ResolveResponse,
 )
 from tests.data_tools.materialise._scope_availability import ScopeAvailability

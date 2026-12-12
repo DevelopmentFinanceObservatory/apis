@@ -14,9 +14,13 @@ from search.engine.unit.conversion import with_unit_conversion
 from search.engine.unit.conversion_catalogue import bound_conversion_catalogue
 from search.engine.unit.price_bases import servable_price_bases
 from search.engine.unit.refs import PRICES_UNREAD, UnitPrices
-from search.models import (
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.identity import (
     IdentityUnitRequest,
+)
+from search.models.spec import (
     MeasureAxisValue,
     PriceBasisRoute,
     ResolvedFacet,

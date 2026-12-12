@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from search.engine.spec_build import build_spec
-from search.models import (
+from search.models.spec import (
     ResolvedFacet,
 )
 from tests.engine._assemble_fixtures import (

@@ -63,14 +63,24 @@ from search.engine.retrieval.bound_values import bound_source
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import entities_by_role, identity_shape_for
 from search.engine.spec_id import _requested_window_member, identity_spec_id
-from search.models import (
-    BaseIdentity,
-    EntityRoleKey,
-    GraphRef,
-    IdentityWindow,
-    Operation,
-    Spec,
+from search.models.envelope import (
     Warning,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityWindow,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.scope.provider import Withheld, counted_source
 from search.scope.state import ScopeState

@@ -30,7 +30,7 @@ from search.engine.events import DoneEvent
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.result import RegionResult
-from search.models import DatasetResubmitInput, ParsedPart, ResubmitPlaceholderEntry
+from search.models.request import DatasetResubmitInput, ParsedPart, ResubmitPlaceholderEntry
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

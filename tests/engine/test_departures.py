@@ -31,31 +31,47 @@ from search.engine.retrieval.read_plan import WindowGap, data_years, plan_standa
 from search.engine.spec_build import with_members_left_out
 from search.heading.departure_fact import DepartureFact, UnservedMembers, ordered_facts
 from search.heading.words import content_words
-from search.models import (
+from search.models.entity import (
+    EntityGroup,
+    ResolvedEntity,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    DateRange,
-    EntityGroup,
     GraphRef,
-    IdentityWindowAll,
-    IdentityWindowLatest,
-    IdentityWindowRange,
-    ObservationSeries,
-    ObservationSeriesConversion,
-    Operation,
-    ResolvedEntity,
-    ResolvedFacet,
-    ResolvedFilter,
-    SeriesEntityRef,
-    SeriesFacetRef,
-    SeriesStatVarRef,
     Slot,
     SlotKey,
     SlotValue,
-    Spec,
-    SpecObservations,
     TimeWindow,
-    Warning,
+)
+from search.models.identity import (
+    IdentityWindowAll,
+    IdentityWindowLatest,
+    IdentityWindowRange,
+)
+from search.models.observations import (
+    ObservationSeries,
+    ObservationSeriesConversion,
+    SeriesEntityRef,
+    SeriesFacetRef,
+    SeriesStatVarRef,
+    SpecObservations,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from search.models.statvar import (
+    DateRange,
+)
+from search.models.trace import (
+    ResolvedFilter,
 )
 from tests.engine._assemble_fixtures import make_spec
 from tests.engine._fake_coverage import empty_coverage_snapshot

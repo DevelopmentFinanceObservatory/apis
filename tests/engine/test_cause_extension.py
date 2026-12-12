@@ -8,7 +8,8 @@ from dfo_data_tools.platform.wire.problem import Cause, Envelope, ProblemSpec
 from search.engine.app import classify_search_exception
 from search.engine.codes import CODE_CATALOG
 from search.engine.errors import EngineInputError
-from search.models import NoData, Unsupported
+from search.models.outcomes import NoData
+from search.models.response import Unsupported
 
 
 class TestCauseOnUnsupported:

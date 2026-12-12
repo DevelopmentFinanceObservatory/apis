@@ -19,9 +19,8 @@ from search.engine.errors import GraphInfraError
 from search.engine.events import FrameEvent, StepEvent
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.place import ConsultedPresence, read_default_presence
-from search.engine.region import RegionResult
 from search.engine.region.phase_place_materialise import _carry_readings
-from search.engine.region.result import any_degraded
+from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import TakerStatVars, presence_covering
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.shape import ShapeDraft

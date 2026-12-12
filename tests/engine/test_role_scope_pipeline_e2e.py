@@ -18,12 +18,15 @@ from search.engine.extract import DateRequest, ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import materialise_step as materialise_step_module
 from search.engine.region import observations as _observations_pkg  # noqa: F401
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import every_member_phrases
 from search.engine.region.state import EngineOptions
-from search.models import CoverageBreadth, DateRange, ResubmitIdentityPayload, TimeWindow
+from search.models.coverage import CoverageBreadth
+from search.models.grammar import TimeWindow
+from search.models.request import ResubmitIdentityPayload
+from search.models.statvar import DateRange
 from search.render.plan import render_sentence
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (

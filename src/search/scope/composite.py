@@ -67,39 +67,59 @@ from dfo_data_tools.materialise.run.composite import (
     stacked_years,
     window_include,
 )
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.identity_edit import open_within
 from search.engine.retrieval.bound_values import served_members
 from search.engine.source_scope import read_provenances
 from search.engine.spec_id import identity_spec_id
-from search.models import (
-    BaseIdentity,
-    BindingValue,
-    Component,
+from search.models.coverage import (
     CoverageExact,
-    DateRange,
-    DownloadFacts,
-    DownloadLicence,
-    EntityRoleKey,
     Headline,
     HeadlineYear,
-    ObservationSeries,
-    ObservationsOmissionReason,
-    OptionAvailability,
-    PreviewOrder,
-    ProvenanceRef,
+)
+from search.models.entity import (
     ResolvedEntity,
-    ResolvedFacet,
-    ResolvedScope,
-    ResolvedStatVars,
-    RoleAxis,
-    RoleAxisFact,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    BindingValue,
+    ProvenanceRef,
     Slot,
     SlotValue,
-    Spec,
-    SpecObservations,
     TimeWindow,
-    Warning,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.observations import (
+    ObservationSeries,
+    SpecObservations,
     omitted_observations,
+)
+from search.models.scope import (
+    Component,
+    OptionAvailability,
+)
+from search.models.spec import (
+    DownloadFacts,
+    DownloadLicence,
+    ResolvedFacet,
+    ResolvedScope,
+    RoleAxisFact,
+    Spec,
+)
+from search.models.statvar import (
+    DateRange,
+    ResolvedStatVars,
+)
+from search.models.vocab import (
+    EntityRoleKey,
+    ObservationsOmissionReason,
+    PreviewOrder,
 )
 from search.observations import composite_facet_ref, provenance_refs
 from search.render.labels import join_labels

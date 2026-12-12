@@ -34,7 +34,7 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.bound_values import _named_free_values
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
-from search.models import TraceDefaultReading
+from search.models.trace import TraceDefaultReading
 from tests.engine._binders import as_bound, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._index_slots import index_slot_keys

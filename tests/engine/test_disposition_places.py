@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from search.engine.config import settings
-from search.models import CatalogueAnswer
+from search.models.response import CatalogueAnswer
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._search_app import search_app
 from tests.engine.test_dispositions import (

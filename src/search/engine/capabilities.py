@@ -29,7 +29,7 @@ from search.engine.config import (
     SEARCH_UNIMPLEMENTED_DOORS,
     settings,
 )
-from search.models import Axis, FacetAxis
+from search.models.vocab import Axis, FacetAxis
 from search.observations import observation_settings
 from search.scope_window import scope_window_settings
 
@@ -224,14 +224,14 @@ class SearchCapabilities(BaseModel):
     axes: list[str] = Field(
         description=(
             "valid SlotKey.axis values. Contract-frozen (a schema_version-locked "
-            "enum, search.models.Axis), republished here for convenience so a "
+            "enum, search.models.vocab.Axis), republished here for convenience so a "
             "caller need not parse the full JSON Schema to enumerate them"
         )
     )
     facet_axes: list[str] = Field(
         description=(
             "valid facet-axis names (BaseIdentity.facets / ResubmitIdentityPayload.identity.facets "
-            "keys), distinct from axes above -- search.models.FacetAxis, a separate "
+            "keys), distinct from axes above -- search.models.vocab.FacetAxis, a separate "
             "vocabulary from SlotKey.axis. Schema-locked like axes: this vocabulary "
             "changes only with a schema_version bump, so unlike recipe_classes or the "
             "caps below, it is NOT one of capability_version's hash inputs -- "

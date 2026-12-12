@@ -11,13 +11,17 @@ from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_election import merge_role_candidates
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan
-from search.models import (
+from search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetValueAbsent,
-    TimeWindow,
 )
 from tests.engine._harness import lead_selected
 from tests.engine._role_candidates import role_candidate

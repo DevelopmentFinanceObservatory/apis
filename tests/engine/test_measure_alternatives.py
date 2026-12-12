@@ -30,14 +30,18 @@ from search.engine.spec_build import (
     measure_axis_values,
     measure_label_for_partition,
 )
-from search.models import (
+from search.models.definition import (
+    SpecDefinition,
+)
+from search.models.grammar import (
     BindingValue,
     GraphRef,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.spec import (
     SpecAlternativeMeasure,
-    SpecDefinition,
 )
 from tests.engine._base_identity import make_base
 from tests.engine._builders import conjoin_spec, shape_five_tuple

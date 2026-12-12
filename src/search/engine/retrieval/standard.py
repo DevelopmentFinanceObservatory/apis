@@ -66,7 +66,8 @@ from search.engine.retrieval.read_plan import (
     window_gap,
 )
 from search.engine.shape import is_role_bearing
-from search.models import SlotOption, SlotOptions, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.options import SlotOption, SlotOptions
 
 if TYPE_CHECKING:
     from dfo_data_tools.materialise.reads.graph import GraphReader
@@ -896,7 +897,7 @@ def _default_scope_short_circuit(
     ``["Earth"]`` proceeds to the probe.
     """
     from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-    from search.models import CoverageBare
+    from search.models.coverage import CoverageBare
 
     active = place_dcid is None and place_dcids is not None
     if not active:
@@ -961,7 +962,7 @@ def _no_entity_disambiguation(
     Explicit windows are echoed, while latest requests leave the window unset.
     """
     from search.engine.retrieval.retrieve import Materialised, MemberPopulation
-    from search.models import CoverageBare
+    from search.models.coverage import CoverageBare
 
     no_entity_window = date_request.window if date_request is not None else None
     if not family.members:
@@ -1320,7 +1321,7 @@ def _no_data_at_place(
     not its family's total.
     """
     from search.engine.retrieval.retrieve import Materialised
-    from search.models import CoverageBare
+    from search.models.coverage import CoverageBare
 
     return Materialised(
         sv_dcids=[representative_sv],
@@ -1389,7 +1390,7 @@ def _no_data_in_years(
     flagged-unavailable carrier (`_no_data_at_place`).
     ``family_total_absent`` is set when `member` is not its family's total."""
     from search.engine.retrieval.retrieve import Materialised
-    from search.models import CoverageBare
+    from search.models.coverage import CoverageBare
 
     sv, facets, _entities = member
     years = asked_years(date_request)

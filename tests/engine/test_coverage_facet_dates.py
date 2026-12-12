@@ -16,7 +16,7 @@ from search.engine.retrieval.read_plan import BulkPlan, PairPlan
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.retrieval.role_scope import facet_from_coverage
 from search.engine.shape import ShapeDraft
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from search.observations import observation_settings
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient

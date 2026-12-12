@@ -10,32 +10,46 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import NamedGroup, RoleAxisFactInput, build_spec
 from search.heading.departure_fact import DepartureFact
-from search.models import (
-    BindingUnbound,
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
+    HeldBack,
+    YearsWithData,
+)
+from search.models.entity import (
     Entity,
     EntityGroup,
-    EntityOptions,
     EntityRoleDirectional,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    BindingUnbound,
+    BindingValue,
     GraphRef,
-    HeldBack,
     HeldKind,
-    RoleAxis,
-    RoleAxisFact,
     Shape,
     Slot,
     SlotKey,
-    SlotOption,
     SlotValue,
-    StatVar,
     TimeWindow,
-    Warning,
-    YearsWithData,
+)
+from search.models.options import (
+    EntityOptions,
+    SlotOption,
+)
+from search.models.spec import (
+    RoleAxisFact,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from tests.engine._conjoin_fixtures import region_result
 from tests.engine.test_conjoin_measure_merge import RECIPIENT_PROP, gr, recipient_only_shape

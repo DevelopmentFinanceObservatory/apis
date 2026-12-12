@@ -17,7 +17,8 @@ from search.engine.binders import Binder
 from search.engine.events import Event, FrameEvent, ResponseEvent
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
-from search.models import DefinitePart, NoDataPart, Resolution, Spec
+from search.models.response import DefinitePart, NoDataPart, Resolution
+from search.models.spec import Spec
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_events

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from search.engine.extract import DateRequest, ExtractedDate, dates_to_request, read_window
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 
 
 def _point(year: str) -> ExtractedDate:

@@ -12,9 +12,10 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.interpret import Recall
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
 from search.engine.region.phase_intake import _prune_shapes_by_admission
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_set import PlaceNode, PlaceSet, PlaceSetKind
+from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput

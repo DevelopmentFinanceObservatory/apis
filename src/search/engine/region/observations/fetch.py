@@ -141,16 +141,24 @@ from search.engine.retrieval.read_plan import (
     served_latest,
     year_of,
 )
-from search.models import (
+from search.models.coverage import (
     Headline,
     HeadlineYear,
-    IdentityUnitRequest,
-    ServedLatest,
-    SpecObservations,
-    TimeWindow,
+)
+from search.models.envelope import (
     Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
     in_window,
     in_years,
+)
+from search.models.identity import (
+    IdentityUnitRequest,
+)
+from search.models.observations import (
+    ServedLatest,
+    SpecObservations,
     omitted_observations,
 )
 from search.observations import (
@@ -899,7 +907,7 @@ def _in_years(
     and a read left with no point dropped. A read over the span of a composite's served years
     (`read_plan.read_in_years`) includes points from years inside that span the composite does
     not serve, and these leave them out before any limit cuts. A point with no leading year
-    is kept, as `search.models.in_window` keeps it."""
+    is kept, as `search.models.grammar.in_window` keeps it."""
     kept: dict[_SeriesKey, _SeriesRead] = {}
     for key, read in reads.items():
         points = [point for point in read.points if in_years(point[0], years)]

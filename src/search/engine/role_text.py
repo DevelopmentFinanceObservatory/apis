@@ -13,9 +13,10 @@ from typing import Literal, get_args
 from dfo_data_tools.platform.vocabulary.roles import (
     ROLE_PREPOSITIONS,
     ROLE_TEXT_AXES,
+    RoleAxis,
     role_axis_for_text,
 )
-from search.models import ParsedPart, RoleAxis
+from search.models.request import ParsedPart
 
 # Warning for parsed role_text values absent from the lexicon.
 ROLE_TEXT_NOT_RECOGNISED = "role_text_not_recognised"

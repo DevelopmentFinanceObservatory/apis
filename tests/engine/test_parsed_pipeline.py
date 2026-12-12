@@ -26,10 +26,12 @@ from search.engine.entry.parsed import (
 from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.interpret import PinnedResolved
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.unit.base_year import TABLE_PROVENANCES
-from search.models import (
+from search.models.identity import (
     IdentityUnitRequest,
+)
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,

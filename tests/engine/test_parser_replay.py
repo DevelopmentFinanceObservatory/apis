@@ -69,7 +69,7 @@ from search.engine.parser_replay import (
     parser_replay,
 )
 from search.engine.resolve_trace import TraceOutcome
-from search.models import ResolveRequest
+from search.models.request import ResolveRequest
 from tests.engine._harness import resolve_log_lines
 
 _QUERY = "ODA to Kenya excluding grants in 2022"

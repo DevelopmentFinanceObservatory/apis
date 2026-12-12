@@ -3,29 +3,44 @@
 import pytest
 from pydantic import ValidationError
 
-from search import (
-    BindingSet,
+from search.engine.spec_build import _resolved_entities, build_spec
+from search.engine.spec_id import build_identity_projection, entity_role_key
+from search.models.coverage import (
     BreadthDim,
-    CandidateSet,
     CoverageBare,
     CoverageBreadth,
     CoverageExact,
+)
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
-    GraphRef,
     ResolvedEntity,
-    ResubmitIdentityPayload,
+)
+from search.models.grammar import (
+    BindingSet,
+    GraphRef,
+    SentenceToken,
     Shape,
     SlotKey,
     SlotValue,
-    Spec,
-    StatVar,
     TimeWindow,
 )
-from search.engine.spec_build import _resolved_entities, build_spec
-from search.engine.spec_id import build_identity_projection, entity_role_key
-from search.models import BaseIdentity, Resolution, SentenceToken, SpecObservations
+from search.models.identity import BaseIdentity
+from search.models.observations import SpecObservations
+from search.models.outcomes import (
+    CandidateSet,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
+)
+from search.models.response import Resolution
+from search.models.spec import (
+    Spec,
+)
+from search.models.statvar import (
+    StatVar,
+)
 from tests.conftest import base_response, minimal_spec
 
 

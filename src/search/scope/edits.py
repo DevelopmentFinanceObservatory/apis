@@ -26,21 +26,25 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 )
 from dfo_data_tools.indexes.code_index.model.types import CompositeKind
 from dfo_data_tools.platform.vocabulary.roles import role_key_axis
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    EntitiesBinding,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowRange,
+)
+from search.models.scope import (
+    EntitiesBinding,
     OptionBinding,
     ProviderBinding,
-    ScopeAxis,
     ShapeBinding,
     SideBinding,
     SlotBinding,
     YearSpan,
+)
+from search.models.vocab import (
+    ScopeAxis,
 )
 
 BindingKind = Literal["slot", "entities", "shape", "provider", "side"]

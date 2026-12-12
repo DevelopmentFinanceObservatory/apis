@@ -11,7 +11,7 @@ from dfo_data_tools.indexes.statvar_members import enumerate
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.models import IdentityBindingValue
+from search.models.identity import IdentityBindingValue
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine._fake_coverage import empty_coverage_snapshot

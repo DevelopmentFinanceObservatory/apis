@@ -64,7 +64,8 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_resolve import _elect_role_class, _role_plan
 from search.engine.retrieval.role_scope import discover_role_scope, pair_series
 from search.engine.unit.refs import unit_prices
-from search.models import CoverageBreadth, CoverageExact, TimeWindow
+from search.models.coverage import CoverageBreadth, CoverageExact
+from search.models.grammar import TimeWindow
 from search.observations import observation_settings
 from search.scope_window import WindowTooLong
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

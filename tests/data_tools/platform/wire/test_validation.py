@@ -21,12 +21,12 @@ from dfo_data_tools.platform.wire.validation import (
     set_request_body_model,
     validation_problem,
 )
-from search.models import ResolveRequest
 from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )
+from search.models.request import ResolveRequest
 
 
 def _identity() -> dict:

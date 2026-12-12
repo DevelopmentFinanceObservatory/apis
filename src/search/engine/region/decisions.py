@@ -16,7 +16,8 @@ from search.engine.degraded_reads import DegradedReads
 from search.engine.place import default_place_scope_message
 from search.engine.region.codes import PLACE_SCOPE_DEFAULTED
 from search.engine.region.place_set import PlaceSet
-from search.models import GraphRef, Warning
+from search.models.envelope import Warning
+from search.models.grammar import GraphRef
 
 logger = logging.getLogger(__name__)
 

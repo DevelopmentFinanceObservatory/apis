@@ -6,20 +6,30 @@ import asyncio
 
 from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import (
+from search.engine.region.codes import (
     PLACE_SCOPE_DEFAULTED,
-    RegionResult,
-    resolve_spec_resubmit,
+)
+from search.engine.region.pipeline import (
     resolve_variable,
+)
+from search.engine.region.resubmit import (
+    resolve_spec_resubmit,
+)
+from search.engine.region.result import (
+    RegionResult,
 )
 from search.engine.region.scope import build_scope
 from search.engine.region.state import EngineOptions
 from search.engine.spec_build import build_spec
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
     CoverageExact,
+)
+from search.models.identity import (
     IdentityBindingValue,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
 )
 from tests.data_tools.materialise._rate_table_support import (

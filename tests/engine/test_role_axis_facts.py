@@ -12,7 +12,8 @@ from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.role_scope import open_role_axis_members
 from search.engine.shape import ShapeDraft
 from search.engine.spec_build import RoleAxisFactInput, _role_axis_facts
-from search.models import CoverageExact, RoleAxisFact
+from search.models.coverage import CoverageExact
+from search.models.spec import RoleAxisFact
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph

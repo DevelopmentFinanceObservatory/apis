@@ -50,7 +50,7 @@ from search.engine.region.phase_place_materialise import unit_alternatives
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.result import RegionResult, with_entity_words
 from search.engine.unit.bind import UnitDefaultPolicy, UnitNotResolved, bind_unit_text
-from search.models import ParsedPart, ResubmitParsedEntry, ResubmitPlaceholderEntry
+from search.models.request import ParsedPart, ResubmitParsedEntry, ResubmitPlaceholderEntry
 
 logger = logging.getLogger(__name__)
 

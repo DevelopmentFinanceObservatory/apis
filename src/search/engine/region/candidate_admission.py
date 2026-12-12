@@ -24,7 +24,7 @@ from search.engine.region.phase_place_materialise import (
 )
 from search.engine.region.state import AlternateUnevaluatedReason, ResolveState
 from search.engine.retrieval.retrieve import Materialised
-from search.models import Warning
+from search.models.envelope import Warning
 
 _UNEVALUATED_MESSAGES: dict[AlternateUnevaluatedReason, str] = {
     "no_capacity": (

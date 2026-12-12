@@ -57,15 +57,20 @@ from search.engine.region import (
     phase_place_materialise,
     pipeline,
     promote_ground,
-    resolve_spec_resubmit,
     resubmit_promote,
 )
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import (
+    resolve_spec_resubmit,
+)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.source_scope import SourceScope
-from search.models import BaseIdentity, ResubmitIdentityPayload, Spec, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import BaseIdentity
+from search.models.request import ResubmitIdentityPayload
 from search.models.response import CandidatesPart, DefinitePart, NoDataPart, Part
+from search.models.spec import Spec
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.data_tools.materialise._rate_table_support import conversion_arcs, recipe_table_bodies
 from tests.data_tools.materialise.conftest import FakeGraphReader

@@ -22,11 +22,15 @@ from search.engine.region.option_coverage import (
 )
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from search.engine.region.result import FacetAxisFilter
-from search.models import (
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.observations import (
     SeriesFacetRef,
-    TimeWindow,
 )
 from search.observations import series_facet_map
 from tests.engine._fake_coverage import empty_coverage_snapshot

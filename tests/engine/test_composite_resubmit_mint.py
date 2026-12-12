@@ -21,17 +21,21 @@ from search.engine import app as search_app
 from search.engine import core as search_core
 from search.engine.entry import dataset_resubmit
 from search.engine.events import ResponseEvent
-from search.engine.region import RegionResult
 from search.engine.region.composite_answer import CompositeRelaunch
+from search.engine.region.result import RegionResult
 from search.engine.spec_id import identity_spec_id
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
+)
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import offline_events, offline_resolve, walk_arcs

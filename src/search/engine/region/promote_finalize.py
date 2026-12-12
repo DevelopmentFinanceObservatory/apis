@@ -38,12 +38,18 @@ from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import plan_window_gap, serves_nothing
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    Spec,
+)
+from search.models.observations import (
     SpecObservations,
-    Warning,
+)
+from search.models.spec import (
+    Spec,
 )
 
 

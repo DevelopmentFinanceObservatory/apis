@@ -24,7 +24,8 @@ from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, plan_standard
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import discover_role_scope
-from search.models import IdentityUnitRequest, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityUnitRequest
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (

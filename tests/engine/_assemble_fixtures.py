@@ -7,16 +7,24 @@ from __future__ import annotations
 from search.engine.bind import SlotBindingDraft
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_shape_model, build_slot, build_spec
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
-    Diagnostics,
+)
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
-    GraphRef,
+)
+from search.models.envelope import (
+    Diagnostics,
     QueryEcho,
-    StatVar,
     Timing,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.statvar import (
+    StatVar,
 )
 
 

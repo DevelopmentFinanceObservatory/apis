@@ -63,18 +63,26 @@ from search.engine.retrieval.whole_reading import (
 from search.engine.source_scope import read_provenances
 from search.engine.unit.refs import expressible as _unit_request_expressible
 from search.engine.unit.refs import satisfies as _unit_request_satisfies
-from search.models import (
+from search.models.asked import (
     AskedSet,
-    BaseIdentity,
+)
+from search.models.entity import (
+    EntityGroup,
+)
+from search.models.grammar import (
     Binding,
     BindingSet,
     BindingUnbound,
     BindingValue,
-    EntityGroup,
-    EntityRoleKey,
-    Entry,
-    FacetBasis,
     GraphRef,
+    RequestedWindow,
+    Slot,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBinding,
     IdentityBindingSet,
     IdentityBindingUnbound,
@@ -91,12 +99,16 @@ from search.models import (
     IdentityWindowAll,
     IdentityWindowLatest,
     IdentityWindowRange,
-    RequestedWindow,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
-    Slot,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
+)
+from search.models.scope import (
+    Entry,
+)
+from search.models.vocab import (
+    EntityRoleKey,
+    FacetBasis,
     ValueKind,
 )
 from search.scope.provider import without_uncounted_inclusive

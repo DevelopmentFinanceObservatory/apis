@@ -6,18 +6,22 @@ from collections.abc import Mapping
 
 from search.engine.shape import identity_shape_for
 from search.engine.spec_id import build_spec_identity, entity_role_key
-from search.models import (
-    BaseIdentity,
-    BindingValue,
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingValue,
     GraphRef,
-    IdentityFacetBinding,
     RequestedWindow,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
 )
 
 # `entity_role_key` derives the recipient role; this GraphRef is provenance-only.

@@ -22,7 +22,7 @@ from search.engine.extract import (
     extract,
 )
 from search.engine.unit.bind import BoundUnitRequest, UnitDefaultPolicy, bind_unit_text
-from search.models import RawTextInput
+from search.models.request import RawTextInput
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine.test_raw_text_handle_close_order import (
     fake_combined_regions,

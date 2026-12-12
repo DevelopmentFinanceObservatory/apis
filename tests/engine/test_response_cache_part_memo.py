@@ -19,24 +19,32 @@ from search.engine.core import ResolveRecord, resolve_events
 from search.engine.degraded_reads import DegradedReads, fail_open_reads
 from search.engine.errors import GraphInfraError
 from search.engine.events import ObservationsEvent, ResponseEvent
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region import resubmit as resubmit_module
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.response_cache_flow import PartMemoScope
 from search.engine.response_cache_keys import part_memo_key
 from search.engine.response_cache_memo import PartMemo, region_bytes
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from search.models import (
-    BaseIdentity,
-    DatasetResubmitInput,
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,
-    ResolveResponse,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
-    Warning,
+)
+from search.models.response import (
+    ResolveResponse,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue

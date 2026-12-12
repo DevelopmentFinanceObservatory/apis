@@ -43,7 +43,8 @@ from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import FacetBatch
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
 from search.heading.departure_fact import DepartureFact
-from search.models import EntityRoleKey, Warning
+from search.models.envelope import Warning
+from search.models.vocab import EntityRoleKey
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.code_index.model.query import CodeIndex

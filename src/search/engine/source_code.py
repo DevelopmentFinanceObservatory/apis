@@ -38,7 +38,7 @@ from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
 from search.engine.retrieval.bound_values import elects_within
 from search.engine.source_scope import SourceReference, SourceScope, source_label
-from search.models import (
+from search.models.identity import (
     IdentityBindingValue,
     IdentityCurrencyRole,
     IdentityFacetBinding,
@@ -46,7 +46,7 @@ from search.models import (
 )
 
 if TYPE_CHECKING:
-    from search.models import BaseIdentity
+    from search.models.identity import BaseIdentity
 
 type SourceCodeRefusalReason = Literal[
     "source_code_not_held", "source_code_ambiguous", "source_code_shares_variable"

@@ -30,35 +30,42 @@ from search.engine.errors import EngineInputError
 from search.engine.events import FacetOptionsEvent, ResponseEvent, serialize_sse
 from search.engine.exclusion_read import ExcludedItem, ExcludedSource, LeftOut, SourceRequest
 from search.engine.extract import ExtractedEntity, Extraction
-from search.engine.region import RegionResult, option_coverage, phase_election
+from search.engine.region import option_coverage, phase_election
+from search.engine.region.result import RegionResult
 from search.engine.sources import mint as mint_module
 from search.engine.sources import wire as wire_module
 from search.engine.sources.mint import GreyedSource, MintedSource, SourceOffer
 from search.engine.sources.wire import with_sources
 from search.engine.spec_id import identity_spec_id
-from search.models import (
-    MAX_PLACEHOLDER_WARNINGS,
+from search.models.asked import (
     AskedExclusion,
     AskedOrganisation,
+    PartAsked,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     BaseIdentity,
-    CandidatesPart,
-    DatasetResubmitInput,
-    DefinitePart,
-    FacetOptions,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityWindowRange,
+)
+from search.models.options import (
+    FacetOptions,
+    SlotOption,
+)
+from search.models.outcomes import (
     NoData,
-    NoDataPart,
+)
+from search.models.request import (
+    MAX_PLACEHOLDER_WARNINGS,
+    DatasetResubmitInput,
     OriginPublisher,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Part,
-    PartAsked,
     PartOrigin,
-    PartSource,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitCandidate,
@@ -67,10 +74,18 @@ from search.models import (
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
-    SlotOption,
     SourceMention,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    PartSource,
+    Resolution,
+)
+from search.models.spec import (
     Spec,
-    Warning,
 )
 from tests.conftest import base_response, minimal_spec
 from tests.engine._fake_coverage import patch_coverage

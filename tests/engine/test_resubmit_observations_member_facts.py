@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.observations import dispatch as preview_dispatch
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options

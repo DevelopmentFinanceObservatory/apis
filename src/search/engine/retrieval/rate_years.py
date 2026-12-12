@@ -32,7 +32,11 @@ from search.engine.unit.conversion import (
     ConvertedYears,
 )
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from search.models import IdentityFacetBinding, IdentityFacetValueRequest, IdentityUnitRequest
+from search.models.identity import (
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
 
 type FacetKey = tuple[str | None, str | None]
 """A served facet's unit and provenance axis value (`elected_dataset.provenance_axis`, the

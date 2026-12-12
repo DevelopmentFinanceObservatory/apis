@@ -25,7 +25,8 @@ from search.engine.binders import GeminiBinder
 from search.engine.config import settings
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
 from search.engine.region.status_rule import (
     Alternative,
     MenuReading,
@@ -37,7 +38,7 @@ from search.engine.region.status_rule import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine._binders import RatingBinder, nominee_ratings
 from tests.engine._fake_coverage import empty_coverage_snapshot

@@ -19,7 +19,8 @@ from pydantic import BaseModel, Field
 from search.engine.clients.llm import SupportsLLM, for_stage, generate_structured_async
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import LLMInfraError
-from search.models import GraphRef, QuantityForm
+from search.models.grammar import GraphRef
+from search.models.vocab import QuantityForm
 
 logger = logging.getLogger(__name__)
 

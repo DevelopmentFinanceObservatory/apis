@@ -41,22 +41,28 @@ from pydantic import (
 )
 from yaml.constructor import ConstructorError
 
-from search.models import (
+from search.models.grammar import (
+    Slot,
+)
+from search.models.identity import (
+    IdentityCurrency,
+    IdentityFacetBinding,
+    IdentityShapeSchema,
+)
+from search.models.request import (
+    ParsedPart,
+)
+from search.models.vocab import (
     AssumptionKind,
     DataCommonsId,
     DeclinedReason,
     EntityRoleKey,
     EntryPath,
-    IdentityCurrency,
-    IdentityFacetBinding,
-    IdentityShapeSchema,
     NoDataCategory,
     NoDataGate,
     NoDataReason,
     OperationAxis,
     OperationVerb,
-    ParsedPart,
-    Slot,
 )
 
 DEFAULT_CORPUS_DIR = Path(__file__).resolve().parents[3] / "corpus"

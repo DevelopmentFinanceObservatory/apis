@@ -71,7 +71,9 @@ from search.engine.region.state import ResolveState, for_shape, shape_vocabulary
 from search.engine.retrieval.bound_values import shape_constraint_values, shape_population_arcs
 from search.engine.retrieval.facts import read_constraints
 from search.engine.shape import ShapeDraft, is_role_bearing
-from search.models import GraphRef, NoDataReason, ResolvedQualifier
+from search.models.grammar import GraphRef
+from search.models.trace import ResolvedQualifier
+from search.models.vocab import NoDataReason
 
 
 def judge_measure_and_roles(

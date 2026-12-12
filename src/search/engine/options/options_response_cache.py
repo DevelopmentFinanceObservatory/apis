@@ -99,7 +99,8 @@ from search.engine.options.surface import (
     _entities_with_role,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import IdentityFacetValueNationalCurrency, OptionsRequest
+from search.models.identity import IdentityFacetValueNationalCurrency
+from search.models.options_door import OptionsRequest
 
 # ---------------------------------------------------------------------------
 # The response cache's key

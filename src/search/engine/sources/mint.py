@@ -39,7 +39,11 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
     five_tuple_from_identity,
 )
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role, role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+    role_key_axis,
+)
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import composite_table_identity
 from search.engine.region.facets import facet_admitted
@@ -62,20 +66,27 @@ from search.engine.retrieval.coverage import ServedRow
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.spec_build import measure_label_for_partition
 from search.engine.spec_id import identity_spec_id
-from search.models import (
-    MAX_ORIGIN_OFFERS,
-    BaseIdentity,
+from search.models.departure import (
+    role_ref,
+)
+from search.models.entity import (
     EntityGroup,
-    EntityRoleKey,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingExact,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityShapeSchema,
+)
+from search.models.request import (
+    MAX_ORIGIN_OFFERS,
     Operation,
     PartOrigin,
     ResubmitIdentityEntry,
-    RoleAxis,
-    role_ref,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.scope.composite import CompositeMint
 from search.scope.provider import elect_latest_window, with_bilateral_default

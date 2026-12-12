@@ -25,16 +25,18 @@ from search.engine.region import (
     phase_answer,
     phase_election,
     phase_place_materialise,
-    resolve_variable,
 )
 from search.engine.region.codes import (
     ELECTED_SHAPE_NO_DATA,
     MEMBERSHIP_UNVERIFIED,
     PLACE_SCOPE_DEFAULTED,
 )
+from search.engine.region.pipeline import (
+    resolve_variable,
+)
 from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import DatasetResubmitInput, Operation, ResolveRequest
+from search.models.request import DatasetResubmitInput, Operation, ResolveRequest
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

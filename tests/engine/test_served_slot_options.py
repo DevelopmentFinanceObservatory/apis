@@ -20,13 +20,13 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.facets.candidates import unit_currency_code
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.option_coverage import (
     _build_and_enrich_entity_options,
     _maybe_build_facet_options,
     _stream_slot_options_events,
     count_slot_options,
 )
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import NO_LABELS
 from search.engine.retrieval.bound_values import OptionServedFact, SeriesRows
@@ -38,24 +38,34 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.models import (
+from search.models.definition import (
+    SpecDefinition,
+)
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
+    RequestedWindow,
+    Slot,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    RequestedWindow,
-    ResubmitIdentityPayload,
-    Slot,
-    SlotKey,
+)
+from search.models.options import (
     SlotOption,
     SlotOptions,
-    SlotValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
+)
+from search.models.spec import (
     Spec,
-    SpecDefinition,
-    TimeWindow,
 )
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

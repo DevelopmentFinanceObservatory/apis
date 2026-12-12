@@ -5,17 +5,23 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import (
+from search.models.departure import (
+    Departure,
+)
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
-    Departure,
-    ResolvedFacet,
     SentenceToken,
     Slot,
     SlotValue,
-    Spec,
-    StatVar,
     TimeWindow,
+)
+from search.models.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from search.render.candidates import (
     candidate_differences,
@@ -316,7 +322,7 @@ def test_candidate_differences_how_axis_agrees_when_one_leaves_it_to_a_fact():
     another renders because a constant fact speaks for it (or doesn't render
     at all) is not a difference when the resolved value is the same either
     way."""
-    from search.models import OpenConstraintAxisFact
+    from search.models.spec import OpenConstraintAxisFact
 
     bound_grant = Slot(
         key=_slot_key("how", "CRSTypeOfFinance", "Finance", "finance type"),
@@ -353,7 +359,7 @@ def test_candidate_differences_omits_property_this_run_has_no_noun_for():
     stays silent about for an undeclared noun. The property's resolved
     values still differ, and its own tokens are still marked, even though
     the header omits it."""
-    from search.models import OpenConstraintAxisFact
+    from search.models.spec import OpenConstraintAxisFact
 
     grant_fact = OpenConstraintAxisFact(
         property="CRSTypeOfFinance",

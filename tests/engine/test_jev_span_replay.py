@@ -35,7 +35,7 @@ from search.engine.binders.jev_assemble import (
 from search.engine.binders.jev_menu import JevMenu, Prop
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import Axis
+from search.models.vocab import Axis
 from tests.engine._binders import keep_the_pick
 
 SPAN = Path(__file__).parents[1] / "fixtures" / "jev" / "span"

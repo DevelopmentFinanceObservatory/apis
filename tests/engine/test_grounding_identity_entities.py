@@ -24,14 +24,20 @@ from search.engine.region.grounding import (
 )
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.role_scope import DiscoveredScope
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
-    EntityRoleKey,
+)
+from search.models.entity import (
     EntityRoleSubject,
+)
+from search.models.envelope import Warning as ResponseWarning
+from search.models.grammar import (
     GraphRef,
     TimeWindow,
 )
-from search.models import Warning as ResponseWarning
+from search.models.vocab import (
+    EntityRoleKey,
+)
 
 
 def _entity_data(dcid: str) -> tuple[EntityRoleKey, GraphRef, GraphRef | None]:

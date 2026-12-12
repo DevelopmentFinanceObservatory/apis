@@ -7,10 +7,10 @@ from __future__ import annotations
 from unittest.mock import patch
 
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.observations import dispatch as preview_dispatch
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.engine._builders import unbound_slot as _unbound_slot
 from tests.engine._fake_coverage import empty_coverage_snapshot

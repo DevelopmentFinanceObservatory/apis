@@ -32,17 +32,23 @@ from search.engine.region.reading import ReadScope
 from search.engine.region.result import RegionResult
 from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import ResolveState
-from search.models import (
-    DefinitePart,
-    NoDataPart,
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
-    ResolvedQualifier,
     ResolveOptions,
     ResolveRequest,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+)
+from search.models.spec import (
     Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
 )
 from tests.engine._harness import offline_events, offline_resolve
 from tests.engine.test_composite_answer import (

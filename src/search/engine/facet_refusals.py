@@ -39,8 +39,7 @@ from search.engine.region.facets import _facet_source_dcid, binding_admits_value
 from search.engine.region.refs import provenance_labels
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets, published
 from search.engine.unit import refs as unit_refs
-from search.models import (
-    FacetAxis,
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
@@ -48,6 +47,9 @@ from search.models import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.vocab import (
+    FacetAxis,
 )
 from search.observations import facet_value_label
 

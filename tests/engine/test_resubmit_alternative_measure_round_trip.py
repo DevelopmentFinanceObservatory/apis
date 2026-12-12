@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.clients.graph import Facet
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.spec_id import mint_identity
-from search.models import IdentityBindingUnbound, IdentitySlot, ResubmitIdentityPayload
+from search.models.identity import IdentityBindingUnbound, IdentitySlot
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

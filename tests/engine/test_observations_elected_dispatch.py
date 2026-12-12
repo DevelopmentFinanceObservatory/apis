@@ -23,9 +23,11 @@ from search.engine.region.codes import OBSERVATIONS_NO_MATCHING_SOURCE
 from search.engine.region.observations.dispatch import PreviewRead, PreviewReader
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import NO_LABELS
-from search.models import (
+from search.models.identity import (
     IdentityCurrencyRole,
     IdentityUnitRequest,
+)
+from search.models.observations import (
     SeriesConversionFallbackExample,
 )
 from tests.data_tools.materialise._rate_table_support import (

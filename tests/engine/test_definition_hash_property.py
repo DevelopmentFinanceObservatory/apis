@@ -11,10 +11,12 @@ import rfc8785
 from dfo_spec_kit import identity
 from fastapi.testclient import TestClient
 
-from search.engine.region import resolve_spec_resubmit
-from search.models import (
-    CandidatesPart,
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.response import (
+    CandidatesPart,
 )
 from tests.engine._base_identity import (
     make_identity,

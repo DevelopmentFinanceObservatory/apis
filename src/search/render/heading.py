@@ -29,24 +29,36 @@ from dfo_data_tools.indexes.unit_words.unit_class import classify_unit
 from dfo_data_tools.platform.vocabulary.columns import plural_noun
 from dfo_data_tools.platform.vocabulary.roles import (
     FlowFamily,
+    RoleAxis,
     RoleNoun,
     RoleWording,
     residual_members_text,
     role_wording,
 )
 from search.heading.pins import identity_pinned_properties
-from search.models import (
-    UNIT_REF,
-    BindingSet,
-    BindingValue,
+from search.models.coverage import (
     Coverage,
     CoverageBreadth,
     CoverageExact,
-    DateRange,
+)
+from search.models.departure import (
+    UNIT_REF,
+)
+from search.models.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
+    ResolvedEntity,
+)
+from search.models.grammar import (
+    BindingSet,
+    BindingValue,
     GraphRef,
+    Slot,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -54,17 +66,17 @@ from search.models import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.spec import (
     OpenConstraintAxisFact,
-    ResolvedEntity,
     ResolvedFacet,
     ResolvedScope,
-    RoleAxis,
     RoleAxisFact,
-    SentenceFacts,
-    Slot,
-    SlotValue,
     Spec,
-    TimeWindow,
+)
+from search.models.statvar import (
+    DateRange,
+    SentenceFacts,
 )
 from search.render.how import HowValue, _shared_constraint_values, how_values
 from search.render.labels import (

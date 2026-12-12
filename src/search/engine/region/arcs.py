@@ -15,7 +15,7 @@ from search.engine.retrieval.bound_values import shape_population_arcs
 from search.engine.retrieval.facts import read_constraints
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import ShapeDraft
-from search.models import Slot
+from search.models.grammar import Slot
 
 if TYPE_CHECKING:
     from search.engine.retrieval.member_facts import MemberFacts

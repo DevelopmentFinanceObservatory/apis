@@ -73,14 +73,18 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 
-from search.models import (
+from search.models.request import (
+    ResolveInput,
+)
+from search.models.response import (
     CandidatesPart,
     DeclinedAnswer,
     DefinitePart,
     Part,
     Resolution,
-    ResolveInput,
     ResolveResponse,
+)
+from search.models.spec import (
     Spec,
 )
 

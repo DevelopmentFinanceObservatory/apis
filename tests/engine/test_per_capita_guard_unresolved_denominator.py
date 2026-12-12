@@ -22,12 +22,13 @@ from search.engine.binders import GeminiBinder
 from search.engine.conjoin import assemble_region
 from search.engine.errors import GraphInfraError, LLMInfraError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.role_text import DoorRole
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import CoverageBare, NoDataPart
+from search.models.coverage import CoverageBare
+from search.models.response import NoDataPart
 from tests.engine._binders import RatingBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

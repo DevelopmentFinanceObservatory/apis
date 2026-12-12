@@ -91,7 +91,11 @@ from search.engine.source_scope import (
     match_source_words,
     normalise_source_text,
 )
-from search.models import _PARSED_MAX_PART_SOURCES, _PARSED_MAX_SOURCE_MENTION_CHARS, SourceMention
+from search.models.request import (
+    _PARSED_MAX_PART_SOURCES,
+    _PARSED_MAX_SOURCE_MENTION_CHARS,
+    SourceMention,
+)
 
 if TYPE_CHECKING:
     from search.engine.exclusion_read import ExcludedItem, LeftOut, SourceRequest

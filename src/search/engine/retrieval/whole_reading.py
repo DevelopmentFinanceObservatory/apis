@@ -24,11 +24,11 @@ from dfo_data_tools.indexes.code_index.model.types import (
     WholeMarker,
     WholeTotalSet,
 )
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from search.engine.extract import TrailingSpan
 from search.engine.named_group import NamedGroup
 from search.engine.retrieval.bound_values import identity_dataset
-from search.models import BaseIdentity, IdentityWindow, RoleAxis
+from search.models.identity import BaseIdentity, IdentityWindow
 
 
 def total_label(total: str) -> str:

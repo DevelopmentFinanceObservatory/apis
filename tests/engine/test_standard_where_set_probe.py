@@ -7,12 +7,13 @@ import asyncio
 
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft
-from search.models import BindingSet, CoverageExact
+from search.models.coverage import CoverageExact
+from search.models.grammar import BindingSet
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

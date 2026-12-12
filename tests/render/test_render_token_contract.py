@@ -3,7 +3,7 @@ Empty fallback text exercises lazy separators on otherwise empty plans."""
 
 from __future__ import annotations
 
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
     SentenceToken,
@@ -11,8 +11,10 @@ from search.models import (
     Slot,
     SlotKey,
     SlotValue,
-    StatVar,
     TimeWindow,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from search.render.heading import heading_from_parts
 from search.render.plan import plain_sentence_plan, render_sentence, render_sentence_plan

@@ -23,22 +23,32 @@ from search.engine.errors import EngineInputError
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    ChoiceOrigin,
+)
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    Entry,
-    EntryProvenance,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    PartScope,
-    Resolution,
     ResolveRequest,
     ResubmitIdentityEntry,
-    Spec,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    PartScope,
     TextOrigin,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.vocab import (
+    EntryProvenance,
 )
 from search.scope.build import build_part_scope
 from search.scope.sector import read_sector, sector_concept, sector_rule

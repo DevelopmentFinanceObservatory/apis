@@ -59,7 +59,8 @@ from search.engine.retrieval.read_plan import (
     role_years,
     window_gap,
 )
-from search.models import CoverageBare, EntityRoleKey
+from search.models.coverage import CoverageBare
+from search.models.vocab import EntityRoleKey
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:

@@ -7,15 +7,19 @@ from pydantic import ValidationError
 
 from search.engine.assemble import build_unsupported_part
 from search.engine.spec_build import build_unsupported_definition
-from search.models import (
-    SCHEMA_VERSION,
-    BindingValue,
+from search.models.entity import (
     Entity,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingValue,
     GraphRef,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.vocab import (
+    SCHEMA_VERSION,
 )
 
 # build_unsupported_definition / build_unsupported_part

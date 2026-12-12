@@ -23,8 +23,8 @@ from search.engine.region.codes import (
     OBSERVATIONS_NO_POINTS,
     OBSERVATIONS_TIMED_OUT,
 )
-from search.models import RawTextInput, ResolveOptions, ResolveRequest
 from search.models.observations import omitted_observations
+from search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from search.models.vocab import ObservationsOmissionReason
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE
 from tests.engine._fake_sdmx import FakeSdmxClient

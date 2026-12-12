@@ -33,7 +33,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest, dates_to_request
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.coverage import CoverageForm, scope_members
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
@@ -47,13 +47,21 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.time_bind import parse_time_text
-from search.models import (
-    DateRange,
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingValue,
     IdentityWindowRange,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.spec import (
     Spec,
-    TimeWindow,
+)
+from search.models.statvar import (
+    DateRange,
 )
 from search.render.plan import render_sentence
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing

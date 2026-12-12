@@ -20,7 +20,7 @@ from search.engine.region.facets import (
 )
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
 from search.engine.region.result import FacetAxisFilter
-from search.models import (
+from search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
 )

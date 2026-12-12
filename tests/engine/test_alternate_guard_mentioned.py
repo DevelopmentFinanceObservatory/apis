@@ -17,7 +17,6 @@ import pytest
 from search.engine.bind import DraftBindingEvidence, SlotBindingDraft
 from search.engine.quantity import quantity_requirement
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.alternate_guard import (
     AlternateJudge,
     DerivedReading,
@@ -26,6 +25,7 @@ from search.engine.region.alternate_guard import (
 )
 from search.engine.region.phase_election import BindingProvenance
 from search.engine.region.phase_place_materialise import _named_properties
+from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.bound_values import RoleKeys
 from search.engine.shape import ShapeDraft
 from search.engine.source_scope import SourceScope

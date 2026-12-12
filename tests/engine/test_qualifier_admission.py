@@ -54,7 +54,6 @@ from search.engine.qualifier_match import (
 )
 from search.engine.quantity import DenominatorRead
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.party_aliases import bound_party_spans
 from search.engine.region.phase_election import _phase_settle
@@ -78,6 +77,7 @@ from search.engine.region.phase_rank_bind import (
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_spans import provider_texts
 from search.engine.region.qualifier_readings import match_query_readings
+from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState, shape_vocabulary
 from search.engine.retrieval.bound_values import (
     held_codes,
@@ -87,7 +87,7 @@ from search.engine.retrieval.bound_values import (
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
-from search.models import SourceMention
+from search.models.request import SourceMention
 from search.render.plan import render_sentence
 from tests.engine import test_two_ended_menu as two_ended_menu
 from tests.engine._binders import as_bound, elected_reply

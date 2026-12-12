@@ -17,11 +17,11 @@ from fastapi.testclient import TestClient
 from search.engine.core import resolve_events
 from search.engine.enrichment import _launch_trailing_tasks
 from search.engine.region import option_coverage as _events_mod
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.facet_probe import facet_probe
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from search.models import (
+from search.models.request import (
     DatasetResubmitInput,
     ResolveOptions,
     ResolveRequest,

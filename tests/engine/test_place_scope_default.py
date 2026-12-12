@@ -26,17 +26,22 @@ from search.engine.departures import spec_departure_facts
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import (
+from search.engine.region.codes import (
+    MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
-    RegionResult,
+)
+from search.engine.region.pipeline import (
     resolve_variable,
 )
-from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
+from search.engine.region.result import (
+    RegionResult,
+)
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import CoverageExact, TimeWindow
+from search.models.coverage import CoverageExact
+from search.models.grammar import TimeWindow
 from search.render.plan import render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.apis.datasets._member_bounds import mint_bounds

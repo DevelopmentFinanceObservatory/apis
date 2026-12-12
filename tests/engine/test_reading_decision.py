@@ -45,13 +45,17 @@ from search.engine.region.scope_decision import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import ConversionPeriod
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    DefinitePart,
     IdentityBindingValue,
+)
+from search.models.request import (
+    ResolveRequest,
+)
+from search.models.response import (
+    DefinitePart,
     NoDataPart,
     Resolution,
-    ResolveRequest,
 )
 from search.scope.state import ScopeState
 from search.scope.tables import ScopeFacts

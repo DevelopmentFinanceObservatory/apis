@@ -35,7 +35,7 @@ from search.eval.checks import ANSWER, Result, Verdict, answer_result
 from search.eval.gate import BLOCKING, Judgement, Outcome
 from search.eval.runner import Sample, run_cases
 from search.eval.summary import pr_comment_markdown
-from search.models import RESOLVE_RESPONSE_ADAPTER
+from search.models.response import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.release.support import build_view_release

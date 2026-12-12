@@ -8,10 +8,11 @@ import httpx
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import DEFLATOR_PROJECTED
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import IdentityFacetValueRequest, IdentityUnitRequest, ResubmitIdentityPayload
+from search.models.identity import IdentityFacetValueRequest, IdentityUnitRequest
+from search.models.request import ResubmitIdentityPayload
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

@@ -43,7 +43,8 @@ from search.engine.qualifier_match import QualifierMatch, QualifierTie, names_pl
 from search.engine.region.phase_rank_bind import _HousePolicyStep
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import Axis, GraphRef
+from search.models.grammar import GraphRef
+from search.models.vocab import Axis
 
 _SECTOR = "how:crsPurpose"
 _CODES = ["CRSPurposeCode111", "CRSPurposeCode112"]

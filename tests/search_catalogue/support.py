@@ -25,16 +25,24 @@ from search.catalogue.artifact import (
     publish,
     read_pointer,
 )
-from search.models import (
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.request import (
+    ResolveRequest,
+)
+from search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
     DefinitePart,
-    EntityRoleKey,
-    GraphRef,
-    ObservationsOmissionReason,
     Resolution,
-    ResolveRequest,
     ResolveResponse,
+)
+from search.models.statvar import (
     StatVar,
+)
+from search.models.vocab import (
+    EntityRoleKey,
+    ObservationsOmissionReason,
 )
 from tests.conftest import base_response, minimal_spec
 from tests.data_tools.indexes.origin_catalogue.support import publish_sample

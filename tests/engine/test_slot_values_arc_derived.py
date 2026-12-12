@@ -8,7 +8,7 @@ from __future__ import annotations
 from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.models import ParsedEntity, ParsedInput, ParsedPart, ResolveRequest
+from search.models.request import ParsedEntity, ParsedInput, ParsedPart, ResolveRequest
 from tests.engine._binders import elected_reply
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import materialise_double_from_obs, offline_resolve

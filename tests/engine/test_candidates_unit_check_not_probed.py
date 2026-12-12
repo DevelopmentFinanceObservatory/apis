@@ -7,7 +7,8 @@ from __future__ import annotations
 from search.engine.region.candidates import _UNIT_CHECK_NOT_PROBED
 from search.engine.region.codes import OBSERVATIONS_NOTHING_TO_PROBE
 from search.engine.region.observations.dispatch import _attach_observations
-from search.models import Spec, Warning
+from search.models.envelope import Warning
+from search.models.spec import Spec
 from tests.conftest import minimal_spec
 
 

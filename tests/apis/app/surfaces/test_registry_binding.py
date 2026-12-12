@@ -45,7 +45,7 @@ from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
 from search.engine.config import SEARCH_RESOLVE_DOORS
 from search.engine.region.codes import BILATERAL_READING_UNAVAILABLE, STATED_CHOICE_NOT_APPLIED
 from search.engine.region.scope_decision import _NOT_OFFERED_WHYS, _withheld_warning
-from search.models import NoDataReason
+from search.models.vocab import NoDataReason
 from search.scope.provider import WITHHELD_WHYS, NotOfferedWhy, Withheld, WithheldWhy
 from tests.code_registry import registered_endpoints, registered_status_codes
 

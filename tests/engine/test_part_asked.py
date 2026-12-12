@@ -16,14 +16,18 @@ import pytest
 
 from search.engine.asked import named_measure_values
 from search.engine.extract import ExtractedDate, ExtractedEntity
-from search.models import (
+from search.models.asked import (
     AskedMeasure,
+)
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
     PartOrigin,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
 )
 from search.scope.state import ScopeState
 from tests.engine._fake_sdmx import FakeSdmxClient

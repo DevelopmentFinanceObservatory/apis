@@ -14,6 +14,9 @@ from typing import Any, cast
 import pytest
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
@@ -24,40 +27,52 @@ from search.engine.envelope import now_ms
 from search.engine.errors import GraphInfraError
 from search.engine.events import FacetOptionsEvent, ResponseEvent
 from search.engine.facet_refusals import facet_refusal
-from search.engine.region import OPTION_COVERAGE_PROBE_FAILED, RegionResult
+from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.facet_probe import facet_pins, facet_probe, merge_facet_probes
 from search.engine.region.option_coverage import _facet_options, _maybe_build_facet_options
 from search.engine.region.relaunch import _relaunch_slot_options
+from search.engine.region.result import RegionResult
 from search.engine.region.un_system import NO_LABELS
 from search.engine.same_shape import collapse_same_shape
 from search.engine.sources import wire
 from search.engine.spec_build import NamedGroup, build_spec
-from search.models import (
-    BindingSet,
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
     EntityRoleSubject,
-    Expansion,
-    FacetOptions,
-    GraphRef,
-    IdentityBindingValue,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
     ResolvedEntity,
-    ResolvedFacet,
-    ResolvedScope,
-    RoleAxis,
+)
+from search.models.grammar import (
+    BindingSet,
+    BindingValue,
+    Expansion,
+    GraphRef,
     Shape,
     Slot,
     SlotKey,
-    SlotOption,
     SlotValue,
-    StatVar,
     TimeWindow,
+)
+from search.models.identity import (
+    IdentityBindingValue,
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from search.models.options import (
+    FacetOptions,
+    SlotOption,
+)
+from search.models.spec import (
+    ResolvedFacet,
+    ResolvedScope,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._builders import constraint_value_slot as _value_slot

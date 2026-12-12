@@ -11,22 +11,26 @@ from typing import Literal
 
 from search.engine.spec_id import build_spec_identity
 from search.eval.cases import Case, Resubmit
-from search.models import (
-    BaseIdentity,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
     GraphRef,
-    IdentityBindingSet,
-    IdentityBindingValue,
-    IdentityFacetBinding,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingSet,
+    IdentityBindingValue,
+    IdentityFacetBinding,
 )
 
 

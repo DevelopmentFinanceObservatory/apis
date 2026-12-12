@@ -25,17 +25,25 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_build import build_spec
-from search.models import (
-    BaseIdentity,
-    BindingUnbound,
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.grammar import (
+    BindingUnbound,
+    Slot,
+    SlotKey,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingUnbound,
     IdentityBindingValue,
     IdentitySlot,
     IdentityWindowAll,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
-    Slot,
-    SlotKey,
+)
+from search.models.statvar import (
     StatVar,
 )
 from search.scope.state import ScopeState

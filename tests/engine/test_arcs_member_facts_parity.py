@@ -12,7 +12,7 @@ from search.engine.region.arcs import (
 )
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.spec_build import build_stat_vars
-from search.models import GraphRef, Slot, SlotKey
+from search.models.grammar import GraphRef, Slot, SlotKey
 
 _PROP_RESOLVED = "testResolvedProp"
 _PROP_UNRESOLVED = "testUnresolvedProp"
@@ -38,7 +38,7 @@ _MEMBER_FACTS = {sv: ArcsMemberFacts(arcs=arcs) for sv, arcs in _ARCS_BY_SV.item
 
 
 def _slot(prop_dcid: str, *, axis: str = "how") -> Slot:
-    from search.models import BindingUnbound
+    from search.models.grammar import BindingUnbound
 
     return Slot(
         key=SlotKey(axis=axis, property=GraphRef(ref=prop_dcid, label=prop_dcid), label=prop_dcid),
@@ -90,7 +90,7 @@ def test_the_three_state_partition_is_exactly_as_documented():
 
 def test_build_stat_vars_agrees_between_arcs_and_member_facts_forms():
     """A bound slot yields identical StatVar values from either source."""
-    from search.models import BindingValue, SlotValue
+    from search.models.grammar import BindingValue, SlotValue
 
     bound_slot = Slot(
         key=SlotKey(

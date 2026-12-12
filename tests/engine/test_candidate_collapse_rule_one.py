@@ -22,7 +22,9 @@ from search.engine.region.scope_decision import ScopeDecision
 from search.engine.region.state import ResolveState
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.shape import ShapeDraft
-from search.models import CandidateBasis, CoverageBare, Spec
+from search.models.coverage import CoverageBare
+from search.models.spec import Spec
+from search.models.vocab import CandidateBasis
 from search.scope.tables import ScopeFacts
 from tests.engine._assemble_fixtures import make_spec, standard_shape_draft
 from tests.engine.test_candidate_grounding_thread import no_elected_state

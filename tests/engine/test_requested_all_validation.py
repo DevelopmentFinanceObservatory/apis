@@ -8,7 +8,7 @@ import pytest
 from search.engine.bind import SlotBindingDraft, validate_requested_all_bindings
 from search.engine.region.phase_rank_bind import _open_operation_slots
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import Operation
+from search.models.request import Operation
 
 _PHRASE = "across all flows"
 # The elected shape's constraint slots: both CRS axes the tests bind.

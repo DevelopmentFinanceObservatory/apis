@@ -100,16 +100,20 @@ from search.engine.unit.conversion import (
     counted_conversion,
 )
 from search.engine.unit.conversion_catalogue import ConversionCatalogue
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
+    in_window,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    TimeWindow,
-    Warning,
-    in_window,
 )
 
 if TYPE_CHECKING:

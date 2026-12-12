@@ -18,7 +18,7 @@ from search.engine.retrieval.coverage import CoverageForm
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.merged_plan import merged_read_plan
 from search.engine.retrieval.read_plan import PairPlan, plan_standard
-from search.models import Spec
+from search.models.spec import Spec
 from tests.conftest import minimal_spec
 from tests.engine._fake_coverage import build_coverage_index, empty_coverage_snapshot
 

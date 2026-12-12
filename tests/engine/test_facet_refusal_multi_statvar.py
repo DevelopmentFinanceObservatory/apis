@@ -11,9 +11,10 @@ from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.facet_refusals import candidate_facet_refusal
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import IdentityBindingValue, ResubmitIdentityPayload
+from search.models.identity import IdentityBindingValue
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._base_identity import make_identity, subject_entity
 from tests.engine._builders import binding_set_slot as _binding_set_slot
 from tests.engine._builders import value_slot as _value_slot

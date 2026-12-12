@@ -33,15 +33,25 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
 from dfo_data_tools.indexes.code_index.model.types import PartyRow
 from dfo_data_tools.indexes.entity_resolution.pack.membership import COUNTRY_CLASS
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
-from search.models import (
-    BaseIdentity,
-    EntitiesBinding,
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from search.models.entity import (
     EntityGroup,
-    EntityRoleKey,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
     Operation,
+)
+from search.models.scope import (
+    EntitiesBinding,
     Option,
     OptionAvailability,
-    RoleAxis,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.scope.state import AxisRecord
 from search.scope.tables import AxisTable, ScopeFacts

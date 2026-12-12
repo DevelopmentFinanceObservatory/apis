@@ -27,7 +27,7 @@ from search.engine.source_scope import (
     source_dictionary,
     without_source_words,
 )
-from search.models import ParsedPart, SourceMention
+from search.models.request import ParsedPart, SourceMention
 
 _EVAL_FIXTURE_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "origin_catalogue_eval"
 

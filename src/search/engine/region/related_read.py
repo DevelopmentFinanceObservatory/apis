@@ -57,7 +57,9 @@ from search.engine.retrieval.bound_values import (
     shape_query,
 )
 from search.engine.retrieval.retrieve import Materialised
-from search.models import EntityRoleKey, RequestedWindow, Spec
+from search.models.grammar import RequestedWindow
+from search.models.spec import Spec
+from search.models.vocab import EntityRoleKey
 
 logger = logging.getLogger(__name__)
 

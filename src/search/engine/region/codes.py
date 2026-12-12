@@ -11,7 +11,8 @@ from search.engine.events import (
     ObservationsEvent,
     SlotOptionsEvent,
 )
-from search.models import NoDataReason, Warning, elect_no_data_reason
+from search.models.envelope import Warning
+from search.models.vocab import NoDataReason, elect_no_data_reason
 
 RETRIEVAL_SCORE_WEAK = "retrieval_score_weak"
 # An alternate reading that passed the admission guards was not evaluated: the presence

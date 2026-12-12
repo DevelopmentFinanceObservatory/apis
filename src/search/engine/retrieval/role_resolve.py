@@ -66,7 +66,7 @@ from search.engine.retrieval.role_scope import (
 )
 from search.engine.retrieval.standard import _bind_aware_order
 from search.engine.shape import ShapeDraft, is_role_bearing, role_names_by_axis
-from search.models import CoverageBare
+from search.models.coverage import CoverageBare
 from search.scope_window import WindowTooLong
 
 if TYPE_CHECKING:

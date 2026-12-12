@@ -6,7 +6,7 @@ from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import now_ms
 from search.engine.region.result import RegionResult
-from search.models import Unsupported
+from search.models.response import Unsupported
 
 
 def _assemble(region: RegionResult) -> dict:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
-from search.models import (
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetValueRequest,

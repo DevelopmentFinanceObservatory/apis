@@ -41,12 +41,14 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 from dfo_data_tools.platform.runtime.request_deadline import request_deadline
 from search.engine.degraded_reads import fail_open_reads, recording_degraded_reads
 from search.engine.errors import GraphInfraError
-from search.engine.region import promote_reread, resolve_spec_resubmit, resolve_variable
+from search.engine.region import promote_reread
 from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.grounding import carrier_flag_warnings
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.place_context import PlaceContext
 from search.engine.region.place_roles import PlaceRoles
 from search.engine.region.promote_state import _PromoteState
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions, served_stat_vars
 from search.engine.response_cache_keys import is_storable
 from search.engine.retrieval.bound_values import (
@@ -61,7 +63,9 @@ from search.engine.retrieval.bound_values import (
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
-from search.models import BaseIdentity, EntityGroup, ResubmitIdentityPayload
+from search.models.entity import EntityGroup
+from search.models.identity import BaseIdentity
+from search.models.request import ResubmitIdentityPayload
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader, _FakeSubjectPage
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (

@@ -46,20 +46,24 @@ from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope
 from search.engine.response_cache_keys import normalise_query
-from search.models import (
-    RESOLVE_RESPONSE_ADAPTER,
+from search.models.outcomes import (
     CandidateSet,
-    CandidatesPart,
-    CatalogueAnswer,
-    DatasetResubmitInput,
-    DeclinedAnswer,
     NoData,
-    NoDataPart,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveRequest,
     ResubmitPlaceholderEntry,
+)
+from search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    CandidatesPart,
+    CatalogueAnswer,
+    DeclinedAnswer,
+    NoDataPart,
+    Resolution,
     Scope,
     Unsupported,
     UnsupportedPart,

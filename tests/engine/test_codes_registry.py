@@ -94,56 +94,53 @@ def _module_string_constants(tree: ast.Module) -> dict[str, str]:
     return constants
 
 
-# search.models.Warning is re-exported as search.Warning (see search/
-# __init__.py's own docstring: "importable as search.Warning or via explicit
-# from search import Warning") -- both dotted spellings name the identical
-# class, so both are accepted resolution targets.
-_WARNING_CLASS_TARGETS = frozenset({"search.models.Warning", "search.Warning"})
+# Warning is imported only from its defining module. The `search` and `search.models` hubs
+# re-export nothing, so a hub form (Warning imported from either hub, or read as an attribute
+# of either) names no class and is rejected.
+_WARNING_MODULE = "search.models.envelope"
+_WARNING_CLASS_TARGETS = frozenset({f"{_WARNING_MODULE}.Warning"})
+_WARNING_HUBS = frozenset({"search", "search.models"})
+_WARNING_HUB_TARGETS = frozenset(f"{hub}.Warning" for hub in _WARNING_HUBS)
 
 # EngineInputError has one canonical module, no re-export facade.
 _ENGINE_INPUT_ERROR_CLASS_TARGETS = frozenset({"search.engine.errors.EngineInputError"})
 
 
 def _warning_import_bindings(tree: ast.Module) -> dict[str, str] | None:
-    """Resolve direct, aliased, and module-attribute imports of Warning.
-    Return None for wildcard or submodule imports the resolver cannot trace.
+    """Resolve direct, aliased, and module-attribute imports of Warning from its defining module.
+    Return None for wildcard imports and for any hub form of Warning, which the resolver rejects.
     """
     bindings: dict[str, str] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "search.models":
+        if isinstance(node, ast.ImportFrom) and node.module == _WARNING_MODULE:
             for alias in node.names:
                 if alias.name == "*":
                     return None
                 if alias.name == "Warning":
-                    bindings[alias.asname or alias.name] = "search.models.Warning"
-        elif isinstance(node, ast.ImportFrom) and node.module == "search.models.envelope":
-            # Warning's defining module: the import binds the same class as the facade.
+                    bindings[alias.asname or alias.name] = f"{_WARNING_MODULE}.Warning"
+        elif isinstance(node, ast.ImportFrom) and node.module in _WARNING_HUBS:
             for alias in node.names:
-                if alias.name == "*":
+                if alias.name in ("*", "Warning"):
+                    # A wildcard cannot be traced, and the hubs no longer serve Warning.
                     return None
-                if alias.name == "Warning":
-                    bindings[alias.asname or alias.name] = "search.models.Warning"
-        # An import from any other search.models submodule cannot bind Warning, which only
-        # search.models.envelope defines, so it binds nothing here.
-        elif isinstance(node, ast.ImportFrom) and node.module == "search":
-            for alias in node.names:
-                if alias.name == "*":
-                    return None
-                if alias.name == "models":
-                    bindings[alias.asname or alias.name] = "search.models"
-                elif alias.name == "Warning":
-                    bindings[alias.asname or alias.name] = "search.models.Warning"
+                # `from search import models`, `from search.models import envelope`.
+                bindings[alias.asname or alias.name] = f"{node.module}.{alias.name}"
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "search.models" and alias.asname is not None:
-                    bindings[alias.asname] = "search.models"
-                elif alias.name == "search" and alias.asname is not None:
-                    bindings[alias.asname] = "search"
-                # A bare (unaliased) `import search` / `import search.models`
-                # binds the root name to itself; the identity fallback in
-                # _resolve_dotted_target already resolves `search.models.
-                # Warning(...)` / `search.Warning(...)` correctly without an
-                # entry here.
+                if alias.asname is not None and (
+                    alias.name in _WARNING_HUBS or alias.name == _WARNING_MODULE
+                ):
+                    bindings[alias.asname] = alias.name
+                # A bare (unaliased) `import search.models.envelope` binds the root name to
+                # itself; the identity fallback in _resolve_dotted_target already resolves
+                # `search.models.envelope.Warning(...)` correctly without an entry here.
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and _resolve_dotted_target(node, bindings) in _WARNING_HUB_TARGETS
+        ):
+            # Warning read as an attribute of a hub: a hub form, rejected.
+            return None
     return bindings
 
 
@@ -336,10 +333,11 @@ def _sweep_minted_warning_codes() -> tuple[frozenset[str], tuple[str, ...]]:
         bindings = _warning_import_bindings(tree)
         if bindings is None:
             failures.append(
-                f"{rel_path}: a wildcard import (`from search.models import *`, "
-                "`from search import *` or `from search.models.envelope import *`) "
-                "cannot be traced statically -- add a targeted import so this "
-                "sweep can tell whether it binds Warning"
+                f"{rel_path}: a wildcard import (`from search.models import *` "
+                "or `from search import *`) cannot be traced statically, and a "
+                "hub form of Warning (imported from `search` or `search.models`, "
+                "or read as an attribute of either) names no class "
+                "-- import Warning from search.models.envelope"
             )
             continue
         for lineno, description in _indirect_class_uses(
@@ -545,25 +543,22 @@ def test_no_constant_name_collides_across_modules():
     assert not colliding, f"constant name(s) with conflicting values across modules: {colliding}"
 
 
-def test_warning_import_bindings_rejects_submodule_form_imports():
-    """The defining module and both facade imports resolve Warning; other submodules bind none."""
-    submodule_tree = ast.parse("from search.models.envelope import Warning\n")
-    submodule_bindings = _warning_import_bindings(submodule_tree)
-    assert submodule_bindings is not None
-    assert submodule_bindings["Warning"] == "search.models.Warning"
+def test_warning_import_bindings_rejects_hub_form_imports():
+    """Imports from the defining module resolve Warning; every hub form fails."""
+    defining_tree = ast.parse("from search.models.envelope import Warning\n")
+    defining_bindings = _warning_import_bindings(defining_tree)
+    assert defining_bindings is not None
+    assert defining_bindings["Warning"] == "search.models.envelope.Warning"
 
-    other_tree = ast.parse("from search.models.vocab import Axis\n")
-    assert _warning_import_bindings(other_tree) == {}
+    module_tree = ast.parse("from search.models import envelope\n")
+    module_bindings = _warning_import_bindings(module_tree)
+    assert module_bindings is not None
+    assert module_bindings["envelope"] == "search.models.envelope"
 
-    facade_tree = ast.parse("from search.models import Warning\n")
-    facade_bindings = _warning_import_bindings(facade_tree)
-    assert facade_bindings is not None
-    assert facade_bindings["Warning"] == "search.models.Warning"
-
-    reexport_tree = ast.parse("from search import Warning\n")
-    reexport_bindings = _warning_import_bindings(reexport_tree)
-    assert reexport_bindings is not None
-    assert reexport_bindings["Warning"] == "search.models.Warning"
+    hub_forms = [f"from {hub} import Warning\n" for hub in sorted(_WARNING_HUBS)]
+    hub_forms += [f"import {hub}\n{hub}.Warning(code='x')\n" for hub in sorted(_WARNING_HUBS)]
+    for hub_form in hub_forms:
+        assert _warning_import_bindings(ast.parse(hub_form)) is None, hub_form
 
 
 def test_engine_input_error_import_bindings_rejects_wildcard_imports():

@@ -7,7 +7,8 @@ import pytest
 
 from search.eval.cases import Case, Resubmit, validate_case
 from search.eval.dataset import item_id_for_case, resubmit_identity
-from search.models import BindingValue, GraphRef, IdentityBindingValue, Slot, SlotKey, SlotValue
+from search.models.grammar import BindingValue, GraphRef, Slot, SlotKey, SlotValue
+from search.models.identity import IdentityBindingValue
 
 _RESUBMIT_CASE: dict[str, Any] = {
     "id": "resubmit-tza",

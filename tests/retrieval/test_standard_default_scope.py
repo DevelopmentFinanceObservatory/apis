@@ -29,7 +29,7 @@ from search.engine.retrieval import standard
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.retrieval.standard import facets_at_own_places, standard_resolve
 from search.engine.shape import ShapeDraft
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.fixtures import FakeGraph
 
 _KEN, _TZA, _GHA = "country/KEN", "country/TZA", "country/GHA"

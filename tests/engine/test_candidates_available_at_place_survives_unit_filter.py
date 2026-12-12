@@ -12,9 +12,11 @@ import asyncio
 import pytest
 
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import (
+from search.engine.region.codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
+)
+from search.engine.region.pipeline import (
     resolve_variable,
 )
 from search.engine.region.state import EngineOptions

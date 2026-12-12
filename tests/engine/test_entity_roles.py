@@ -9,6 +9,7 @@ import pytest
 
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.entry import raw_text
 from search.engine.entry.dataset_entries import confirm_and_interpret as dataset_door_confirm
 from search.engine.entry.parsed import (
@@ -27,7 +28,8 @@ from search.engine.extract import (
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.role_text import DoorRole, Party, contradicts
-from search.models import DefinitePart, Operation, ParsedEntity, ParsedPart, RoleAxis
+from search.models.request import Operation, ParsedEntity, ParsedPart
+from search.models.response import DefinitePart
 from tests.engine._binders import elected_reply
 from tests.engine._entity_roles import linked, part_roles
 from tests.engine._fake_coverage import (

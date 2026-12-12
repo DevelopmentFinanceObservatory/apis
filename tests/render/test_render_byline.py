@@ -6,10 +6,14 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
-from search.models import (
+from search.models.departure import (
     METHOD_REF,
     UNIT_REF,
-    DateRange,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -17,11 +21,15 @@ from search.models import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.spec import (
     ResolvedFacet,
     Spec,
-    StatVar,
-    TimeWindow,
     UnitConversion,
+)
+from search.models.statvar import (
+    DateRange,
+    StatVar,
 )
 from search.render.heading import LATEST_YEAR_LABEL, heading_from_parts
 from search.render.plan import render_sentence_plan

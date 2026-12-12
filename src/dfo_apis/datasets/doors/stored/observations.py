@@ -114,7 +114,7 @@ from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from dfo_data_tools.platform.vocabulary.columns import REPORTING_ORGANISATION_COLUMN
 from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 from dfo_data_tools.platform.wire.problem import ProblemSpec, Refusal
-from search.models import SpecObservations
+from search.models.observations import SpecObservations
 from search.observations import (
     PreviewMode,
     SeriesRead,

@@ -189,28 +189,46 @@ from search.engine.shape import (
 from search.engine.source_scope import SourceReference, SourceScope
 from search.engine.spec_build import build_slot, pair_slot_drafts, with_served_provenance
 from search.engine.spec_id import build_spec_identity, mint_identity
-from search.models import (
-    NO_DATA_RESOLUTION_ORDER,
-    BaseIdentity,
+from search.models.coverage import (
     CoverageExact,
-    DatasetResubmitInput,
-    DefinitePart,
+)
+from search.models.entity import (
     Entity,
+    EntityRoleDirectional,
+)
+from search.models.grammar import (
     GraphRef,
-    IdentityBindingValue,
-    NearestRealSpec,
-    ResolvedQualifier,
-    ResolveRequest,
-    ResubmitIdentityEntry,
     SlotKey,
-    SlotOption,
-    SlotOptions,
     SlotValue,
-    SourceMention,
     TimeWindow,
 )
-from search.models.entity import EntityRoleDirectional
-from search.models.spec import Spec
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+)
+from search.models.options import (
+    SlotOption,
+    SlotOptions,
+)
+from search.models.request import (
+    DatasetResubmitInput,
+    ResolveRequest,
+    ResubmitIdentityEntry,
+    SourceMention,
+)
+from search.models.response import (
+    DefinitePart,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    NO_DATA_RESOLUTION_ORDER,
+)
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

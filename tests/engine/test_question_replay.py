@@ -26,22 +26,30 @@ from search.engine.entry import dataset_entries, dataset_resubmit
 from search.engine.errors import EngineInputError
 from search.engine.region import resubmit_promote
 from search.engine.region.codes import SLOT_DEFAULTED
-from search.models import (
+from search.models.asked import (
     MAX_ASKED_NAMES,
     AskedReading,
     AskedSet,
-    DatasetResubmitInput,
-    DefinitePart,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.identity import (
     IdentityWindowRange,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedInput,
-    Part,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
+    Part,
+    Resolution,
 )
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing

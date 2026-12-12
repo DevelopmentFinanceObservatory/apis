@@ -27,7 +27,8 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import with_un_unavailable_warning
 from search.engine.spec_id import identity_spec_id
-from search.models import BaseIdentity, ResubmitIdentityPayload
+from search.models.identity import BaseIdentity
+from search.models.request import ResubmitIdentityPayload
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
 

@@ -16,7 +16,7 @@ from search.engine.retrieval.retrieve import (
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.retrieval.standard import standard_resolve
 from search.engine.shape import ShapeDraft
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.engine._discover_fixtures import (
     MEAS_PROP_DCID,
     POP_TYPE_DCID,

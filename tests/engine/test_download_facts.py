@@ -56,12 +56,18 @@ from search.engine.unit.conversion import (
     counted_conversion,
 )
 from search.engine.unit.conversion_catalogue import ConversionCatalogue, RecipeTables
-from search.models import (
-    DownloadLicence,
+from search.models.coverage import (
+    YearsWithData,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    TimeWindow,
-    YearsWithData,
+)
+from search.models.spec import (
+    DownloadLicence,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

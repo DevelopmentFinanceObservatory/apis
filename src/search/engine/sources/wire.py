@@ -25,47 +25,63 @@ from typing import TYPE_CHECKING, TypedDict, cast
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.asked import QuestionInputs, note_left_out, part_asked
 from search.engine.deadline import _await_bounded
 from search.engine.envelope import now_ms, with_step_timing
 from search.engine.spec_id import identity_spec_id
-from search.models import (
-    _PARSED_MAX_RAW_QUERY_CHARS,
-    MAX_PLACEHOLDER_WARNINGS,
-    BaseIdentity,
-    CandidatesPart,
-    DatasetResubmitInput,
-    DefinitePart,
+from search.models.asked import (
+    PartAsked,
+)
+from search.models.entity import (
     EntityGroup,
-    EntityRoleKey,
+)
+from search.models.envelope import (
+    QueryEcho,
+    Warning,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingValue,
     IdentityWindowLatest,
-    NoDataPart,
+)
+from search.models.request import (
+    _PARSED_MAX_RAW_QUERY_CHARS,
+    MAX_PLACEHOLDER_WARNINGS,
+    DatasetResubmitInput,
     OriginPublisher,
     ParsedPart,
-    Part,
-    PartAsked,
     PartOrigin,
-    PartSource,
-    PartSourceYears,
-    QueryEcho,
-    Resolution,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitPlaceholderEntry,
-    RoleAxis,
-    Spec,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    PartSource,
+    PartSourceYears,
+    Resolution,
     UnsupportedPart,
-    Warning,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.scope.composite import composite_exclusions
 
 from .mint import GreyedSource, MintedSource, mint_sources, with_offers
 
 if TYPE_CHECKING:
-    from search.engine.region import RegionResult
+    from search.engine.region.result import RegionResult
 
 logger = logging.getLogger(__name__)
 

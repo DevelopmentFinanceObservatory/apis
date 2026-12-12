@@ -18,8 +18,8 @@ from search.engine.conjoin import assemble_region
 from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.envelope import now_ms
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.engine._binders import ReplyBinder, elected_reply

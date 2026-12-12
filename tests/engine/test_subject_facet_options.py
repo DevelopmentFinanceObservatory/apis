@@ -11,14 +11,18 @@ import pytest
 from search.engine.facet_refusals import facet_refusal
 from search.engine.region.facet_probe import facet_pins
 from search.engine.region.option_coverage import _facet_options
-from search.models import (
-    FacetOptions,
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
-    TimeWindow,
+)
+from search.models.options import (
+    FacetOptions,
 )
 from tests.engine._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph

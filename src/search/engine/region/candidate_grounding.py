@@ -123,22 +123,38 @@ from search.engine.spec_build import (
 )
 from search.engine.unit.conversion import bound_prices, with_unit_conversion
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
+from search.models.coverage import (
     Coverage,
-    Entity,
-    EntityRoleKey,
     Headline,
+)
+from search.models.entity import (
+    Entity,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    ProvenanceRef,
+    Shape,
+    Slot,
+)
+from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    ProvenanceRef,
-    ResolvedFacet,
-    Shape,
-    Slot,
+)
+from search.models.options import (
     SlotOptions,
+)
+from search.models.spec import (
+    ResolvedFacet,
     Spec,
+)
+from search.models.statvar import (
     StatVar,
-    Warning,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 
 logger = logging.getLogger(__name__)

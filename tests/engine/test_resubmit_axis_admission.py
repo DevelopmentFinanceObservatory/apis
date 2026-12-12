@@ -11,13 +11,13 @@ from dataclasses import dataclass, field
 import pytest
 
 from search.engine.errors import EngineInfraError
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.promote_reread import _family_measurement_qualifier
 from search.engine.region.promote_shape import _confirm_axes_against_family
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facts import read_five_tuple
 from search.engine.shape import identity_shape_for
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._axis_doubles import AxisConfirmingGraphReader, axis_confirming_reader
 from tests.engine._base_identity import (
     PERSON_COUNT_SHAPE,

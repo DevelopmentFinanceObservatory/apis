@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDec
 from search.engine.bind import SlotBindingDraft, _build_universal_bind_prompt
 from search.engine.qualifier_match import QualifierMatch, QualifierTie
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
 from tests.engine._binders import elected_reply
 from tests.engine._discover_fixtures import PROP_PURPOSE as _DEMO_PROP_PURPOSE

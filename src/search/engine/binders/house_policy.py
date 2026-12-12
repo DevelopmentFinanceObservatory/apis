@@ -78,12 +78,13 @@ from typing import Literal, get_args
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import stated_reading
 from search.engine.frame import Frame
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.retrieval.bound_values import shape_part_datasets
 from search.engine.shape import ShapeDraft
-from search.models import Entry, RoleAxis
+from search.models.scope import Entry
 from search.scope.basis import (
     GRANT_EQUIVALENT_HEADLINE_FROM,
     BasisElection,

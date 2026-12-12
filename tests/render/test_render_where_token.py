@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from search.models import (
-    BindingUnbound,
+from search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
     CoverageExact,
-    ResolvedScope,
+)
+from search.models.grammar import (
+    BindingUnbound,
     Slot,
     TimeWindow,
+)
+from search.models.spec import (
+    ResolvedScope,
 )
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import sentence_from_plan

@@ -9,14 +9,20 @@ import pytest
 from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
 from search.engine.envelope import make_diagnostics, make_query_echo, now_ms
 from search.engine.response_cache_keys import from_entry, is_storable, to_entry
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.outcomes import (
+    NoData,
+)
+from search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
-    GraphRef,
-    NoData,
     NoDataPart,
     Scope,
-    Warning,
 )
 from tests.engine._harness import make_request, member_walk_reader, offline_resolve
 

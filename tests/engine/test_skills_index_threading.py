@@ -25,12 +25,14 @@ from search.engine.envelope import (
     now_ms,
     skills_index_incomplete_warning,
 )
-from search.engine.region import RegionResult
-from search.models import (
+from search.engine.region.result import RegionResult
+from search.models.request import (
+    ResolveOptions,
+)
+from search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,
-    ResolveOptions,
     Skill,
     Unsupported,
     UnsupportedPart,

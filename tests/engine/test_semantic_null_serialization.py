@@ -14,11 +14,13 @@ from fastapi.testclient import TestClient
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.events import EntityOptionsEvent, SlotOptionsEvent, serialize_sse
-from search.models import (
-    EntityOptions,
+from search.models.grammar import (
     SlotKey,
-    SlotOption,
     SlotValue,
+)
+from search.models.options import (
+    EntityOptions,
+    SlotOption,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import materialise_double_from_obs

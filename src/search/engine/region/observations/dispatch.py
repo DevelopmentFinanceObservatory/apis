@@ -56,13 +56,23 @@ from search.engine.region.observations.fetch import (
 from search.engine.region.result import FacetAxisFilter
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.retrieval.read_plan import ReadPlan
-from search.models import (
+from search.models.coverage import (
     CoverageExact,
-    IdentityUnitRequest,
-    Spec,
-    SpecObservations,
+)
+from search.models.envelope import (
     Warning,
+)
+from search.models.grammar import (
     in_window,
+)
+from search.models.identity import (
+    IdentityUnitRequest,
+)
+from search.models.observations import (
+    SpecObservations,
+)
+from search.models.spec import (
+    Spec,
 )
 
 if TYPE_CHECKING:

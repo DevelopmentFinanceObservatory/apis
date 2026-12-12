@@ -33,7 +33,9 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import facets_served, plan_standard
-from search.models import IdentityUnitRequest, Spec, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityUnitRequest
+from search.models.spec import Spec
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     conversion_arcs,

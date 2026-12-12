@@ -18,15 +18,15 @@ from search.engine.enrichment import _reconcile_after_collapse, _stream_slot_opt
 from search.engine.entry.params import EntryParams
 from search.engine.envelope import now_ms
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
-from search.engine.region import RegionResult, detect_set_ref
 from search.engine.region.composite_answer import ComponentReads
+from search.engine.region.decisions import detect_set_ref
 from search.engine.region.option_coverage import _maybe_build_facet_options
 from search.engine.region.pipeline import merged_scope_choices
-from search.engine.region.result import any_degraded
+from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.sentence_events import answer_events
 from search.engine.response_cache_flow import CacheScope
 from search.engine.sources.wire import listed_sources
-from search.models import QueryEcho, Warning
+from search.models.envelope import QueryEcho, Warning
 
 
 async def _stream_combined_regions(

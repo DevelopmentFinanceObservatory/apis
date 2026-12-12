@@ -17,18 +17,25 @@ from search.engine.degraded_reads import recording_degraded_reads
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.place import PlaceExpansion, expand_places
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.shape import ShapeDraft
 from search.engine.source_scope import SourceReference, SourceScope
-from search.models import (
+from search.models.coverage import (
+    CoverageExact,
+)
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    CoverageExact,
+)
+from search.models.request import (
     RawTextInput,
     ResolveRequest,
-    ResolveResponse,
     SourceMention,
+)
+from search.models.response import (
+    ResolveResponse,
 )
 from search.render.no_data import no_data_phrase
 from tests.engine._binders import elected_reply

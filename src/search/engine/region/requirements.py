@@ -50,7 +50,8 @@ from search.engine.region.state import (
 from search.engine.retrieval.bound_values import applies_value, shape_datasets
 from search.engine.shape import ShapeDraft
 from search.engine.unit.conversion import PriceBasis
-from search.models import GraphRef, ResolvedQualifier
+from search.models.grammar import GraphRef
+from search.models.trace import ResolvedQualifier
 
 if TYPE_CHECKING:
     from search.engine.region.promote_state import _PromoteState

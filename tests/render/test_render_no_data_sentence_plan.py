@@ -8,21 +8,35 @@ import pytest
 
 from search.engine.assemble import with_sentence
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.coverage import (
     Coverage,
-    DateRange,
+)
+from search.models.departure import (
     Departure,
+)
+from search.models.grammar import (
     GraphRef,
-    NearestRealSpec,
+    SentenceToken,
+    TimeWindow,
+)
+from search.models.outcomes import (
     NoDataDenominator,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+    Spec,
+)
+from search.models.statvar import (
+    DateRange,
+    StatVar,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
     NoDataGate,
     NoDataReason,
-    Relaxation,
-    ResolvedQualifier,
-    SentenceToken,
-    Spec,
-    StatVar,
-    TimeWindow,
 )
 from search.render.departures import departures_from_facts, no_data_limit_text
 from search.render.heading import LATEST_YEAR_LABEL

@@ -19,13 +19,21 @@ from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, ROLE_
 from search.engine.region import grounding
 from search.engine.retrieval import coverage
 from search.engine.spec_build import RoleAxisFactInput, _role_axis_facts
-from search.models import (
+from search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
-    GraphRef,
+)
+from search.models.entity import (
     ResolvedEntity,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.spec import (
     ResolvedScope,
     RoleAxisFact,
+)
+from search.models.statvar import (
     SentenceFacts,
 )
 from search.render import heading

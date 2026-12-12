@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
-from search.models import OptionsFor, OptionsRequest
+from search.models.options_door import OptionsFor, OptionsRequest
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._options_fixtures import (

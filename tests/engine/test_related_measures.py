@@ -32,7 +32,9 @@ from search.engine.concurrency import scoped_concurrency
 from search.engine.core import resolve_async
 from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.extract import DateRequest
-from search.engine.region import RegionResult, related_read, resolve_spec_resubmit
+from search.engine.region import related_read
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.engine.region.result import RegionResult
 from search.engine.related import (
     NO_RELATED,
     Related,
@@ -43,16 +45,22 @@ from search.engine.related import (
 from search.engine.retrieval.facts import read_five_tuple
 from search.engine.shape import identity_shape_for
 from search.engine.spec_id import mint_identity
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     GraphRef,
+    RequestedWindow,
+    TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    RelatedMeasure,
-    RequestedWindow,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.spec import (
+    RelatedMeasure,
     Spec,
-    TimeWindow,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds

@@ -13,7 +13,8 @@ from search.engine.unit.base_year import (
     TableBaseYearError,
     declared_base_year,
 )
-from search.models import IdentityCurrencyRole, NoData, UnitAlternative
+from search.models.identity import IdentityCurrencyRole
+from search.models.outcomes import NoData, UnitAlternative
 from tests.fixtures import FakeGraph
 
 _DAC, _IMF = TABLE_PROVENANCES

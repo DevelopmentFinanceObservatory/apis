@@ -19,8 +19,9 @@ from search.engine.region.facets import FilteredAnswer
 from search.engine.region.promote_state import _PromoteState
 from search.engine.retrieval.read_plan import ReadPlan
 from search.engine.retrieval.retrieve import Materialised
-from search.models import CoverageBare, ResubmitIdentityPayload
+from search.models.coverage import CoverageBare
 from search.models.grammar import TimeWindow
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine.test_currency_unmapped_omitted_gate import fresh_state
 

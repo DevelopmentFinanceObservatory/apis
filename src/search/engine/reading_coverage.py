@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from dfo_data_tools.datacommons.graph.wire.facets import Facet
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 
 type CoverageYears = TimeWindow | Literal["latest"] | None
 """The years a question requests: a year range, `"latest"`, or None for an undated

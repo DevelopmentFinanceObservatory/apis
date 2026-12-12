@@ -39,7 +39,7 @@ from search.engine.region.convertibility import decide_spec_unit, unit_request_f
 from search.engine.region.phase_shared import UNIT_CONVERSION_REFUSALS
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets
 from search.engine.retrieval.read_plan import PlanYears, plan_window
-from search.models import IdentityUnitRequest
+from search.models.identity import IdentityUnitRequest
 
 # A candidate refused for one of these reasons cannot serve the unit, so the
 # fan-out omits its members and keeps the refusal for the no-survivor answer. Every other

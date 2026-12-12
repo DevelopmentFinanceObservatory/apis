@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import (
+from search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
-    OpenConstraintAxisFact,
     Shape,
     Slot,
     SlotValue,
-    StatVar,
     TimeWindow,
+)
+from search.models.spec import (
+    OpenConstraintAxisFact,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from search.render.heading import heading_from_parts
 from search.render.plan import render_sentence, render_sentence_plan

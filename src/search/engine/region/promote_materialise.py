@@ -43,7 +43,9 @@ from search.engine.retrieval.retrieve import (
 )
 from search.engine.shape import identity_shape_for, is_role_bearing
 from search.engine.spec_build import build_slot, build_unsupported_definition, pair_slot_drafts
-from search.models import GraphRef, IdentityFacetBinding, TimeWindow, Unsupported
+from search.models.grammar import GraphRef, TimeWindow
+from search.models.identity import IdentityFacetBinding
+from search.models.response import Unsupported
 
 type MaterialiseResult = Materialised | NoDataDraft | MaterialisedCandidates | UnsupportedDraft
 

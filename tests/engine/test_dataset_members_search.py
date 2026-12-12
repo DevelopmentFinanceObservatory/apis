@@ -49,13 +49,17 @@ from search.engine.retrieval import read_plan
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.source_scope import SourceScope, admitted_refs, compile_sources
-from search.models import (
+from search.models.grammar import (
+    ProvenanceRef,
+    TimeWindow,
+)
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
-    ProvenanceRef,
+)
+from search.models.request import (
     SourceMention,
-    TimeWindow,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, provenance_row
 from tests.engine import _answer_invariants_world as world_module

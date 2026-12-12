@@ -17,13 +17,15 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingValue,
     IdentityFacetValueAbsent,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
 )
 from tests.engine._binders import elected_reply

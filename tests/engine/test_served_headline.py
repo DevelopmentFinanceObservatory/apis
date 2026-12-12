@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 from search.engine.region.observations.dispatch import _attach_observations
-from search.models import (
+from search.models.coverage import (
     Headline,
     HeadlineYear,
+)
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
     SeriesEntityRef,
     SeriesStatVarRef,
-    Spec,
     SpecObservations,
+)
+from search.models.spec import (
+    Spec,
 )
 from tests.conftest import minimal_spec
 

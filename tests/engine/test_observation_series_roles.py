@@ -20,17 +20,20 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from search.engine.bind import _UniversalBindOutput
 from search.engine.errors import GraphCapExceededError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit, resolve_variable
 from search.engine.region.codes import OBSERVATIONS_NO_POINTS, OBSERVATIONS_PROBE_FAILED
 from search.engine.region.observations import fetch as region_fetch
 from search.engine.region.observations.entities import _flat_obs_entities, _observation_entities
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.shape import ShapeDraft
-from search.models import (
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
-    ResubmitIdentityPayload,
     SeriesEntityRef,
     SeriesStatVarRef,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import make_identity

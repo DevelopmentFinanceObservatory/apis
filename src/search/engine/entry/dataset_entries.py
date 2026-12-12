@@ -39,22 +39,28 @@ from search.engine.errors import EngineInputError
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region import RegionResult, resolve_spec_resubmit
 from search.engine.region.place_options import PlaceOptionsPool
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import served_posted_identity
-from search.engine.region.result import any_degraded
+from search.engine.region.result import RegionResult, any_degraded
 from search.engine.region.state import EngineOptions
 from search.engine.region.whole_totals import stating_wholes
-from search.models import (
+from search.models.asked import (
     AskedReading,
-    Assumption,
     PartAsked,
+)
+from search.models.assumption import (
+    Assumption,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.request import (
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
     ResubmitParsedEntry,
-    Warning,
 )
 from search.scope.provider import elect_latest_window
 from search.scope.tables import ScopeFacts

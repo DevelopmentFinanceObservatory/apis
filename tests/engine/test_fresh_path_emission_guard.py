@@ -9,11 +9,11 @@ import asyncio
 
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import (
     NO_MEMBER_ASSERTS_BOUND_PROPERTIES,
     NO_MEMBER_HAS_DATA_AT_PLACE,
 )
+from search.engine.region.pipeline import resolve_variable
 from tests.engine._binders import elected_reply
 from tests.engine._builders import sv_arcs as _sv_arcs
 from tests.engine._fake_coverage import empty_coverage_snapshot

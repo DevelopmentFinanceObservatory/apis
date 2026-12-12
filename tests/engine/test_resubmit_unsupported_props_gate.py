@@ -6,12 +6,14 @@ binding elects each member asserting one of its values beside the other bound va
 
 from __future__ import annotations
 
-from search.engine.region import resolve_spec_resubmit
-from search.models import (
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.models.grammar import (
     BindingValue,
-    ResubmitIdentityPayload,
     Slot,
     SlotValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (
     PERSON_COUNT_SHAPE,

@@ -53,7 +53,8 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, per_index
 from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue, ProvenanceRow
 from dfo_data_tools.indexes.origin_catalogue.tables.registry import Alias, load_registry
 from search.engine.errors import EngineInputError
-from search.models import ParsedPart, SourceMention, SourceRefKind
+from search.models.request import ParsedPart, SourceMention
+from search.models.vocab import SourceRefKind
 
 logger = logging.getLogger(__name__)
 

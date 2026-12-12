@@ -28,7 +28,7 @@ from dfo_data_tools.indexes.unit_words.unit_class import is_known_non_currency, 
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import GraphInfraError
-from search.models import IdentityCurrencyRole, IdentityUnitRequest
+from search.models.identity import IdentityCurrencyRole, IdentityUnitRequest
 
 logger = logging.getLogger(__name__)
 

@@ -24,7 +24,6 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.errors import GraphInfraError
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.bound_unit_gate import bound_unit_gate_reason, plan_unit_evidence
 from search.engine.region.codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
@@ -33,9 +32,10 @@ from search.engine.region.codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from search.engine.region.observations import dispatch as preview_dispatch
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import IdentityUnitRequest
+from search.models.identity import IdentityUnitRequest
 from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

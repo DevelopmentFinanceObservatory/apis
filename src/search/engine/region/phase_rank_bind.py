@@ -41,6 +41,9 @@ from dfo_data_tools.indexes.code_index.views.members import (
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.bind import (
     CandidateMenu,
     SlotBindingDraft,
@@ -284,14 +287,21 @@ from search.engine.shape import (
 from search.engine.source_code import SeriesCodeMembers, names_only_code
 from search.engine.source_scope import SourceScope
 from search.engine.time_bind import parse_time_text
-from search.models import (
-    Entry,
-    GraphRef,
-    Operation,
-    ResolvedQualifier,
-    RoleAxis,
-    TraceDefaultReading,
+from search.models.envelope import (
     Warning,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.scope import (
+    Entry,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+    TraceDefaultReading,
 )
 from search.render.labels import _humanize_ref
 from search.scope.basis import entry_measure

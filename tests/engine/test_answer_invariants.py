@@ -65,7 +65,8 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.departures import spec_departure_facts
 from search.engine.region.result import RegionResult
-from search.models import IdentityBindingValue, Spec
+from search.models.identity import IdentityBindingValue
+from search.models.spec import Spec
 from tests._covering_array import Grid, uncovered
 from tests.engine import _answer_invariants_record, _grid_cells
 from tests.engine import _answer_invariants_world as fixture_world

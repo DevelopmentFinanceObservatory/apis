@@ -94,15 +94,19 @@ from search.engine.source_scope import (
     match_source_words,
     source_label,
 )
-from search.models import (
-    DefinitePart,
-    NoDataPart,
+from search.models.observations import (
+    omitted_observations,
+)
+from search.models.request import (
     ParsedInput,
     ParsedPart,
     ResolveRequest,
-    ResolveResponse,
     SourceMention,
-    omitted_observations,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
+    ResolveResponse,
 )
 from search.render.heading import heading_for
 from search.render.tokens import plan_words

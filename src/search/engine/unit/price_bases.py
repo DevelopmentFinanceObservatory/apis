@@ -27,7 +27,8 @@ from dfo_data_tools.indexes.code_index.views.labels import (
 from dfo_data_tools.indexes.unit_words.price_basis import (
     PricesKind,
 )
-from search.models import IdentityFacetValueRequest, PriceBasisRoute, Spec
+from search.models.identity import IdentityFacetValueRequest
+from search.models.spec import PriceBasisRoute, Spec
 
 type Route = Literal["served", "alternative", "unit_request"]
 

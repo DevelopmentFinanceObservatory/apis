@@ -59,31 +59,43 @@ from search.engine.region.state import EngineOptions, ResolveState
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_memo import PartMemo
 from search.engine.unit.conversion import ConversionPeriod
-from search.models import (
-    BaseIdentity,
+from search.models.coverage import (
     CoverageExact,
-    DatasetResubmitInput,
-    DefinitePart,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowLatest,
     IdentityWindowRange,
+)
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
+    SeriesStatVarRef,
+    SpecObservations,
+    omitted_observations,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
-    SeriesStatVarRef,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from search.models.spec import (
     Spec,
-    SpecObservations,
-    Warning,
-    omitted_observations,
 )
 from search.scope import composite
 from search.scope.composite import ServedComponent, compose_observations

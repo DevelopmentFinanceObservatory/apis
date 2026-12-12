@@ -52,15 +52,19 @@ from search.engine.unit.conversion_catalogue import (
     bound_conversion_catalogue,
     load_conversion_catalogue,
 )
-from search.models import (
-    ConversionCurrency,
-    DownloadFacts,
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityCurrencyRole,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.spec import (
+    ConversionCurrency,
+    DownloadFacts,
     ResolvedFacet,
     Spec,
-    TimeWindow,
 )
 from tests.engine._builders import conjoin_spec
 from tests.engine._conjoin_fixtures import PERSON_SHAPE

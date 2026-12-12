@@ -146,7 +146,9 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft
 from search.engine.written_phrase import written_phrase
 from search.heading.departure_fact import DepartureFact
-from search.models import GraphRef, ResolvedQualifier, Warning
+from search.models.envelope import Warning
+from search.models.grammar import GraphRef
+from search.models.trace import ResolvedQualifier
 from search.scope.basis import (
     BASIS_RULE,
     HEADLINE_OPTION,

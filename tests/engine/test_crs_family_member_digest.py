@@ -17,7 +17,7 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage

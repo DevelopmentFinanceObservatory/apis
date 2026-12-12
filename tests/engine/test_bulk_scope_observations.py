@@ -25,7 +25,6 @@ from search.engine.config import settings
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_CLIENTS_UNAVAILABLE,
@@ -36,9 +35,11 @@ from search.engine.region.codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from search.engine.region.facets import _resolved_facets
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import IdentityUnitRequest, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityUnitRequest
 from search.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     OBSERVATIONS_PREVIEW_TOO_LARGE,

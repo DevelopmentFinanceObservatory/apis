@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import httpx
 
-from search import RESOLVE_RESPONSE_ADAPTER
 from search.eval.cases import validate_case
 from search.eval.runner import CaseRun, fetch_schema, run_cases
-from search.models import SCHEMA_VERSION
+from search.models.response import RESOLVE_RESPONSE_ADAPTER
+from search.models.vocab import SCHEMA_VERSION
 from tests.engine._harness import EMPTY_SDMX, run_pinned
 from tests.engine._search_app import search_app
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

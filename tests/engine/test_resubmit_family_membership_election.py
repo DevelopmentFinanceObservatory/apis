@@ -5,9 +5,9 @@ CRS health-purpose members pin equal counts with no seed or a truncated
 
 from __future__ import annotations
 
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._harness import walk_options
 from tests.engine.test_resubmit_edit_detection import (

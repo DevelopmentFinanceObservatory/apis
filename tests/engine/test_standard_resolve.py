@@ -27,7 +27,8 @@ from search.engine.retrieval.standard import Candidates, Keep, Narrow, breakdown
 from search.engine.shape import ShapeDraft
 from search.engine.stated_words_read import StatedWordsOutput
 from search.engine.time_bind import parse_time_text
-from search.models import CoverageBare, TimeWindow
+from search.models.coverage import CoverageBare
+from search.models.grammar import TimeWindow
 from search.scope.state import ScopeState
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -469,7 +470,8 @@ def _resolve_unemployment(
     dropped."""
     import asyncio
 
-    from search.engine.region import phase_election, resolve_variable
+    from search.engine.region import phase_election
+    from search.engine.region.pipeline import resolve_variable
 
     detect_query = "unemployment rate"
     graph = graph or _unemployment_graph()
@@ -549,7 +551,7 @@ class TestUnrealisableValuesUnbound:
         from search.engine.assemble import _surviving_qualifier_warnings
         from search.engine.qualifier_match import QualifierMatch
         from search.engine.region import phase_rank_bind
-        from search.models import Warning
+        from search.models.envelope import Warning
 
         phrase = "for women"
         match_query_qualifiers = phase_rank_bind._match_query_qualifiers
@@ -837,8 +839,8 @@ def _two_axis_graph(members: dict[str, dict]) -> FakeGraph:
 def _resubmit_unemployment(posted: dict[str, str | list[str]], members: dict[str, dict]):
     """Resubmit an unemployment identity posting `posted` values on their properties, a
     list as a set binding, over `members`."""
-    from search.engine.region import resolve_spec_resubmit
-    from search.models import ResubmitIdentityPayload
+    from search.engine.region.resubmit import resolve_spec_resubmit
+    from search.models.request import ResubmitIdentityPayload
     from tests.engine._base_identity import make_identity, subject_entity
     from tests.engine._builders import binding_set_slot, value_slot
 
@@ -1913,10 +1915,10 @@ class TestFamilyTotalAbsentWarning:
     def test_a_resubmit_warns_exactly_when_it_runs_the_election(self):
         """The warning belongs to the door that elects. The resubmit's walk settles the
         family, so the resubmit elects again among it and warns as the first answer does."""
-        from search.engine.region import resolve_spec_resubmit
         from search.engine.region.codes import FAMILY_TOTAL_ABSENT, MEMBERSHIP_UNVERIFIED
+        from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
-        from search.models import ResubmitIdentityPayload
+        from search.models.request import ResubmitIdentityPayload
         from tests.engine._harness import member_walk_reader
 
         members = _un_family_with_total()
@@ -1965,10 +1967,11 @@ class TestFamilyTotalAbsentWarning:
         names no sex value."""
         import asyncio
 
-        from search.engine.region import resolve_spec_resubmit, resolve_variable
         from search.engine.region.codes import FAMILY_TOTAL_ABSENT
+        from search.engine.region.pipeline import resolve_variable
+        from search.engine.region.resubmit import resolve_spec_resubmit
         from search.engine.region.state import EngineOptions
-        from search.models import ResubmitIdentityPayload
+        from search.models.request import ResubmitIdentityPayload
         from tests.engine._harness import member_walk_reader
 
         female_neonatal = "undata/unicef/CME_MR.AGE--M0__SEX--F"
@@ -2134,7 +2137,7 @@ def resolve_child_mortality_in_chad(members: dict[str, dict], *, with_data: tupl
     """Resolve "child mortality rate" in Chad with age and sex left unbound."""
     import asyncio
 
-    from search.engine.region import resolve_variable
+    from search.engine.region.pipeline import resolve_variable
 
     detect_query = "child mortality rate"
     graph = _chad_graph(members, with_data=with_data)
@@ -3170,7 +3173,7 @@ class TestNamedMemberBinding:
         from search.engine.region.phase_rank_bind import _open_operation_slots
         from search.engine.retrieval.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
-        from search.models import Operation
+        from search.models.request import Operation
 
         shape = _named_shape(
             {
@@ -3214,7 +3217,7 @@ class TestNamedMemberBinding:
         from search.engine.retrieval.bound_values import RoleKeys
         from search.engine.retrieval.standard import bind_named_member_values
         from search.engine.shape import SlotKeyDraft
-        from search.models import Operation
+        from search.models.request import Operation
 
         modality = {"crsCooperationModality": "CRSCooperationModalityC01"}
         shape = _named_shape(
@@ -3307,7 +3310,7 @@ def _resolve_gdp(
     member alone by default."""
     import asyncio
 
-    from search.engine.region import resolve_variable
+    from search.engine.region.pipeline import resolve_variable
 
     _hold_activity_family(bind_catalogue, arcs)
     graph = _activity_graph(arcs, {place: dcid}, recalled and {variable: recalled})

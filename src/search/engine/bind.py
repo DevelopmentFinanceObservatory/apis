@@ -19,7 +19,7 @@ from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import PydanticCustomError
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING
+from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, RoleAxis
 from search.engine.clients.llm import (
     SCHEMA_REFUSAL,
     SupportsLLM,
@@ -44,7 +44,7 @@ from search.engine.retrieval.bound_values import (
     shape_partly_stated,
 )
 from search.engine.shape import STANDARD_SHAPE_LABEL, _declared_role_names, is_un_shape
-from search.models import Axis, RoleAxis
+from search.models.vocab import Axis
 from search.render.labels import _humanize_ref
 
 if TYPE_CHECKING:

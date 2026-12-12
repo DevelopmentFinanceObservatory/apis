@@ -12,7 +12,7 @@ from search.eval.assertable_warnings import (
     warning_violations,
 )
 from search.eval.cases import Case, validate_case
-from search.models import EntryPath
+from search.models.vocab import EntryPath
 
 
 def _case(case_id: str, door: str, expect: dict) -> Case:

@@ -197,7 +197,7 @@ class _SeatLines(logging.Handler):
 
 def _request_body(case: dict[str, Any], corpus: Mapping[str, Any]) -> dict:
     from search.eval.runner import build_request
-    from search.models import ResolveRequest
+    from search.models.request import ResolveRequest
 
     if case.get("corpus"):
         return build_request(corpus[case["corpus"]])

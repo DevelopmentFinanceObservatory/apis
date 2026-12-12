@@ -31,8 +31,9 @@ from search.engine.quantity import DenominatorRead
 from search.engine.region.admissibility import rule_four_verdicts
 from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
-from search.models import CandidatesPart, DefinitePart, GraphRef, Spec
-from search.models.spec import OpenAxisValueCount, OpenConstraintAxisFact
+from search.models.grammar import GraphRef
+from search.models.response import CandidatesPart, DefinitePart
+from search.models.spec import OpenAxisValueCount, OpenConstraintAxisFact, Spec
 
 _PANEL_DIR = Path(__file__).parents[1] / "fixtures" / "sentence_panel"
 _PRODUCT_TAX = "productTaxBasis"

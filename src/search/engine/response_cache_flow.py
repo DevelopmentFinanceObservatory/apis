@@ -23,6 +23,9 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measur
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.platform.generation.protocol import GenerationProvider
 from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.bind_repair import (
     declared_default_slots_named,
     declared_default_words_named,
@@ -74,15 +77,18 @@ from search.engine.role_text import (
 from search.engine.stated_scope import intake_key_document, without_scope_phrases
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.written_phrase import written_phrase
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.request import (
     Operation,
     ParsedInput,
     ResolveRequest,
-    ResolveResponse,
     ResubmitIdentityPayload,
-    RoleAxis,
     SourceMention,
-    Warning,
+)
+from search.models.response import (
+    ResolveResponse,
 )
 from search.scope.state import ScopeIntake
 

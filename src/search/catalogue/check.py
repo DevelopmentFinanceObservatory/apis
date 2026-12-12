@@ -25,15 +25,21 @@ from typing import Final, Literal
 
 from dfo_data_tools.indexes.series_coverage.coverage_types import COVERAGE_ROLE_AXES, Role
 from search.catalogue.examples import Example
-from search.models import (
+from search.models.observations import (
+    SpecObservations,
+)
+from search.models.request import (
+    ResolveRequest,
+)
+from search.models.response import (
     DefinitePart,
+    Resolution,
+    ResolveResponse,
+)
+from search.models.vocab import (
     DepartureCode,
     EntityRoleKey,
     ObservationsOmissionReason,
-    Resolution,
-    ResolveRequest,
-    ResolveResponse,
-    SpecObservations,
 )
 
 ROLE_KEYS: Final[Mapping[Role | None, EntityRoleKey]] = {
@@ -48,7 +54,7 @@ TEST_PLACES: Final[tuple[str, ...]] = ("country/TUV", "country/GEO")
 each of them where its StatVar has data."""
 
 type Resolve = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
-"""One buffered resolve, as `search.engine.resolve_async` answers it."""
+"""One buffered resolve, as `search.engine.core.resolve_async` answers it."""
 
 type RunFailure = Literal[
     "engine_error",

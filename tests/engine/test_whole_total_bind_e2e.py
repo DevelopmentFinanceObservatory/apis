@@ -54,30 +54,42 @@ from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.whole_reading import YearsAsked, whole_reading
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
-from search.models import (
-    CandidatesPart,
-    ChoiceOrigin,
-    DatasetResubmitInput,
-    DefinitePart,
+from search.models.departure import (
+    role_ref,
+)
+from search.models.entity import (
     EntityGroup,
-    Entry,
+)
+from search.models.identity import (
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowRange,
-    NoDataPart,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
-    Part,
     RawTextInput,
-    Resolution,
     ResolveRequest,
-    ResolveResponse,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    Resolution,
+    ResolveResponse,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+)
+from search.models.spec import (
     Spec,
-    role_ref,
 )
 from search.scope.basis import BASIS_RULE, identity_basis_record
 from search.scope_window import ScopeWindowSettings

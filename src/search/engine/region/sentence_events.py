@@ -25,20 +25,26 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.shape import ShapeDraft
 from search.engine.spec_build import build_shape_model
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
+    GraphRef,
+    Slot,
+    SlotKey,
+    SlotValue,
+)
+from search.models.options import (
+    SlotOption,
+    SlotOptions,
+)
+from search.models.response import (
     CandidatesPart,
     DefinitePart,
-    GraphRef,
     NoDataPart,
     Part,
     Resolution,
     ResolveResponse,
-    Slot,
-    SlotKey,
-    SlotOption,
-    SlotOptions,
-    SlotValue,
+)
+from search.models.spec import (
     Spec,
 )
 from search.render.heading import heading_from_parts

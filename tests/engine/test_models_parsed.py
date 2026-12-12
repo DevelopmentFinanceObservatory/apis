@@ -19,7 +19,7 @@ from search.engine.config import (
     SEARCH_MAX_VARIABLE_TEXT_CHARS,
     settings,
 )
-from search.models import _PARSED_MAX_PARTS, ParsedEntity, ParsedInput, ParsedPart
+from search.models.request import _PARSED_MAX_PARTS, ParsedEntity, ParsedInput, ParsedPart
 
 
 def _min_part(**overrides) -> dict:

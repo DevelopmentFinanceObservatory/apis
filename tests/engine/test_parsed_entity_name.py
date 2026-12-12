@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from tests.engine.test_choice_options import (
     COD,
     COG,

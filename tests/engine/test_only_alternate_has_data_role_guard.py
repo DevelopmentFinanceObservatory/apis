@@ -11,9 +11,9 @@ from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.assemble import build_no_data_part
 from search.engine.binders import Binder
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import ONLY_ALTERNATE_HAS_DATA
-from search.models import ResolvedEntity
+from search.engine.region.pipeline import resolve_variable
+from search.models.entity import ResolvedEntity
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

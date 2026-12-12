@@ -138,7 +138,8 @@ from search.catalogue.check import INFRA_FAILURES, Resolve, check_example, check
 from search.catalogue.counts import catalogue_counts
 from search.catalogue.examples import Example, ExamplesError, ExampleSet, load_examples
 from search.catalogue.presence import PresenceRefusal, example_places
-from search.models import ResolveRequest, ResolveResponse
+from search.models.request import ResolveRequest
+from search.models.response import ResolveResponse
 
 if TYPE_CHECKING:
     from dfo_data_tools.release.serving.service import ReleaseService
@@ -693,11 +694,11 @@ def _live_engine() -> Generator[tuple[Resolve, PlaceNames]]:
     from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
     from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
     from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
-    from search.engine import resolve_async
     from search.engine.clients.graph_client import LiveGraphClient
     from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
     from search.engine.clients.sdmx import LiveSdmxClient
     from search.engine.config import settings as engine_settings
+    from search.engine.core import resolve_async
 
     with ExitStack() as stack:
         shared = acquire_shared()

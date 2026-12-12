@@ -38,23 +38,33 @@ from search.engine.region.codes import SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState
 from search.engine.sources.wire import _reading_asked
-from search.models import (
+from search.models.asked import (
     MAX_NOTED_WORD_CHARS,
     MAX_NOTED_WORDS,
     AskedWarning,
-    CandidatesPart,
-    DatasetResubmitInput,
-    DefinitePart,
-    IdentityBindingValue,
     PartAsked,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
+    IdentityBindingValue,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     PartOrigin,
-    Resolution,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
-    TimeWindow,
-    Warning,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Resolution,
 )
 from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply

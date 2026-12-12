@@ -119,14 +119,22 @@ from search.engine.retrieval.bound_values import (
     canonicalise_identity,
     refuse_source_outside_family,
 )
-from search.models import (
+from search.models.entity import (
+    ResolvedEntity,
+)
+from search.models.grammar import (
+    RequestedWindow,
+)
+from search.models.identity import (
     BaseIdentity,
-    EntityRoleKey,
     IdentityFacetBinding,
     IdentityShapeSchema,
+)
+from search.models.options_door import (
     OptionsRequest,
-    RequestedWindow,
-    ResolvedEntity,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.role_kinds import graph_types
 

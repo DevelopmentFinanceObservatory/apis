@@ -25,7 +25,6 @@ from promptlab.llm import CallRecord, LadderLLM
 from promptlab.manifest import Rung
 from promptlab.scoring import seed_flip_rate
 from promptlab.store import CaptureStore, CellStore
-from search import RESOLVE_RESPONSE_ADAPTER, ResolveRequest, ResolveResponse
 from search.engine import config
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import LLM, SupportsLLM
@@ -34,6 +33,8 @@ from search.engine.core import resolve_async
 from search.eval.cases import CHECK_NAMES, Case
 from search.eval.checks import ScoreContext, Verdict, WireSchema, score_results
 from search.eval.graph import GraphClient
+from search.models.request import ResolveRequest
+from search.models.response import RESOLVE_RESPONSE_ADAPTER, ResolveResponse
 
 _TODAY_PLACEHOLDER = "[[TODAY]]"
 _YEAR_PLACEHOLDER = "[[YEAR]]"

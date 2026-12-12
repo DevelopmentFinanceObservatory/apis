@@ -21,7 +21,7 @@ from search.engine.entry import dataset_resubmit, parsed, raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
-from search.models import (
+from search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,

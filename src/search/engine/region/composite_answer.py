@@ -98,17 +98,31 @@ from search.engine.region.state import EngineOptions
 from search.engine.region.un_system import un_unavailable_warning
 from search.engine.response_cache_keys import is_region_storable
 from search.engine.retrieval.held_back import window_held_back
-from search.models import (
-    BaseIdentity,
-    EntityGroup,
-    EntityRoleKey,
+from search.models.coverage import (
     HeldBack,
-    ResolvedSpec,
-    ResubmitIdentityPayload,
-    Spec,
-    SpecObservations,
+)
+from search.models.entity import (
+    EntityGroup,
+)
+from search.models.envelope import (
     Warning,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.observations import (
+    SpecObservations,
     omitted_observations,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
+)
+from search.models.spec import (
+    ResolvedSpec,
+    Spec,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,

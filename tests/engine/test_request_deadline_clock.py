@@ -12,7 +12,7 @@ from search.engine import deadline as deadline_mod
 from search.engine import envelope as envelope_mod
 from search.engine.deadline import _await_bounded
 from search.engine.entry import dataset_resubmit as dataset_resubmit_mod
-from search.models import (
+from search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,

@@ -60,7 +60,7 @@ from search.engine.retrieval.read_plan import (
     served_dates,
     year_of,
 )
-from search.models import (
+from search.models.coverage import (
     BreadthDim,
     CoverageBare,
     CoverageBreadth,
@@ -68,6 +68,8 @@ from search.models import (
     Headline,
     HeadlineYear,
     MissingYear,
+)
+from search.models.grammar import (
     TimeWindow,
 )
 

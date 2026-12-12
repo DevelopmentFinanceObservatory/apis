@@ -15,7 +15,7 @@ from dfo_spec_kit.registry import load_registry
 
 from search.engine.codes import WARNING_CODES
 from search.eval.cases import Case
-from search.models import EntryPath
+from search.models.vocab import EntryPath
 
 CASE_DOORS: frozenset[str] = frozenset(get_args(EntryPath))
 """The doors a case may name, the request's own input kinds."""

@@ -5,7 +5,7 @@ New per-caller fields must enter `scope_document`.
 
 from __future__ import annotations
 
-from search.models import ResolveOptions, ResolveRequest
+from search.models.request import ResolveOptions, ResolveRequest
 
 _EXPECTED_RESOLVE_REQUEST_FIELDS = frozenset({"schema_version", "input", "response_options"})
 

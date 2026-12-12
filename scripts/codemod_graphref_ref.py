@@ -437,7 +437,9 @@ def _refuse_chain_misreads(chained: dict[Path, list[_Edit]]) -> None:
 
 
 def _renamed_models() -> tuple[type[BaseModel], ...]:
-    from search.models import AmbiguousEntityCandidate, EntityGroup, GraphRef
+    from search.models.entity import EntityGroup
+    from search.models.grammar import GraphRef
+    from search.models.outcomes import AmbiguousEntityCandidate
 
     return (GraphRef, AmbiguousEntityCandidate, EntityGroup)
 
@@ -529,7 +531,10 @@ class _Record:
 
 
 def _fixture_types() -> dict[str, Any]:
-    from search.models import Part, SentenceFacts, SentenceToken, Spec
+    from search.models.grammar import SentenceToken
+    from search.models.response import Part
+    from search.models.spec import Spec
+    from search.models.statvar import SentenceFacts
 
     resolved = Spec.model_fields["resolved"].annotation
 

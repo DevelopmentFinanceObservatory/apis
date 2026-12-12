@@ -37,7 +37,8 @@ from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
 from search.engine.region.result import RegionResult
 from search.engine.region.state import ResolveState
 from search.engine.retrieval.retrieve import Materialised
-from search.models import DefinitePart, ResolveResponse, Spec
+from search.models.response import DefinitePart, ResolveResponse
+from search.models.spec import Spec
 
 type Answer = ResolveResponse | RegionResult
 """What a question's run returns: a response of one part, or the part's region result."""

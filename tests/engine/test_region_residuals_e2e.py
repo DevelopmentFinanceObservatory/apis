@@ -29,15 +29,21 @@ from search.engine.entry import dataset_resubmit
 from search.engine.region import phase_election, scope_decision
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region.state import ResolveState
-from search.models import (
-    ChoiceOrigin,
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    Entry,
     ParsedEntity,
     ParsedInput,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE

@@ -14,6 +14,7 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
+import search.models.vocab
 from dfo_data_tools.datacommons.graph.client import GraphClient
 from dfo_data_tools.datacommons.graph.read_tally import UNPHASED, ReadTally
 from dfo_data_tools.platform.runtime.build import build_commit
@@ -24,10 +25,10 @@ from search.engine.config import settings
 from search.engine.core import RequestBudget, ResolveRecord, _log_resolve, request_budget
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.extraction_store import MemoryExtractionStore
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.resolve_trace import TraceOutcome
 from search.engine.response_cache import ResponseCache
-from search.models import Resolution
+from search.models.response import Resolution
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -931,9 +932,8 @@ class TestFacetAxisVersioning:
         _assert_error(resp, status=400, code="request_invalid")
 
     def test_higher_schema_version_facet_axis_is_unsupported_schema_version_422(self, monkeypatch):
-        import search.models as models
 
-        monkeypatch.setitem(models._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99)
+        monkeypatch.setitem(search.models.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",
@@ -955,9 +955,8 @@ class TestFacetAxisVersioning:
         _assert_error(resp, status=422, code="unsupported_schema_version")
 
     def test_bad_schema_version_and_higher_facet_axis_both_present_lands_one_422(self, monkeypatch):
-        import search.models as models
 
-        monkeypatch.setitem(models._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99)
+        monkeypatch.setitem(search.models.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",
@@ -1004,9 +1003,8 @@ class TestFacetAxisVersioning:
     def test_resubmit_facets_higher_schema_version_axis_is_unsupported_schema_version_422(
         self, monkeypatch
     ):
-        import search.models as models
 
-        monkeypatch.setitem(models._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99)
+        monkeypatch.setitem(search.models.vocab._FACET_AXIS_SCHEMA_VERSION, "futureAxis", 99)
         client = make_client()
         resp = client.post(
             "/api/search/resolve",

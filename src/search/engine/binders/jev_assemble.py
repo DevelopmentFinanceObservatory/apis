@@ -77,7 +77,8 @@ from search.engine.qualifier_match import QualifierMatch
 from search.engine.quantity_read import QuantityOutput
 from search.engine.retrieval.bound_values import bound_values_from_bindings
 from search.engine.shape import ShapeDraft
-from search.models import GraphRef, QuantityForm
+from search.models.grammar import GraphRef
+from search.models.vocab import QuantityForm
 
 ASK_TEXT = "No candidate shape measures what the variable phrase names (Jev V2)."
 

@@ -17,12 +17,16 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from search.engine.facet_refusals import candidate_facet_refusal, role_index_facets
 from search.engine.region.option_coverage import _facet_options
 from search.engine.region.resubmit_request import _facet_filter_from_bindings
-from search.models import (
-    FacetOptions,
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
-    TimeWindow,
+)
+from search.models.options import (
+    FacetOptions,
 )
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._harness import (

@@ -75,13 +75,21 @@ from search.engine.retrieval.role_resolve import unrealisable_bound_values
 from search.engine.retrieval.standard import FacetBatch, facets_at_own_places
 from search.engine.shape import ShapeDraft, is_role_bearing
 from search.engine.source_scope import SourceScope
-from search.models import (
-    CandidateBasis,
-    Operation,
-    ResolvedQualifier,
-    SpecObservations,
+from search.models.envelope import (
     Warning,
+)
+from search.models.observations import (
+    SpecObservations,
     omitted_observations,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    CandidateBasis,
 )
 from search.scope.state import ScopeState
 

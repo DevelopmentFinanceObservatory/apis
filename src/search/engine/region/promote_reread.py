@@ -33,7 +33,8 @@ from search.engine.retrieval.bound_values import (
 from search.engine.retrieval.derive import group_shape_id, member_group_class
 from search.engine.retrieval.facts import _value_for, read_five_tuple
 from search.engine.shape import identity_shape_for
-from search.models import IdentityShapeSchema, Warning
+from search.models.envelope import Warning
+from search.models.identity import IdentityShapeSchema
 
 
 def _family_measurement_qualifier(arcs: dict) -> str | None:

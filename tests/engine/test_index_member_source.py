@@ -45,7 +45,7 @@ from search.engine.retrieval.standard import (
 )
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import mint_identity
-from search.models import BaseIdentity, IdentityShapeSchema
+from search.models.identity import BaseIdentity, IdentityShapeSchema
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (

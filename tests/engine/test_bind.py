@@ -47,7 +47,8 @@ from search.engine.region.requirements import judge
 from search.engine.region.value_labels import _worded_values, named_values
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import GraphRef, QuantityForm
+from search.models.grammar import GraphRef
+from search.models.vocab import QuantityForm
 from tests.engine._binders import elected_reply, keep_the_pick
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -587,7 +588,7 @@ def test_bind_ask_triggers_no_data_in_resolve_variable():
     """When bind_universal returns ask, resolve_variable returns no_data(variable_not_resolved)."""
     import asyncio
 
-    from search.engine.region import resolve_variable
+    from search.engine.region.pipeline import resolve_variable
     from tests.fixtures import FakeGraph, make_resolver
 
     class _AskLLM:
@@ -662,7 +663,7 @@ _USAGE = {"input_tokens": 7, "output_tokens": 3, "cached_tokens": 0}
 
 
 def _resolve_population(llm, *, query_text=None, dropped_qualifier_phrases=()):
-    from search.engine.region import resolve_variable
+    from search.engine.region.pipeline import resolve_variable
     from tests.fixtures import FakeGraph, make_resolver
 
     graph = FakeGraph(

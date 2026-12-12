@@ -17,8 +17,10 @@ from search.engine.region import materialise_step as region_materialise_step
 from search.engine.region import phase_answer as region_phase_answer
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.retrieval.standard import standard_option_coverage
-from search.models import (
+from search.models.coverage import (
     CoverageExact,
+)
+from search.models.request import (
     DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,

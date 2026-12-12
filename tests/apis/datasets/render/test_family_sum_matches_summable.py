@@ -42,7 +42,8 @@ from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
-from search.models import BaseIdentity, ResolvedStatVars
+from search.models.identity import BaseIdentity
+from search.models.statvar import ResolvedStatVars
 from search.scope.composite import _stat_vars, served_components
 from search.scope.tables import ScopeFacts
 from tests._group_order import reverse_group_by

@@ -25,17 +25,23 @@ from pydantic import TypeAdapter
 
 from scripts.sentence_golden import golden_parts, rerendered_candidates
 from search.heading.words import content_words
-from search.models import (
+from search.models.departure import (
     SOURCE_REF,
     UNIT_REF,
     WHERE_REF,
-    CandidatesPart,
-    DefinitePart,
-    SentenceToken,
-    Spec,
     role_ref,
 )
-from search.models.response import Part
+from search.models.grammar import (
+    SentenceToken,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Part,
+)
+from search.models.spec import (
+    Spec,
+)
 from search.render.candidates import candidates_sentence_plan
 from search.render.envelope import compose_envelope_sentence
 from search.render.heading import declared_axis_names, heading_for, sibling_how_properties

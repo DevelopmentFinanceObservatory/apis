@@ -37,7 +37,8 @@ from search.engine.retrieval.bound_values import (
     refuse_source_outside_family,
 )
 from search.engine.spec_id import mint_identity
-from search.models import IdentityBindingUnbound, OptionsFor, OptionsRequest
+from search.models.identity import IdentityBindingUnbound
+from search.models.options_door import OptionsFor, OptionsRequest
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader

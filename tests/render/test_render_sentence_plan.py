@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
-    OpenConstraintAxisFact,
     Slot,
     SlotKey,
-    StatVar,
     TimeWindow,
+)
+from search.models.spec import (
+    OpenConstraintAxisFact,
+)
+from search.models.statvar import (
+    StatVar,
 )
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import sentence_from_plan

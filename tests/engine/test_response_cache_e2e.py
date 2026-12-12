@@ -34,7 +34,7 @@ from search.engine.quantity_read import QuantityOutput
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_keys import layer2_key
 from search.engine.time_bind import TIME_TEXT_NOT_PARSED
-from search.models import (
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,

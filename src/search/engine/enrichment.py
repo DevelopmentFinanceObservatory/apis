@@ -30,16 +30,21 @@ from search.engine.events import (
     PartSources,
     PlaceOptionsEvent,
 )
-from search.engine.region import (
+from search.engine.region.codes import (
     OBSERVATIONS_TIMED_OUT,
     OPTION_COVERAGE_TIMED_OUT,
-    RegionResult,
     _ObsProbeResult,
     _OptionProbeResult,
 )
+from search.engine.region.result import (
+    RegionResult,
+)
 from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
-from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
+from search.models.envelope import Warning
+from search.models.observations import omitted_observations
+from search.models.options import FacetOptions
+from search.models.response import DefinitePart, Resolution
 
 logger = logging.getLogger(__name__)
 

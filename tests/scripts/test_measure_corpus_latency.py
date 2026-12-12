@@ -9,8 +9,9 @@ import sys
 import pytest
 
 import scripts.measure_corpus_latency as m
-from search import Resolution, ResolveRequest, ResolveResponse
 from search.eval.cases import Case, validate_case
+from search.models.request import ResolveRequest
+from search.models.response import Resolution, ResolveResponse
 from tests.conftest import base_response, minimal_spec
 from tests.scripts.conftest import SKILLS_INDEX_SENTINEL
 

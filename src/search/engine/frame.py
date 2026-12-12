@@ -36,18 +36,26 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.extract import DateRequest
 from search.engine.qualifier_match import QualifierMatch, QualifierReadings, QualifierTie
 from search.engine.quantity import NamedDenominator, NamedNormalisation, QuantityRequirement
 from search.engine.role_text import DoorRole
 from search.engine.source_scope import SourceScope
-from search.models import (
-    EntryPath,
-    IdentityUnitRequest,
-    Operation,
-    RoleAxis,
-    SourceMention,
+from search.models.grammar import (
     TimeWindow,
+)
+from search.models.identity import (
+    IdentityUnitRequest,
+)
+from search.models.request import (
+    Operation,
+    SourceMention,
+)
+from search.models.vocab import (
+    EntryPath,
 )
 
 if TYPE_CHECKING:

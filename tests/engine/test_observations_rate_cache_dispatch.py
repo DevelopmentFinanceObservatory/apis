@@ -23,7 +23,7 @@ from search.engine.region.observations.dispatch import (
 from search.engine.region.phase_answer import _phase_outcome
 from search.engine.region.state import ResolveState
 from search.engine.region.un_system import NO_LABELS
-from search.models import omitted_observations
+from search.models.observations import omitted_observations
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import sdmx_double

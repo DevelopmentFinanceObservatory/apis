@@ -6,7 +6,7 @@ import pytest
 
 from search.engine.errors import EngineInfraError, GroundingMiss
 from search.engine.ground import graphref, graphrefs
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 from tests.fixtures import FakeGraph
 
 

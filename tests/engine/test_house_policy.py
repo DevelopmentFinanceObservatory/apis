@@ -12,6 +12,7 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.scope_conventions import PartShape
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import HouseDefaultCase
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.binders.house_policy import (
     Context,
     PolicyName,
@@ -27,7 +28,8 @@ from search.engine.frame import Frame, door_frame
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import Operation, RoleAxis, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.request import Operation
 from search.scope.basis import elect_basis, elect_part_basis
 
 _AUDIT_CASES = Path(__file__).parents[1] / "fixtures" / "house_policy" / "policy_audit_cases.json"

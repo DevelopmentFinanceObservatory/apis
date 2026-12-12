@@ -23,7 +23,6 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
 from search.engine.events import ResponseEvent
 from search.engine.region import (
-    RegionResult,
     candidate_collapse,
     candidate_grounding,
     phase_place_materialise,
@@ -32,21 +31,34 @@ from search.engine.region import (
     resubmit,
 )
 from search.engine.region.grounding import carrier_flag_warnings
+from search.engine.region.result import (
+    RegionResult,
+)
 from search.engine.region.scope_decision import _withheld_warning
 from search.engine.region.state import ResolveState
 from search.engine.spec_id import identity_spec_id
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     BaseIdentity,
-    CandidatesPart,
-    DefinitePart,
-    Entry,
-    NearestRealSpec,
-    NoDataPart,
-    Relaxation,
-    Resolution,
+)
+from search.models.request import (
     ResolveOptions,
     ResolveRequest,
-    Warning,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+)
+from search.models.scope import (
+    Entry,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
 )
 from search.scope.provider import Withheld
 from tests.engine._builders import raise_answer_warnings, slow_related_reads

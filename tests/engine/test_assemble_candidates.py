@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from search.engine.assemble import build_candidates_part
-from search.models import CandidatesPart
+from search.models.response import CandidatesPart
 from tests.engine._assemble_fixtures import make_spec
 
 

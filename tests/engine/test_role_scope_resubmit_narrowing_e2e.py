@@ -13,14 +13,18 @@ from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
-from search.models import (
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
-    TimeWindow,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._binders import elected_reply

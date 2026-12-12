@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from search.engine.conjoin import assemble_region
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact
-from search.models import Departure, Spec, StatusLiteral
+from search.models.departure import Departure
+from search.models.spec import Spec
+from search.models.vocab import StatusLiteral
 from tests.engine._builders import shape_five_tuple as _shape
 
 

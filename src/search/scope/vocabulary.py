@@ -11,8 +11,8 @@ import re
 from collections.abc import Iterable
 from typing import get_args
 
-from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis
-from search.models import SCOPE_AXES, ProviderScope, ScopeAxis
+from dfo_data_tools.indexes.code_index.model.scope_conventions import MeasureBasis, ProviderScope
+from search.models.vocab import SCOPE_AXES, ScopeAxis
 
 REGION_MEMBERS_AND_RESIDUALS = "region:members_and_residuals"
 """A summed region: its member countries and its regional residual buckets."""

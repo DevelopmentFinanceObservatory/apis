@@ -15,9 +15,9 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
-from search.models import Spec
+from search.engine.region.pipeline import resolve_variable
+from search.models.spec import Spec
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -7,8 +7,8 @@ from unittest.mock import patch
 
 from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.observations import dispatch as preview_dispatch
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

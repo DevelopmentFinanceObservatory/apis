@@ -26,19 +26,31 @@ from search.engine.region.codes import (
     STATED_CHOICE_NOT_APPLIED,
 )
 from search.engine.spec_id import identity_spec_id
-from search.models import (
-    BaseIdentity,
-    DroppedEntry,
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    ProvenanceRef,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
     Operation,
+)
+from search.models.scope import (
+    DroppedEntry,
     Option,
     PartScope,
-    ProvenanceRef,
     ProviderBinding,
-    ResolvedFacet,
     ScopeChoice,
+)
+from search.models.spec import (
+    ResolvedFacet,
     Spec,
-    Warning,
 )
 from search.scope import build as scope_build
 from search.scope.basis import basis_dataset, unbound_basis_record

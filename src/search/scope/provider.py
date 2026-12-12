@@ -79,6 +79,7 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BilateralSource,
     InclusiveSource,
     ProviderConvention,
+    ProviderScope,
     PublishedProviderScope,
     destination_side,
 )
@@ -92,10 +93,8 @@ from dfo_data_tools.materialise.run.composite import spans
 from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 from search.catalogue.counts import COUNTRY_PREFIX
 from search.engine.spec_id import identity_spec_id
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    ChoiceOrigin,
-    Entry,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetValueRequest,
@@ -103,15 +102,20 @@ from search.models import (
     IdentityWindow,
     IdentityWindowLatest,
     IdentityWindowRange,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
     Option,
     OptionAvailability,
     OptionBinding,
     ProviderBinding,
-    ProviderScope,
-    ScopeReasonCode,
     SlotBinding,
     TextOrigin,
     YearSpan,
+)
+from search.models.vocab import (
+    ScopeReasonCode,
 )
 from search.role_kinds import entity_kind_of
 from search.scope.basis import held_measure, identity_part_shape

@@ -13,7 +13,7 @@ from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from search.engine.core import resolve_async
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.leg_phase import enter_phase
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from tests.engine._harness import EMPTY_SDMX, make_request
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver
 

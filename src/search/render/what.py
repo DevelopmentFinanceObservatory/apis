@@ -19,7 +19,8 @@ from dfo_data_tools.indexes.unit_words.unit_class import (
 from dfo_data_tools.platform.vocabulary.roles import RoleWording
 from search.heading.measure_noun import MeasureNoun as AuthoredNoun
 from search.heading.measure_noun import measure_noun
-from search.models import ResolvedFacet, Slot
+from search.models.grammar import Slot
+from search.models.spec import ResolvedFacet
 from search.render.how import _is_adjectival
 from search.render.labels import (
     _TRAILING_PARENTHETICAL,

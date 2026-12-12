@@ -25,9 +25,11 @@ from dfo_data_tools.platform.wire.named import named_capped
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
 from search.engine.ground import _ref_from_label
-from search.models import (
-    EntityRoleKey,
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 from search.role_kinds import RoleKindRefused, TypesRead, check_role_kinds
 

@@ -39,13 +39,19 @@ from search.engine.retrieval.facts import (
 )
 from search.engine.shape import identity_shape_for
 from search.engine.spec_id import mint_identity
-from search.models import (
-    BaseIdentity,
-    GraphRef,
-    RelatedMeasure,
-    RequestedWindow,
+from search.models.definition import (
     SpecDefinition,
+)
+from search.models.grammar import (
+    GraphRef,
+    RequestedWindow,
     TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.spec import (
+    RelatedMeasure,
 )
 
 RELATED_GROUP_MAX_MEMBERS = 40

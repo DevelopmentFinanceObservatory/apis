@@ -11,10 +11,11 @@ from typing import TYPE_CHECKING
 from dfo_data_tools.indexes.code_index.model.composites import provenance_datasets
 from dfo_data_tools.indexes.skills_index.match import match_dcids
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from search.models import BindingSet, BindingValue
+from search.models.grammar import BindingSet, BindingValue
 
 if TYPE_CHECKING:
-    from search.models import Axis, Spec
+    from search.models.spec import Spec
+    from search.models.vocab import Axis
 
 _PROJECTED_AXES: frozenset[Axis] = frozenset({"what", "how"})
 

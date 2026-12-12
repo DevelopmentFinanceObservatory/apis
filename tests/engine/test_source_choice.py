@@ -73,21 +73,35 @@ from search.engine.spec_id import (
     build_spec_identity,
 )
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
     GraphRef,
-    IdentityBindingValue,
-    OptionsRequest,
-    ParsedInput,
-    ParsedPart,
-    PartScope,
-    ResolvedQualifier,
-    ResolveRequest,
-    SeriesFacetRef,
     Slot,
     SlotKey,
+)
+from search.models.identity import (
+    IdentityBindingValue,
+)
+from search.models.observations import (
+    SeriesFacetRef,
+)
+from search.models.options_door import (
+    OptionsRequest,
+)
+from search.models.request import (
+    ParsedInput,
+    ParsedPart,
+    ResolveRequest,
     SourceMention,
+)
+from search.models.scope import (
+    PartScope,
+)
+from search.models.spec import (
     Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
 )
 from search.observations import provenance_facet_ref
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
@@ -776,7 +790,7 @@ def test_an_ambiguous_source_answers_no_data_with_an_option_per_candidate(
 def test_the_options_door_reads_under_the_target_s_provenance_pin(monkeypatch):
     """A pinned provenance scopes every read of the options door before DFO precedence, as
     a resubmit reads it, so a base pin answers at a place a DFO table also holds."""
-    from search.models import IdentityBindingSet
+    from search.models.identity import IdentityBindingSet
 
     seen: list[frozenset[str] | None] = []
 

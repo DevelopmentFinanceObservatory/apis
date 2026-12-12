@@ -70,7 +70,9 @@ from search.engine.unit.conversion import (
     CountedConversion,
     counted_exact,
 )
-from search.models import DownloadFacts, DownloadLicence, TimeWindow, YearsWithData
+from search.models.coverage import YearsWithData
+from search.models.grammar import TimeWindow
+from search.models.spec import DownloadFacts, DownloadLicence
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -79,7 +81,7 @@ if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
     from dfo_data_tools.indexes.series_coverage.reads.series_years import KeptYears
     from search.engine.clients.graph import Facet
-    from search.models import RequestedWindow
+    from search.models.grammar import RequestedWindow
 
 
 @dataclass(frozen=True)

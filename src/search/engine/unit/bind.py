@@ -79,11 +79,15 @@ from search.engine.unit.lexicon import (
     UNSUPPORTED_PHRASES,
     fold_marks,
 )
-from search.models import (
-    EntityRoleKey,
+from search.models.identity import (
     IdentityCurrency,
     IdentityCurrencyRole,
+)
+from search.models.spec import (
     Spec,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 
 __all__ = [
@@ -529,7 +533,7 @@ def _currency_wire_value(currency: str | IdentityCurrencyRole) -> object:
     """The completed currency member as it belongs on the wire: an ISO code
     string as-is, or ``{"role": ...}`` for a role-bound currency -- the
     shape ``dfo_spec_kit.identity``'s ``_build_currency`` and
-    ``search.models.IdentityCurrency`` both accept."""
+    ``search.models.identity.IdentityCurrency`` both accept."""
     if isinstance(currency, IdentityCurrencyRole):
         return {"role": currency.role}
     return currency

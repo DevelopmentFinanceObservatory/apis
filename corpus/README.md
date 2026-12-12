@@ -34,7 +34,7 @@ Each `corpus/*.yaml` file is a YAML list of cases. Measure families live in `cor
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `id`                   | Lower-case letters, digits and hyphens; unique across all files.                                                                 |
 | `query`                | The question text.                                                                                                               |
-| `door`                 | `raw_text` (default), `parsed` with a `parsed` list of `search.models.ParsedPart`, or `dataset_resubmit` with a `resubmit` body. |
+| `door`                 | `raw_text` (default), `parsed` with a `parsed` list of `search.models.request.ParsedPart`, or `dataset_resubmit` with a `resubmit` body. |
 | `resubmit`             | `variable_text`, `shape`, `slots`, and optional `entity_dcids`, `origin_dcids` and `facets`.                                     |
 | `include_observations` | Asks for the observation preview on the request.                                                                                 |
 | `slice`                | `main` (default) or `holdout`. Holdout cases never gate.                                                                         |

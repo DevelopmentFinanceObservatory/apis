@@ -5,10 +5,9 @@ from __future__ import annotations
 
 import pytest
 
-from search.engine.region import RegionResult
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
-from search.engine.region.result import with_dropped_open_roles
-from search.models import EntityGroup
+from search.engine.region.result import RegionResult, with_dropped_open_roles
+from search.models.entity import EntityGroup
 from tests.engine._assemble_fixtures import make_spec
 
 _DAC_MEMBERS = ["country/FRA", "country/USA"]

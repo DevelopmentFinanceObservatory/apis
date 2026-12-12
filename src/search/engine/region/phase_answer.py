@@ -181,21 +181,35 @@ from search.engine.unit.conversion import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    Confidence,
+from search.models.entity import (
     Entity,
-    EntityOptions,
-    FacetOptions,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    Slot,
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    NearestRealSpec,
-    Slot,
-    SlotOptions,
-    Spec,
+)
+from search.models.observations import (
     SpecObservations,
-    TimeWindow,
-    Warning,
+)
+from search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOptions,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Spec,
+)
+from search.models.vocab import (
+    Confidence,
 )
 
 if TYPE_CHECKING:

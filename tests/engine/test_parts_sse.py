@@ -13,7 +13,7 @@ from search.engine.events import (
     StepEvent,
 )
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
-from search.models import RawTextInput, ResolveOptions, ResolveRequest
+from search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from tests.engine._harness import (
     EMPTY_SDMX,
     make_request,

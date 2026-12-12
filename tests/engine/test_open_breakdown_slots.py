@@ -241,7 +241,7 @@ def _resolve_mortality(
     per wealth quintile, recall scoring only the highest quintile and the binder leaving the
     wealth slot open, with the bind's `dropped` phrases and the request's `entity_words`."""
     from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
-    from search.engine.region import resolve_variable
+    from search.engine.region.pipeline import resolve_variable
     from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
         provenance_row,
         restrictive_catalogue,

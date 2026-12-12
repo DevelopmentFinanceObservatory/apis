@@ -33,6 +33,9 @@ from dfo_data_tools.indexes.origin_catalogue.serving.unit_hold import (
 from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
 from dfo_data_tools.materialise.reads import place_scope
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.catalogue.check import REFUSING_DEPARTURES
 from search.engine.asked import named_measure_values, noted_warnings
 from search.engine.bind import SlotBindingDraft
@@ -175,15 +178,22 @@ from search.engine.source_scope import (
 )
 from search.engine.spec_build import measure_label_for_partition
 from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models import (
+from search.models.asked import (
     AskedReading,
-    Entry,
-    EntryPath,
-    Operation,
-    PartScope,
-    RoleAxis,
-    SourceMention,
+)
+from search.models.envelope import (
     Warning,
+)
+from search.models.request import (
+    Operation,
+    SourceMention,
+)
+from search.models.scope import (
+    Entry,
+    PartScope,
+)
+from search.models.vocab import (
+    EntryPath,
 )
 from search.render.labels import join_labels
 from search.scope.basis import identity_basis_record

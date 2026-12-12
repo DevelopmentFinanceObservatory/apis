@@ -14,7 +14,7 @@ from dfo_data_tools.indexes.entity_resolution.admission import Admission
 from search.engine.binders import GeminiBinder
 from search.engine.errors import GraphInfraError
 from search.engine.fanout import _FanOutResult, _RegionDone, _run_variables_streaming
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

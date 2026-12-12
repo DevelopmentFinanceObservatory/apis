@@ -22,6 +22,9 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.entity_resolution.types import Entity
 from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.errors import GraphInfraError
 from search.engine.extract import DateRequest
 from search.engine.interpret import PinnedResolved
@@ -50,14 +53,19 @@ from search.engine.retrieval.standard import FacetBatch, standard_resolve
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft
-from search.models import (
+from search.models.asked import (
     MAX_ASKED_NAMES,
     AskedReading,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.request import (
+    Operation,
+)
+from search.models.scope import (
     ChoiceOrigin,
     Entry,
-    Operation,
-    RoleAxis,
-    TimeWindow,
 )
 from search.scope.state import ScopeState
 from tests.data_tools.indexes.code_index.conftest import FIXTURE_PATH

@@ -15,8 +15,8 @@ import pytest
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.llm import _parse
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.codes import NO_MEMBER_ASSERTS_BOUND_PROPERTIES
+from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.retrieve import NoDataDraft, UnsupportedDraft
 from search.engine.retrieval.retrieve import materialise as _real_materialise
 from tests.engine._binders import elected_reply

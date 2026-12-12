@@ -36,6 +36,9 @@ from dfo_data_tools.materialise.facets.facets import (
 )
 from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
 from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.bind import SlotBindingDraft
 from search.engine.clients.graph import EngineGraphClient, Facet
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -103,24 +106,33 @@ from search.engine.unit.conversion import (
     merged_conversion,
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
-    NULL_REF_FACET_AXES,
-    BaseIdentity,
+from search.models.entity import (
     Entity,
-    EntityOptions,
-    FacetAxis,
-    FacetOptions,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
-    IdentityFacetValueNationalCurrency,
-    IdentityShapeSchema,
-    RoleAxis,
     Slot,
-    SlotOption,
-    SlotOptions,
     SlotValue,
     TimeWindow,
+)
+from search.models.identity import (
+    NULL_REF_FACET_AXES,
+    BaseIdentity,
+    IdentityFacetValueNationalCurrency,
+    IdentityShapeSchema,
+)
+from search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOption,
+    SlotOptions,
+)
+from search.models.vocab import (
+    FacetAxis,
     ValueKind,
-    Warning,
 )
 from search.observations import facet_value_label
 

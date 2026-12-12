@@ -60,14 +60,18 @@ from search.engine.region import (
     phase_place_materialise,
     promote_finalize,
     promote_ground,
-    resolve_spec_resubmit,
 )
 from search.engine.region.codes import PLACE_SCOPE_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import (
+    resolve_spec_resubmit,
+)
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.shape import ShapeDraft
-from search.models import NearestRealSpec, ResubmitIdentityPayload, Spec, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.request import ResubmitIdentityPayload
+from search.models.spec import NearestRealSpec, Spec
 from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_first_answer_place_scenarios as scenarios

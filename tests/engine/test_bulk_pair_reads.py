@@ -39,8 +39,10 @@ from search.engine.retrieval.read_plan import (
     plan_pairs,
     read_in_years,
 )
-from search.models import IdentityUnitRequest, SpecObservations, TimeWindow, Warning
-from search.models.identity import IdentityCurrencyRole
+from search.models.envelope import Warning
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityCurrencyRole, IdentityUnitRequest
+from search.models.observations import SpecObservations
 from tests._json_fields import json_fields
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

@@ -15,11 +15,15 @@ from dfo_data_tools.indexes.entity_resolution.group_wordings import QueryAlias
 from dfo_data_tools.indexes.entity_resolution.pack.membership import NotRecorded
 from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.engine.extract import ExtractedEntity, ExtractedOperation
-from search.models import (
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.request import (
     Operation,
     ParsedEntity,
     ParsedPart,
+)
+from search.models.response import (
     Resolution,
     ResolveResponse,
 )

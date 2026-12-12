@@ -240,18 +240,30 @@ from search.engine.unit.bind import (
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import satisfies as _unit_satisfies
 from search.heading.departure_fact import UndirectedReading
-from search.models import (
-    CandidateBasis,
-    FacetBasis,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityCurrencyRole,
     IdentityUnitRequest,
-    NearestRealSpec,
-    NoDataDenominator,
-    Relaxation,
+)
+from search.models.observations import (
     SpecObservations,
-    TimeWindow,
+)
+from search.models.outcomes import (
+    NoDataDenominator,
     UnitAlternative,
-    Warning,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+)
+from search.models.vocab import (
+    CandidateBasis,
+    FacetBasis,
 )
 
 logger = logging.getLogger(__name__)

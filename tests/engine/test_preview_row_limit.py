@@ -10,7 +10,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from search.models import CoverageExact, Spec
+from search.models.coverage import CoverageExact
+from search.models.spec import Spec
 from tests.engine.test_read_plan_invariants import (
     AAA,
     CRA,

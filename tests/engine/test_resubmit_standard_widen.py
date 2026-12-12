@@ -3,9 +3,9 @@ widens."""
 
 from __future__ import annotations
 
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.spec_id import build_spec_identity
-from search.models import ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._base_identity import (
     GDP_SHAPE,
     PERSON_COUNT_SHAPE,

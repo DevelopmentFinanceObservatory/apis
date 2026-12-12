@@ -24,7 +24,7 @@ from search.engine.clients.graph import (
 )
 from search.engine.core import resolve_async
 from search.engine.errors import GraphInfraError
-from search.models import RawTextInput, ResolveRequest
+from search.models.request import RawTextInput, ResolveRequest
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 

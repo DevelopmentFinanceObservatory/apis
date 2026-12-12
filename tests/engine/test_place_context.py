@@ -33,7 +33,6 @@ from search.engine.place import (
     read_default_presence,
 )
 from search.engine.region import place_context as place_context_module
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import (
     DIRECTION_DISCARDED,
     PLACE_SCOPE_DEFAULTED,
@@ -51,10 +50,11 @@ from search.engine.region.place_context import (
     stamp_offered_place_warnings,
 )
 from search.engine.region.place_roles import PlaceAssignment, PlaceRoles
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.shape import ShapeDraft
 from search.heading.departure_fact import DepartureFact
-from search.models import Warning
+from search.models.envelope import Warning
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine import test_resubmit_place_scope_default as placeless_resubmit
 from tests.engine._builders import flow_place_roles, subject_place_roles

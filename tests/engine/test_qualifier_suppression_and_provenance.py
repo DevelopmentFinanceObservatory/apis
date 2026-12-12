@@ -15,15 +15,17 @@ from search.engine.assemble import _surviving_qualifier_warnings, build_definite
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import phase_rank_bind as phase_rank_bind_module
 from search.engine.region import related_read as related_read_module
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, SLOT_DEFAULTED
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.spec_build import build_spec
-from search.models import CoverageBare, StatVar, Warning
+from search.models.coverage import CoverageBare
+from search.models.envelope import Warning
+from search.models.statvar import StatVar
 from tests.engine._binders import elected_reply
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._builders import gref as _gr

@@ -10,7 +10,8 @@ import asyncio
 
 from search.engine.config import settings
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import RegionResult
 from search.engine.stated_words_read import StatedWordsOutput
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

@@ -12,13 +12,15 @@ from search.engine.options.resolve import (
     _declared_axis_roles,
     resolve_options_target,
 )
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityBindingUnbound,
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
 )

@@ -54,29 +54,39 @@ from search.engine.unit.conversion_catalogue import (
     RecipeTables,
     bound_conversion_catalogue,
 )
-from search.models import (
+from search.models.grammar import (
+    ProvenanceRef,
+)
+from search.models.identity import (
     BaseIdentity,
-    CandidatesPart,
-    ChoiceOrigin,
-    DatasetResubmitInput,
-    DefinitePart,
-    Entry,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetValueRequest,
     IdentityShapeSchema,
     IdentityWindowRange,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     Operation,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    PartScope,
-    ProvenanceRef,
-    Resolution,
-    ResolvedFacet,
     ResolveRequest,
     ResubmitIdentityEntry,
     SourceMention,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    Resolution,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    PartScope,
+)
+from search.models.spec import (
+    ResolvedFacet,
     Spec,
     UnitConversion,
 )

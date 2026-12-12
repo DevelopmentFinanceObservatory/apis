@@ -44,17 +44,21 @@ from search.engine.region.codes import (
     UNIT_CONVERSION_UNAVAILABLE,
 )
 from search.engine.region.result import RegionResult
-from search.models import (
-    RESOLVE_RESPONSE_ADAPTER,
-    NoDataPart,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.request import (
     Operation,
     ParsedInput,
-    Part,
     ResolveOptions,
-    ResolveResponse,
     ResubmitIdentityPayload,
     SourceMention,
-    Warning,
+)
+from search.models.response import (
+    RESOLVE_RESPONSE_ADAPTER,
+    NoDataPart,
+    Part,
+    ResolveResponse,
 )
 
 # Warnings that mark an answer a dependency could not complete: the skills index not yet

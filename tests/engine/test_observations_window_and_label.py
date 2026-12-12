@@ -25,9 +25,13 @@ from search.engine.retrieval.read_plan import (
     serves_continuation,
 )
 from search.engine.spec_build import build_spec
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.observations import (
     omitted_observations,
 )
 from search.scope.composite import (

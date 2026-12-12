@@ -19,9 +19,12 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.extract import DateRequest
-from search.engine.region import resolve_spec_resubmit, resolve_variable
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import IdentityBindingValue, ResubmitIdentityPayload, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityBindingValue
+from search.models.request import ResubmitIdentityPayload
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,
     RateTableServer,

@@ -7,7 +7,7 @@ from search.engine.envelope import now_ms
 from search.engine.region.promote_state import _PromoteState
 from search.engine.retrieval.bound_values import _expand_values
 from search.engine.retrieval.facts import read_constraints
-from search.models import BindingSet, BindingValue
+from search.models.grammar import BindingSet, BindingValue
 
 
 def _phase_detect_edits(state: _PromoteState) -> None:

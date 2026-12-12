@@ -21,11 +21,13 @@ from search.catalogue.check import (
 )
 from search.catalogue.examples import Example
 from search.engine.errors import EngineInputError
-from search.models import (
+from search.models.response import (
     RESOLVE_RESPONSE_ADAPTER,
+    ResolveResponse,
+)
+from search.models.vocab import (
     DepartureCode,
     ObservationsOmissionReason,
-    ResolveResponse,
 )
 from tests.conftest import base_response
 from tests.search_catalogue.support import (

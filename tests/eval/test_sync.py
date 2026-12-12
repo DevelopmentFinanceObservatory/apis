@@ -29,7 +29,7 @@ from search.eval.checks import ScoreContext, WireSchema
 from search.eval.corpus_dataset import SUITE, case_inputs
 from search.eval.run_record import record_manifest, run_record
 from search.eval.runner import CaseRun, Sample
-from search.models import RESOLVE_RESPONSE_ADAPTER
+from search.models.response import RESOLVE_RESPONSE_ADAPTER
 from tests.conftest import _build_worked_example_response
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
 

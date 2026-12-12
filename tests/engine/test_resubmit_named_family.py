@@ -10,8 +10,10 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.errors import EngineInputError
-from search.engine.region import promote_reread, resolve_spec_resubmit
-from search.models import BaseIdentity, ResubmitIdentityPayload
+from search.engine.region import promote_reread
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.models.identity import BaseIdentity
+from search.models.request import ResubmitIdentityPayload
 from tests.engine._base_identity import GDP_SHAPE, make_base, make_identity, subject_entity
 from tests.engine._builders import value_slot
 from tests.engine._fake_coverage import empty_coverage_snapshot

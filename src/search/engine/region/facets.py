@@ -42,19 +42,27 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.lexicon import CURRENCY_DISPLAY_NAMES
-from search.models import (
+from search.models.coverage import (
     Coverage,
-    FacetAxis,
-    FacetBasis,
     Headline,
+)
+from search.models.identity import (
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityUnitRequest,
-    ResolvedFacet,
+)
+from search.models.observations import (
     SeriesFacetRef,
+)
+from search.models.spec import (
+    ResolvedFacet,
+)
+from search.models.vocab import (
+    FacetAxis,
+    FacetBasis,
 )
 from search.observations import CURRENCY_DCID_PREFIX, currency_unit_ref, series_facet_map
 

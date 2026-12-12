@@ -3,25 +3,29 @@
 from __future__ import annotations
 
 from search.engine.bind import _build_universal_bind_prompt
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import (
     resolve_variable,  # noqa: F401 -- import smoke, unused directly
 )
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.shape import shape_draft_from
 from search.engine.spec_id import compute_spec_id
-from search.models import (
-    BindingUnbound,
-    BindingValue,
+from search.models.entity import (
     Entity,
     EntityRoleDirectional,
     EntityRoleSubject,
-    RawTextInput,
-    ResolveRequest,
-    ResubmitIdentityPayload,
+)
+from search.models.grammar import (
+    BindingUnbound,
+    BindingValue,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
+)
+from search.models.request import (
+    RawTextInput,
+    ResolveRequest,
+    ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (
     DECLARING_SHAPE,

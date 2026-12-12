@@ -32,17 +32,21 @@ from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction
 from search.engine.response_cache import ResponseCache
-from search.models import (
-    CatalogueAnswer,
-    DatasetResubmitInput,
-    DeclinedAnswer,
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitParsedEntry,
+)
+from search.models.response import (
+    CatalogueAnswer,
+    DeclinedAnswer,
+    Resolution,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX, make_request, parse_sse

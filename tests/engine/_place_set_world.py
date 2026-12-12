@@ -47,23 +47,33 @@ from search.engine.errors import GraphInfraError
 from search.engine.extract import ExtractedEntity, ExtractedOperation, Extraction
 from search.engine.quantity_read import QuantityOutput
 from search.engine.spec_id import mint_identity
-from search.models import (
-    BaseIdentity,
+from search.models.coverage import (
     CoverageExact,
-    DatasetResubmitInput,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     Operation,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     RawTextInput,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
-    ResolveResponse,
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
+)
+from search.models.response import (
+    Resolution,
+    ResolveResponse,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.apis.datasets._app_factories import make_client

@@ -32,7 +32,10 @@ from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     BasisMeasure,
 )
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
 from dfo_data_tools.platform.wire.validation import pointer_segment
 from search.engine.departures import direction_inferred, served_datasets
 from search.engine.errors import EngineInputError
@@ -42,7 +45,7 @@ from search.engine.region.whole_totals import official_donors_facts, whole_total
 from search.engine.retrieval.bound_values import MEASURE_AXIS_SHAPE_FIELDS, identity_dataset
 from search.engine.spec_id import identity_spec_id
 from search.heading.departure_fact import DepartureFact, StatedDirection
-from search.models import (
+from search.models.asked import (
     MAX_ASKED_EXCLUSIONS,
     MAX_ASKED_NAME_CHARS,
     MAX_ASKED_NAMES,
@@ -67,21 +70,38 @@ from search.models import (
     AskedSet,
     AskedSide,
     AskedWarning,
-    BaseIdentity,
+    PartAsked,
+    ReadingWarningCode,
+)
+from search.models.entity import (
     EntityGroup,
-    Entry,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    RequestedWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingValue,
     IdentityShapeSchema,
     IdentityWindowAll,
-    PartAsked,
+)
+from search.models.request import (
     PartOrigin,
+)
+from search.models.scope import (
+    Entry,
     PartScope,
-    ReadingWarningCode,
-    RequestedWindow,
-    ResolvedFilter,
-    RoleAxis,
+)
+from search.models.spec import (
     Spec,
-    Warning,
+)
+from search.models.trace import (
+    ResolvedFilter,
+)
+from search.models.vocab import (
     WindowAskedKind,
 )
 from search.scope.basis import entry_measure

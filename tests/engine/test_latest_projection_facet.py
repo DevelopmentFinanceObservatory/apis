@@ -18,16 +18,24 @@ from fastapi.testclient import TestClient
 
 from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 from search.engine.core import resolve_async
-from search.models import (
+from search.models.coverage import (
     CoverageExact,
-    DefinitePart,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveOptions,
     ResolveRequest,
+)
+from search.models.response import (
+    DefinitePart,
+)
+from search.models.spec import (
     Spec,
-    TimeWindow,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient

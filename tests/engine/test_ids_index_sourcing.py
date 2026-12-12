@@ -27,7 +27,6 @@ from search.engine.errors import EngineInputError
 from search.engine.options import population as options_population_module
 from search.engine.qualifier_match import QualifierMatch
 from search.engine.region import promote_reread as promote_reread_module
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.phase_rank_bind import _rank_key
 from search.engine.region.promote_edits import _phase_detect_edits
 from search.engine.region.promote_reread import _elected_members, _phase_reread_arcs
@@ -35,6 +34,7 @@ from search.engine.region.promote_shape import _phase_build_shape
 from search.engine.region.promote_state import _PromoteState
 from search.engine.region.promote_survivors import _phase_resolve_survivors
 from search.engine.region.promote_validate import _phase_validate
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.result import RegionResult
 from search.engine.retrieval import bound_values as bound_values_module
 from search.engine.retrieval.bound_values import (
@@ -53,15 +53,19 @@ from search.engine.retrieval.derive import derive_shapes, member_group_class
 from search.engine.retrieval.facts import FiveTuple as ShapeFiveTuple
 from search.engine.shape import ShapeDraft, identity_shape_for
 from search.eval.cases import load_cases
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
     GraphRef,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
 from tests.data_tools.release.support import origin_release

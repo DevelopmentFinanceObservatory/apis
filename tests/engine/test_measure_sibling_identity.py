@@ -28,10 +28,12 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.member_facts import IndexMemberFacts
 from search.engine.shape import identity_shape_for
-from search.models import (
-    BindingValue,
+from search.models.entity import (
     Entity,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingValue,
     GraphRef,
     Slot,
     SlotKey,

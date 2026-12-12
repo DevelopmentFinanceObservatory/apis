@@ -38,23 +38,33 @@ from search.engine.region.codes import (
 from search.engine.region.composite_answer import ComponentReads
 from search.engine.region.observations import dispatch
 from search.engine.region.result import RegionResult
-from search.models import (
-    DatasetResubmitInput,
-    DefinitePart,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    ProvenanceRef,
+)
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
     ObservationSeriesConversion,
-    ProvenanceRef,
-    Resolution,
-    ResolveOptions,
-    ResolveRequest,
-    ResubmitIdentityPayload,
     SeriesEntityRef,
     SeriesFacetRef,
     SeriesStatVarRef,
-    Spec,
     SpecObservations,
-    Warning,
+)
+from search.models.request import (
+    DatasetResubmitInput,
+    ResolveOptions,
+    ResolveRequest,
+    ResubmitIdentityPayload,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from search.models.spec import (
+    Spec,
 )
 from tests.conftest import minimal_spec
 from tests.engine import test_dataset_resubmit as resubmit

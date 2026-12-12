@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import StatVar
+from search.models.statvar import StatVar
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import sentence_from_plan
 from tests.render._helpers import (

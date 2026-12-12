@@ -65,7 +65,8 @@ from search.engine.region.codes import (
     OBSERVATIONS_TIMED_OUT,
 )
 from search.engine.retrieval.elected_dataset import provenance_axis
-from search.models import SpecObservations, Warning, omitted_observations
+from search.models.envelope import Warning
+from search.models.observations import SpecObservations, omitted_observations
 from search.observations import OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED, currency_unit_ref
 
 logger = logging.getLogger(__name__)

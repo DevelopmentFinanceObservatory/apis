@@ -19,22 +19,31 @@ from search.engine.departures import (
     warning_key,
 )
 from search.engine.envelope import now_ms
-from search.engine.region import RETRIEVAL_SCORE_WEAK, RegionResult
-from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
+from search.engine.region.codes import QUERY_QUALIFIER_DROPPED, RETRIEVAL_SCORE_WEAK
 from search.engine.region.materialise_step import Departed, family_total_absent_departure
-from search.engine.region.result import with_entity_words
+from search.engine.region.result import RegionResult, with_entity_words
 from search.engine.retrieval.retrieve import FamilyTotalAbsent
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.entity import (
     Entity,
     EntityGroup,
     EntityRoleSubject,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.request import (
     Operation,
+)
+from search.models.response import (
     Part,
+)
+from search.models.spec import (
     ResolvedFacet,
     Spec,
-    Warning,
 )
 from search.render.departures import departure_text
 from search.render.heading import heading_for

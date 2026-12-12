@@ -85,61 +85,79 @@ from search.engine.spec_id import (
 )
 from search.engine.unit.conversion import counted_conversion
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
-from search.models import (
-    SCHEMA_VERSION,
-    BaseIdentity,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
-    Confidence,
+from search.models.coverage import (
     Coverage,
-    DataCommonsRef,
-    DateRange,
-    DownloadFacts,
+    Headline,
+    HeldBack,
+    YearsWithData,
+)
+from search.models.entity import (
     Entity,
     EntityGroup,
-    EntityOptions,
     EntityRole,
     EntityRoleDirectional,
     EntityRoleSubject,
-    FacetOptions,
-    GraphRef,
-    Headline,
-    HeldBack,
-    IdentityFacetBinding,
-    IdentityFacetValueRequest,
-    IdentityWindowRange,
-    MeasureAxisValue,
-    OpenAxisValueCount,
-    OpenConstraintAxisFact,
-    ProvenanceRef,
-    QuantityForm,
-    RequestedWindow,
-    ResolutionTrace,
     ResolvedEntity,
-    ResolvedFacet,
-    ResolvedFilter,
-    ResolvedQualifier,
-    ResolvedScope,
-    ResolvedSpec,
-    ResolvedStatVars,
-    RoleAxisFact,
+)
+from search.models.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
+    DataCommonsRef,
+    GraphRef,
+    ProvenanceRef,
+    RequestedWindow,
     SentenceToken,
     Shape,
     ShapeUpstream,
     Slot,
     SlotKey,
-    SlotOptions,
     SlotValue,
-    SourceCode,
     SourceRef,
+    TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityFacetBinding,
+    IdentityFacetValueRequest,
+    IdentityWindowRange,
+)
+from search.models.observations import (
     SpecObservations,
+)
+from search.models.options import (
+    EntityOptions,
+    FacetOptions,
+    SlotOptions,
+)
+from search.models.spec import (
+    DownloadFacts,
+    MeasureAxisValue,
+    OpenAxisValueCount,
+    OpenConstraintAxisFact,
+    ResolvedFacet,
+    ResolvedScope,
+    ResolvedSpec,
+    RoleAxisFact,
+)
+from search.models.statvar import (
+    DateRange,
+    ResolvedStatVars,
+    SourceCode,
     StatVar,
     StatVarSlotValue,
-    TimeWindow,
-    TraceDefaultReading,
-    YearsWithData,
     served_date_range,
+)
+from search.models.trace import (
+    ResolutionTrace,
+    ResolvedFilter,
+    ResolvedQualifier,
+    TraceDefaultReading,
+)
+from search.models.vocab import (
+    SCHEMA_VERSION,
+    Confidence,
+    QuantityForm,
 )
 from search.scope.basis import identity_window
 from search.scope.provider import provider_total_code
@@ -154,11 +172,13 @@ if TYPE_CHECKING:
     from search.engine.retrieval.bound_values import OpenAxisFact, ServedRows
     from search.engine.retrieval.member_facts import MemberFacts
     from search.engine.retrieval.read_plan import ReadPlan
-    from search.models import (  # circular at runtime, safe under TYPE_CHECKING
-        BindingKind,
-        BindingProvenance,
+    from search.models.spec import (  # circular at runtime, safe under TYPE_CHECKING
         Spec,
         SpecAlternativeMeasure,
+    )
+    from search.models.vocab import (  # circular at runtime, safe under TYPE_CHECKING
+        BindingKind,
+        BindingProvenance,
     )
 
     # For its type alone: importing it at runtime closes the cycle download.py notes.
@@ -868,9 +888,11 @@ def _measure_alternatives(
     names. ``served_rows`` counts the rows a resubmit of a sibling's identity would serve
     (`option_coverage.measure_served_counter`), and omits a sibling it counts none for.
     """
-    from search.models import (
-        SpecAlternativeMeasure,
+    from search.models.definition import (
         SpecDefinition,
+    )
+    from search.models.spec import (
+        SpecAlternativeMeasure,
     )
 
     if partition is None:
@@ -1582,9 +1604,11 @@ def build_spec(
             identity.
 
     """
-    from search.models import (
-        Spec,
+    from search.models.definition import (
         SpecDefinition,
+    )
+    from search.models.spec import (
+        Spec,
     )
 
     _check_provenance_disjoint(

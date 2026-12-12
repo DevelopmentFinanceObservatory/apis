@@ -59,7 +59,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from dfo_data_tools.indexes.code_index.views.labels import PRICE_BASIS_AXIS
 from search.engine.quantity import denominator_meaning
 from search.engine.shape import ShapeDraft, is_role_bearing, is_un_shape, role_class
-from search.models import CandidateBasis
+from search.models.vocab import CandidateBasis
 
 _DEFAULT_STAT_TYPE = "measuredValue"
 

@@ -21,16 +21,22 @@ from search.engine.config import settings
 from search.engine.core import resolve_async
 from search.engine.departures import spec_departure_facts
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.role_text import DoorRole
-from search.models import (
+from search.models.asked import (
     AskedReading,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.request import (
     RawTextInput,
-    ResolvedFacet,
     ResolveRequest,
     ResubmitIdentityPayload,
+)
+from search.models.spec import (
+    ResolvedFacet,
 )
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (

@@ -33,7 +33,7 @@ from search.engine.stated_words_read import (
     served_series,
     serves_beyond_label,
 )
-from search.models import Axis
+from search.models.vocab import Axis
 
 type Prop = tuple[Axis, str]
 """A constraint slot: its axis and property dcid."""

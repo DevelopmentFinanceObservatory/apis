@@ -12,15 +12,19 @@ import re
 import pytest
 
 from search.engine.errors import EngineInputError
-from search.engine.region import resolve_spec_resubmit
-from search.models import (
+from search.engine.region.resubmit import resolve_spec_resubmit
+from search.models.coverage import (
+    CoverageExact,
+)
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    CoverageExact,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._base_identity import (

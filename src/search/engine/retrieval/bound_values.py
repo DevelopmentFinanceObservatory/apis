@@ -137,7 +137,11 @@ from dfo_data_tools.indexes.statvar_members.types import FiveTuple as MemberFive
 from dfo_data_tools.platform.runtime.lru_memo import LruMemo
 from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role, declared_role_for
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    axis_for_role,
+    declared_role_for,
+)
 from dfo_data_tools.platform.wire.named import cut, named_capped
 from search.engine.degraded_reads import note_lost_read
 from search.engine.errors import (
@@ -174,14 +178,15 @@ from search.engine.shape import (
     role_class,
 )
 from search.engine.spec_id import mint_identity
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     Expansion,
     GraphRef,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityShapeDenominatorRef,
     IdentityShapeDenominatorUnresolved,
     IdentityShapeSchema,
-    RoleAxis,
 )
 
 if TYPE_CHECKING:
@@ -197,7 +202,8 @@ if TYPE_CHECKING:
     from search.engine.bind import SlotBindingDraft
     from search.engine.clients.graph import EngineGraphClient
     from search.engine.qualifier_match import QualifierMatch, QualifierTie
-    from search.models import Slot, Spec, TimeWindow
+    from search.models.grammar import Slot, TimeWindow
+    from search.models.spec import Spec
 
 logger = logging.getLogger(__name__)
 

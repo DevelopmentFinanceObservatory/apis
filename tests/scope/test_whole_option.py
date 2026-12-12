@@ -22,17 +22,23 @@ from dfo_data_tools.indexes.code_index.model.composites import destination_popul
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region import whole_totals
 from search.engine.region.resubmit_request import served_posted_identity
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    Entry,
     IdentityWindowAll,
     IdentityWindowRange,
+)
+from search.models.request import (
+    WholeRequest,
+)
+from search.models.scope import (
+    Entry,
     OptionAvailability,
     PartScope,
     ProviderBinding,
-    ScopeAxis,
     SlotBinding,
-    WholeRequest,
+)
+from search.models.vocab import (
+    ScopeAxis,
 )
 from search.scope import region, side
 from search.scope.build import build_part_scope

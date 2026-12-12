@@ -49,7 +49,9 @@ from search.engine.retrieval.bound_values import without_values
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.heading.departure_fact import DepartureFact
-from search.models import GraphRef, ResolvedQualifier, Warning
+from search.models.envelope import Warning
+from search.models.grammar import GraphRef
+from search.models.trace import ResolvedQualifier
 
 
 def unbind_unrealisable(state: ResolveState, unrealisable: BoundValuesUnrealisable) -> None:

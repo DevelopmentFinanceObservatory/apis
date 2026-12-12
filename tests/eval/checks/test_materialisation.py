@@ -16,7 +16,7 @@ from dfo_data_tools.release.serving.coverage_loader import CoverageArtifactError
 from search.eval.checks import CHECKS, MODAL_ONLY_CHECKS, Result, ScoreContext, Verdict, WireSchema
 from search.eval.checks.materialisation import _clipped
 from search.eval.gate import Observation, Outcome, judge
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.conftest import base_response, minimal_spec
 from tests.eval.checks.conftest import (
     make_case,

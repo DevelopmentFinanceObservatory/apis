@@ -21,7 +21,7 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.schema import YearHorizon

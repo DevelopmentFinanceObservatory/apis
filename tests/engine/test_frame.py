@@ -21,12 +21,14 @@ from search.engine.events import FrameEvent, InterpretationEvent, ShapeEvent, se
 from search.engine.extract import DateRequest, ExtractedEntity, Extraction
 from search.engine.frame import Frame, door_frame, with_recall
 from search.engine.quantity import quantity_requirement
-from search.models import (
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.request import (
     ParsedEntity,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    TimeWindow,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._place_set_world import (

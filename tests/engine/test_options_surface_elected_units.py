@@ -14,7 +14,7 @@ from dfo_data_tools.datacommons.graph.wire.records import SubjectPage
 from search.engine.errors import EngineInputError
 from search.engine.options.resolve import resolve_options_target
 from search.engine.options.surface import build_options_response
-from search.models import (
+from search.models.identity import (
     IdentityBindingSet,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,

@@ -35,7 +35,7 @@ from search.engine.retrieval.read_plan import PlanSeries, plan_pairs, plan_years
 from search.engine.retrieval.role_resolve import _role_plan
 from search.engine.unit.conversion import CountedConversion
 from search.engine.unit.conversion_catalogue import RecipeTables
-from search.models import RequestedWindow, TimeWindow
+from search.models.grammar import RequestedWindow, TimeWindow
 from tests.engine._fake_coverage import build_coverage_index
 
 _FIXTURES = Path(__file__).parent.parent / "fixtures" / "download_mints"

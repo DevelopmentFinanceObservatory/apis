@@ -14,10 +14,11 @@ from search.engine.degraded_reads import DegradedReads
 from search.engine.envelope import now_ms
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction, ExtractionResult
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.response_cache import ResponseCache
 from search.engine.response_cache_flow import CacheScope
-from search.models import RawTextInput, ResolveRequest, ResolveResponse
+from search.models.request import RawTextInput, ResolveRequest
+from search.models.response import ResolveResponse
 from tests.engine._binders import KeyedBinder
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (

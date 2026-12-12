@@ -13,15 +13,19 @@ from dfo_apis.datasets.identities.adapter import resolve_definition_members
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from dfo_data_tools.materialise.reads import default_presence
-from search.engine.region import (
+from search.engine.region.codes import (
+    MEMBERSHIP_UNVERIFIED,
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
+)
+from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
-from search.engine.region.codes import MEMBERSHIP_UNVERIFIED
 from search.engine.region.state import EngineOptions, identity_served_stat_vars
 from search.engine.retrieval.bound_values import synthetic_shape_for_identity
-from search.models import BaseIdentity, CoverageExact, IdentityShapeSchema, ResubmitIdentityPayload
+from search.models.coverage import CoverageExact
+from search.models.identity import BaseIdentity, IdentityShapeSchema
+from search.models.request import ResubmitIdentityPayload
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (

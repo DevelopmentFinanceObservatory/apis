@@ -31,7 +31,7 @@ from search.engine.entity_checks import check_entity_count
 from search.engine.entry import parsed as parsed_entry
 from search.engine.errors import EngineInputError
 from search.engine.unit.base_year import TABLE_PROVENANCES
-from search.models import ParsedEntity, ParsedPart
+from search.models.request import ParsedEntity, ParsedPart
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     fake_catalogue_service,

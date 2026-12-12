@@ -15,10 +15,14 @@ import pytest
 
 from search.engine.retrieval.bound_values import canonicalise_identity
 from search.engine.spec_id import identity_spec_id, mint_identity
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
+)
+from search.models.scope import (
     EntitiesBinding,
     Entry,
+)
+from search.models.vocab import (
     ScopeReasonCode,
 )
 from search.scope.compile import Compiled, Refusal, compile

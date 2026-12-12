@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import (
+from search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,

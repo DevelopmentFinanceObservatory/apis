@@ -125,17 +125,27 @@ from search.engine.unit.conversion import (
 )
 from search.engine.unit.conversion_catalogue import current_conversion_catalogue
 from search.engine.unit.refs import unit_currency, unit_prices
-from search.models import (
-    EntityRoleKey,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    EntityRoleKey,
     NoDataGate,
     NoDataReason,
-    ResolvedQualifier,
-    Spec,
-    TimeWindow,
-    Warning,
 )
 
 

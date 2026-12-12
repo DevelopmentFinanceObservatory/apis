@@ -90,19 +90,25 @@ from search.engine.response_cache_memo import PartMemo
 from search.engine.retrieval.bound_values import held_family_memo
 from search.engine.sources.wire import with_entry
 from search.engine.studio_router import RouteRecord, asks_for_routing, routing_for
-from search.models import (
-    DatasetResubmitInput,
-    NoDataPart,
-    NoDataReason,
-    ParsedInput,
+from search.models.envelope import (
     QueryEcho,
+    Warning,
+)
+from search.models.request import (
+    DatasetResubmitInput,
+    ParsedInput,
     RawTextInput,
-    Resolution,
     ResolveInput,
     ResolveRequest,
+)
+from search.models.response import (
+    NoDataPart,
+    Resolution,
     ResolveResponse,
     UnsupportedPart,
-    Warning,
+)
+from search.models.vocab import (
+    NoDataReason,
 )
 
 logger = logging.getLogger(__name__)

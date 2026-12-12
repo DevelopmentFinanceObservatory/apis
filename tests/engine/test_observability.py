@@ -10,7 +10,7 @@ from search.engine.clients.graph import Facet
 from search.engine.conjoin import assemble_region
 from search.engine.envelope import make_diagnostics, now_ms
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard
 from search.engine.shape import ShapeDraft, SlotKeyDraft
@@ -20,24 +20,36 @@ from search.engine.spec_build import (
     build_spec,
     build_stat_vars,
 )
-from search.models import (
-    BindingSet,
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
-    Diagnostics,
+)
+from search.models.entity import (
     Entity,
     EntityRoleSubject,
-    GraphRef,
-    NearestRealSpec,
+)
+from search.models.envelope import (
+    Diagnostics,
     QueryEcho,
-    RawTextInput,
-    Relaxation,
-    ResolveRequest,
+    Timing,
+)
+from search.models.grammar import (
+    BindingSet,
+    BindingValue,
+    GraphRef,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.request import (
+    RawTextInput,
+    ResolveRequest,
+)
+from search.models.spec import (
+    NearestRealSpec,
+    Relaxation,
+)
+from search.models.statvar import (
     StatVar,
-    Timing,
 )
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -464,7 +476,7 @@ class TestNearestRealProbeFailureIsContained:
         import asyncio
 
         from search.engine.errors import GraphInfraError
-        from search.engine.region import resolve_variable
+        from search.engine.region.pipeline import resolve_variable
         from search.engine.retrieval.retrieve import NoDataDraft
         from tests.fixtures import FakeGraph, make_resolver
 

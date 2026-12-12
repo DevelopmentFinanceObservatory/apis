@@ -31,12 +31,14 @@ from search.engine.events import (
 )
 from search.engine.extract import Extraction
 from search.engine.response_cache import ResponseCache
-from search.models import (
+from search.models.request import (
+    RawTextInput,
+    ResolveRequest,
+)
+from search.models.response import (
     CatalogueAnswer,
     DeclinedAnswer,
-    RawTextInput,
     Resolution,
-    ResolveRequest,
     StudioRoute,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient

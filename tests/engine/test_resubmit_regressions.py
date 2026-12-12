@@ -7,20 +7,26 @@ from __future__ import annotations
 import pytest
 
 from search.engine.conjoin import _build_part
-from search.engine.region import (
+from search.engine.region.codes import (
     NO_MEMBER_HAS_DATA_AT_PLACE,
     PLACE_SCOPE_DEFAULTED,
+)
+from search.engine.region.resubmit import (
     resolve_spec_resubmit,
 )
 from search.engine.region.state import EngineOptions
-from search.models import (
-    BindingValue,
+from search.models.coverage import (
     CoverageExact,
-    ResubmitIdentityPayload,
+)
+from search.models.grammar import (
+    BindingValue,
     Slot,
     SlotKey,
     SlotValue,
     TimeWindow,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (
     GDP_SHAPE,

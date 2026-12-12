@@ -85,7 +85,9 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval import bound_values
-from search.models import Assumption, Resolution, Spec
+from search.models.assumption import Assumption
+from search.models.response import Resolution
+from search.models.spec import Spec
 from search.render.assumptions import assumptions_for
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue, listing

@@ -8,7 +8,7 @@ import pytest
 
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder
-from search.models import (
+from search.models.response import (
     CandidatesPart,
     DefinitePart,
     NoDataPart,

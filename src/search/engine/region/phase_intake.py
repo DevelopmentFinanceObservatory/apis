@@ -24,6 +24,7 @@ from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
 from dfo_data_tools.indexes.entity_resolution.types import Ambiguous, Entity, Group, Resolved
 from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.graph import DetectedSV, force_full_facets, with_entry_basis_siblings
 from search.engine.config import settings
 from search.engine.degraded_reads import carry, note_degraded_read, recording_degraded_reads
@@ -64,7 +65,7 @@ from search.engine.retrieval.bound_values import declared_datasets
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.whole_reading import total_label
 from search.engine.shape import ShapeDraft, role_names_by_axis
-from search.models import EntityRoleKey, NoDataReason, RoleAxis, elect_no_data_reason
+from search.models.vocab import EntityRoleKey, NoDataReason, elect_no_data_reason
 from search.render.no_data import UnlistedPopulation
 from search.scope.basis import entry_measure
 from search.scope.provider import CONTRIBUTIONS

@@ -12,7 +12,8 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.retrieve import BoundValuesUnrealisable, Materialised, materialise
 from search.engine.shape import ShapeDraft
-from search.models import BaseIdentity, Expansion
+from search.models.grammar import Expansion
+from search.models.identity import BaseIdentity
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph

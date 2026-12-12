@@ -28,6 +28,7 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from dfo_data_tools.materialise.reads.graph import GraphReader
 from dfo_data_tools.platform.runtime.build import build_commit
 from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.llm import SupportsLLM
 from search.engine.clients.sdmx import EngineSdmxClient
@@ -82,7 +83,8 @@ from search.engine.source_scope import (
 from search.engine.sources.wire import listed_sources
 from search.engine.stated_scope import part_scope_intakes
 from search.engine.time_bind import parse_time_text, time_window_defaulted_warning
-from search.models import Operation, ParsedInput, ParsedPart, QueryEcho, RoleAxis, Warning
+from search.models.envelope import QueryEcho, Warning
+from search.models.request import Operation, ParsedInput, ParsedPart
 
 logger = logging.getLogger(__name__)
 

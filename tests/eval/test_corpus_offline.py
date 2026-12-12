@@ -51,15 +51,23 @@ from search.engine.shape import ShapeDraft
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from search.heading.departure_fact import DepartureFact
-from search.models import (
+from search.models.departure import (
+    Departure,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.request import (
+    ResolveRequest,
+)
+from search.models.response import (
     CandidatesPart,
     DefinitePart,
-    Departure,
-    GraphRef,
     NoDataPart,
     Part,
     Resolution,
-    ResolveRequest,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.engine._fake_sdmx import FakeSdmxClient

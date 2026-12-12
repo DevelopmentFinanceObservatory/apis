@@ -24,8 +24,8 @@ from search.engine.entry import dataset_resubmit
 from search.engine.entry.dataset_entries import _build_candidates_region
 from search.engine.entry.params import EntryParams
 from search.engine.events import DoneEvent
-from search.engine.region import RegionResult
-from search.models import (
+from search.engine.region.result import RegionResult
+from search.models.request import (
     DatasetResubmitInput,
     ResubmitCandidate,
     ResubmitCandidatesEntry,

@@ -41,16 +41,22 @@ from search.engine.retrieval import bound_values
 from search.engine.retrieval.bound_values import identity_query
 from search.heading import pins
 from search.heading.pins import identity_pinned_properties
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    CandidatesPart,
-    DatasetResubmitInput,
+)
+from search.models.options_door import (
     OptionsFor,
     OptionsRequest,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ResolveRequest,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityPayload,
+)
+from search.models.response import (
+    CandidatesPart,
 )
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.materialise.conftest import FakeGraphReader

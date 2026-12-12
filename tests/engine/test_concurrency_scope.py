@@ -21,7 +21,10 @@ from search.engine.concurrency import (
 )
 from search.engine.core import resolve_events
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
-from search.models import (
+from search.models.grammar import (
+    Slot,
+)
+from search.models.request import (
     DatasetResubmitInput,
     ParsedEntity,
     ParsedPart,
@@ -29,7 +32,6 @@ from search.models import (
     ResolveRequest,
     ResubmitIdentityEntry,
     ResubmitParsedEntry,
-    Slot,
 )
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.engine._fake_coverage import empty_coverage_snapshot
@@ -213,7 +215,7 @@ def test_mixed_dataset_resubmit_request_shares_one_semaphore(search_settings):
     A rendezvous distinguishes the shared limit from independent semaphores, which reach 2.
     `max_variables=1` satisfies SearchSettings' invariant. DatasetResubmitInput does not use it.
     """
-    from search.engine.region import RegionResult
+    from search.engine.region.result import RegionResult
 
     overlap = _Overlap()
 

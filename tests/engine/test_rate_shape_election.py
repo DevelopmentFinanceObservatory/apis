@@ -12,10 +12,10 @@ from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutp
 from search.engine.binders import Binder, GeminiBinder
 from search.engine.config import settings
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import Binding, BindingSet, BindingUnbound, BindingValue
+from search.models.grammar import Binding, BindingSet, BindingUnbound, BindingValue
 from tests.engine._binders import FixedBindReplyLLM, RatingBinder, elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

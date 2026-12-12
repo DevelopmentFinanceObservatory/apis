@@ -9,14 +9,18 @@ from __future__ import annotations
 
 from search.engine.spec_build import entity_from_resolved
 from search.engine.spec_id import compute_spec_id
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
-    CandidatesPart,
+    Slot,
+)
+from search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    Slot,
+)
+from search.models.response import (
+    CandidatesPart,
 )
 from tests.engine._harness import offline_resolve
 

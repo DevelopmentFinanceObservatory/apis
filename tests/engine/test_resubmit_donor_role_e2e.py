@@ -17,16 +17,18 @@ from search.engine.config import settings
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import refuse_over_place_bound
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.codes import NO_MEMBER_HAS_DATA_AT_PLACE
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityWindowRange,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (

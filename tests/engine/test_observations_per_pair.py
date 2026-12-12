@@ -25,7 +25,7 @@ from search.engine.app import create_app, search_surface
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.retrieval.read_plan import PairPlan, PlanSeries, plan_pairs, plan_window
-from search.models import (
+from search.models.grammar import (
     TimeWindow,
 )
 from search.observations import OBSERVATIONS_PREVIEW_TOO_LARGE, observation_settings

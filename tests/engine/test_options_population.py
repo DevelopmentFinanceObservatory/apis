@@ -22,11 +22,14 @@ from dfo_data_tools.indexes.statvar_members.member_groups import (
 )
 from dfo_data_tools.indexes.statvar_members.types import FiveTuple
 from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.errors import EngineInputError, classify_refusal
 from search.engine.options import population as population_module
 from search.engine.options.population import options_population
 from search.engine.retrieval import bound_values as bound_values_module
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingSet,
     IdentityBindingUnbound,
@@ -35,7 +38,6 @@ from search.models import (
     IdentityShapeSchema,
     IdentitySlot,
     IdentityWindowAll,
-    RoleAxis,
 )
 from tests.apis.datasets._graph_doubles import FirstPageWithholdingGraphReader
 from tests.data_tools.indexes.statvar_members.conftest import (

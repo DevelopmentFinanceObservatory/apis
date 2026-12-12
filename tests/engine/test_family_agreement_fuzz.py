@@ -70,7 +70,7 @@ from dfo_data_tools.materialise.vocabulary.errors import (
 from search.engine.bind import SlotBindingDraft
 from search.engine.errors import EngineInputError, RoleSignatureError
 from search.engine.options.population import options_population
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import (
     ResubmitWalk,
@@ -89,10 +89,14 @@ from search.engine.retrieval.bound_values import (
     synthetic_shape_for_identity,
 )
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     BindingValue,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityShapeSchema,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
 )
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader

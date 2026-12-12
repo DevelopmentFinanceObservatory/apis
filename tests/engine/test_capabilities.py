@@ -33,7 +33,7 @@ from search.engine.config import (
     settings,
 )
 from search.engine.schema import schema_payload
-from search.models import SCHEMA_VERSION, Axis, FacetAxis
+from search.models.vocab import SCHEMA_VERSION, Axis, FacetAxis
 from search.observations import observation_settings
 from search.scope_window import scope_window_settings
 from tests.engine._fake_sdmx import FakeSdmxClient

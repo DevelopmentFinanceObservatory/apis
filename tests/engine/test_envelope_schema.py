@@ -11,7 +11,10 @@ from fastapi.testclient import TestClient
 from search.engine.assemble import build_unsupported_part
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.spec_build import build_unsupported_definition
-from search.models import NoData, NoDataReason, Resolution, Slot
+from search.models.grammar import Slot
+from search.models.outcomes import NoData
+from search.models.response import Resolution
+from search.models.vocab import NoDataReason
 from tests.engine._base_identity import GDP_SHAPE, make_identity, subject_entity
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import member_walk_reader

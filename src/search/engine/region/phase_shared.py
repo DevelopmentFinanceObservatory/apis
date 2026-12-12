@@ -76,16 +76,28 @@ from search.engine.spec_build import (
     build_unsupported_definition,
     pair_slot_drafts,
 )
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.identity import (
     IdentityFacetBinding,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    Spec,
+)
+from search.models.response import (
     Unsupported,
-    Warning,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.vocab import (
     elect_no_data_reason,
 )
 

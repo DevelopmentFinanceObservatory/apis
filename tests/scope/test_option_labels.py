@@ -7,7 +7,8 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
-from search.models import BaseIdentity, EntityGroup
+from search.models.entity import EntityGroup
+from search.models.identity import BaseIdentity
 from search.scope.rules import AXIS_RULES
 from search.scope.tables import ScopeFacts
 from tests.engine._fake_coverage import empty_coverage_snapshot

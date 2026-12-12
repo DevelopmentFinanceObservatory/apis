@@ -13,15 +13,21 @@ from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
-from search.models import (
-    EntityOptions,
+from search.models.grammar import (
     GraphRef,
+    SlotValue,
+)
+from search.models.options import (
+    EntityOptions,
+    SlotOption,
+)
+from search.models.request import (
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
+)
+from search.models.spec import (
     RoleAxisFact,
-    SlotOption,
-    SlotValue,
 )
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage

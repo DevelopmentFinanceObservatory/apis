@@ -13,7 +13,8 @@ from dfo_data_tools.indexes.code_index.model import scope_conventions
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.region.scope_decision import stated_scope_warnings
 from search.engine.spec_id import identity_spec_id
-from search.models import SCOPE_OPTION_ID_PATTERN, Entry, PartScope, TextOrigin
+from search.models.scope import Entry, PartScope, TextOrigin
+from search.models.vocab import SCOPE_OPTION_ID_PATTERN
 from search.scope import rules as scope_rules
 from search.scope.build import build_part_scope
 from search.scope.compile import Refusal

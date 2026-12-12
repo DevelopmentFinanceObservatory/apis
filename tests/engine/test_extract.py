@@ -38,7 +38,8 @@ from search.engine.extract import (
 )
 from search.engine.qualifier_match import is_coded_only_phrase, match_qualifiers, recall_text
 from search.engine.role_text import Party, role_axis_for_text
-from search.models import MAX_FORECAST_TARGET_YEAR, Operation, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.request import MAX_FORECAST_TARGET_YEAR, Operation
 from tests.fixtures import FakeLLM
 from tests.fixtures.keys import fixture_key
 

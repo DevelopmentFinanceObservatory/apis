@@ -15,18 +15,26 @@ from search.engine.envelope import now_ms
 from search.engine.errors import EngineInputError, GraphInfraError
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT, Extraction
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult
 from search.engine.region.codes import OBSERVATIONS_PROBE_FAILED, QUERY_QUALIFIER_DROPPED
+from search.engine.region.result import RegionResult
 from search.engine.spec_build import build_spec
-from search.models import (
-    BindingValue,
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
+    BindingValue,
     Slot,
     SlotKey,
     SlotValue,
-    StatusLiteral,
+)
+from search.models.statvar import (
     StatVar,
-    Warning,
+)
+from search.models.vocab import (
+    StatusLiteral,
 )
 from tests.engine._binders import elected_reply
 from tests.engine._builders import (

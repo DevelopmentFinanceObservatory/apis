@@ -21,7 +21,7 @@ from search.engine.region.convertibility import (
     _combination_count,
     decide_spec_unit,
 )
-from search.models import IdentityUnitRequest
+from search.models.identity import IdentityUnitRequest
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.engine._harness import (

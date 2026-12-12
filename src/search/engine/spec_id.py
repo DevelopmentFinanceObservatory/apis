@@ -53,23 +53,31 @@ from dfo_spec_kit import identity
 
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.views.members import canonical_identity
-from search.models import (
-    BaseIdentity,
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from search.models.entity import (
+    Entity,
+)
+from search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
-    Entity,
-    EntityRoleKey,
+    RequestedWindow,
+    Slot,
+    TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityFacetBinding,
     IdentityFacetValueAbsent,
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
-    RequestedWindow,
-    RoleAxis,
-    Slot,
-    TimeWindow,
+)
+from search.models.vocab import (
+    EntityRoleKey,
 )
 
 # Axes excluded from slot hashing are `when` (time rides on requested_window

@@ -44,6 +44,7 @@ from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
 from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder, JevBinder, gemini_decision
 from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
@@ -58,7 +59,7 @@ from search.engine.region import phase_rank_bind
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import ResolveState
 from search.engine.source_scope import SourceScope
-from search.models import Operation, RoleAxis
+from search.models.request import Operation
 from search.scope.state import AxisRecord
 from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply

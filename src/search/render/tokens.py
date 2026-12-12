@@ -13,7 +13,8 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from search.heading.words import content_words
-from search.models import METHOD_REF, SOURCE_REF, UNIT_REF, SentenceToken
+from search.models.departure import METHOD_REF, SOURCE_REF, UNIT_REF
+from search.models.grammar import SentenceToken
 from search.render.heading import (
     LATEST_YEAR_LABEL,
     Byline,

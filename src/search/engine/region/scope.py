@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING
 
 from dfo_data_tools.materialise.reads.place_scope import scope_places
 from search.engine.retrieval.coverage import scope_members
-from search.models import EntityRoleKey, ResolvedEntity, ResolvedScope
+from search.models.entity import ResolvedEntity
+from search.models.spec import ResolvedScope
+from search.models.vocab import EntityRoleKey
 
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient

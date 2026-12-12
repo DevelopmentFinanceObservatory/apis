@@ -21,7 +21,7 @@ from search.engine.region.facet_probe import FacetProbe
 from search.engine.region.option_coverage import _facet_options
 from search.engine.region.phase_answer import _answer_facet_probe
 from search.engine.region.promote_finalize import _promote_facet_probe
-from search.models import IdentityFacetValueRequest, IdentityUnitRequest
+from search.models.identity import IdentityFacetValueRequest, IdentityUnitRequest
 from tests.engine._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
 

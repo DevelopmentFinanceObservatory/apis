@@ -69,21 +69,25 @@ from search.engine.region.state import ResolveState
 from search.engine.retrieval.bound_values import identity_dataset, identity_query
 from search.engine.spec_id import mint_identity
 from search.engine.stated_words_read import StatedWordsOutput
-from search.models import (
-    CandidatesPart,
-    DefinitePart,
-    NoDataPart,
+from search.models.request import (
     Operation,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResolveResponse,
     SourceMention,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    NoDataPart,
+    Part,
+    ResolveResponse,
+)
+from search.models.spec import (
     Spec,
 )
-from search.models.response import Part
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.data_tools.indexes.code_index.aid_identity import (

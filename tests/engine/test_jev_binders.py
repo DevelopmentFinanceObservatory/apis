@@ -61,9 +61,11 @@ from search.engine.quantity_read import (
     build_quantity_prompt,
 )
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import (
-    DatasetResubmitInput,
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ResubmitPlaceholderEntry,
 )
 from tests.data_tools.indexes.statvar_members.role_grid import synthetic_index

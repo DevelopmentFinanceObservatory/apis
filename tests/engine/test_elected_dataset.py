@@ -203,7 +203,7 @@ def test_an_alternate_the_mint_refuses_is_dropped_and_the_others_stand(monkeypat
     from search.engine.region import candidates as candidates_module
     from search.engine.retrieval.retrieve import Materialised
     from search.engine.shape import ShapeDraft
-    from search.models import CoverageBare
+    from search.models.coverage import CoverageBare
     from tests.engine._builders import (
         bound_place_context,
         materialise_alternates,

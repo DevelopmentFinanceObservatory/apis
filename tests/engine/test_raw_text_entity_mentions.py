@@ -42,7 +42,7 @@ from search.engine.extract import (
     ExtractionResult,
 )
 from search.engine.surface_resolution import resolve_names
-from search.models import RawTextInput
+from search.models.request import RawTextInput
 from search.render.assumptions import NameCorrection
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

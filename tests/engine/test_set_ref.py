@@ -8,21 +8,28 @@ import pytest
 
 from search.engine.bind import SlotBindingDraft
 from search.engine.errors import GraphInfraError
-from search.engine.region import RegionResult, detect_set_ref
+from search.engine.region.decisions import detect_set_ref
+from search.engine.region.result import RegionResult
 from search.engine.same_shape import collapse_same_shape
 from search.engine.shape import SlotKeyDraft
 from search.engine.spec_build import build_slot, build_spec
-from search.models import (
-    Axis,
+from search.models.coverage import (
+    CoverageBare,
+)
+from search.models.grammar import (
     BindingSet,
     BindingValue,
-    CoverageBare,
     GraphRef,
     Shape,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.statvar import (
     StatVar,
+)
+from search.models.vocab import (
+    Axis,
 )
 from tests.engine._builders import gref as _gr
 from tests.fixtures import FakeGraph

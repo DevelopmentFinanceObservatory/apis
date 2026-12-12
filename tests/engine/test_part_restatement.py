@@ -24,22 +24,28 @@ from search.engine.fanout import (
     _region_has_directional_entity,
     _success_directional,
 )
-from search.engine.region import RegionResult
+from search.engine.region.result import RegionResult
 from search.engine.role_text import DoorRole, parsed_directions_contradicted
 from search.engine.time_bind import parse_time_text
-from search.models import (
-    DatasetResubmitInput,
+from search.models.entity import (
     Entity,
-    EntityRefs,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from search.models.grammar import (
     GraphRef,
+    TimeWindow,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
     ResolveRequest,
     SourceMention,
-    TimeWindow,
+)
+from search.models.response import (
+    EntityRefs,
     Unsupported,
 )
 from tests.data_tools.materialise._rate_table_support import (

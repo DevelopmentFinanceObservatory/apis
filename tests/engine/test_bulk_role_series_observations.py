@@ -25,7 +25,6 @@ from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import official_role_series
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import RegionResult, resolve_variable
 from search.engine.region.codes import (
     DEFLATOR_MISSING_OMITTED,
     OBSERVATIONS_BULK_FETCH_FAILED,
@@ -53,7 +52,8 @@ from search.engine.region.observations.bulk_role_series import (
     _served_pairs,
 )
 from search.engine.region.observations.served_years import no_points_in_served_years
-from search.engine.region.result import FacetAxisFilter
+from search.engine.region.pipeline import resolve_variable
+from search.engine.region.result import FacetAxisFilter, RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.facet_election import (
     merge_role_candidates,
@@ -62,7 +62,8 @@ from search.engine.retrieval.facet_election import (
 )
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import BulkPlan, PlanRoles, read_in_years
-from search.models import IdentityUnitRequest, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.identity import IdentityUnitRequest
 from search.observations import (
     OBSERVATIONS_CONVERTED_SCOPE_UNSUPPORTED,
     OBSERVATIONS_PREVIEW_TOO_LARGE,

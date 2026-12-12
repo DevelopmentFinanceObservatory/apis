@@ -46,7 +46,7 @@ from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.retrieval.bound_values import identity_query
-from search.models import BaseIdentity
+from search.models.identity import BaseIdentity
 
 _FOLLOWER_DEADLINE_EXCEEDED_DETAIL = (
     "population memo: caller deadline elapsed while the derivation was still running"

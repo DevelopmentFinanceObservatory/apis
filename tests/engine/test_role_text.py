@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from dfo_data_tools.platform.vocabulary.declared_roles import KNOWN_ROLE_NAMES
-from dfo_data_tools.platform.vocabulary.roles import axis_for_role
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 from search.engine.entry.parsed import _role_query_for_part
 from search.engine.role_text import (
     Party,
@@ -18,7 +18,7 @@ from search.engine.role_text import (
     role_axis_for_text,
     span_starts,
 )
-from search.models import ParsedEntity, ParsedPart, RoleAxis
+from search.models.request import ParsedEntity, ParsedPart
 
 
 class TestDebtAndTradeVocabulary:

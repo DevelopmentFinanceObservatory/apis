@@ -10,7 +10,8 @@ from search.engine.clients.graph import Facet
 from search.engine.retrieval.bound_values import MeasurePartition, mint_sibling_identity
 from search.engine.shape import ShapeDraft, role_class
 from search.engine.spec_build import measure_axis_values, partition_bound_code_label
-from search.models import Spec, SpecAlternativeMeasure, SpecDefinition
+from search.models.definition import SpecDefinition
+from search.models.spec import Spec, SpecAlternativeMeasure
 
 
 def _facet_provenance_ids(facets: list[Facet]) -> set[str]:

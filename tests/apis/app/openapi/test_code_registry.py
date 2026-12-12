@@ -16,7 +16,7 @@ from dfo_data_tools.platform.wire.codes import (
     CodeCollision,
     merge_catalogues,
 )
-from search.models import NoDataReason
+from search.models.vocab import NoDataReason
 
 
 def test_merge_disjoint_catalogues():

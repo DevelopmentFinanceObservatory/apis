@@ -19,7 +19,7 @@ from search.engine.unit.refs import (
     unit_currency,
     unit_prices,
 )
-from search.models import IdentityCurrencyRole, IdentityUnitRequest
+from search.models.identity import IdentityCurrencyRole, IdentityUnitRequest
 from tests.fixtures import FakeGraph
 
 _UNITS = {"CurrencyUSD": "USD", "CurrencyEUR": "EUR", "CurrencyGBP": "GBP"}

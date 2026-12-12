@@ -54,16 +54,20 @@ from search.engine.unit.conversion_catalogue import (
     ConversionCatalogue,
     bound_conversion_catalogue,
 )
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.request import (
     DatasetResubmitInput,
     ParsedInput,
     ParsedPart,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResolveResponse,
     ResubmitParsedEntry,
-    Warning,
+)
+from search.models.response import (
+    ResolveResponse,
 )
 from search.scope.state import ScopeIntake
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue

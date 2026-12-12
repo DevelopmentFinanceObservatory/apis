@@ -66,7 +66,7 @@ from search.engine.retrieval.bound_values import (
     synthetic_shape_for_identity,
 )
 from search.engine.retrieval.elected_dataset import ElectedDatasets, elected_datasets
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingExact,
     IdentityBindingSet,

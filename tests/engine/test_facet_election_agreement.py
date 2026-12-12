@@ -35,8 +35,8 @@ from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.departures import spec_departure_facts
 from search.engine.extract import DateRequest
-from search.engine.region import resolve_variable
 from search.engine.region.codes import OBSERVATIONS_SCOPE_PARTIAL
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval import role_resolve
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES, read_declared_policies
@@ -54,7 +54,8 @@ from search.engine.retrieval.read_plan import (
 )
 from search.engine.retrieval.role_scope import member_probes
 from search.heading.departure_fact import DepartureFact
-from search.models import Spec, TimeWindow
+from search.models.grammar import TimeWindow
+from search.models.spec import Spec
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

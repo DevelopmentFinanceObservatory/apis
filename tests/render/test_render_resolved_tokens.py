@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import pytest
 
-from search.models import (
+from search.models.grammar import (
     BindingUnbound,
     BindingValue,
-    DateRange,
-    ObservationPoint,
-    ObservationSeries,
     ProvenanceRef,
-    SeriesEntityRef,
-    SeriesStatVarRef,
     Slot,
     SlotKey,
     SlotValue,
-    SpecObservations,
-    StatVar,
     TimeWindow,
+)
+from search.models.observations import (
+    ObservationPoint,
+    ObservationSeries,
+    SeriesEntityRef,
+    SeriesStatVarRef,
+    SpecObservations,
+)
+from search.models.statvar import (
+    DateRange,
+    StatVar,
 )
 from search.render.plan import render_sentence, render_sentence_plan
 from search.render.tokens import sentence_from_plan

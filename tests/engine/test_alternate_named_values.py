@@ -13,8 +13,8 @@ import asyncio
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity import quantity_requirement
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
 from search.engine.region.alternate_guard import AlternateJudge, offered_alternates, query_pins
+from search.engine.region.pipeline import resolve_variable
 from search.engine.retrieval.derive import derive_shapes
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot

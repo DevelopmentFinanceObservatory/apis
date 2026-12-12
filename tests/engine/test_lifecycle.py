@@ -28,7 +28,8 @@ from search.engine.core import resolve, resolve_async
 from search.engine.envelope import make_diagnostics, make_query_echo
 from search.engine.errors import LLMInfraError
 from search.engine.spec_build import build_unsupported_definition
-from search.models import RawTextInput, Resolution, ResolveRequest
+from search.models.request import RawTextInput, ResolveRequest
+from search.models.response import Resolution
 from tests.conftest import OfflineContractViolation
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX

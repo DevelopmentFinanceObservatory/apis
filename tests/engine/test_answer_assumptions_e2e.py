@@ -17,22 +17,30 @@ import pytest
 
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import ExtractedEntity, ExtractedOperation, Extraction
-from search.models import (
+from search.models.assumption import (
     Assumption,
+)
+from search.models.identity import (
     BaseIdentity,
-    CandidatesPart,
-    DatasetResubmitInput,
-    DefinitePart,
     IdentityBindingValue,
     IdentityWindowRange,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     Operation,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
-    ResolveResponse,
     ResubmitCandidate,
     ResubmitCandidatesEntry,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    CandidatesPart,
+    DefinitePart,
+    ResolveResponse,
+)
+from search.models.spec import (
     Spec,
 )
 from tests.engine._harness import make_request, offline_resolve

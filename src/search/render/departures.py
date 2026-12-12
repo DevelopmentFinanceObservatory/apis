@@ -29,16 +29,26 @@ from dfo_data_tools.indexes.code_index.model.types import PartyClass
 from dfo_data_tools.indexes.code_index.views.donor_classes import private_donors_left_out
 from dfo_data_tools.indexes.code_index.views.labels import HOW_PHRASE_LEADS_WITH_PREPOSITION
 from dfo_data_tools.platform.vocabulary.columns import UNKNOWN_ROLE_NOUN, plural_noun
-from dfo_data_tools.platform.vocabulary.roles import GENERIC_ROLE_WORDING, FlowFamily, role_wording
+from dfo_data_tools.platform.vocabulary.roles import (
+    GENERIC_ROLE_WORDING,
+    FlowFamily,
+    RoleAxis,
+    role_wording,
+)
 from search.heading.departure_fact import DepartureFact, ordered_facts
-from search.models import (
+from search.models.departure import (
     UNIT_REF,
     Departure,
-    DepartureCode,
+)
+from search.models.entity import (
     EntityGroup,
-    OperationVerb,
-    RoleAxis,
+)
+from search.models.grammar import (
     SentenceToken,
+)
+from search.models.vocab import (
+    DepartureCode,
+    OperationVerb,
 )
 from search.render.labels import group_members_text, group_text, join_labels
 

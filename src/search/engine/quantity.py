@@ -41,7 +41,9 @@ from search.engine.region.equivalent_series import CLUSTER_BY_MEMBER
 from search.engine.retrieval.bound_values import ratio_twins_of, shape_five_tuple
 from search.engine.retrieval.facts import _dcids_for, read_constraints, read_five_tuple, read_name
 from search.engine.shape import ShapeDraft, counts_persons, is_role_bearing, measures_count
-from search.models import GraphRef, Operation, QuantityForm
+from search.models.grammar import GraphRef
+from search.models.request import Operation
+from search.models.vocab import QuantityForm
 
 if TYPE_CHECKING:
     from search.engine.clients.graph import EngineGraphClient

@@ -33,7 +33,6 @@ from search.engine.errors import EngineInputError
 from search.engine.events import ObservationsEvent
 from search.engine.quantity import NamedDenominator
 from search.engine.region import (
-    RegionResult,
     candidates,
     phase_answer,
     phase_place_materialise,
@@ -41,28 +40,41 @@ from search.engine.region import (
     promote_materialise,
     scope_decision,
 )
+from search.engine.region.result import (
+    RegionResult,
+)
 from search.engine.region.state import ResolveState
 from search.engine.retrieval import role_resolve
-from search.models import (
+from search.models.envelope import (
+    Warning,
+)
+from search.models.identity import (
     BaseIdentity,
-    ChoiceOrigin,
-    DatasetResubmitInput,
-    DefinitePart,
-    Entry,
     IdentityBindingValue,
-    NoDataPart,
-    OptionAvailability,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Relaxation,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
-    Spec,
-    Warning,
     WholeRequest,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
+    Resolution,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    OptionAvailability,
+)
+from search.models.spec import (
+    Relaxation,
+    Spec,
 )
 from search.render.heading import LATEST_YEAR_LABEL
 from search.render.plan import render_sentence_plan

@@ -38,7 +38,9 @@ from search.engine.retrieval.read_plan import (
     opt_in,
     read_range,
 )
-from search.models import HeldBack, HeldKind, IdentityWindow, IdentityWindowRange, TimeWindow
+from search.models.coverage import HeldBack
+from search.models.grammar import HeldKind, TimeWindow
+from search.models.identity import IdentityWindow, IdentityWindowRange
 
 if TYPE_CHECKING:
     from dfo_data_tools.indexes.series_coverage.index import CoverageIndex

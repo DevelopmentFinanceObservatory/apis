@@ -32,7 +32,7 @@ from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNam
 from dfo_data_tools.materialise.output.reshape import RollupNotSummableError, Table
 from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from search.engine.retrieval.bound_values import apply_slot_summability
-from search.models import BaseIdentity
+from search.models.identity import BaseIdentity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.release.support import serving_index
 from tests.engine._builders import unbound_slot

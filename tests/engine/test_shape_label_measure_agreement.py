@@ -12,12 +12,18 @@ import pytest
 from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
 from search.engine.retrieval.bound_values import MeasurePartition, OpenAxisFact, measure_axis_value
 from search.engine.spec_build import build_spec
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
-    IdentityFacetValueRequest,
-    IdentityUnitRequest,
+)
+from search.models.grammar import (
     Shape,
     SlotKey,
+)
+from search.models.identity import (
+    IdentityFacetValueRequest,
+    IdentityUnitRequest,
+)
+from search.models.statvar import (
     StatVar,
 )
 from search.render.plan import render_sentence

@@ -31,7 +31,7 @@ from search.engine.region.phase_rank_bind import (
 )
 from search.engine.retrieval.bound_values import shape_query, vocabulary_datasets
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import IdentityBindingUnbound, IdentitySlot
+from search.models.identity import IdentityBindingUnbound, IdentitySlot
 
 
 def index_slot_properties(

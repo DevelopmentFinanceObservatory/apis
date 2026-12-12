@@ -38,7 +38,8 @@ from search.engine.departures import (
 from search.engine.region.codes import UN_SYSTEM_UNAVAILABLE
 from search.engine.region.result import RegionResult, with_departure_facts
 from search.heading.departure_fact import DepartureFact
-from search.models import Spec, Warning
+from search.models.envelope import Warning
+from search.models.spec import Spec
 
 _SUBJECT_ROLE: Final = "observationAbout"
 

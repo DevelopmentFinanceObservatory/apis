@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from search.engine.entry.parsed import _part_restatement
-from search.models import (
+from search.models.request import (
     Operation,
     ParsedEntity,
     ParsedInput,

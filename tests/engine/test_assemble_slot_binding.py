@@ -5,9 +5,7 @@ from __future__ import annotations
 from search.engine.bind import SlotBindingDraft
 from search.engine.shape import SlotKeyDraft
 from search.engine.spec_build import bind_when_slot, build_slot
-from search.models import (
-    Axis,
-    BindingKind,
+from search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
@@ -15,6 +13,10 @@ from search.models import (
     Slot,
     SlotKey,
     TimeWindow,
+)
+from search.models.vocab import (
+    Axis,
+    BindingKind,
 )
 
 # bind_when_slot

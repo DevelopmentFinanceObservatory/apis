@@ -58,7 +58,7 @@ from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.fanout import _FanOutResult, _run_variables_streaming
 from search.engine.interpret import Detected
 from search.engine.interpretation import Interpretation, InterpretationSet
-from search.engine.region import RegionResult, phase_election, source_choice
+from search.engine.region import phase_election, source_choice
 from search.engine.region.codes import (
     ORGANISATION_READ_AS_PARTY,
     ORGANISATION_READ_AS_SOURCE,
@@ -72,7 +72,7 @@ from search.engine.region.phase_rank_bind import (
     _role_bearing_outranks,
 )
 from search.engine.region.pipeline import _with_pass_facts
-from search.engine.region.result import AmbiguousEntity, RoleNotAdmittedEntity
+from search.engine.region.result import AmbiguousEntity, RegionResult, RoleNotAdmittedEntity
 from search.engine.region.source_choice import (
     ContestedOrganisation,
     OrganisationEvidence,
@@ -106,17 +106,29 @@ from search.engine.source_scope import (
     source_dictionary,
 )
 from search.heading.departure_fact import PartyReason
-from search.models import (
-    GraphRef,
-    NoDataReason,
-    RawTextInput,
-    Resolution,
+from search.models.entity import (
     ResolvedEntity,
-    ResolveRequest,
-    ScopeSource,
-    SourceMention,
-    Spec,
+)
+from search.models.envelope import (
     Warning,
+)
+from search.models.grammar import (
+    GraphRef,
+)
+from search.models.request import (
+    RawTextInput,
+    ResolveRequest,
+    SourceMention,
+)
+from search.models.response import (
+    Resolution,
+    ScopeSource,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.vocab import (
+    NoDataReason,
 )
 from tests.engine._binders import as_bound, elected_reply
 from tests.engine._builders import conjoin_spec, shape_five_tuple

@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 
 from search.engine.core import resolve_async
-from search.models import ParsedInput, ParsedPart, ResolveRequest
+from search.models.request import ParsedInput, ParsedPart, ResolveRequest
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph
 

@@ -36,7 +36,8 @@ from search.engine.retrieval.read_plan import (
     served_dates,
     year_of,
 )
-from search.models import TimeWindow, Warning
+from search.models.envelope import Warning
+from search.models.grammar import TimeWindow
 from search.scope_window import scope_window_settings
 
 if TYPE_CHECKING:

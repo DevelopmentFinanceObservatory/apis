@@ -62,7 +62,9 @@ from search.engine.region.state import (
 from search.engine.retrieval.retrieve import NoDataDraft
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.source_code import SeriesCodeMembers
-from search.models import GraphRef, Operation, ResolvedQualifier
+from search.models.grammar import GraphRef
+from search.models.request import Operation
+from search.models.trace import ResolvedQualifier
 from tests.engine import test_candidates_measure_partition_absent as measure_partition_absent
 from tests.engine._assemble_fixtures import make_spec
 from tests.engine._binders import FakeAsk, FixedBinder, ReplyBinder, elected_reply

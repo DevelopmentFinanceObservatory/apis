@@ -13,7 +13,7 @@ from search.engine.entry import raw_text
 from search.engine.entry.params import EntryParams
 from search.engine.extract import Extraction, ExtractionResult
 from search.engine.region.result import RegionResult
-from search.models import RawTextInput
+from search.models.request import RawTextInput
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM, make_resolver

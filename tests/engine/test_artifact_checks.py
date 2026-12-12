@@ -25,7 +25,7 @@ from search.engine.artifact_checks import (
 from search.engine.events import ResponseEvent
 from search.engine.region.codes import ARTIFACT_PAIR_STALE, CATALOGUE_INDEX_DRIFT
 from search.engine.response_cache import ResponseCache
-from search.models import ResolveRequest
+from search.models.request import ResolveRequest
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.data_tools.indexes.origin_catalogue.support import named_labels
 from tests.engine._fake_coverage import empty_coverage_snapshot

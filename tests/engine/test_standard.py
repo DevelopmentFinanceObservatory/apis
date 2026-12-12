@@ -10,11 +10,13 @@ import asyncio
 from search.engine.core import resolve_async
 from search.engine.extract import ExtractedEntity, Extraction
 from search.engine.quantity_read import QuantityOutput
-from search.models import (
-    DefinitePart,
-    NoDataPart,
+from search.models.request import (
     RawTextInput,
     ResolveRequest,
+)
+from search.models.response import (
+    DefinitePart,
+    NoDataPart,
     ResolveResponse,
 )
 from tests.engine._binders import elected_reply

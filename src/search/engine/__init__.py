@@ -10,7 +10,3 @@ except ImportError as _exc:
         "search.engine requires the 'engine' extra. "
         "Install with: uv sync --extra engine (or pip install 'search[engine]')."
     ) from _exc
-
-from search.engine.core import resolve, resolve_async
-
-__all__ = ["resolve", "resolve_async"]

@@ -123,7 +123,7 @@ from search.engine.retrieval.standard import (
     default_scope_members,
 )
 from search.engine.shape import ShapeDraft
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 from search.scope.state import ScopeState
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,

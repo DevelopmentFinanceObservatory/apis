@@ -8,8 +8,10 @@ CRS 120 alone. The base identity holds the first option of every axis.
 
 from __future__ import annotations
 
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
+)
+from search.models.scope import (
     ChoiceOrigin,
     EntitiesBinding,
     Entry,

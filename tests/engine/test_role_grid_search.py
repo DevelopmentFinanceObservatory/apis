@@ -60,7 +60,7 @@ from dfo_data_tools.indexes.statvar_members.enumerate import (
 from dfo_data_tools.indexes.statvar_members.member_groups import (
     MemberRoleDisagreement,
 )
-from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES
+from dfo_data_tools.platform.vocabulary.roles import ROLE_AXES, RoleAxis
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
@@ -82,7 +82,7 @@ from search.engine.retrieval.role_resolve import (
 )
 from search.engine.role_text import DoorRole
 from search.engine.shape import ShapeDraft, SlotKeyDraft, role_names_by_axis
-from search.models import BaseIdentity, RoleAxis
+from search.models.identity import BaseIdentity
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.apis.datasets._member_bounds import mint_bounds
 from tests.apis.datasets.identities.test_role_grid_members import (

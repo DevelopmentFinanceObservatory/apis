@@ -21,16 +21,24 @@ from search.engine import same_shape
 from search.engine.events import DoneEvent, ObservationsEvent, ResponseEvent
 from search.engine.region import composite_answer
 from search.engine.region.codes import DEFLATOR_PROJECTED
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
+)
+from search.models.observations import (
+    SpecObservations,
+)
+from search.models.request import (
     DatasetResubmitInput,
-    DefinitePart,
-    Resolution,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from search.models.spec import (
     Spec,
-    SpecObservations,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_dataset_election_grid as grid

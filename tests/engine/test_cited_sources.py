@@ -24,17 +24,23 @@ from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.clients.graph import Facet
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.coverage import citable_source_ids
 from search.engine.retrieval.read_plan import BulkPlan, PairPlan, ReadPlan, facets_served
-from search.models import (
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.identity import (
     BaseIdentity,
     IdentityBindingValue,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.spec import (
     Spec,
-    TimeWindow,
 )
 from search.render.plan import render_sentence, render_sentence_plan
 from tests.data_tools.materialise.conftest import FakeGraphReader

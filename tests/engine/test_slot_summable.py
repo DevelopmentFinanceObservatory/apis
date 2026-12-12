@@ -21,12 +21,18 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.spec_build import build_spec, identity_shape_from_wire
 from search.engine.spec_id import build_spec_identity
-from search.models import (
-    BaseIdentity,
-    BindingUnbound,
+from search.models.coverage import (
     CoverageBare,
+)
+from search.models.grammar import (
+    BindingUnbound,
     Slot,
     SlotKey,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.statvar import (
     StatVar,
 )
 from tests.data_tools.indexes.code_index.aid_identity import (

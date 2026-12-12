@@ -26,7 +26,7 @@ from dfo_data_tools.indexes.statvar_members.types import (
 from dfo_data_tools.platform.wire.named import MAX_VALUE_CHARS
 from search.engine.options import population
 from search.engine.retrieval import bound_values
-from search.models import OptionsFor, OptionsRequest
+from search.models.options_door import OptionsFor, OptionsRequest
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._base_identity import GDP_SHAPE, make_identity, origin_entity, subject_entity
 from tests.engine._builders import value_slot

@@ -5,18 +5,26 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from search.models import (
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
+from search.models.departure import (
+    role_ref,
+)
+from search.models.entity import (
+    EntityGroup,
+)
+from search.models.grammar import (
     Binding,
     BindingSet,
     BindingValue,
-    EntityGroup,
     GraphRef,
-    RoleAxis,
-    SentenceAxis,
     SentenceToken,
     Slot,
     SlotValue,
-    role_ref,
+)
+from search.models.vocab import (
+    SentenceAxis,
 )
 
 _CAMEL_BOUNDARY = re.compile(

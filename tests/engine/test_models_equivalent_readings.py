@@ -7,7 +7,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from search.models import ResolvedSpec, ResubmitIdentityPayload
+from search.models.request import ResubmitIdentityPayload
+from search.models.spec import ResolvedSpec
 from tests.engine._builders import conjoin_spec, shape_five_tuple
 
 _SHAPE = shape_five_tuple("Person", "count")

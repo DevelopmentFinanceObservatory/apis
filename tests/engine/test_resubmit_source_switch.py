@@ -9,21 +9,27 @@ import pytest
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import EngineInputError
-from search.engine.region import resolve_spec_resubmit
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
-from search.models import (
+from search.models.coverage import (
+    CoverageExact,
+)
+from search.models.grammar import (
     BindingSet,
     BindingUnbound,
     BindingValue,
-    CoverageExact,
-    IdentityBindingValue,
-    IdentityFacetBinding,
-    IdentityFacetValueAbsent,
     ProvenanceRef,
-    ResubmitIdentityPayload,
     Slot,
     SlotKey,
     SlotValue,
+)
+from search.models.identity import (
+    IdentityBindingValue,
+    IdentityFacetBinding,
+    IdentityFacetValueAbsent,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests.engine._base_identity import (
     GDP_SHAPE,

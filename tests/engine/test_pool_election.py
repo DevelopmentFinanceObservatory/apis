@@ -41,7 +41,8 @@ from search.engine.region.state import EngineOptions, ResolveState, UnLeg, UnPoo
 from search.engine.shape import Pool, ShapeDraft
 from search.engine.source_scope import SourceScope
 from search.engine.stated_words_read import StatedWord, StatedWordsOutput
-from search.models import Spec, Warning
+from search.models.envelope import Warning
+from search.models.spec import Spec
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,

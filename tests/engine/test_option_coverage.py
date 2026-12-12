@@ -16,20 +16,26 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
 from search.engine.retrieval.standard import standard_option_coverage
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import (
+from search.models.coverage import (
     CoverageBare,
     CoverageExact,
-    DatasetResubmitInput,
+)
+from search.models.grammar import (
     GraphRef,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.options import (
+    SlotOption,
+    SlotOptions,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     RawTextInput,
     ResolveOptions,
     ResolveRequest,
     ResubmitIdentityEntry,
-    SlotKey,
-    SlotOption,
-    SlotOptions,
-    SlotValue,
-    TimeWindow,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -818,7 +824,7 @@ def test_deadline_cancelled_probe_preserves_primary_completion(monkeypatch):
 
     from search.engine.core import resolve_events
     from search.engine.entry import raw_text
-    from search.engine.region import OPTION_COVERAGE_TIMED_OUT
+    from search.engine.region.codes import OPTION_COVERAGE_TIMED_OUT
 
     real_option_coverage = standard_option_coverage
     real_stream_slot_options = raw_text._stream_slot_options
@@ -897,7 +903,7 @@ def test_probe_failure_still_streams_the_event_and_surfaces_a_warning(monkeypatc
 
     from search.engine.core import resolve_events
     from search.engine.errors import GraphInfraError
-    from search.engine.region import OPTION_COVERAGE_PROBE_FAILED
+    from search.engine.region.codes import OPTION_COVERAGE_PROBE_FAILED
 
     def _raising_option_coverage(*args, **kwargs):
         raise GraphInfraError("boom")

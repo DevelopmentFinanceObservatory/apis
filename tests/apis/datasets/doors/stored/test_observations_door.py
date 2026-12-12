@@ -46,7 +46,7 @@ from dfo_data_tools.platform.web.app import Surface, create_app
 from dfo_data_tools.platform.web.doors import endpoint_exemplars
 from search.engine.clients.graph import Facet
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from search.observations import ObservationSettings
 from tests.apis.datasets._app_factories import offline_allowances
 from tests.apis.datasets._artifact_doubles import FakeArtifactStore

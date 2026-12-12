@@ -18,7 +18,8 @@ from search.engine.retrieval import bound_values as bound_values_module
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft, materialise
 from search.engine.retrieval.role_resolve import graph_confirm_resolve
 from search.engine.shape import ShapeDraft, SlotKeyDraft
-from search.models import CoverageBare, CoverageExact, GraphRef, TimeWindow
+from search.models.coverage import CoverageBare, CoverageExact
+from search.models.grammar import GraphRef, TimeWindow
 from search.scope.state import ScopeState
 from tests.engine._builders import bound_place
 from tests.engine._fake_coverage import (

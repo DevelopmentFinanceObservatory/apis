@@ -14,7 +14,7 @@ from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.region.state import ResolveState
 from search.engine.retrieval.retrieve import Materialised, NoDataDraft
 from search.engine.shape import ShapeDraft
-from search.models import CoverageBare
+from search.models.coverage import CoverageBare
 from tests.engine._fake_coverage import empty_coverage_snapshot
 
 _SV = "TESTFIXTURE/NoDataRoleAxis/Flow"

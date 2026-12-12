@@ -6,9 +6,11 @@ from search.engine.clients.graph import Facet
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard, served_provenances
-from search.models import (
+from search.models.coverage import (
     BreadthDim,
     CoverageExact,
+)
+from search.models.grammar import (
     TimeWindow,
 )
 from tests.engine._fake_coverage import empty_coverage_snapshot

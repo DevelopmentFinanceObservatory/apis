@@ -40,20 +40,26 @@ from search.engine.region import convertibility as convertibility_module
 from search.engine.region import phase_election as phase_election_module
 from search.engine.region import pipeline as pipeline_module
 from search.engine.region import promote_ground as promote_ground_module
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.candidate_unit_election import (
     CandidateUnitElections,
     _candidate_unit_elections,
 )
 from search.engine.region.convertibility import UnitCoverage
 from search.engine.region.pipeline import resolve_variable
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.spec_id import mint_identity
-from search.models import (
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.identity import (
     IdentityUnitRequest,
-    ResolvedQualifier,
+)
+from search.models.request import (
     ResubmitIdentityPayload,
+)
+from search.models.trace import (
+    ResolvedQualifier,
 )
 from tests.data_tools.materialise._rate_table_support import (
     CONVERTIBLE_STAT_VAR_ARCS,

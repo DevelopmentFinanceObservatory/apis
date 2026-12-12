@@ -57,7 +57,8 @@ from search.engine.measure_verdict import (
 from search.engine.qualifier_match import declared_measures_named, holds_words
 from search.heading.departure_fact import DepartureFact
 from search.heading.words import FUNCTION_WORDS, content_words
-from search.models import Binding, BindingSet, BindingValue, GraphRef, SlotValue, Spec
+from search.models.grammar import Binding, BindingSet, BindingValue, GraphRef, SlotValue
+from search.models.spec import Spec
 
 
 def closest_match_fact(

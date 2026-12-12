@@ -16,6 +16,9 @@ from pydantic import ValidationError
 
 from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.asked import QuestionInputs
 from search.engine.assemble import (
     build_candidates_part,
@@ -45,33 +48,44 @@ from search.engine.same_shape import (
 from search.engine.source_scope import compile_part_sources
 from search.engine.unit.bind import unit_text_naming
 from search.engine.unit.conversion import conversion_unavailable_warning
-from search.models import (
+from search.models.envelope import (
+    Timing,
+    Warning,
+)
+from search.models.outcomes import (
     AmbiguousEntityCandidate,
     AmbiguousEntityGroup,
     AmbiguousSourceCandidate,
     AmbiguousSourceGroup,
-    EntityRefs,
     NoDataOption,
-    NoDataReason,
+)
+from search.models.request import (
     ParsedEntity,
     ParsedInput,
     ParsedPart,
-    Resolution,
-    ResolvedQualifier,
-    RoleAxis,
     SourceMention,
-    Timing,
-    Warning,
+)
+from search.models.response import (
+    EntityRefs,
+    Resolution,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    NoDataReason,
 )
 from search.render.labels import join_labels
 from search.render.no_data import ScopeSources, UnlistedPopulation, untold_place_name
 
 if TYPE_CHECKING:
-    from search.engine.region import RegionResult
     from search.engine.region.composite_answer import ComponentReads
     from search.engine.region.result import AmbiguousEntityCandidate as EngineCandidate
-    from search.engine.region.result import AmbiguousSource
-    from search.models import GraphRef, Part, PartScope, QueryEcho
+    from search.engine.region.result import AmbiguousSource, RegionResult
+    from search.models.envelope import QueryEcho
+    from search.models.grammar import GraphRef
+    from search.models.response import Part
+    from search.models.scope import PartScope
 
 # ---------------------------------------------------------------------------
 # Warning code and pinned severity/message

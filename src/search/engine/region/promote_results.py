@@ -5,16 +5,28 @@ from __future__ import annotations
 from dfo_data_tools.platform.wire.problem import Cause
 from search.engine.region.result import RegionResult
 from search.heading.departure_fact import DepartureFact
-from search.models import (
-    SCHEMA_VERSION,
-    BaseIdentity,
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.response import (
+    Unsupported,
+)
+from search.models.spec import (
+    Spec,
+)
+from search.models.trace import (
+    ResolvedQualifier,
+)
+from search.models.vocab import (
+    SCHEMA_VERSION,
     NoDataGate,
     NoDataReason,
-    ResolvedQualifier,
-    Spec,
-    Unsupported,
-    Warning,
 )
 
 

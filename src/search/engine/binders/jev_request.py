@@ -46,7 +46,7 @@ from search.engine.binders.jev_menu import (
     prop_id,
 )
 from search.engine.shape import ShapeDraft
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 
 type JevRequest = tuple[dict[str, JSONContent], dict[str, JevQuestion]]
 """A request's state and its questions by id."""

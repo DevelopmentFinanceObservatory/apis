@@ -10,6 +10,9 @@ import rfc8785
 from dfo_spec_kit import identity as _identity_core
 from dfo_spec_kit.identity import IdentityError
 
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+)
 from search.engine.spec_id import (
     _slot_binding_member,
     bound_facet_axes,
@@ -18,17 +21,24 @@ from search.engine.spec_id import (
     compute_spec_id,
     mint_identity,
 )
-from search.models import (
-    Axis,
-    BaseIdentity,
-    BindingSet,
-    BindingUnbound,
-    BindingValue,
+from search.models.entity import (
     Entity,
     EntityGroup,
     EntityRoleDirectional,
     EntityRoleSubject,
+)
+from search.models.grammar import (
+    BindingSet,
+    BindingUnbound,
+    BindingValue,
     GraphRef,
+    Slot,
+    SlotKey,
+    SlotValue,
+    TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
     IdentityBindingSet,
     IdentityBindingValue,
     IdentityCurrencyRole,
@@ -37,11 +47,9 @@ from search.models import (
     IdentityFacetValueNationalCurrency,
     IdentityFacetValueRequest,
     IdentityUnitRequest,
-    RoleAxis,
-    Slot,
-    SlotKey,
-    SlotValue,
-    TimeWindow,
+)
+from search.models.vocab import (
+    Axis,
 )
 from tests.engine._base_identity import DECLARING_SHAPE, shape_for
 
@@ -991,7 +999,7 @@ class TestMidStreamAndFinalIdsAgreeAcrossPlaceConstraintModes:
         import asyncio
 
         from search.engine.core import resolve_events
-        from search.models import RawTextInput, ResolveRequest
+        from search.models.request import RawTextInput, ResolveRequest
         from tests.engine._fake_sdmx import FakeSdmxClient
         from tests.fixtures import FakeGraph, FakeLLM
 

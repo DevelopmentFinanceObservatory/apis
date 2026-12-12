@@ -32,22 +32,30 @@ from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMe
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
-from search.engine.region import resolve_spec_resubmit
 from search.engine.region.observations import dispatch as preview_dispatch
 from search.engine.region.observations.bulk_scope import BulkScope
 from search.engine.region.observations.fetch import _build_observations
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.read_plan import PairPlan
 from search.engine.retrieval.retrieve import Materialised, materialise
 from search.engine.shape import ShapeDraft
-from search.models import (
-    BaseIdentity,
+from search.models.coverage import (
     CoverageBreadth,
     CoverageExact,
-    IdentityBindingValue,
-    ResubmitIdentityPayload,
-    SpecObservations,
+)
+from search.models.grammar import (
     TimeWindow,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityBindingValue,
+)
+from search.models.observations import (
+    SpecObservations,
+)
+from search.models.request import (
+    ResubmitIdentityPayload,
 )
 from tests._covering_array import Grid, uncovered
 from tests.data_tools.materialise.conftest import FakeGraphReader

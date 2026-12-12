@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from search.engine.entry.raw_text import _binds_value_named, _held_by_one, _narrowing_words
-from search.models import GraphRef
+from search.models.grammar import GraphRef
 
 
 def _ref(dcid: str, label: str | None = None) -> GraphRef:

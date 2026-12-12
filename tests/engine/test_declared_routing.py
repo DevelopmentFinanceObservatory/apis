@@ -9,10 +9,10 @@ import asyncio
 from search.engine.departures import warning_key
 from search.engine.extract import DateRequest
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import DIRECTION_DISCARDED
+from search.engine.region.codes import DIRECTION_DISCARDED
 from search.engine.region.pipeline import resolve_variable
 from search.heading.departure_fact import DepartureFact
-from search.models import TimeWindow
+from search.models.grammar import TimeWindow
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient

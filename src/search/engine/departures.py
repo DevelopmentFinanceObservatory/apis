@@ -49,7 +49,10 @@ from dfo_data_tools.indexes.code_index.model.declarations import CODE_SYSTEMS, D
 from dfo_data_tools.indexes.code_index.model.scope_conventions import destination_side
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
-from dfo_data_tools.platform.vocabulary.roles import role_key_axis
+from dfo_data_tools.platform.vocabulary.roles import (
+    RoleAxis,
+    role_key_axis,
+)
 from search.engine.retrieval.bound_values import identity_dataset
 from search.heading.departure_fact import (
     DepartureFact,
@@ -60,27 +63,44 @@ from search.heading.departure_fact import (
     ordered_facts,
 )
 from search.heading.words import content_words
-from search.models import (
+from search.models.departure import (
     SOURCE_REF,
     UNIT_REF,
     WHERE_REF,
-    BindingProvenance,
+    role_ref,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.envelope import (
+    Warning,
+)
+from search.models.grammar import (
     GraphRef,
+    ProvenanceRef,
+    Slot,
+)
+from search.models.identity import (
     IdentityWindowRange,
+)
+from search.models.observations import (
     ObservationSeries,
+)
+from search.models.request import (
     Operation,
+)
+from search.models.scope import (
+    ProviderBinding,
+    SlotBinding,
+)
+from search.models.spec import (
+    ResolvedFacet,
+    Spec,
+)
+from search.models.vocab import (
+    BindingProvenance,
     OperationVerb,
     PartyClass,
-    ProvenanceRef,
-    ProviderBinding,
-    ResolvedFacet,
-    RoleAxis,
-    Slot,
-    SlotBinding,
-    Spec,
-    Warning,
-    role_ref,
 )
 from search.render.labels import join_labels
 from search.scope.edits import counted_bilateral_source

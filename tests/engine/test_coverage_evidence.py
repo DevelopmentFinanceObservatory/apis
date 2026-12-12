@@ -15,7 +15,8 @@ from search.engine.extract import DateRequest
 from search.engine.retrieval.coverage import CoverageForm, answer_coverage
 from search.engine.retrieval.facet_policy import NO_DECLARED_POLICIES
 from search.engine.retrieval.read_plan import plan_standard, plan_years
-from search.models import CoverageExact, RawTextInput, ResolveOptions, ResolveRequest
+from search.models.coverage import CoverageExact
+from search.models.request import RawTextInput, ResolveOptions, ResolveRequest
 from tests.engine._harness import (
     PINNED_DATE,
     materialise_double_from_obs,
@@ -104,7 +105,7 @@ def test_a_narrowed_plans_coverage_keeps_the_evidence() -> None:
 def test_evidence_defaults_to_facet_metadata() -> None:
     """The default is the honest one: a CoverageExact built without naming a
     provenance claims facet metadata, never a delivered series."""
-    from search.models import CoverageExact
+    from search.models.coverage import CoverageExact
 
     cov = CoverageExact(has_data=True, observation_count=5)
     assert cov.evidence == "facet_metadata"

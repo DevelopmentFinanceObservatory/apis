@@ -57,12 +57,14 @@ from search.engine.spec_build import build_slot, elected_sources, pair_slot_draf
 from search.engine.spec_id import _facets_member, build_spec_identity, mint_identity
 from search.heading import pins as heading_pins_module
 from search.heading.pins import identity_pinned_properties
-from search.models import (
-    BaseIdentity,
+from search.models.grammar import (
     BindingUnbound,
     GraphRef,
-    IdentityShapeSchema,
     ProvenanceRef,
+)
+from search.models.identity import (
+    BaseIdentity,
+    IdentityShapeSchema,
 )
 from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,

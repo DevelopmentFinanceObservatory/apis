@@ -12,21 +12,33 @@ import pytest
 from search.engine.retrieval.bound_values import MeasurePartition
 from search.engine.spec_build import measure_label_for_partition
 from search.heading.words import content_words
-from search.models import (
-    BindingUnbound,
-    BindingValue,
+from search.models.coverage import (
     BreadthDim,
     CoverageBreadth,
-    DefinitePart,
+)
+from search.models.entity import (
     EntityGroup,
+)
+from search.models.grammar import (
+    BindingUnbound,
+    BindingValue,
     GraphRef,
-    OpenConstraintAxisFact,
-    ResolvedFacet,
     Slot,
+    SlotValue,
+)
+from search.models.options import (
     SlotOption,
     SlotOptions,
-    SlotValue,
+)
+from search.models.response import (
+    DefinitePart,
+)
+from search.models.spec import (
+    OpenConstraintAxisFact,
+    ResolvedFacet,
     Spec,
+)
+from search.models.statvar import (
     StatVar,
 )
 from search.render.candidates import candidates_sentence_plan

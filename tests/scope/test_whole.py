@@ -16,21 +16,29 @@ import pytest
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
 from search.engine.departures import served_datasets
 from search.engine.errors import EngineInputError
-from search.models import (
+from search.models.identity import (
     BaseIdentity,
-    ChoiceOrigin,
-    DatasetResubmitInput,
-    DefinitePart,
-    Entry,
     IdentityBindingSet,
     IdentityWindowRange,
-    PartScope,
-    Resolution,
+)
+from search.models.request import (
+    DatasetResubmitInput,
     ResolveRequest,
     ResubmitIdentityEntry,
-    SlotBinding,
-    Spec,
     WholeRequest,
+)
+from search.models.response import (
+    DefinitePart,
+    Resolution,
+)
+from search.models.scope import (
+    ChoiceOrigin,
+    Entry,
+    PartScope,
+    SlotBinding,
+)
+from search.models.spec import (
+    Spec,
 )
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

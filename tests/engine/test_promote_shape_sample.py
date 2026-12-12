@@ -24,10 +24,12 @@ from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
 from dfo_data_tools.indexes.code_index.model.shared import get_index
 from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, RoleNames
 from search.engine.config import settings
-from search.engine.region import promote_shape, resolve_spec_resubmit
+from search.engine.region import promote_shape
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.bound_values import served_members
-from search.models import BaseIdentity, ResubmitIdentityPayload
+from search.models.identity import BaseIdentity
+from search.models.request import ResubmitIdentityPayload
 from tests.apis.datasets._graph_doubles import FakeMintGraphReader
 from tests.data_tools.indexes.code_index.aid_identity import education_aid_identity
 from tests.engine._axis_doubles import AxisConfirmingGraphReader, axis_confirming_reader

@@ -152,7 +152,6 @@ from search.engine.errors import EngineInputError
 from search.engine.events import DoneEvent, DoneTelemetry, Event, LateDepartures
 from search.engine.identity_edit import composite_table_identity
 from search.engine.options.population_memo import OptionsPopulationMemo
-from search.engine.region import RegionResult, resolve_spec_resubmit
 from search.engine.region.codes import STATED_CHOICE_NOT_APPLIED
 from search.engine.region.composite_answer import (
     ComponentReads,
@@ -161,8 +160,10 @@ from search.engine.region.composite_answer import (
 )
 from search.engine.region.place_options import PlaceOptionsPool
 from search.engine.region.promote_relaunch import bind_relaunches
+from search.engine.region.resubmit import resolve_spec_resubmit
 from search.engine.region.resubmit_request import confirmed_named_sets, served_posted_identity
 from search.engine.region.result import (
+    RegionResult,
     any_degraded,
     unserved_scope_refusal,
     with_runnable_operations,
@@ -180,26 +181,40 @@ from search.engine.response_cache_flow import PartMemoScope
 from search.engine.retrieval.bound_values import identity_dataset
 from search.engine.sources.wire import keeps_origin, listed_sources
 from search.engine.spec_id import identity_spec_id
-from search.models import (
+from search.models.asked import (
     AskedQuestion,
     AskedSet,
-    BaseIdentity,
-    DatasetResubmitInput,
-    EntityGroup,
-    Entry,
     PartAsked,
-    PartOrigin,
-    PartScope,
+)
+from search.models.entity import (
+    EntityGroup,
+)
+from search.models.envelope import (
     QueryEcho,
+    Warning,
+)
+from search.models.identity import (
+    BaseIdentity,
+)
+from search.models.request import (
+    DatasetResubmitInput,
+    PartOrigin,
     ResubmitCandidatesEntry,
     ResubmitEntry,
     ResubmitIdentityEntry,
     ResubmitIdentityPayload,
     ResubmitParsedEntry,
     ResubmitPlaceholderEntry,
-    ScopeAxis,
+)
+from search.models.response import (
     Unsupported,
-    Warning,
+)
+from search.models.scope import (
+    Entry,
+    PartScope,
+)
+from search.models.vocab import (
+    ScopeAxis,
 )
 from search.scope.basis import identity_basis_record
 from search.scope.build import build_part_scope, refusal_error

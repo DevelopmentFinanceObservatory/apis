@@ -24,12 +24,14 @@ from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from search.engine.retrieval.retrieve import Materialised
 from search.engine.source_scope import SourceScope
-from search.models import (
+from search.models.grammar import (
+    TimeWindow,
+)
+from search.models.observations import (
     ObservationPoint,
     ObservationSeries,
     SeriesStatVarRef,
     SpecObservations,
-    TimeWindow,
 )
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply

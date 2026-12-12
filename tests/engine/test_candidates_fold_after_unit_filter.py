@@ -14,7 +14,7 @@ from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
-from search.engine.region import resolve_variable
+from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
 from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import ReplyBinder, elected_reply

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from search.models import CandidatesPart, RawTextInput, ResolveOptions, ResolveRequest
+from search.models.request import RawTextInput, ResolveOptions, ResolveRequest
+from search.models.response import CandidatesPart
 from tests.engine._harness import offline_resolve
 from tests.render._helpers import assert_round_trip
 

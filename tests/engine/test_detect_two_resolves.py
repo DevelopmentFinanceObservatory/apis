@@ -26,7 +26,7 @@ from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import _UN_RESOLVE_WORKERS, LiveGraphClient
 from search.engine.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.response_cache_keys import is_storable
-from search.models import DefinitePart
+from search.models.response import DefinitePart
 from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
