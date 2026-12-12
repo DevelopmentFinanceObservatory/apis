@@ -1,0 +1,2886 @@
+{
+ "task": "T11",
+ "words": "Compare aid, debt service, remittances, foreign direct investment, tax revenue and health spending for Kenya since 2010.",
+ "answers": [
+  {
+   "match": [
+    [
+     "aid",
+     "oda"
+    ],
+    [
+     "debt service"
+    ],
+    [
+     "remittance"
+    ],
+    [
+     "foreign direct",
+     "fdi"
+    ],
+    [
+     "tax"
+    ],
+    [
+     "health"
+    ]
+   ],
+   "min": 3,
+   "answer": {
+    "status": "mixed",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+       "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7"
+      },
+      "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     },
+     {
+      "index": 1,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_053efb144ae3ea93b9a030996176b4fc",
+         "href": "/v2/datasets/spec_053efb144ae3ea93b9a030996176b4fc"
+        },
+        "sentence": "Public and publicly guaranteed debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_13e906f911283b295e41b45b42cbac37",
+         "href": "/v2/datasets/spec_13e906f911283b295e41b45b42cbac37"
+        },
+        "sentence": "Total external debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_9b63a91d849aef86c6ce41e83885521d",
+         "href": "/v2/datasets/spec_9b63a91d849aef86c6ce41e83885521d"
+        },
+        "sentence": "Debt service of Kenya as a share of exports of goods, services and primary income, 2010 to 2023, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_ad450612243a77b2dd7942ce58971d12",
+         "href": "/v2/datasets/spec_ad450612243a77b2dd7942ce58971d12"
+        },
+        "sentence": "Debt service of Kenya as a share of GNI, 2010 to 2023, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_467b97eae8a7845bfb809a2573fe672b",
+         "href": "/v2/datasets/spec_467b97eae8a7845bfb809a2573fe672b"
+        },
+        "sentence": "Charges and repurchases paid by Kenya to the IMF, 2010 to 2023, in current US dollars, from IMF.",
+        "reason": "measure_ambiguous"
+       }
+      ],
+      "candidates_total": 5
+     },
+     {
+      "index": 2,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+       "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c"
+      },
+      "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     },
+     {
+      "index": 3,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_8cf792378470c4d526492b9fed44f6db",
+       "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db"
+      },
+      "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_8cf792378470c4d526492b9fed44f6db",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_8cf792378470c4d526492b9fed44f6db",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     },
+     {
+      "index": 4,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_fa37426e26161ec5b73c487987e8ca03",
+         "href": "/v2/datasets/spec_fa37426e26161ec5b73c487987e8ca03"
+        },
+        "sentence": "Tax revenue of Kenya as a share of GDP, 2010 to 2023, from World Bank WDI.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_48ad1b89e355bd9df1516cfa7eba1789",
+         "href": "/v2/datasets/spec_48ad1b89e355bd9df1516cfa7eba1789"
+        },
+        "sentence": "Total tax revenue of Kenya including social contributions, share of GDP, 2010 to 2023, from UNU-WIDER GRD.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_ebc3c27ac652a397afc9a78486b39e10",
+         "href": "/v2/datasets/spec_ebc3c27ac652a397afc9a78486b39e10"
+        },
+        "sentence": "Tax revenue of Kenya's general government, in current Kenyan shillings, 2010 to 2023, from IMF GFS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_b73fe4fc9de6694b59d69d34f4471289",
+         "href": "/v2/datasets/spec_b73fe4fc9de6694b59d69d34f4471289"
+        },
+        "sentence": "Tax revenue of Kenya, share of GDP, 2010 to 2023, from OECD Revenue Statistics in Africa.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_1c3d062d1d05bd0d5bfeab4a3181b05d",
+         "href": "/v2/datasets/spec_1c3d062d1d05bd0d5bfeab4a3181b05d"
+        },
+        "sentence": "Tax revenue of Kenya, in current US dollars, 2010 to 2023, from ATAF African Tax Outlook.",
+        "reason": "measure_ambiguous"
+       }
+      ],
+      "candidates_total": 5
+     },
+     {
+      "index": 5,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+       "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7"
+      },
+      "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current per capita",
+        "edit": {
+         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac",
+     "world-bank"
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "aid",
+     "oda"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+       "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7"
+      },
+      "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "debt service"
+    ]
+   ],
+   "answer": {
+    "status": "candidates",
+    "parts": [
+     {
+      "index": 0,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_053efb144ae3ea93b9a030996176b4fc",
+         "href": "/v2/datasets/spec_053efb144ae3ea93b9a030996176b4fc"
+        },
+        "sentence": "Public and publicly guaranteed debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_13e906f911283b295e41b45b42cbac37",
+         "href": "/v2/datasets/spec_13e906f911283b295e41b45b42cbac37"
+        },
+        "sentence": "Total external debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_9b63a91d849aef86c6ce41e83885521d",
+         "href": "/v2/datasets/spec_9b63a91d849aef86c6ce41e83885521d"
+        },
+        "sentence": "Debt service of Kenya as a share of exports of goods, services and primary income, 2010 to 2023, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_ad450612243a77b2dd7942ce58971d12",
+         "href": "/v2/datasets/spec_ad450612243a77b2dd7942ce58971d12"
+        },
+        "sentence": "Debt service of Kenya as a share of GNI, 2010 to 2023, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_467b97eae8a7845bfb809a2573fe672b",
+         "href": "/v2/datasets/spec_467b97eae8a7845bfb809a2573fe672b"
+        },
+        "sentence": "Charges and repurchases paid by Kenya to the IMF, 2010 to 2023, in current US dollars, from IMF.",
+        "reason": "measure_ambiguous"
+       }
+      ],
+      "candidates_total": 5
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "remittance"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+       "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c"
+      },
+      "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "foreign direct",
+     "fdi"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_8cf792378470c4d526492b9fed44f6db",
+       "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db"
+      },
+      "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_8cf792378470c4d526492b9fed44f6db",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_8cf792378470c4d526492b9fed44f6db",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "tax"
+    ]
+   ],
+   "answer": {
+    "status": "candidates",
+    "parts": [
+     {
+      "index": 0,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_fa37426e26161ec5b73c487987e8ca03",
+         "href": "/v2/datasets/spec_fa37426e26161ec5b73c487987e8ca03"
+        },
+        "sentence": "Tax revenue of Kenya as a share of GDP, 2010 to 2023, from World Bank WDI.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_48ad1b89e355bd9df1516cfa7eba1789",
+         "href": "/v2/datasets/spec_48ad1b89e355bd9df1516cfa7eba1789"
+        },
+        "sentence": "Total tax revenue of Kenya including social contributions, share of GDP, 2010 to 2023, from UNU-WIDER GRD.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_ebc3c27ac652a397afc9a78486b39e10",
+         "href": "/v2/datasets/spec_ebc3c27ac652a397afc9a78486b39e10"
+        },
+        "sentence": "Tax revenue of Kenya's general government, in current Kenyan shillings, 2010 to 2023, from IMF GFS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_b73fe4fc9de6694b59d69d34f4471289",
+         "href": "/v2/datasets/spec_b73fe4fc9de6694b59d69d34f4471289"
+        },
+        "sentence": "Tax revenue of Kenya, share of GDP, 2010 to 2023, from OECD Revenue Statistics in Africa.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_1c3d062d1d05bd0d5bfeab4a3181b05d",
+         "href": "/v2/datasets/spec_1c3d062d1d05bd0d5bfeab4a3181b05d"
+        },
+        "sentence": "Tax revenue of Kenya, in current US dollars, 2010 to 2023, from ATAF African Tax Outlook.",
+        "reason": "measure_ambiguous"
+       }
+      ],
+      "candidates_total": 5
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "health"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+       "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7"
+      },
+      "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current per capita",
+        "edit": {
+         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo"
+    ],
+    "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "answer": {
+    "status": "mixed",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+       "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7"
+      },
+      "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     },
+     {
+      "index": 1,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_053efb144ae3ea93b9a030996176b4fc",
+         "href": "/v2/datasets/spec_053efb144ae3ea93b9a030996176b4fc"
+        },
+        "sentence": "Public and publicly guaranteed debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_13e906f911283b295e41b45b42cbac37",
+         "href": "/v2/datasets/spec_13e906f911283b295e41b45b42cbac37"
+        },
+        "sentence": "Total external debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_9b63a91d849aef86c6ce41e83885521d",
+         "href": "/v2/datasets/spec_9b63a91d849aef86c6ce41e83885521d"
+        },
+        "sentence": "Debt service of Kenya as a share of exports of goods, services and primary income, 2010 to 2023, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_ad450612243a77b2dd7942ce58971d12",
+         "href": "/v2/datasets/spec_ad450612243a77b2dd7942ce58971d12"
+        },
+        "sentence": "Debt service of Kenya as a share of GNI, 2010 to 2023, from World Bank IDS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_467b97eae8a7845bfb809a2573fe672b",
+         "href": "/v2/datasets/spec_467b97eae8a7845bfb809a2573fe672b"
+        },
+        "sentence": "Charges and repurchases paid by Kenya to the IMF, 2010 to 2023, in current US dollars, from IMF.",
+        "reason": "measure_ambiguous"
+       }
+      ],
+      "candidates_total": 5
+     },
+     {
+      "index": 2,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+       "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c"
+      },
+      "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     },
+     {
+      "index": 3,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_8cf792378470c4d526492b9fed44f6db",
+       "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db"
+      },
+      "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_8cf792378470c4d526492b9fed44f6db",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current",
+        "edit": {
+         "base": "spec_8cf792378470c4d526492b9fed44f6db",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     },
+     {
+      "index": 4,
+      "status": "candidates",
+      "candidates": [
+       {
+        "dataset": {
+         "id": "spec_fa37426e26161ec5b73c487987e8ca03",
+         "href": "/v2/datasets/spec_fa37426e26161ec5b73c487987e8ca03"
+        },
+        "sentence": "Tax revenue of Kenya as a share of GDP, 2010 to 2023, from World Bank WDI.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_48ad1b89e355bd9df1516cfa7eba1789",
+         "href": "/v2/datasets/spec_48ad1b89e355bd9df1516cfa7eba1789"
+        },
+        "sentence": "Total tax revenue of Kenya including social contributions, share of GDP, 2010 to 2023, from UNU-WIDER GRD.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_ebc3c27ac652a397afc9a78486b39e10",
+         "href": "/v2/datasets/spec_ebc3c27ac652a397afc9a78486b39e10"
+        },
+        "sentence": "Tax revenue of Kenya's general government, in current Kenyan shillings, 2010 to 2023, from IMF GFS.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_b73fe4fc9de6694b59d69d34f4471289",
+         "href": "/v2/datasets/spec_b73fe4fc9de6694b59d69d34f4471289"
+        },
+        "sentence": "Tax revenue of Kenya, share of GDP, 2010 to 2023, from OECD Revenue Statistics in Africa.",
+        "reason": "measure_ambiguous"
+       },
+       {
+        "dataset": {
+         "id": "spec_1c3d062d1d05bd0d5bfeab4a3181b05d",
+         "href": "/v2/datasets/spec_1c3d062d1d05bd0d5bfeab4a3181b05d"
+        },
+        "sentence": "Tax revenue of Kenya, in current US dollars, 2010 to 2023, from ATAF African Tax Outlook.",
+        "reason": "measure_ambiguous"
+       }
+      ],
+      "candidates_total": 5
+     },
+     {
+      "index": 5,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+       "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7"
+      },
+      "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+      "assumptions": [
+       {
+        "code": "window_default",
+        "about": "years",
+        "value": "2010 to the latest year with data",
+        "edit": {
+         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+         "set": {
+          "window": {
+           "kind": "range",
+           "from": 2010,
+           "to": null
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       },
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "USD current per capita",
+        "edit": {
+         "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        },
+        "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac",
+     "world-bank"
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "part_answers": [
+  {
+   "match": [
+    [
+     "aid",
+     "oda"
+    ]
+   ],
+   "part": {
+    "index": 0,
+    "status": "definite",
+    "dataset": {
+     "id": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+     "href": "/v2/datasets/spec_1ea851f6d11bc7da0eb79881fb74bad7"
+    },
+    "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+    "assumptions": [
+     {
+      "code": "window_default",
+      "about": "years",
+      "value": "2010 to the latest year with data",
+      "edit": {
+       "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+       "set": {
+        "window": {
+         "kind": "range",
+         "from": 2010,
+         "to": null
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     },
+     {
+      "code": "unit_default",
+      "about": "unit",
+      "value": "USD current",
+      "edit": {
+       "base": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "current"
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     }
+    ],
+    "coverage": {
+     "places": 1,
+     "from": 2010,
+     "to": 2023,
+     "series": 1,
+     "rows": 14
+    }
+   }
+  },
+  {
+   "match": [
+    [
+     "debt service"
+    ]
+   ],
+   "part": {
+    "index": 1,
+    "status": "candidates",
+    "candidates": [
+     {
+      "dataset": {
+       "id": "spec_053efb144ae3ea93b9a030996176b4fc",
+       "href": "/v2/datasets/spec_053efb144ae3ea93b9a030996176b4fc"
+      },
+      "sentence": "Public and publicly guaranteed debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_13e906f911283b295e41b45b42cbac37",
+       "href": "/v2/datasets/spec_13e906f911283b295e41b45b42cbac37"
+      },
+      "sentence": "Total external debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_9b63a91d849aef86c6ce41e83885521d",
+       "href": "/v2/datasets/spec_9b63a91d849aef86c6ce41e83885521d"
+      },
+      "sentence": "Debt service of Kenya as a share of exports of goods, services and primary income, 2010 to 2023, from World Bank IDS.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_ad450612243a77b2dd7942ce58971d12",
+       "href": "/v2/datasets/spec_ad450612243a77b2dd7942ce58971d12"
+      },
+      "sentence": "Debt service of Kenya as a share of GNI, 2010 to 2023, from World Bank IDS.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_467b97eae8a7845bfb809a2573fe672b",
+       "href": "/v2/datasets/spec_467b97eae8a7845bfb809a2573fe672b"
+      },
+      "sentence": "Charges and repurchases paid by Kenya to the IMF, 2010 to 2023, in current US dollars, from IMF.",
+      "reason": "measure_ambiguous"
+     }
+    ],
+    "candidates_total": 5
+   }
+  },
+  {
+   "match": [
+    [
+     "remittance"
+    ]
+   ],
+   "part": {
+    "index": 2,
+    "status": "definite",
+    "dataset": {
+     "id": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+     "href": "/v2/datasets/spec_23808b8f0159a3fc9b7393ea5ddb550c"
+    },
+    "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+    "assumptions": [
+     {
+      "code": "window_default",
+      "about": "years",
+      "value": "2010 to the latest year with data",
+      "edit": {
+       "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+       "set": {
+        "window": {
+         "kind": "range",
+         "from": 2010,
+         "to": null
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     },
+     {
+      "code": "unit_default",
+      "about": "unit",
+      "value": "USD current",
+      "edit": {
+       "base": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "current"
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     }
+    ],
+    "coverage": {
+     "places": 1,
+     "from": 2010,
+     "to": 2023,
+     "series": 1,
+     "rows": 14
+    }
+   }
+  },
+  {
+   "match": [
+    [
+     "foreign direct",
+     "fdi"
+    ]
+   ],
+   "part": {
+    "index": 3,
+    "status": "definite",
+    "dataset": {
+     "id": "spec_8cf792378470c4d526492b9fed44f6db",
+     "href": "/v2/datasets/spec_8cf792378470c4d526492b9fed44f6db"
+    },
+    "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+    "assumptions": [
+     {
+      "code": "window_default",
+      "about": "years",
+      "value": "2010 to the latest year with data",
+      "edit": {
+       "base": "spec_8cf792378470c4d526492b9fed44f6db",
+       "set": {
+        "window": {
+         "kind": "range",
+         "from": 2010,
+         "to": null
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     },
+     {
+      "code": "unit_default",
+      "about": "unit",
+      "value": "USD current",
+      "edit": {
+       "base": "spec_8cf792378470c4d526492b9fed44f6db",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "current"
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     }
+    ],
+    "coverage": {
+     "places": 1,
+     "from": 2010,
+     "to": 2023,
+     "series": 1,
+     "rows": 14
+    }
+   }
+  },
+  {
+   "match": [
+    [
+     "tax"
+    ]
+   ],
+   "part": {
+    "index": 4,
+    "status": "candidates",
+    "candidates": [
+     {
+      "dataset": {
+       "id": "spec_fa37426e26161ec5b73c487987e8ca03",
+       "href": "/v2/datasets/spec_fa37426e26161ec5b73c487987e8ca03"
+      },
+      "sentence": "Tax revenue of Kenya as a share of GDP, 2010 to 2023, from World Bank WDI.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_48ad1b89e355bd9df1516cfa7eba1789",
+       "href": "/v2/datasets/spec_48ad1b89e355bd9df1516cfa7eba1789"
+      },
+      "sentence": "Total tax revenue of Kenya including social contributions, share of GDP, 2010 to 2023, from UNU-WIDER GRD.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_ebc3c27ac652a397afc9a78486b39e10",
+       "href": "/v2/datasets/spec_ebc3c27ac652a397afc9a78486b39e10"
+      },
+      "sentence": "Tax revenue of Kenya's general government, in current Kenyan shillings, 2010 to 2023, from IMF GFS.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_b73fe4fc9de6694b59d69d34f4471289",
+       "href": "/v2/datasets/spec_b73fe4fc9de6694b59d69d34f4471289"
+      },
+      "sentence": "Tax revenue of Kenya, share of GDP, 2010 to 2023, from OECD Revenue Statistics in Africa.",
+      "reason": "measure_ambiguous"
+     },
+     {
+      "dataset": {
+       "id": "spec_1c3d062d1d05bd0d5bfeab4a3181b05d",
+       "href": "/v2/datasets/spec_1c3d062d1d05bd0d5bfeab4a3181b05d"
+      },
+      "sentence": "Tax revenue of Kenya, in current US dollars, 2010 to 2023, from ATAF African Tax Outlook.",
+      "reason": "measure_ambiguous"
+     }
+    ],
+    "candidates_total": 5
+   }
+  },
+  {
+   "match": [
+    [
+     "health"
+    ]
+   ],
+   "part": {
+    "index": 5,
+    "status": "definite",
+    "dataset": {
+     "id": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+     "href": "/v2/datasets/spec_fd056dcaa98a9741c97d42ced577e0b7"
+    },
+    "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+    "assumptions": [
+     {
+      "code": "window_default",
+      "about": "years",
+      "value": "2010 to the latest year with data",
+      "edit": {
+       "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+       "set": {
+        "window": {
+         "kind": "range",
+         "from": 2010,
+         "to": null
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     },
+     {
+      "code": "unit_default",
+      "about": "unit",
+      "value": "USD current per capita",
+      "edit": {
+       "base": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+       "set": {
+        "unit": {
+         "currency": "EUR",
+         "prices": "current"
+        }
+       }
+      },
+      "detail": "Read from the question's words. Change it with the edit if the user meant something else; the change builds a new dataset."
+     }
+    ],
+    "coverage": {
+     "places": 1,
+     "from": 2010,
+     "to": 2023,
+     "series": 1,
+     "rows": 14
+    }
+   }
+  }
+ ],
+ "datasets": {
+  "spec_1ea851f6d11bc7da0eb79881fb74bad7": {
+   "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_4681e71a9cc2e16a331ab7ec2c409e11",
+   "versions": [
+    "cv_4681e71a9cc2e16a331ab7ec2c409e11"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_053efb144ae3ea93b9a030996176b4fc": {
+   "sentence": "Public and publicly guaranteed debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_aec23273c482b6f218a9736752061e58",
+   "versions": [
+    "cv_aec23273c482b6f218a9736752061e58"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_13e906f911283b295e41b45b42cbac37": {
+   "sentence": "Total external debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_571b3e2b72ff61d5c5842382ee5b2e5c",
+   "versions": [
+    "cv_571b3e2b72ff61d5c5842382ee5b2e5c"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_9b63a91d849aef86c6ce41e83885521d": {
+   "sentence": "Debt service of Kenya as a share of exports of goods, services and primary income, 2010 to 2023, from World Bank IDS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_e8dd5e5905aca43a2de1ef0019292141",
+   "versions": [
+    "cv_e8dd5e5905aca43a2de1ef0019292141"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_ad450612243a77b2dd7942ce58971d12": {
+   "sentence": "Debt service of Kenya as a share of GNI, 2010 to 2023, from World Bank IDS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_4db4baa29828438f32c25bd5a4f4324d",
+   "versions": [
+    "cv_4db4baa29828438f32c25bd5a4f4324d"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_467b97eae8a7845bfb809a2573fe672b": {
+   "sentence": "Charges and repurchases paid by Kenya to the IMF, 2010 to 2023, in current US dollars, from IMF.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_05a2f356a3d3d670f30e552759f14fed",
+   "versions": [
+    "cv_05a2f356a3d3d670f30e552759f14fed"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_23808b8f0159a3fc9b7393ea5ddb550c": {
+   "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_99ce0198c340487a0ddd61f4c9403abc",
+   "versions": [
+    "cv_99ce0198c340487a0ddd61f4c9403abc"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_8cf792378470c4d526492b9fed44f6db": {
+   "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_57990b71d0e166261c24a2662f79f5f4",
+   "versions": [
+    "cv_57990b71d0e166261c24a2662f79f5f4"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_fa37426e26161ec5b73c487987e8ca03": {
+   "sentence": "Tax revenue of Kenya as a share of GDP, 2010 to 2023, from World Bank WDI.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_aaa5142dab7f605549315f0f765fd9ba",
+   "versions": [
+    "cv_aaa5142dab7f605549315f0f765fd9ba"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_48ad1b89e355bd9df1516cfa7eba1789": {
+   "sentence": "Total tax revenue of Kenya including social contributions, share of GDP, 2010 to 2023, from UNU-WIDER GRD.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_4478620fbfa96831a85cee1f39559f89",
+   "versions": [
+    "cv_4478620fbfa96831a85cee1f39559f89"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_ebc3c27ac652a397afc9a78486b39e10": {
+   "sentence": "Tax revenue of Kenya's general government, in current Kenyan shillings, 2010 to 2023, from IMF GFS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_0e979358ff05bff5209a11373bcbaed6",
+   "versions": [
+    "cv_0e979358ff05bff5209a11373bcbaed6"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_b73fe4fc9de6694b59d69d34f4471289": {
+   "sentence": "Tax revenue of Kenya, share of GDP, 2010 to 2023, from OECD Revenue Statistics in Africa.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_823847e9dffef98e79b2a7fd4a5d7674",
+   "versions": [
+    "cv_823847e9dffef98e79b2a7fd4a5d7674"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_1c3d062d1d05bd0d5bfeab4a3181b05d": {
+   "sentence": "Tax revenue of Kenya, in current US dollars, 2010 to 2023, from ATAF African Tax Outlook.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_058f00c52aa5bb973b00153cc2456407",
+   "versions": [
+    "cv_058f00c52aa5bb973b00153cc2456407"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  },
+  "spec_fd056dcaa98a9741c97d42ced577e0b7": {
+   "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    }
+   },
+   "newest": "cv_2c3b6ef849a4ba06216e9943bd13dcc0",
+   "versions": [
+    "cv_2c3b6ef849a4ba06216e9943bd13dcc0"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_4681e71a9cc2e16a331ab7ec2c409e11": {
+   "dataset": "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+   "sentence": "Official development assistance to Kenya from all official providers, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      1630000000.0
+     ],
+     [
+      "2011",
+      1744615384.6
+     ],
+     [
+      "2012",
+      1859230769.2
+     ],
+     [
+      "2013",
+      1973846153.8
+     ],
+     [
+      "2014",
+      2088461538.5
+     ],
+     [
+      "2015",
+      2203076923.1
+     ],
+     [
+      "2016",
+      2317692307.7
+     ],
+     [
+      "2017",
+      2432307692.3
+     ],
+     [
+      "2018",
+      2546923076.9
+     ],
+     [
+      "2019",
+      2661538461.5
+     ],
+     [
+      "2020",
+      2776153846.2
+     ],
+     [
+      "2021",
+      2890769230.8
+     ],
+     [
+      "2022",
+      3005384615.4
+     ],
+     [
+      "2023",
+      3120000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_aec23273c482b6f218a9736752061e58": {
+   "dataset": "spec_053efb144ae3ea93b9a030996176b4fc",
+   "sentence": "Public and publicly guaranteed debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      480000000.0
+     ],
+     [
+      "2011",
+      820000000.0
+     ],
+     [
+      "2012",
+      1160000000.0
+     ],
+     [
+      "2013",
+      1500000000.0
+     ],
+     [
+      "2014",
+      1840000000.0
+     ],
+     [
+      "2015",
+      2180000000.0
+     ],
+     [
+      "2016",
+      2520000000.0
+     ],
+     [
+      "2017",
+      2860000000.0
+     ],
+     [
+      "2018",
+      3200000000.0
+     ],
+     [
+      "2019",
+      3540000000.0
+     ],
+     [
+      "2020",
+      3880000000.0
+     ],
+     [
+      "2021",
+      4220000000.0
+     ],
+     [
+      "2022",
+      4560000000.0
+     ],
+     [
+      "2023",
+      4900000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "World Bank IDS",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_571b3e2b72ff61d5c5842382ee5b2e5c": {
+   "dataset": "spec_13e906f911283b295e41b45b42cbac37",
+   "sentence": "Total external debt service paid by Kenya, 2010 to 2023, in current US dollars, from World Bank IDS.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      610000000.0
+     ],
+     [
+      "2011",
+      993846153.8
+     ],
+     [
+      "2012",
+      1377692307.7
+     ],
+     [
+      "2013",
+      1761538461.5
+     ],
+     [
+      "2014",
+      2145384615.4
+     ],
+     [
+      "2015",
+      2529230769.2
+     ],
+     [
+      "2016",
+      2913076923.1
+     ],
+     [
+      "2017",
+      3296923076.9
+     ],
+     [
+      "2018",
+      3680769230.8
+     ],
+     [
+      "2019",
+      4064615384.6
+     ],
+     [
+      "2020",
+      4448461538.5
+     ],
+     [
+      "2021",
+      4832307692.3
+     ],
+     [
+      "2022",
+      5216153846.2
+     ],
+     [
+      "2023",
+      5600000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "World Bank IDS",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_e8dd5e5905aca43a2de1ef0019292141": {
+   "dataset": "spec_9b63a91d849aef86c6ce41e83885521d",
+   "sentence": "Debt service of Kenya as a share of exports of goods, services and primary income, 2010 to 2023, from World Bank IDS.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      4.4
+     ],
+     [
+      "2011",
+      6.5
+     ],
+     [
+      "2012",
+      8.5
+     ],
+     [
+      "2013",
+      10.6
+     ],
+     [
+      "2014",
+      12.6
+     ],
+     [
+      "2015",
+      14.7
+     ],
+     [
+      "2016",
+      16.8
+     ],
+     [
+      "2017",
+      18.8
+     ],
+     [
+      "2018",
+      20.9
+     ],
+     [
+      "2019",
+      23.0
+     ],
+     [
+      "2020",
+      25.0
+     ],
+     [
+      "2021",
+      27.1
+     ],
+     [
+      "2022",
+      29.1
+     ],
+     [
+      "2023",
+      31.2
+     ]
+    ]
+   },
+   "unit": "percent",
+   "source": "World Bank IDS",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_4db4baa29828438f32c25bd5a4f4324d": {
+   "dataset": "spec_ad450612243a77b2dd7942ce58971d12",
+   "sentence": "Debt service of Kenya as a share of GNI, 2010 to 2023, from World Bank IDS.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      1.4
+     ],
+     [
+      "2011",
+      1.7
+     ],
+     [
+      "2012",
+      2.0
+     ],
+     [
+      "2013",
+      2.3
+     ],
+     [
+      "2014",
+      2.6
+     ],
+     [
+      "2015",
+      2.9
+     ],
+     [
+      "2016",
+      3.2
+     ],
+     [
+      "2017",
+      3.5
+     ],
+     [
+      "2018",
+      3.8
+     ],
+     [
+      "2019",
+      4.1
+     ],
+     [
+      "2020",
+      4.4
+     ],
+     [
+      "2021",
+      4.7
+     ],
+     [
+      "2022",
+      5.0
+     ],
+     [
+      "2023",
+      5.3
+     ]
+    ]
+   },
+   "unit": "percent",
+   "source": "World Bank IDS",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_05a2f356a3d3d670f30e552759f14fed": {
+   "dataset": "spec_467b97eae8a7845bfb809a2573fe672b",
+   "sentence": "Charges and repurchases paid by Kenya to the IMF, 2010 to 2023, in current US dollars, from IMF.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      20000000.0
+     ],
+     [
+      "2011",
+      50000000.0
+     ],
+     [
+      "2012",
+      80000000.0
+     ],
+     [
+      "2013",
+      110000000.0
+     ],
+     [
+      "2014",
+      140000000.0
+     ],
+     [
+      "2015",
+      170000000.0
+     ],
+     [
+      "2016",
+      200000000.0
+     ],
+     [
+      "2017",
+      230000000.0
+     ],
+     [
+      "2018",
+      260000000.0
+     ],
+     [
+      "2019",
+      290000000.0
+     ],
+     [
+      "2020",
+      320000000.0
+     ],
+     [
+      "2021",
+      350000000.0
+     ],
+     [
+      "2022",
+      380000000.0
+     ],
+     [
+      "2023",
+      410000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "IMF",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_99ce0198c340487a0ddd61f4c9403abc": {
+   "dataset": "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+   "sentence": "Personal remittances received by Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      690000000.0
+     ],
+     [
+      "2011",
+      959230769.2
+     ],
+     [
+      "2012",
+      1228461538.5
+     ],
+     [
+      "2013",
+      1497692307.7
+     ],
+     [
+      "2014",
+      1766923076.9
+     ],
+     [
+      "2015",
+      2036153846.2
+     ],
+     [
+      "2016",
+      2305384615.4
+     ],
+     [
+      "2017",
+      2574615384.6
+     ],
+     [
+      "2018",
+      2843846153.8
+     ],
+     [
+      "2019",
+      3113076923.1
+     ],
+     [
+      "2020",
+      3382307692.3
+     ],
+     [
+      "2021",
+      3651538461.5
+     ],
+     [
+      "2022",
+      3920769230.8
+     ],
+     [
+      "2023",
+      4190000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "World Bank WDI",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_57990b71d0e166261c24a2662f79f5f4": {
+   "dataset": "spec_8cf792378470c4d526492b9fed44f6db",
+   "sentence": "Foreign direct investment, net inflows to Kenya, 2010 to 2023, in current US dollars, from World Bank WDI.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      180000000.0
+     ],
+     [
+      "2011",
+      196153846.2
+     ],
+     [
+      "2012",
+      212307692.3
+     ],
+     [
+      "2013",
+      228461538.5
+     ],
+     [
+      "2014",
+      244615384.6
+     ],
+     [
+      "2015",
+      260769230.8
+     ],
+     [
+      "2016",
+      276923076.9
+     ],
+     [
+      "2017",
+      293076923.1
+     ],
+     [
+      "2018",
+      309230769.2
+     ],
+     [
+      "2019",
+      325384615.4
+     ],
+     [
+      "2020",
+      341538461.5
+     ],
+     [
+      "2021",
+      357692307.7
+     ],
+     [
+      "2022",
+      373846153.8
+     ],
+     [
+      "2023",
+      390000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "World Bank WDI",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_aaa5142dab7f605549315f0f765fd9ba": {
+   "dataset": "spec_fa37426e26161ec5b73c487987e8ca03",
+   "sentence": "Tax revenue of Kenya as a share of GDP, 2010 to 2023, from World Bank WDI.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      15.6
+     ],
+     [
+      "2011",
+      15.5
+     ],
+     [
+      "2012",
+      15.3
+     ],
+     [
+      "2013",
+      15.2
+     ],
+     [
+      "2014",
+      15.1
+     ],
+     [
+      "2015",
+      14.9
+     ],
+     [
+      "2016",
+      14.8
+     ],
+     [
+      "2017",
+      14.7
+     ],
+     [
+      "2018",
+      14.6
+     ],
+     [
+      "2019",
+      14.4
+     ],
+     [
+      "2020",
+      14.3
+     ],
+     [
+      "2021",
+      14.2
+     ],
+     [
+      "2022",
+      14.0
+     ],
+     [
+      "2023",
+      13.9
+     ]
+    ]
+   },
+   "unit": "percent",
+   "source": "World Bank WDI",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_4478620fbfa96831a85cee1f39559f89": {
+   "dataset": "spec_48ad1b89e355bd9df1516cfa7eba1789",
+   "sentence": "Total tax revenue of Kenya including social contributions, share of GDP, 2010 to 2023, from UNU-WIDER GRD.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      16.9
+     ],
+     [
+      "2011",
+      16.8
+     ],
+     [
+      "2012",
+      16.6
+     ],
+     [
+      "2013",
+      16.5
+     ],
+     [
+      "2014",
+      16.4
+     ],
+     [
+      "2015",
+      16.2
+     ],
+     [
+      "2016",
+      16.1
+     ],
+     [
+      "2017",
+      16.0
+     ],
+     [
+      "2018",
+      15.9
+     ],
+     [
+      "2019",
+      15.7
+     ],
+     [
+      "2020",
+      15.6
+     ],
+     [
+      "2021",
+      15.5
+     ],
+     [
+      "2022",
+      15.3
+     ],
+     [
+      "2023",
+      15.2
+     ]
+    ]
+   },
+   "unit": "percent",
+   "source": "UNU-WIDER GRD",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_0e979358ff05bff5209a11373bcbaed6": {
+   "dataset": "spec_ebc3c27ac652a397afc9a78486b39e10",
+   "sentence": "Tax revenue of Kenya's general government, in current Kenyan shillings, 2010 to 2023, from IMF GFS.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      610000000000.0
+     ],
+     [
+      "2011",
+      730000000000.0
+     ],
+     [
+      "2012",
+      850000000000.0
+     ],
+     [
+      "2013",
+      970000000000.0
+     ],
+     [
+      "2014",
+      1090000000000.0
+     ],
+     [
+      "2015",
+      1210000000000.0
+     ],
+     [
+      "2016",
+      1330000000000.0
+     ],
+     [
+      "2017",
+      1450000000000.0
+     ],
+     [
+      "2018",
+      1570000000000.0
+     ],
+     [
+      "2019",
+      1690000000000.0
+     ],
+     [
+      "2020",
+      1810000000000.0
+     ],
+     [
+      "2021",
+      1930000000000.0
+     ],
+     [
+      "2022",
+      2050000000000.0
+     ],
+     [
+      "2023",
+      2170000000000.0
+     ]
+    ]
+   },
+   "unit": "KES current",
+   "source": "IMF GFS",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_823847e9dffef98e79b2a7fd4a5d7674": {
+   "dataset": "spec_b73fe4fc9de6694b59d69d34f4471289",
+   "sentence": "Tax revenue of Kenya, share of GDP, 2010 to 2023, from OECD Revenue Statistics in Africa.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      16.2
+     ],
+     [
+      "2011",
+      16.1
+     ],
+     [
+      "2012",
+      16.0
+     ],
+     [
+      "2013",
+      15.8
+     ],
+     [
+      "2014",
+      15.7
+     ],
+     [
+      "2015",
+      15.6
+     ],
+     [
+      "2016",
+      15.5
+     ],
+     [
+      "2017",
+      15.3
+     ],
+     [
+      "2018",
+      15.2
+     ],
+     [
+      "2019",
+      15.1
+     ],
+     [
+      "2020",
+      15.0
+     ],
+     [
+      "2021",
+      14.8
+     ],
+     [
+      "2022",
+      14.7
+     ],
+     [
+      "2023",
+      14.6
+     ]
+    ]
+   },
+   "unit": "percent",
+   "source": "OECD Revenue Statistics",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_058f00c52aa5bb973b00153cc2456407": {
+   "dataset": "spec_1c3d062d1d05bd0d5bfeab4a3181b05d",
+   "sentence": "Tax revenue of Kenya, in current US dollars, 2010 to 2023, from ATAF African Tax Outlook.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      6400000000.0
+     ],
+     [
+      "2011",
+      7069230769.2
+     ],
+     [
+      "2012",
+      7738461538.5
+     ],
+     [
+      "2013",
+      8407692307.7
+     ],
+     [
+      "2014",
+      9076923076.9
+     ],
+     [
+      "2015",
+      9746153846.2
+     ],
+     [
+      "2016",
+      10415384615.4
+     ],
+     [
+      "2017",
+      11084615384.6
+     ],
+     [
+      "2018",
+      11753846153.8
+     ],
+     [
+      "2019",
+      12423076923.1
+     ],
+     [
+      "2020",
+      13092307692.3
+     ],
+     [
+      "2021",
+      13761538461.5
+     ],
+     [
+      "2022",
+      14430769230.8
+     ],
+     [
+      "2023",
+      15100000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "ATAF",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  },
+  "cv_2c3b6ef849a4ba06216e9943bd13dcc0": {
+   "dataset": "spec_fd056dcaa98a9741c97d42ced577e0b7",
+   "sentence": "Current health expenditure in Kenya, per capita, 2010 to 2023, in current US dollars, from WHO GHED.",
+   "points": {
+    "Kenya": [
+     [
+      "2010",
+      49.0
+     ],
+     [
+      "2011",
+      51.5
+     ],
+     [
+      "2012",
+      54.1
+     ],
+     [
+      "2013",
+      56.6
+     ],
+     [
+      "2014",
+      59.2
+     ],
+     [
+      "2015",
+      61.7
+     ],
+     [
+      "2016",
+      64.2
+     ],
+     [
+      "2017",
+      66.8
+     ],
+     [
+      "2018",
+      69.3
+     ],
+     [
+      "2019",
+      71.8
+     ],
+     [
+      "2020",
+      74.4
+     ],
+     [
+      "2021",
+      76.9
+     ],
+     [
+      "2022",
+      79.5
+     ],
+     [
+      "2023",
+      82.0
+     ]
+    ]
+   },
+   "unit": "USD current per capita",
+   "source": "WHO GHED",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  }
+ },
+ "golden_path": [
+  [
+   "search",
+   {
+    "question": "Compare aid, debt service, remittances, foreign direct investment, tax revenue and health spending for Kenya since 2010."
+   }
+  ],
+  [
+   "describe",
+   {
+    "id": "spec_053efb144ae3ea93b9a030996176b4fc"
+   }
+  ],
+  [
+   "search",
+   {
+    "parts": [
+     {
+      "text": "debt service of Kenya since 2010"
+     }
+    ]
+   }
+  ]
+ ],
+ "pass_check": [
+  "spec_1ea851f6d11bc7da0eb79881fb74bad7",
+  "spec_23808b8f0159a3fc9b7393ea5ddb550c",
+  "spec_8cf792378470c4d526492b9fed44f6db",
+  "spec_fd056dcaa98a9741c97d42ced577e0b7",
+  "Part 2 \\(candidates\\)",
+  "Part 5 \\(candidates\\)",
+  "Public and publicly guaranteed debt service"
+ ],
+ "cut_expected": true,
+ "token": false
+}

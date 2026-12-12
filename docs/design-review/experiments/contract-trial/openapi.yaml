@@ -261,7 +261,7 @@ paths:
       x-problem-codes-guessed:
         [invalid_role_ref, role_incompatible, role_signature_incompatible]
       x-refusal-codes: *answerRefusals
-      x-refusal-codes-guessed:
+      x-refusal-codes-edit:
         codes:
           [
             open_role_unavailable,
@@ -269,8 +269,7 @@ paths:
             conflicting_requested_options,
             edit_changes_shape,
           ]
-        x-undefined-in-05: true
-        x-note: 05 does not say whether a text edit the dataset cannot serve is a 200 answer with a refusal or a 422 as for a set edit.
+        x-ruling: C1 ruling 4. A text edit the dataset cannot serve is a 200 answer whose part has a refusal. A set edit (route 5) is a 422 problem.
       x-sse-events: *sseEvents
       parameters:
         - $ref: "#/components/parameters/AcceptAnswer"
@@ -544,8 +543,8 @@ paths:
           schema: { type: string, enum: [background] }
       requestBody:
         required: false
-        description: Empty or {}.
-        x-note: 05's own curl example sends -d '{}', which curl labels application/x-www-form-urlencoded. 05 does not say the route ignores Content-Type.
+        description: Empty or {}. Ignored whatever its Content-Type, so curl -d '{}' works.
+        x-ruling: C1 ruling 5
         content:
           application/json:
             schema:
@@ -822,10 +821,11 @@ paths:
                   - $ref: "#/components/schemas/NameLookup"
                   - $ref: "#/components/schemas/NodePage"
         "302":
-          description: kind=indicator&format=parquet, the indicator list as one file.
-          x-undefined-in-05: true
-          x-note: 05 says the route gives one file but not whether it is a 302 to storage (no-store, I-61) or bytes in a short-class 200.
+          description: kind=indicator&format=parquet, the indicator list as one file, by a 302 to a stored object.
+          x-cache-class: no-store
+          x-ruling: C1 ruling 10
           headers:
+            Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             Location: { $ref: "#/components/headers/Location" }
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/Problem" }
@@ -1058,9 +1058,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Card" }
             image/png:
-              x-undefined-in-05: true
-              x-note: 05 does not say whether format=png is bytes (and in which cache class) or a 302 to a stored image.
-              schema: { type: string, contentEncoding: base64 }
+              x-ruling: C1 ruling 10. The image bytes, stored class with revision=, short class without.
+              schema: { type: string, contentMediaType: image/png }
         "304": { $ref: "#/components/responses/NotModified" }
         "404": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
@@ -1106,9 +1105,8 @@ paths:
             schema: { $ref: "#/components/schemas/CardPatch" }
       responses:
         "200":
-          description: The revised card.
-          x-undefined-in-05: true
-          x-note: 05 names no success status or body for PATCH.
+          description: The revised card, with its new ETag.
+          x-ruling: C1 ruling 9
           headers:
             Cache-Control: { $ref: "#/components/headers/CacheNoStore" }
             ETag: { $ref: "#/components/headers/ETag" }
@@ -1153,8 +1151,7 @@ paths:
       responses:
         "204":
           description: Withdrawn.
-          x-undefined-in-05: true
-          x-note: 05 names no success status for DELETE.
+          x-ruling: C1 ruling 9
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
@@ -1180,8 +1177,8 @@ paths:
           hints: { readOnlyHint: true }
         - name: refine
           routes: ["7 when asked for choices", "5 for set", "4 for text"]
-          hints: { readOnlyHint: true }
-          x-note: refine calls POST /v2/datasets, which stores a dataset, yet is marked read-only. run_steps, which calls the same route, is not.
+          hints: { idempotentHint: true }
+          x-ruling: C1 ruling 13. refine stores a definition, so it is not read-only.
         - name: get_data
           routes:
             [
@@ -1189,8 +1186,8 @@ paths:
               "8 or 10 given an id",
               "12 given a job",
             ]
-          hints: { readOnlyHint: true }
-          x-note: get_data calls route 8, which builds and stores a version, yet is marked read-only.
+          hints: { idempotentHint: true }
+          x-ruling: C1 ruling 13. get_data stores a definition and builds a version, so it is not read-only.
         - name: run_steps
           routes: ["5 (derive)", "8"]
           hints: { idempotentHint: true }
@@ -1264,7 +1261,7 @@ components:
       name: If-Match
       in: header
       required: false
-      description: Required in effect. A missing If-Match answers 428 precondition_required.
+      description: Required in effect. A PATCH or DELETE without If-Match answers 428 precondition_required (C1 ruling 9).
       schema: { type: string }
     IfNoneMatch:
       name: If-None-Match
@@ -1372,18 +1369,26 @@ components:
         alternatives:
           type: array
           items: { $ref: "#/components/schemas/Alternative" }
-        next: { $ref: "#/components/schemas/NextRequest" }
+        next:
+          type: array
+          items: { $ref: "#/components/schemas/NextRequest" }
+          x-ruling: C1 ruling 1
+        current:
+          type: string
+          description: The current ETag, on 412.
+          x-ruling: C1 ruling 8
         trace_id: { type: string }
 
     NextRequest:
       type: object
       additionalProperties: false
       required: [method, href]
-      description: A ready request. In an answer and in version facts `next` is a list of these. In a problem it is one, as the 410 example in 05 section 6 (h) shows.
-      x-undefined-in-05: true
-      x-note: 05 section 5 calls next "the one list of follow-ups", section 7 calls the problem's next "a ready request", and the 410 example gives an object. The action member takes tool names (get_data, run_steps) in examples, not retry/fix/stop. Its enum is undefined.
+      description: A ready request. `next` is a list of these everywhere (answer, refusal, problem, version facts).
+      x-ruling: "C1 ruling 1. The member that names the MCP tool making the same request is `tool`, optional. It is not `action`, which means retry, fix or stop."
       properties:
-        action: { type: string }
+        tool:
+          type: string
+          enum: [search, refine, get_data, run_steps, chart, describe, get_skill]
         method: { type: string, enum: [GET, POST, PATCH, DELETE] }
         href: { type: string }
         body: {}
@@ -1463,6 +1468,9 @@ components:
           type: array
           items: { $ref: "#/components/schemas/Warning" }
         partial: { type: boolean }
+        edit:
+          $ref: "#/components/schemas/Edit"
+          x-ruling: C1 ruling 4. The set a text edit applied, with its base.
       allOf:
         - if:
             properties: { status: { const: definite } }
@@ -1574,9 +1582,8 @@ components:
       required: [dataset]
       properties:
         dataset:
-          $ref: "#/components/schemas/SpecId"
-          x-undefined-in-05: true
-          x-note: 05 section 6 (i) gives a bare id here, while a part's dataset is an object with id and href.
+          $ref: "#/components/schemas/DatasetRef"
+          x-ruling: C1 ruling 7. A dataset reference {id, href}, as in a part.
         sentence: { type: string }
         reason: { type: string }
         assumptions:
@@ -1608,7 +1615,10 @@ components:
         alternatives:
           type: array
           items: { $ref: "#/components/schemas/Alternative" }
-        next: { $ref: "#/components/schemas/NextRequest" }
+        next:
+          type: array
+          items: { $ref: "#/components/schemas/NextRequest" }
+          x-ruling: C1 ruling 1
 
     Warning:
       type: object
@@ -2206,6 +2216,11 @@ components:
         published: { type: boolean }
         listed: { type: boolean }
         created_at: { type: string, format: date-time }
+        warnings:
+          type: array
+          items: { $ref: "#/components/schemas/Warning" }
+          x-undefined-in-05: true
+          x-note: C2 choice. A card made without a token carries the warning not_kept, whose params give the version and its expires_at, so a caller can see that it keeps nothing (05 section 5 Retention rule 2).
         payload:
           type: object
           additionalProperties: false

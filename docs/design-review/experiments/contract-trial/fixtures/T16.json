@@ -1,0 +1,975 @@
+{
+ "task": "T16",
+ "words": "Rank the top five recipients of UK aid in 2022.",
+ "answers": [
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_b16ef6b82a263dc2ca2edcfe0727e89e",
+       "href": "/v2/datasets/spec_b16ef6b82a263dc2ca2edcfe0727e89e"
+      },
+      "sentence": "Official development assistance from the United Kingdom to each recipient, 2022, in current US dollars, from OECD DAC2a.",
+      "coverage": {
+       "places": 140,
+       "from": 2022,
+       "to": 2022,
+       "series": 140,
+       "rows": 140
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Official development assistance from the United Kingdom to each recipient, 2022, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_b16ef6b82a263dc2ca2edcfe0727e89e/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "datasets": {
+  "spec_b16ef6b82a263dc2ca2edcfe0727e89e": {
+   "sentence": "Official development assistance from the United Kingdom to each recipient, 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/GBR"
+     ],
+     "recipient": [
+      "dc/g/ODA_Recipients"
+     ]
+    },
+    "open_roles": [
+     "recipient"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    }
+   },
+   "newest": "cv_16aabe4fa1eaa277c977fc3df4b23ac9",
+   "versions": [
+    "cv_16aabe4fa1eaa277c977fc3df4b23ac9"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_16aabe4fa1eaa277c977fc3df4b23ac9": {
+   "dataset": "spec_b16ef6b82a263dc2ca2edcfe0727e89e",
+   "sentence": "Official development assistance from the United Kingdom to each recipient, 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Afghanistan": [
+     [
+      "2022",
+      402100000
+     ]
+    ],
+    "Albania": [
+     [
+      "2022",
+      79920000.0
+     ]
+    ],
+    "Algeria": [
+     [
+      "2022",
+      157710000.0
+     ]
+    ],
+    "Angola": [
+     [
+      "2022",
+      58050000.0
+     ]
+    ],
+    "Argentina": [
+     [
+      "2022",
+      55910000.0
+     ]
+    ],
+    "Armenia": [
+     [
+      "2022",
+      177530000.0
+     ]
+    ],
+    "Azerbaijan": [
+     [
+      "2022",
+      172180000.0
+     ]
+    ],
+    "Bangladesh": [
+     [
+      "2022",
+      89920000.0
+     ]
+    ],
+    "Belarus": [
+     [
+      "2022",
+      33110000.0
+     ]
+    ],
+    "Belize": [
+     [
+      "2022",
+      18990000.0
+     ]
+    ],
+    "Benin": [
+     [
+      "2022",
+      55260000.0
+     ]
+    ],
+    "Bhutan": [
+     [
+      "2022",
+      59350000.0
+     ]
+    ],
+    "Bolivia": [
+     [
+      "2022",
+      79770000.0
+     ]
+    ],
+    "Bosnia and Herzegovina": [
+     [
+      "2022",
+      47540000.0
+     ]
+    ],
+    "Botswana": [
+     [
+      "2022",
+      98920000.0
+     ]
+    ],
+    "Brazil": [
+     [
+      "2022",
+      170850000.0
+     ]
+    ],
+    "Burkina Faso": [
+     [
+      "2022",
+      131800000.0
+     ]
+    ],
+    "Burundi": [
+     [
+      "2022",
+      51460000.0
+     ]
+    ],
+    "Cabo Verde": [
+     [
+      "2022",
+      58610000.0
+     ]
+    ],
+    "Cambodia": [
+     [
+      "2022",
+      109930000.0
+     ]
+    ],
+    "Cameroon": [
+     [
+      "2022",
+      182430000.0
+     ]
+    ],
+    "Central African Republic": [
+     [
+      "2022",
+      82710000.0
+     ]
+    ],
+    "Chad": [
+     [
+      "2022",
+      89440000.0
+     ]
+    ],
+    "Chile": [
+     [
+      "2022",
+      62010000.0
+     ]
+    ],
+    "China": [
+     [
+      "2022",
+      144190000.0
+     ]
+    ],
+    "Colombia": [
+     [
+      "2022",
+      136360000.0
+     ]
+    ],
+    "Comoros": [
+     [
+      "2022",
+      71090000.0
+     ]
+    ],
+    "Congo": [
+     [
+      "2022",
+      76580000.0
+     ]
+    ],
+    "Costa Rica": [
+     [
+      "2022",
+      66840000.0
+     ]
+    ],
+    "Cote d'Ivoire": [
+     [
+      "2022",
+      39550000.0
+     ]
+    ],
+    "Cuba": [
+     [
+      "2022",
+      73080000.0
+     ]
+    ],
+    "Democratic Republic of the Congo": [
+     [
+      "2022",
+      174520000.0
+     ]
+    ],
+    "Djibouti": [
+     [
+      "2022",
+      168210000.0
+     ]
+    ],
+    "Dominica": [
+     [
+      "2022",
+      147700000.0
+     ]
+    ],
+    "Dominican Republic": [
+     [
+      "2022",
+      100210000.0
+     ]
+    ],
+    "Ecuador": [
+     [
+      "2022",
+      118140000.0
+     ]
+    ],
+    "Egypt": [
+     [
+      "2022",
+      88160000.0
+     ]
+    ],
+    "El Salvador": [
+     [
+      "2022",
+      90930000.0
+     ]
+    ],
+    "Equatorial Guinea": [
+     [
+      "2022",
+      129690000.0
+     ]
+    ],
+    "Eritrea": [
+     [
+      "2022",
+      8780000.0
+     ]
+    ],
+    "Eswatini": [
+     [
+      "2022",
+      158580000.0
+     ]
+    ],
+    "Ethiopia": [
+     [
+      "2022",
+      238500000
+     ]
+    ],
+    "Fiji": [
+     [
+      "2022",
+      85670000.0
+     ]
+    ],
+    "Gabon": [
+     [
+      "2022",
+      51200000.0
+     ]
+    ],
+    "Gambia": [
+     [
+      "2022",
+      84670000.0
+     ]
+    ],
+    "Georgia": [
+     [
+      "2022",
+      95910000.0
+     ]
+    ],
+    "Ghana": [
+     [
+      "2022",
+      28360000.0
+     ]
+    ],
+    "Grenada": [
+     [
+      "2022",
+      36740000.0
+     ]
+    ],
+    "Guatemala": [
+     [
+      "2022",
+      112900000.0
+     ]
+    ],
+    "Guinea": [
+     [
+      "2022",
+      10650000.0
+     ]
+    ],
+    "Guinea Bissau": [
+     [
+      "2022",
+      19770000.0
+     ]
+    ],
+    "Guyana": [
+     [
+      "2022",
+      2500000.0
+     ]
+    ],
+    "Haiti": [
+     [
+      "2022",
+      48990000.0
+     ]
+    ],
+    "Honduras": [
+     [
+      "2022",
+      30110000.0
+     ]
+    ],
+    "India": [
+     [
+      "2022",
+      35630000.0
+     ]
+    ],
+    "Indonesia": [
+     [
+      "2022",
+      2290000.0
+     ]
+    ],
+    "Iran": [
+     [
+      "2022",
+      88080000.0
+     ]
+    ],
+    "Iraq": [
+     [
+      "2022",
+      148640000.0
+     ]
+    ],
+    "Jamaica": [
+     [
+      "2022",
+      72880000.0
+     ]
+    ],
+    "Jordan": [
+     [
+      "2022",
+      46260000.0
+     ]
+    ],
+    "Kazakhstan": [
+     [
+      "2022",
+      43190000.0
+     ]
+    ],
+    "Kenya": [
+     [
+      "2022",
+      154530000.0
+     ]
+    ],
+    "Kiribati": [
+     [
+      "2022",
+      96380000.0
+     ]
+    ],
+    "Kosovo": [
+     [
+      "2022",
+      162050000.0
+     ]
+    ],
+    "Kyrgyzstan": [
+     [
+      "2022",
+      123680000.0
+     ]
+    ],
+    "Laos": [
+     [
+      "2022",
+      12470000.0
+     ]
+    ],
+    "Lebanon": [
+     [
+      "2022",
+      43830000.0
+     ]
+    ],
+    "Lesotho": [
+     [
+      "2022",
+      54930000.0
+     ]
+    ],
+    "Liberia": [
+     [
+      "2022",
+      120380000.0
+     ]
+    ],
+    "Libya": [
+     [
+      "2022",
+      148010000.0
+     ]
+    ],
+    "Madagascar": [
+     [
+      "2022",
+      189520000.0
+     ]
+    ],
+    "Malawi": [
+     [
+      "2022",
+      94460000.0
+     ]
+    ],
+    "Malaysia": [
+     [
+      "2022",
+      100390000.0
+     ]
+    ],
+    "Maldives": [
+     [
+      "2022",
+      111430000.0
+     ]
+    ],
+    "Mali": [
+     [
+      "2022",
+      174720000.0
+     ]
+    ],
+    "Marshall Islands": [
+     [
+      "2022",
+      180670000.0
+     ]
+    ],
+    "Mauritania": [
+     [
+      "2022",
+      183560000.0
+     ]
+    ],
+    "Mauritius": [
+     [
+      "2022",
+      125160000.0
+     ]
+    ],
+    "Mexico": [
+     [
+      "2022",
+      39210000.0
+     ]
+    ],
+    "Micronesia": [
+     [
+      "2022",
+      113370000.0
+     ]
+    ],
+    "Moldova": [
+     [
+      "2022",
+      53780000.0
+     ]
+    ],
+    "Mongolia": [
+     [
+      "2022",
+      61800000.0
+     ]
+    ],
+    "Montenegro": [
+     [
+      "2022",
+      122110000.0
+     ]
+    ],
+    "Morocco": [
+     [
+      "2022",
+      139380000.0
+     ]
+    ],
+    "Mozambique": [
+     [
+      "2022",
+      51190000.0
+     ]
+    ],
+    "Myanmar": [
+     [
+      "2022",
+      134080000.0
+     ]
+    ],
+    "Namibia": [
+     [
+      "2022",
+      50100000.0
+     ]
+    ],
+    "Nauru": [
+     [
+      "2022",
+      140940000.0
+     ]
+    ],
+    "Nepal": [
+     [
+      "2022",
+      103680000.0
+     ]
+    ],
+    "Nicaragua": [
+     [
+      "2022",
+      152510000.0
+     ]
+    ],
+    "Niger": [
+     [
+      "2022",
+      78760000.0
+     ]
+    ],
+    "Nigeria": [
+     [
+      "2022",
+      221300000
+     ]
+    ],
+    "North Macedonia": [
+     [
+      "2022",
+      96770000.0
+     ]
+    ],
+    "Pakistan": [
+     [
+      "2022",
+      81940000.0
+     ]
+    ],
+    "Palau": [
+     [
+      "2022",
+      169120000.0
+     ]
+    ],
+    "Panama": [
+     [
+      "2022",
+      128670000.0
+     ]
+    ],
+    "Papua New Guinea": [
+     [
+      "2022",
+      91470000.0
+     ]
+    ],
+    "Paraguay": [
+     [
+      "2022",
+      159490000.0
+     ]
+    ],
+    "Peru": [
+     [
+      "2022",
+      31230000.0
+     ]
+    ],
+    "Philippines": [
+     [
+      "2022",
+      104090000.0
+     ]
+    ],
+    "Rwanda": [
+     [
+      "2022",
+      128720000.0
+     ]
+    ],
+    "Samoa": [
+     [
+      "2022",
+      17150000.0
+     ]
+    ],
+    "Sao Tome and Principe": [
+     [
+      "2022",
+      41360000.0
+     ]
+    ],
+    "Senegal": [
+     [
+      "2022",
+      51590000.0
+     ]
+    ],
+    "Serbia": [
+     [
+      "2022",
+      70610000.0
+     ]
+    ],
+    "Sierra Leone": [
+     [
+      "2022",
+      13790000.0
+     ]
+    ],
+    "Solomon Islands": [
+     [
+      "2022",
+      53710000.0
+     ]
+    ],
+    "Somalia": [
+     [
+      "2022",
+      198700000
+     ]
+    ],
+    "South Africa": [
+     [
+      "2022",
+      110830000.0
+     ]
+    ],
+    "South Sudan": [
+     [
+      "2022",
+      11940000.0
+     ]
+    ],
+    "Sri Lanka": [
+     [
+      "2022",
+      115750000.0
+     ]
+    ],
+    "St Lucia": [
+     [
+      "2022",
+      183240000.0
+     ]
+    ],
+    "St Vincent": [
+     [
+      "2022",
+      131680000.0
+     ]
+    ],
+    "Sudan": [
+     [
+      "2022",
+      80570000.0
+     ]
+    ],
+    "Suriname": [
+     [
+      "2022",
+      118180000.0
+     ]
+    ],
+    "Syria": [
+     [
+      "2022",
+      30490000.0
+     ]
+    ],
+    "Tajikistan": [
+     [
+      "2022",
+      170520000.0
+     ]
+    ],
+    "Tanzania": [
+     [
+      "2022",
+      31920000.0
+     ]
+    ],
+    "Thailand": [
+     [
+      "2022",
+      99440000.0
+     ]
+    ],
+    "Timor Leste": [
+     [
+      "2022",
+      35950000.0
+     ]
+    ],
+    "Togo": [
+     [
+      "2022",
+      31880000.0
+     ]
+    ],
+    "Tonga": [
+     [
+      "2022",
+      102270000.0
+     ]
+    ],
+    "Tunisia": [
+     [
+      "2022",
+      20870000.0
+     ]
+    ],
+    "Turkey": [
+     [
+      "2022",
+      123570000.0
+     ]
+    ],
+    "Turkmenistan": [
+     [
+      "2022",
+      79530000.0
+     ]
+    ],
+    "Tuvalu": [
+     [
+      "2022",
+      11740000.0
+     ]
+    ],
+    "Uganda": [
+     [
+      "2022",
+      75560000.0
+     ]
+    ],
+    "Ukraine": [
+     [
+      "2022",
+      1402600000
+     ]
+    ],
+    "Uzbekistan": [
+     [
+      "2022",
+      29320000.0
+     ]
+    ],
+    "Vanuatu": [
+     [
+      "2022",
+      75380000.0
+     ]
+    ],
+    "Venezuela": [
+     [
+      "2022",
+      42340000.0
+     ]
+    ],
+    "Viet Nam": [
+     [
+      "2022",
+      177240000.0
+     ]
+    ],
+    "West Bank and Gaza": [
+     [
+      "2022",
+      163080000.0
+     ]
+    ],
+    "Yemen": [
+     [
+      "2022",
+      156600000.0
+     ]
+    ],
+    "Zambia": [
+     [
+      "2022",
+      69310000.0
+     ]
+    ],
+    "Zimbabwe": [
+     [
+      "2022",
+      14590000.0
+     ]
+    ],
+    "Bilateral unallocated": [
+     [
+      "2022",
+      40920000.0
+     ]
+    ],
+    "Africa regional": [
+     [
+      "2022",
+      160390000.0
+     ]
+    ],
+    "Asia regional": [
+     [
+      "2022",
+      159340000.0
+     ]
+    ],
+    "Americas regional": [
+     [
+      "2022",
+      104850000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "places": 140
+  }
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "UK aid by recipient in 2022"
+   }
+  ],
+  [
+   "run_steps",
+   {
+    "inputs": {
+     "aid": "spec_b16ef6b82a263dc2ca2edcfe0727e89e"
+    },
+    "steps": [
+     {
+      "as": "top",
+      "op": "rank",
+      "input": "aid",
+      "by": "value",
+      "order": "desc",
+      "limit": 5,
+      "period": "latest"
+     }
+    ]
+   }
+  ]
+ ],
+ "pass_check": [
+  "series_total 140",
+  "«Ukraine»",
+  "«Afghanistan»",
+  "«Ethiopia»",
+  "«Nigeria»",
+  "«Somalia»"
+ ],
+ "token": false
+}

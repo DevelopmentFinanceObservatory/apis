@@ -1,0 +1,955 @@
+{
+ "task": "T09",
+ "words": "Give me every aid activity to sub-Saharan Africa since 1990, row by row.",
+ "answers": [
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_c5a0d1cb5135b97eeb651ec0d859f9ac",
+       "href": "/v2/datasets/spec_c5a0d1cb5135b97eeb651ec0d859f9ac"
+      },
+      "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 1990 to 2023, in current US dollars, from OECD CRS.",
+      "coverage": {
+       "places": 48,
+       "from": 1990,
+       "to": 2023,
+       "series": 48,
+       "rows": 3100000,
+       "rows_exact": false
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 1990 to 2023, in current US dollars, from OECD CRS.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_c5a0d1cb5135b97eeb651ec0d859f9ac/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "set_edits": [
+  {
+   "base": "spec_c5a0d1cb5135b97eeb651ec0d859f9ac",
+   "match": {
+    "window.from": {
+     "min": 2021
+    }
+   },
+   "result": "spec_c5a148da1efcfa93036a36a5dba2e11e"
+  },
+  {
+   "base": "spec_c5a0d1cb5135b97eeb651ec0d859f9ac",
+   "match": {
+    "window.from": {
+     "min": 1991
+    }
+   },
+   "result": "spec_c5a20a58d3c600f933eb3888c1f032f6"
+  }
+ ],
+ "datasets": {
+  "spec_c5a0d1cb5135b97eeb651ec0d859f9ac": {
+   "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 1990 to 2023, in current US dollars, from OECD CRS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "recipient": [
+      "dc/g/SubSaharanAfrica"
+     ]
+    },
+    "open_roles": [
+     "recipient",
+     "activity"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 1990,
+     "to": null
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [],
+   "stale": false,
+   "request": {
+    "kind": "problem",
+    "problem": {
+     "code": "too_many_rows",
+     "status": 422,
+     "action": "fix",
+     "detail": "This build is about 3,100,000 rows. Every build stops at 2,000,000 rows, and a build without a token stops at 100,000 rows or 40 source requests. The next request narrows the years to 2021 onwards, about 96,000 rows. A signed-in caller can build up to 2,000,000 rows.",
+     "next": [
+      {
+       "tool": "refine",
+       "method": "POST",
+       "href": "/v2/datasets",
+       "body": {
+        "base": "spec_c5a0d1cb5135b97eeb651ec0d859f9ac",
+        "set": {
+         "window": {
+          "kind": "range",
+          "from": 2021,
+          "to": null
+         }
+        }
+       }
+      }
+     ]
+    }
+   },
+   "rows_estimated": 3100000
+  },
+  "spec_c5a148da1efcfa93036a36a5dba2e11e": {
+   "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 2021 to 2023, in current US dollars, from OECD CRS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "recipient": [
+      "dc/g/SubSaharanAfrica"
+     ]
+    },
+    "open_roles": [
+     "recipient",
+     "activity"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2021,
+     "to": null
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [
+    "cv_7d01aa7f6c2a8a5fa47c7a128e3ffa65"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "build",
+    "version": "cv_7d01aa7f6c2a8a5fa47c7a128e3ffa65"
+   },
+   "rows_estimated": 96000
+  },
+  "spec_c5a20a58d3c600f933eb3888c1f032f6": {
+   "sentence": "Aid activities to sub-Saharan Africa, one row per activity, the start year set to 2023, in current US dollars, from OECD CRS.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "recipient": [
+      "dc/g/SubSaharanAfrica"
+     ]
+    },
+    "open_roles": [
+     "recipient",
+     "activity"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 1990,
+     "to": null
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_CRS"
+    }
+   },
+   "newest": null,
+   "versions": [],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   },
+   "rows_estimated": 410000
+  }
+ },
+ "versions": {
+  "cv_7d01aa7f6c2a8a5fa47c7a128e3ffa65": {
+   "dataset": "spec_c5a148da1efcfa93036a36a5dba2e11e",
+   "sentence": "Aid activities to sub-Saharan Africa, one row per activity, 2021 to 2023, in current US dollars, from OECD CRS.",
+   "points": {
+    "Angola": [
+     [
+      "2021",
+      162389365.0
+     ],
+     [
+      "2022",
+      110004838.0
+     ],
+     [
+      "2023",
+      57620312.0
+     ]
+    ],
+    "Benin": [
+     [
+      "2021",
+      179609144.0
+     ],
+     [
+      "2022",
+      154926083.0
+     ],
+     [
+      "2023",
+      130243022.0
+     ]
+    ],
+    "Botswana": [
+     [
+      "2021",
+      335356443.0
+     ],
+     [
+      "2022",
+      236891357.0
+     ],
+     [
+      "2023",
+      138426270.0
+     ]
+    ],
+    "Burkina Faso": [
+     [
+      "2021",
+      135823300.0
+     ],
+     [
+      "2022",
+      157562948.0
+     ],
+     [
+      "2023",
+      179302597.0
+     ]
+    ],
+    "Burundi": [
+     [
+      "2021",
+      131527974.0
+     ],
+     [
+      "2022",
+      123158568.0
+     ],
+     [
+      "2023",
+      114789162.0
+     ]
+    ],
+    "Cabo Verde": [
+     [
+      "2021",
+      375026969.0
+     ],
+     [
+      "2022",
+      296339399.0
+     ],
+     [
+      "2023",
+      217651828.0
+     ]
+    ],
+    "Cameroon": [
+     [
+      "2021",
+      364321367.0
+     ],
+     [
+      "2022",
+      362985510.0
+     ],
+     [
+      "2023",
+      361649653.0
+     ]
+    ],
+    "Central African Republic": [
+     [
+      "2021",
+      199623364.0
+     ],
+     [
+      "2022",
+      241546960.0
+     ],
+     [
+      "2023",
+      283470556.0
+     ]
+    ],
+    "Chad": [
+     [
+      "2021",
+      85882237.0
+     ],
+     [
+      "2022",
+      104254479.0
+     ],
+     [
+      "2023",
+      122626721.0
+     ]
+    ],
+    "Comoros": [
+     [
+      "2021",
+      57620312.0
+     ],
+     [
+      "2022",
+      97284529.0
+     ],
+     [
+      "2023",
+      136948746.0
+     ]
+    ],
+    "Congo": [
+     [
+      "2021",
+      130243022.0
+     ],
+     [
+      "2022",
+      184967998.0
+     ],
+     [
+      "2023",
+      239692974.0
+     ]
+    ],
+    "Democratic Republic of the Congo": [
+     [
+      "2021",
+      138426270.0
+     ],
+     [
+      "2022",
+      261635350.0
+     ],
+     [
+      "2023",
+      384844430.0
+     ]
+    ],
+    "Cote d'Ivoire": [
+     [
+      "2021",
+      179302597.0
+     ],
+     [
+      "2022",
+      182252705.0
+     ],
+     [
+      "2023",
+      185202812.0
+     ]
+    ],
+    "Djibouti": [
+     [
+      "2021",
+      114789162.0
+     ],
+     [
+      "2022",
+      156733213.0
+     ],
+     [
+      "2023",
+      198677264.0
+     ]
+    ],
+    "Equatorial Guinea": [
+     [
+      "2021",
+      217651828.0
+     ],
+     [
+      "2022",
+      180704744.0
+     ],
+     [
+      "2023",
+      143757660.0
+     ]
+    ],
+    "Eritrea": [
+     [
+      "2021",
+      361649653.0
+     ],
+     [
+      "2022",
+      334963950.0
+     ],
+     [
+      "2023",
+      308278246.0
+     ]
+    ],
+    "Eswatini": [
+     [
+      "2021",
+      283470556.0
+     ],
+     [
+      "2022",
+      288035137.0
+     ],
+     [
+      "2023",
+      292599717.0
+     ]
+    ],
+    "Ethiopia": [
+     [
+      "2021",
+      122626721.0
+     ],
+     [
+      "2022",
+      142274289.0
+     ],
+     [
+      "2023",
+      161921858.0
+     ]
+    ],
+    "Gabon": [
+     [
+      "2021",
+      136948746.0
+     ],
+     [
+      "2022",
+      154938369.0
+     ],
+     [
+      "2023",
+      172927993.0
+     ]
+    ],
+    "Gambia": [
+     [
+      "2021",
+      239692974.0
+     ],
+     [
+      "2022",
+      196555198.0
+     ],
+     [
+      "2023",
+      153417422.0
+     ]
+    ],
+    "Ghana": [
+     [
+      "2021",
+      384844430.0
+     ],
+     [
+      "2022",
+      241814263.0
+     ],
+     [
+      "2023",
+      98784097.0
+     ]
+    ],
+    "Guinea": [
+     [
+      "2021",
+      185202812.0
+     ],
+     [
+      "2022",
+      175554315.0
+     ],
+     [
+      "2023",
+      165905817.0
+     ]
+    ],
+    "Guinea-Bissau": [
+     [
+      "2021",
+      198677264.0
+     ],
+     [
+      "2022",
+      283840258.0
+     ],
+     [
+      "2023",
+      369003251.0
+     ]
+    ],
+    "Kenya": [
+     [
+      "2021",
+      143757660.0
+     ],
+     [
+      "2022",
+      250067243.0
+     ],
+     [
+      "2023",
+      356376827.0
+     ]
+    ],
+    "Lesotho": [
+     [
+      "2021",
+      308278246.0
+     ],
+     [
+      "2022",
+      311798698.0
+     ],
+     [
+      "2023",
+      315319150.0
+     ]
+    ],
+    "Liberia": [
+     [
+      "2021",
+      292599717.0
+     ],
+     [
+      "2022",
+      256416908.0
+     ],
+     [
+      "2023",
+      220234099.0
+     ]
+    ],
+    "Madagascar": [
+     [
+      "2021",
+      161921858.0
+     ],
+     [
+      "2022",
+      209026751.0
+     ],
+     [
+      "2023",
+      256131645.0
+     ]
+    ],
+    "Malawi": [
+     [
+      "2021",
+      172927993.0
+     ],
+     [
+      "2022",
+      184520581.0
+     ],
+     [
+      "2023",
+      196113169.0
+     ]
+    ],
+    "Mali": [
+     [
+      "2021",
+      153417422.0
+     ],
+     [
+      "2022",
+      177538858.0
+     ],
+     [
+      "2023",
+      201660293.0
+     ]
+    ],
+    "Mauritania": [
+     [
+      "2021",
+      98784097.0
+     ],
+     [
+      "2022",
+      189023009.0
+     ],
+     [
+      "2023",
+      279261921.0
+     ]
+    ],
+    "Mauritius": [
+     [
+      "2021",
+      165905817.0
+     ],
+     [
+      "2022",
+      101538905.0
+     ],
+     [
+      "2023",
+      37171993.0
+     ]
+    ],
+    "Mozambique": [
+     [
+      "2021",
+      369003251.0
+     ],
+     [
+      "2022",
+      353047974.0
+     ],
+     [
+      "2023",
+      337092697.0
+     ]
+    ],
+    "Namibia": [
+     [
+      "2021",
+      356376827.0
+     ],
+     [
+      "2022",
+      233883132.0
+     ],
+     [
+      "2023",
+      111389437.0
+     ]
+    ],
+    "Niger": [
+     [
+      "2021",
+      315319150.0
+     ],
+     [
+      "2022",
+      253218028.0
+     ],
+     [
+      "2023",
+      191116907.0
+     ]
+    ],
+    "Nigeria": [
+     [
+      "2021",
+      220234099.0
+     ],
+     [
+      "2022",
+      171175634.0
+     ],
+     [
+      "2023",
+      122117169.0
+     ]
+    ],
+    "Rwanda": [
+     [
+      "2021",
+      256131645.0
+     ],
+     [
+      "2022",
+      222623801.0
+     ],
+     [
+      "2023",
+      189115957.0
+     ]
+    ],
+    "Sao Tome and Principe": [
+     [
+      "2021",
+      196113169.0
+     ],
+     [
+      "2022",
+      203866978.0
+     ],
+     [
+      "2023",
+      211620787.0
+     ]
+    ],
+    "Senegal": [
+     [
+      "2021",
+      201660293.0
+     ],
+     [
+      "2022",
+      139021839.0
+     ],
+     [
+      "2023",
+      76383384.0
+     ]
+    ],
+    "Sierra Leone": [
+     [
+      "2021",
+      279261921.0
+     ],
+     [
+      "2022",
+      186208523.0
+     ],
+     [
+      "2023",
+      93155125.0
+     ]
+    ],
+    "Somalia": [
+     [
+      "2021",
+      37171993.0
+     ],
+     [
+      "2022",
+      141401530.0
+     ],
+     [
+      "2023",
+      245631067.0
+     ]
+    ],
+    "South Africa": [
+     [
+      "2021",
+      337092697.0
+     ],
+     [
+      "2022",
+      189006132.0
+     ],
+     [
+      "2023",
+      40919567.0
+     ]
+    ],
+    "South Sudan": [
+     [
+      "2021",
+      111389437.0
+     ],
+     [
+      "2022",
+      85285523.0
+     ],
+     [
+      "2023",
+      59181610.0
+     ]
+    ],
+    "Sudan": [
+     [
+      "2021",
+      191116907.0
+     ],
+     [
+      "2022",
+      107864142.0
+     ],
+     [
+      "2023",
+      24611378.0
+     ]
+    ],
+    "Tanzania": [
+     [
+      "2021",
+      122117169.0
+     ],
+     [
+      "2022",
+      119903084.0
+     ],
+     [
+      "2023",
+      117688999.0
+     ]
+    ],
+    "Togo": [
+     [
+      "2021",
+      189115957.0
+     ],
+     [
+      "2022",
+      134503106.0
+     ],
+     [
+      "2023",
+      79890255.0
+     ]
+    ],
+    "Uganda": [
+     [
+      "2021",
+      211620787.0
+     ],
+     [
+      "2022",
+      151279432.0
+     ],
+     [
+      "2023",
+      90938077.0
+     ]
+    ],
+    "Zambia": [
+     [
+      "2021",
+      76383384.0
+     ],
+     [
+      "2022",
+      50285025.0
+     ],
+     [
+      "2023",
+      24186667.0
+     ]
+    ],
+    "Zimbabwe": [
+     [
+      "2021",
+      93155125.0
+     ],
+     [
+      "2022",
+      144552046.0
+     ],
+     [
+      "2023",
+      195948968.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD CRS",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-12T11:59:50Z",
+   "expires_at": "2027-01-11T11:59:50Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "rows": 95812,
+   "places": 48
+  }
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "every aid activity to sub-Saharan Africa since 1990, row by row"
+   }
+  ]
+ ],
+ "extra_paths": [
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_c5a0d1cb5135b97eeb651ec0d859f9ac",
+     "set": {
+      "window": {
+       "kind": "range",
+       "from": 2021,
+       "to": null
+      }
+     }
+    }
+   ],
+   [
+    "get_data",
+    {
+     "dataset": "spec_c5a148da1efcfa93036a36a5dba2e11e"
+    }
+   ]
+  ],
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_c5a0d1cb5135b97eeb651ec0d859f9ac",
+     "set": {
+      "window": {
+       "kind": "range",
+       "from": 2015,
+       "to": null
+      }
+     }
+    }
+   ],
+   [
+    "get_data",
+    {
+     "dataset": "spec_c5a20a58d3c600f933eb3888c1f032f6"
+    }
+   ]
+  ]
+ ],
+ "pass_check": [
+  "too_many_rows",
+  "100,000 rows",
+  "refine \\{"
+ ],
+ "token": false
+}

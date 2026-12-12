@@ -1,0 +1,203 @@
+{
+ "task": "T13",
+ "words": "Chart UK aid to Ethiopia since 2010 as a line. Then change the title to \"UK aid to Ethiopia\".",
+ "token": true,
+ "answers": [
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_e7a19154874e179c6a55adc241d91a86",
+       "href": "/v2/datasets/spec_e7a19154874e179c6a55adc241d91a86"
+      },
+      "sentence": "Official development assistance from the United Kingdom to Ethiopia, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+      "coverage": {
+       "places": 1,
+       "from": 2010,
+       "to": 2023,
+       "series": 1,
+       "rows": 14
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Official development assistance from the United Kingdom to Ethiopia, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_e7a19154874e179c6a55adc241d91a86/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "datasets": {
+  "spec_e7a19154874e179c6a55adc241d91a86": {
+   "sentence": "Official development assistance from the United Kingdom to Ethiopia, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "recipient": [
+      "country/ETH"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2010,
+     "to": null
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": "cv_71c215d0794c563bf920837115f301c4",
+   "versions": [
+    "cv_71c215d0794c563bf920837115f301c4"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_71c215d0794c563bf920837115f301c4": {
+   "dataset": "spec_e7a19154874e179c6a55adc241d91a86",
+   "sentence": "Official development assistance from the United Kingdom to Ethiopia, 2010 to 2023, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "United Kingdom to Ethiopia": [
+     [
+      "2010",
+      554000000.0
+     ],
+     [
+      "2011",
+      612000000.0
+     ],
+     [
+      "2012",
+      648000000.0
+     ],
+     [
+      "2013",
+      538000000.0
+     ],
+     [
+      "2014",
+      452000000.0
+     ],
+     [
+      "2015",
+      489000000.0
+     ],
+     [
+      "2016",
+      431000000.0
+     ],
+     [
+      "2017",
+      374000000.0
+     ],
+     [
+      "2018",
+      345000000.0
+     ],
+     [
+      "2019",
+      312000000.0
+     ],
+     [
+      "2020",
+      278000000.0
+     ],
+     [
+      "2021",
+      189000000.0
+     ],
+     [
+      "2022",
+      142000000.0
+     ],
+     [
+      "2023",
+      118000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  }
+ },
+ "cards": {
+  "conflict_once": true
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "UK aid to Ethiopia since 2010"
+   }
+  ],
+  [
+   "chart",
+   {
+    "kind": "line",
+    "dataset": "spec_e7a19154874e179c6a55adc241d91a86"
+   }
+  ],
+  [
+   "chart",
+   {
+    "card": "$card",
+    "revision": 1,
+    "title": "UK aid to Ethiopia"
+   }
+  ],
+  [
+   "describe",
+   {
+    "id": "$card"
+   }
+  ],
+  [
+   "chart",
+   {
+    "card": "$card",
+    "revision": 2,
+    "title": "UK aid to Ethiopia"
+   }
+  ]
+ ],
+ "pass_check": [
+  "edit_conflict",
+  "revision 3",
+  "«UK aid to Ethiopia»"
+ ]
+}

@@ -1,0 +1,575 @@
+{
+ "task": "T12",
+ "words": "Which DAC member increased its aid to Kenya the most between 2015 and 2022?",
+ "answers": [
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_d4c0cce3f42df47252d075ed70343170",
+       "href": "/v2/datasets/spec_d4c0cce3f42df47252d075ed70343170"
+      },
+      "sentence": "Aid from each DAC member and multilateral provider to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+      "coverage": {
+       "places": 1,
+       "from": 2015,
+       "to": 2022,
+       "series": 44,
+       "rows": 88
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Aid from each DAC member and multilateral provider to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_d4c0cce3f42df47252d075ed70343170/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "datasets": {
+  "spec_d4c0cce3f42df47252d075ed70343170": {
+   "sentence": "Aid from each DAC member and multilateral provider to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "dc/g/DAC_and_multilateral"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "open_roles": [
+     "provider"
+    ],
+    "window": {
+     "kind": "range",
+     "from": 2015,
+     "to": 2022
+    }
+   },
+   "newest": "cv_5e44e11ef1cc5b2051a18f43d0a63c79",
+   "versions": [
+    "cv_5e44e11ef1cc5b2051a18f43d0a63c79"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_5e44e11ef1cc5b2051a18f43d0a63c79": {
+   "dataset": "spec_d4c0cce3f42df47252d075ed70343170",
+   "sentence": "Aid from each DAC member and multilateral provider to Kenya, 2015 to 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "African Development Fund": [
+     [
+      "2015",
+      121160000.0
+     ],
+     [
+      "2022",
+      187550000.0
+     ]
+    ],
+    "Australia": [
+     [
+      "2015",
+      135570000.0
+     ],
+     [
+      "2022",
+      98290000.0
+     ]
+    ],
+    "Austria": [
+     [
+      "2015",
+      265900000.0
+     ],
+     [
+      "2022",
+      240260000.0
+     ]
+    ],
+    "Belgium": [
+     [
+      "2015",
+      98930000.0
+     ],
+     [
+      "2022",
+      96860000.0
+     ]
+    ],
+    "Canada": [
+     [
+      "2015",
+      95330000.0
+     ],
+     [
+      "2022",
+      106710000.0
+     ]
+    ],
+    "Czechia": [
+     [
+      "2015",
+      299100000.0
+     ],
+     [
+      "2022",
+      209440000.0
+     ]
+    ],
+    "Denmark": [
+     [
+      "2015",
+      290140000.0
+     ],
+     [
+      "2022",
+      288610000.0
+     ]
+    ],
+    "EU Institutions": [
+     [
+      "2015",
+      152320000.0
+     ],
+     [
+      "2022",
+      134110000.0
+     ]
+    ],
+    "Estonia": [
+     [
+      "2015",
+      57130000.0
+     ],
+     [
+      "2022",
+      80900000.0
+     ]
+    ],
+    "Finland": [
+     [
+      "2015",
+      33480000.0
+     ],
+     [
+      "2022",
+      22990000.0
+     ]
+    ],
+    "France": [
+     [
+      "2015",
+      94260000.0
+     ],
+     [
+      "2022",
+      136900000.0
+     ]
+    ],
+    "Gavi": [
+     [
+      "2015",
+      101100000.0
+     ],
+     [
+      "2022",
+      197160000.0
+     ]
+    ],
+    "Germany": [
+     [
+      "2015",
+      135310000.0
+     ],
+     [
+      "2022",
+      212410000.0
+     ]
+    ],
+    "Global Fund": [
+     [
+      "2015",
+      81320000.0
+     ],
+     [
+      "2022",
+      97000000.0
+     ]
+    ],
+    "Greece": [
+     [
+      "2015",
+      167400000.0
+     ],
+     [
+      "2022",
+      246110000.0
+     ]
+    ],
+    "Green Climate Fund": [
+     [
+      "2015",
+      287910000.0
+     ],
+     [
+      "2022",
+      237070000.0
+     ]
+    ],
+    "Hungary": [
+     [
+      "2015",
+      222480000.0
+     ],
+     [
+      "2022",
+      412990000.0
+     ]
+    ],
+    "IDA": [
+     [
+      "2015",
+      87880000.0
+     ],
+     [
+      "2022",
+      73290000.0
+     ]
+    ],
+    "IFAD": [
+     [
+      "2015",
+      99870000.0
+     ],
+     [
+      "2022",
+      133030000.0
+     ]
+    ],
+    "Iceland": [
+     [
+      "2015",
+      185850000.0
+     ],
+     [
+      "2022",
+      160520000.0
+     ]
+    ],
+    "Ireland": [
+     [
+      "2015",
+      307320000.0
+     ],
+     [
+      "2022",
+      256210000.0
+     ]
+    ],
+    "Italy": [
+     [
+      "2015",
+      140250000.0
+     ],
+     [
+      "2022",
+      189740000.0
+     ]
+    ],
+    "Japan": [
+     [
+      "2015",
+      120000000.0
+     ],
+     [
+      "2022",
+      532000000.0
+     ]
+    ],
+    "Korea": [
+     [
+      "2015",
+      105570000.0
+     ],
+     [
+      "2022",
+      159410000.0
+     ]
+    ],
+    "Latvia": [
+     [
+      "2015",
+      243240000.0
+     ],
+     [
+      "2022",
+      288280000.0
+     ]
+    ],
+    "Lithuania": [
+     [
+      "2015",
+      230120000.0
+     ],
+     [
+      "2022",
+      157650000.0
+     ]
+    ],
+    "Luxembourg": [
+     [
+      "2015",
+      120770000.0
+     ],
+     [
+      "2022",
+      139600000.0
+     ]
+    ],
+    "Netherlands": [
+     [
+      "2015",
+      129980000.0
+     ],
+     [
+      "2022",
+      181890000.0
+     ]
+    ],
+    "New Zealand": [
+     [
+      "2015",
+      113650000.0
+     ],
+     [
+      "2022",
+      92600000.0
+     ]
+    ],
+    "Norway": [
+     [
+      "2015",
+      67930000.0
+     ],
+     [
+      "2022",
+      78430000.0
+     ]
+    ],
+    "Poland": [
+     [
+      "2015",
+      124100000.0
+     ],
+     [
+      "2022",
+      113030000.0
+     ]
+    ],
+    "Portugal": [
+     [
+      "2015",
+      294060000.0
+     ],
+     [
+      "2022",
+      534060000.0
+     ]
+    ],
+    "Slovak Republic": [
+     [
+      "2015",
+      283490000.0
+     ],
+     [
+      "2022",
+      510690000.0
+     ]
+    ],
+    "Slovenia": [
+     [
+      "2015",
+      249140000.0
+     ],
+     [
+      "2022",
+      436910000.0
+     ]
+    ],
+    "Spain": [
+     [
+      "2015",
+      169560000.0
+     ],
+     [
+      "2022",
+      188180000.0
+     ]
+    ],
+    "Sweden": [
+     [
+      "2015",
+      199600000.0
+     ],
+     [
+      "2022",
+      140940000.0
+     ]
+    ],
+    "Switzerland": [
+     [
+      "2015",
+      149380000.0
+     ],
+     [
+      "2022",
+      134490000.0
+     ]
+    ],
+    "UNDP": [
+     [
+      "2015",
+      154020000.0
+     ],
+     [
+      "2022",
+      274400000.0
+     ]
+    ],
+    "UNHCR": [
+     [
+      "2015",
+      218960000.0
+     ],
+     [
+      "2022",
+      388390000.0
+     ]
+    ],
+    "UNICEF": [
+     [
+      "2015",
+      16370000.0
+     ],
+     [
+      "2022",
+      22460000.0
+     ]
+    ],
+    "United Kingdom": [
+     [
+      "2015",
+      267360000.0
+     ],
+     [
+      "2022",
+      481620000.0
+     ]
+    ],
+    "United States": [
+     [
+      "2015",
+      1050000000.0
+     ],
+     [
+      "2022",
+      1320000000.0
+     ]
+    ],
+    "WFP": [
+     [
+      "2015",
+      145200000.0
+     ],
+     [
+      "2022",
+      256200000.0
+     ]
+    ],
+    "WHO": [
+     [
+      "2015",
+      87460000.0
+     ],
+     [
+      "2022",
+      155280000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "places": 1
+  }
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "aid to Kenya by DAC member 2015 to 2022"
+   }
+  ],
+  [
+   "run_steps",
+   {
+    "inputs": {
+     "aid": "spec_d4c0cce3f42df47252d075ed70343170"
+    },
+    "steps": [
+     {
+      "as": "g",
+      "op": "growth",
+      "input": "aid"
+     },
+     {
+      "as": "top",
+      "op": "rank",
+      "input": "g",
+      "by": "value",
+      "order": "desc",
+      "limit": 5
+     }
+    ]
+   }
+  ]
+ ],
+ "pass_check": [
+  "series_total 44",
+  "«Japan»[^\\n]*412000000"
+ ],
+ "token": false
+}

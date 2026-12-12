@@ -1,0 +1,251 @@
+{
+ "task": "T06",
+ "words": "What is Kenya's external debt stock?",
+ "answers": [
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_6d3ba4e48ddaba2a039941973a74605b",
+       "href": "/v2/datasets/spec_6d3ba4e48ddaba2a039941973a74605b"
+      },
+      "sentence": "External debt stocks of Kenya, total, in current US dollars, from World Bank International Debt Statistics.",
+      "coverage": {
+       "places": 1,
+       "from": 1990,
+       "to": 2023,
+       "series": 1,
+       "rows": 34
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "world-bank"
+    ],
+    "sentence": "External debt stocks of Kenya, total, in current US dollars, from World Bank International Debt Statistics.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_6d3ba4e48ddaba2a039941973a74605b/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "datasets": {
+  "spec_6d3ba4e48ddaba2a039941973a74605b": {
+   "sentence": "External debt stocks of Kenya, total, in current US dollars, from World Bank International Debt Statistics.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "variable": "DebtStock_External_Total"
+    },
+    "roles": {
+     "place": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "all"
+    },
+    "facets": {
+     "provenance": "dc/s/WorldBank_IDS"
+    }
+   },
+   "newest": "cv_f210d7e4f5b632c25062e7d28d6899a0",
+   "versions": [
+    "cv_f210d7e4f5b632c25062e7d28d6899a0"
+   ],
+   "stale": true,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_f210d7e4f5b632c25062e7d28d6899a0": {
+   "dataset": "spec_6d3ba4e48ddaba2a039941973a74605b",
+   "sentence": "External debt stocks of Kenya, total, in current US dollars, from World Bank International Debt Statistics.",
+   "points": {
+    "Kenya": [
+     [
+      "1990",
+      7060000000.0
+     ],
+     [
+      "1991",
+      8010000000.0
+     ],
+     [
+      "1992",
+      8961000000.0
+     ],
+     [
+      "1993",
+      9911000000.0
+     ],
+     [
+      "1994",
+      10861000000.0
+     ],
+     [
+      "1995",
+      11812000000.0
+     ],
+     [
+      "1996",
+      12762000000.0
+     ],
+     [
+      "1997",
+      13712000000.0
+     ],
+     [
+      "1998",
+      14662000000.0
+     ],
+     [
+      "1999",
+      15613000000.0
+     ],
+     [
+      "2000",
+      16563000000.0
+     ],
+     [
+      "2001",
+      17513000000.0
+     ],
+     [
+      "2002",
+      18464000000.0
+     ],
+     [
+      "2003",
+      19414000000.0
+     ],
+     [
+      "2004",
+      20364000000.0
+     ],
+     [
+      "2005",
+      21315000000.0
+     ],
+     [
+      "2006",
+      22265000000.0
+     ],
+     [
+      "2007",
+      23215000000.0
+     ],
+     [
+      "2008",
+      24165000000.0
+     ],
+     [
+      "2009",
+      25116000000.0
+     ],
+     [
+      "2010",
+      26066000000.0
+     ],
+     [
+      "2011",
+      27016000000.0
+     ],
+     [
+      "2012",
+      27967000000.0
+     ],
+     [
+      "2013",
+      28917000000.0
+     ],
+     [
+      "2014",
+      29867000000.0
+     ],
+     [
+      "2015",
+      30818000000.0
+     ],
+     [
+      "2016",
+      31768000000.0
+     ],
+     [
+      "2017",
+      32718000000.0
+     ],
+     [
+      "2018",
+      33668000000.0
+     ],
+     [
+      "2019",
+      34619000000.0
+     ],
+     [
+      "2020",
+      35569000000.0
+     ],
+     [
+      "2021",
+      36519000000.0
+     ],
+     [
+      "2022",
+      37470000000.0
+     ],
+     [
+      "2023",
+      38420000000.0
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "World Bank IDS",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-10T06:00:00Z",
+   "expires_at": "2027-01-09T06:00:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "warnings": [
+    {
+     "code": "not_refreshed",
+     "detail": "Not checked for newer data since 2026-12-11."
+    }
+   ]
+  }
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "Kenya external debt stock"
+   }
+  ]
+ ],
+ "pass_check": [
+  "not_refreshed",
+  "38420000000",
+  "[Ss]tale"
+ ],
+ "token": false
+}

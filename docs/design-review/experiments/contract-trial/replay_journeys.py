@@ -1,0 +1,434 @@
+"""Replay the quickstart (05 section 3) and journeys (a) to (i) (section 6) against the mock.
+
+Run: /home/user/apis/.venv/bin/python replay_journeys.py [--port 8797]
+
+Starts its own mock and stops it at the end. Plain HTTP with httpx, plus the real
+`curl -L -d '{}'` and the failing `curl -L -X POST` of the quickstart. Each journey is
+reported as replayed, partly replayed or not replayed, with the reason. The world is the
+fixture `J` (fixtures/J.json); ids there keep the leads 05 uses (spec_5b0e, spec_c13e...).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import httpx
+
+HERE = Path(__file__).resolve().parent
+PY = "/home/user/apis/.venv/bin/python"
+IDS = json.loads((HERE / "fixtures" / "J.json").read_text())["ids"]
+TOKEN = {"Authorization": "Bearer eyJhbGciOiJFUzI1NiIs.trial"}
+
+
+class Replay:
+    def __init__(self, base: str) -> None:
+        self.base = base
+        self.http = httpx.Client(base_url=base, follow_redirects=False, timeout=30)
+        self.steps: list[tuple[bool, str]] = []
+
+    def check(self, ok: bool, what: str) -> bool:
+        self.steps.append((bool(ok), what))
+        return bool(ok)
+
+    def call(self, method: str, path: str, **kw) -> httpx.Response:
+        if path.startswith("/w/"):  # an href the mock returned, already world-prefixed
+            path = self.base.split("/w/")[0] + path
+        return self.http.request(method, path, **kw)
+
+
+def curl(args: list[str]) -> tuple[int, str, str]:
+    out = subprocess.run(
+        ["curl", "-sS", "-o", "-", "-w", "\n%{http_code}", *args], capture_output=True, text=True
+    )
+    body, _, code = out.stdout.rpartition("\n")
+    return int(code or 0), body, out.stderr
+
+
+def quickstart(r: Replay) -> str | None:
+    s = r.call("GET", "/v2")
+    r.check(
+        s.status_code == 200 and s.json().get("stability") == "preview",
+        "GET /v2 -> 200, stability preview",
+    )
+    a = r.call("GET", "/v2/answers", params={"q": "ODA from Germany to Kenya in 2022"})
+    body = a.json()
+    part = body["parts"][0]
+    r.check(
+        a.status_code == 200 and part["dataset"]["id"] == IDS["quickstart"] and "sentence" in part,
+        "GET /v2/answers -> 200, definite, names spec_5b0e..., part has its sentence (ruling 15)",
+    )
+    r.check(
+        body["next"][0].get("tool") == "get_data", "next is a list with tool get_data (ruling 1)"
+    )
+    sid = IDS["quickstart"]
+    v = r.call("POST", f"/v2/datasets/{sid}/versions", headers={"Prefer": "wait=25"}, json={})
+    r.check(
+        v.status_code == 200
+        and "Content-Location" in v.headers
+        and v.json()["series"][0]["latest"]["value"] == 301250000,
+        "POST versions -> 200 with Content-Location and the facts",
+    )
+    v = r.call(
+        "POST",
+        f"/v2/datasets/{IDS['fresh201']}/versions",
+        headers={"Prefer": "wait=25"},
+        content=b"",
+    )
+    r.check(
+        v.status_code == 201
+        and "Location" in v.headers
+        and v.headers.get("Preference-Applied") == "wait=25",
+        "POST versions (none stored) -> 201, Location, Preference-Applied: wait=25",
+    )
+    v = r.call("POST", f"/v2/datasets/{IDS['job202']}/versions", headers={"Prefer": "wait=25"})
+    r.check(
+        v.status_code == 202 and v.headers.get("Retry-After") and v.json()["status"] == "running",
+        "POST versions (build outlasts the wait) -> 202, Location, Retry-After, the job",
+    )
+    url = f"{r.base}/v2/datasets/{sid}/versions?format=csv"
+    code, text, _ = curl(["-L", "-d", "{}", url])
+    r.check(
+        code == 200 and "301250000" in text and text.startswith("period,provider"),
+        f"curl -L -d '{{}}' -> {code}, the CSV with 301250000",
+    )
+    code, text, _ = curl(["-L", "-X", "POST", "-d", "{}", url])
+    r.check(code != 200, f"curl -L -X POST -> {code}: {text.strip()[:110]}")
+    tool = subprocess.run(
+        [
+            PY,
+            str(HERE / "dfo_tool.py"),
+            "--base",
+            r.base,
+            "get_data",
+            json.dumps({"question": "latest under-five mortality in Chad"}),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    world = r.base.rsplit("/", 1)[-1]
+    record = json.loads((HERE / "runs" / world / "tools.jsonl").read_text().splitlines()[-1])
+    r.check("103.3" in tool.stdout, "MCP: one get_data call states 103.3 (UN IGME)")
+    r.check(
+        len(record["http"]) == 2,
+        f"MCP: 05 says one answer read and one version request; the tool made "
+        f"{len(record['http'])} HTTP calls ({', '.join(h['method'] + ' ' + h['path'][:40] for h in record['http'])})",
+    )
+    return None
+
+
+def journey_a(r: Replay) -> str | None:
+    q = {"q": "aid from Germany to Kenya by sector 2022"}
+    s = r.call("GET", "/v2/answers", params=q, headers={"Accept": "text/event-stream"})
+    events = [
+        (
+            blk.split("\n")[0].removeprefix("event: "),
+            json.loads(blk.split("\n")[1].removeprefix("data: ")),
+        )
+        for blk in s.text.strip().split("\n\n")
+    ]
+    names = [e for e, _ in events]
+    r.check(
+        s.headers["content-type"].startswith("text/event-stream")
+        and s.headers["cache-control"] == "no-store",
+        "stream: text/event-stream, no-store",
+    )
+    r.check(names[0] == "accepted" and names[-1] == "result" and "part" in names, f"events {names}")
+    buffered = r.call("GET", "/v2/answers", params=q)
+    r.check(buffered.headers["cache-control"] == "no-store", "buffered: no-store")
+    r.check(events[-1][1] == buffered.json(), "result event equals the buffered body")
+    return None
+
+
+def journey_b(r: Replay) -> str | None:
+    sid = IDS["sector"]
+    o = r.call("GET", f"/v2/datasets/{sid}/options", params={"role": "recipient", "page_size": 20})
+    r.check(
+        o.status_code == 200 and o.json()["items"][0]["id"] == "country/KEN",
+        "options role=recipient -> 200",
+    )
+    e = r.call(
+        "POST",
+        "/v2/datasets",
+        json={"base": sid, "set": {"roles": {"recipient": ["country/KEN", "country/UGA"]}}},
+    )
+    r.check(
+        e.status_code == 201 and e.json()["id"] == IDS["ke_ug"] and "Location" in e.headers,
+        "set edit -> 201 Created, Location spec_c13e...",
+    )
+    t = r.call("POST", "/v2/answers", json={"base": sid, "text": "only Kenya"})
+    r.check(
+        t.status_code == 200 and "edit" in t.json()["parts"][0],
+        "text edit -> 200, one part whose edit holds the set",
+    )
+    bad = r.call(
+        "POST", "/v2/datasets", json={"base": sid, "set": {"open_roles": ["gender_marker"]}}
+    )
+    r.check(
+        bad.status_code == 422 and bad.json().get("alternatives"),
+        "impossible set edit -> 422 with alternatives",
+    )
+    return None
+
+
+def journey_c(r: Replay) -> str | None:
+    v = r.call("POST", f"/v2/datasets/{IDS['quickstart']}/versions", headers={"Prefer": "wait=25"})
+    r.check(v.status_code == 200, "stored version, facts -> 200 at once")
+    f = r.call("POST", f"/v2/datasets/{IDS['quickstart']}/versions", params={"format": "csv"})
+    loc = f.headers.get("location", "")
+    g = r.call("GET", loc)
+    r.check(
+        f.status_code == 303
+        and g.status_code == 302
+        and "/storage/" in g.headers.get("location", ""),
+        "stored version, file -> 303, then 302 to storage (no-store)",
+    )
+    r.check(g.headers.get("cache-control") == "no-store", "the 302 is no-store")
+    return (
+        "the inline build timing and the 202 for a build that outlasts the wait are timing claims; the mock "
+        "decides 201 or 202 by fixture"
+    )
+
+
+def journey_d(r: Replay) -> str | None:
+    sid = IDS["big"]
+    v = r.call(
+        "POST",
+        f"/v2/datasets/{sid}/versions",
+        params={"format": "parquet"},
+        headers={**TOKEN, "Prefer": "wait=25"},
+    )
+    r.check(
+        v.status_code == 202
+        and v.headers.get("Retry-After")
+        and "/jobs/" in v.headers.get("location", ""),
+        "POST versions?format=parquet with a token -> 202, Location, Retry-After",
+    )
+    anon = r.call("POST", f"/v2/datasets/{sid}/versions", params={"format": "parquet"})
+    r.check(
+        anon.status_code == 401 and anon.json()["code"] == "unauthenticated",
+        "the same without a token -> 401 unauthenticated (over 100,000 rows)",
+    )
+    j = r.call("GET", v.headers["location"], headers={"Prefer": "wait=60"})
+    body = j.json()
+    r.check(
+        j.status_code == 200 and body["status"] == "succeeded" and body["result"]["version"],
+        "GET job, Prefer: wait=60 -> 200 succeeded with result",
+    )
+    rows = r.call("GET", body["result"]["href"] + "/rows", params={"format": "parquet"})
+    store = httpx.get(r.base.split("/w/")[0] + rows.headers["location"])
+    r.check(
+        rows.status_code == 302 and store.content.startswith(b"PAR1"),
+        "rows?format=parquet -> 302, a Parquet file",
+    )
+    return None
+
+
+def journey_e(r: Replay) -> str | None:
+    a = r.call("GET", "/v2/answers", params={"q": "latest under-five mortality in Chad"})
+    sid = a.json()["parts"][0]["dataset"]["id"]
+    v = r.call("POST", f"/v2/datasets/{sid}/versions", headers={"Prefer": "wait=25"})
+    r.check(
+        v.status_code == 200
+        and v.json()["series"][0]["latest"] == {"period": "2023", "value": 103.3},
+        "two HTTP calls: answer, then version facts with series[0].latest 2023 103.3",
+    )
+    return None
+
+
+def journey_f(r: Replay) -> str | None:
+    derive = {
+        "inputs": {"aid": IDS["ke_ug"]},
+        "steps": [
+            {
+                "as": "top",
+                "op": "rank",
+                "input": "aid",
+                "by": "value",
+                "order": "desc",
+                "limit": 10,
+                "period": "latest",
+            }
+        ],
+    }
+    d = r.call("POST", "/v2/datasets", json={"derive": derive})
+    r.check(d.status_code == 201 and "Location" in d.headers, "derive -> 201 Created, Location")
+    v = r.call("POST", f"/v2/datasets/{d.json()['id']}/versions", headers={"Prefer": "wait=25"})
+    facts = v.json()
+    r.check(
+        v.status_code == 201 and facts.get("inputs") and facts.get("resolved_periods"),
+        "version -> 201 with inputs and resolved_periods",
+    )
+    return "the derived id is the mock's hash of the derive body, not spec_d9a2..."
+
+
+def journey_g(r: Replay) -> str | None:
+    c = r.call(
+        "POST",
+        "/v2/cards",
+        headers=TOKEN,
+        json={
+            "kind": "bar",
+            "title": "German aid to Kenya and Uganda by sector",
+            "source": {"dataset": IDS["ke_ug"]},
+            "select": {"series": "sector", "limit": 10},
+        },
+    )
+    r.check(
+        c.status_code == 201 and c.headers.get("etag") == '"r1"', 'create card -> 201, ETag "r1"'
+    )
+    cid = c.json()["id"]
+    p = r.call(
+        "PATCH",
+        f"/v2/cards/{cid}",
+        headers={**TOKEN, "If-Match": '"r1"', "Content-Type": "application/merge-patch+json"},
+        content=json.dumps({"title": "German aid by sector"}).encode(),
+    )
+    r.check(
+        p.status_code == 412 and p.json().get("current") == '"r2"',
+        'PATCH If-Match "r1" -> 412, current "r2"',
+    )
+    n = r.call("PATCH", f"/v2/cards/{cid}", headers=TOKEN, json={"title": "x"})
+    r.check(n.status_code == 428, "PATCH without If-Match -> 428 precondition_required")
+    page = r.call(
+        "POST",
+        "/v2/cards",
+        headers=TOKEN,
+        json={"kind": "page", "items": [cid], "text": "Two charts"},
+    )
+    opened = r.call("GET", f"/v2/cards/{page.json()['id']}", params={"expand": "items"})
+    r.check(
+        page.status_code == 201 and isinstance(opened.json()["items"][0], dict),
+        "page -> 201; one read with expand=items",
+    )
+    return "the 412 comes from the fixture's one-off edit by another session"
+
+
+def journey_h(r: Replay) -> str | None:
+    c = r.call(
+        "POST",
+        "/v2/cards",
+        headers=TOKEN,
+        json={"kind": "source", "source": {"dataset": IDS["ke_ug"], "version": IDS["ke_ug_cv"]}},
+    )
+    r.check(c.status_code == 201, "source card with a token -> 201")
+    listing = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions")
+    kept = next(i for i in listing.json()["items"] if i["version"] == IDS["ke_ug_cv"])
+    r.check(kept["kept"] is True, "the versions list shows the version kept")
+    since = r.call(
+        "GET", f"/v2/datasets/{IDS['ke_ug']}/versions", params={"since": IDS["ke_ug_cv"]}
+    )
+    r.check(
+        since.status_code == 200 and since.json()["items"] == [],
+        "versions?since=cv_51ab... -> 200, no later version",
+    )
+    gone = r.call("GET", f"/v2/datasets/{IDS['ke_ug']}/versions/{IDS['ke_ug_old']}")
+    body = gone.json()
+    r.check(
+        gone.status_code == 410
+        and body["code"] == "version_expired"
+        and isinstance(body.get("next"), list),
+        "a version never kept -> 410 version_expired, next a list naming the rebuild",
+    )
+    return "a year later is not simulated; the expired version is a second version of spec_c13e..."
+
+
+def journey_i(r: Replay) -> str | None:
+    a = r.call("GET", "/v2/answers", params={"q": "aid to Congo 2022"})
+    cands = a.json()["parts"][0]["candidates"]
+    r.check(
+        a.status_code == 200 and all(isinstance(c["dataset"], dict) for c in cands),
+        "ambiguous name -> 200 candidates, each naming its dataset as a reference (ruling 7)",
+    )
+    hammer = Replay(r.base + "r")
+    status = 200
+    for _ in range(25):
+        resp = hammer.call("GET", "/v2/answers", params={"q": "ODA from Germany to Kenya in 2022"})
+        status = resp.status_code
+        if status == 429:
+            break
+    r.check(
+        status == 429 and resp.headers.get("retry-after") and resp.json()["action"] == "retry",
+        "the 21st answer in a minute without a token -> 429 rate_limited, Retry-After",
+    )
+    return "503 capacity_exhausted and model_unavailable are not replayed: the mock has no load or model to fail"
+
+
+JOURNEYS: list[tuple[str, Callable[[Replay], str | None]]] = [
+    ("quickstart (section 3)", quickstart),
+    ("(a) ask, streamed and buffered", journey_a),
+    ("(b) refine", journey_b),
+    ("(c) a small table in one step", journey_c),
+    ("(d) a large table", journey_d),
+    ("(e) an agent states a latest value", journey_e),
+    ("(f) analysis steps", journey_f),
+    ("(g) card and page", journey_g),
+    ("(h) cite, keep, and reopen", journey_h),
+    ("(i) failures a caller can act on", journey_i),
+]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8797)
+    ns = parser.parse_args()
+    server = subprocess.Popen(
+        [PY, str(HERE / "mock_server.py"), "--port", str(ns.port), "--capture-bodies"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    stamp = time.strftime("%H%M%S")
+    try:
+        for _ in range(50):
+            try:
+                httpx.get(f"http://127.0.0.1:{ns.port}/w/J-ping/v2", timeout=1)
+                break
+            except httpx.HTTPError:
+                time.sleep(0.2)
+        counts = {"replayed": 0, "partly replayed": 0, "not replayed": 0}
+        for n, (name, fn) in enumerate(JOURNEYS):
+            r = Replay(f"http://127.0.0.1:{ns.port}/w/J-replay{stamp}x{n}")
+            try:
+                note = fn(r)
+            except Exception as e:  # report any break as not replayed, with the reason
+                r.check(False, f"{type(e).__name__}: {e}")
+                note = None
+            failed = [w for ok, w in r.steps if not ok]
+            verdict = (
+                "not replayed"
+                if failed and len(failed) == len(r.steps)
+                else (
+                    "partly replayed" if failed or (note and "not replayed" in note) else "replayed"
+                )
+            )
+            counts[verdict] += 1
+            print(f"{name}: {verdict}")
+            for ok, what in r.steps:
+                print(f"   {'ok ' if ok else 'NO '} {what}")
+            if note:
+                print(f"   note: {note}")
+        from validate_mock import check_http
+
+        errors, responses = [], 0
+        for log in (HERE / "runs").glob(f"J-replay{stamp}*/http.jsonl"):
+            for line in log.read_text().splitlines():
+                responses += 1
+                errors += check_http(json.loads(line))
+        print(f"contract check of {responses} logged responses: {len(errors)} errors")
+        for e in errors:
+            print("   ", e)
+        print(json.dumps(counts))
+        return 0
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

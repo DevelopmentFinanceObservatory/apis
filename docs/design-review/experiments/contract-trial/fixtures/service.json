@@ -1,0 +1,16 @@
+{
+ "stability": "preview",
+ "counts": {"indicators": 41206, "places": 12874, "sources": 412, "datasets_stored": 18922},
+ "examples": [
+  "ODA from Germany to Kenya in 2022",
+  "Under-five mortality in Chad",
+  "Top 10 recipients of UK aid in 2022"
+ ],
+ "formats": ["json", "csv", "parquet", "xlsx", "bundle", "png"],
+ "caps": {"question_chars": 2000, "parts": 6, "candidates": 6},
+ "limits": {
+  "anonymous": {"answer_per_minute": 20, "answer_per_day": 1000, "build_per_minute": 10, "build_per_day": 200, "build_rows": 100000, "build_source_requests": 40},
+  "authenticated": {"answer_per_minute": 60, "answer_per_day": 5000, "build_per_minute": 30, "build_per_day": 1000, "build_rows": 2000000, "build_source_requests": 800},
+  "first_party": {"answer_per_minute": 600, "build_per_minute": 300, "build_rows": 2000000, "build_source_requests": 800}
+ }
+}

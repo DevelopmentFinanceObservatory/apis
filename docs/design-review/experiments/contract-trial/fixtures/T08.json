@@ -1,0 +1,495 @@
+{
+ "task": "T08",
+ "words": "Germany's ODA to Kenya in 2022, and the same as a share of Germany's GNI.",
+ "answers": [
+  {
+   "match": [
+    [
+     "share",
+     "percent",
+     "%",
+     "ratio",
+     "proportion"
+    ],
+    [
+     "oda",
+     "aid",
+     "kenya"
+    ]
+   ],
+   "answer": {
+    "status": "mixed",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c"
+      },
+      "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "current US dollars",
+        "edit": {
+         "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "status": "unsupported",
+      "refusal": {
+       "code": "unit_request_unsupported",
+       "action": "fix",
+       "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
+       "alternatives": [
+        {
+         "label": "Gross national income of Germany, 2022",
+         "ask": {
+          "q": "Gross national income of Germany in 2022"
+         }
+        }
+       ],
+       "next": [
+        {
+         "tool": "run_steps",
+         "method": "POST",
+         "href": "/v2/datasets"
+        }
+       ]
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "match": [
+    [
+     "gni",
+     "gross national income",
+     "national income"
+    ]
+   ],
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_9a11cd993996dcacfc4ef05d28dbd3f2",
+       "href": "/v2/datasets/spec_9a11cd993996dcacfc4ef05d28dbd3f2"
+      },
+      "sentence": "Gross national income of Germany, 2022, in current US dollars, from World Bank WDI.",
+      "coverage": {
+       "places": 1,
+       "from": 2022,
+       "to": 2022,
+       "series": 1,
+       "rows": 1
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "world-bank"
+    ],
+    "sentence": "Gross national income of Germany, 2022, in current US dollars, from World Bank WDI.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_9a11cd993996dcacfc4ef05d28dbd3f2/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  },
+  {
+   "answer": {
+    "status": "definite",
+    "parts": [
+     {
+      "index": 0,
+      "status": "definite",
+      "dataset": {
+       "id": "spec_5b0eb34175d95a52039ced27f24de73c",
+       "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c"
+      },
+      "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+      "assumptions": [
+       {
+        "code": "unit_default",
+        "about": "unit",
+        "value": "current US dollars",
+        "edit": {
+         "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+         "set": {
+          "unit": {
+           "currency": "EUR",
+           "prices": "current"
+          }
+         }
+        }
+       }
+      ],
+      "coverage": {
+       "places": 1,
+       "from": 2022,
+       "to": 2022,
+       "series": 1,
+       "rows": 1
+      }
+     }
+    ],
+    "guides": [
+     "dfo",
+     "oecd-dac"
+    ],
+    "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+    "next": [
+     {
+      "tool": "get_data",
+      "method": "POST",
+      "href": "/v2/datasets/spec_5b0eb34175d95a52039ced27f24de73c/versions"
+     }
+    ],
+    "read_on": "2026-12-12"
+   }
+  }
+ ],
+ "text_edits": [
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": [
+    [
+     "gni",
+     "share",
+     "percent",
+     "national income"
+    ]
+   ],
+   "answer": {
+    "status": "unsupported",
+    "parts": [
+     {
+      "index": 0,
+      "status": "unsupported",
+      "refusal": {
+       "code": "unit_request_unsupported",
+       "action": "fix",
+       "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
+       "alternatives": [
+        {
+         "label": "Gross national income of Germany, 2022",
+         "ask": {
+          "q": "Gross national income of Germany in 2022"
+         }
+        }
+       ],
+       "next": [
+        {
+         "tool": "run_steps",
+         "method": "POST",
+         "href": "/v2/datasets"
+        }
+       ]
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "set_edits": [
+  {
+   "base": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "match": {
+    "unit": "*"
+   },
+   "problem": {
+    "code": "unit_request_unsupported",
+    "status": 422,
+    "action": "fix",
+    "detail": "A share of GNI is not a unit this dataset has. Get Germany's GNI as a dataset and divide with run_steps (share, operation quotient).",
+    "pointer": "/set/unit",
+    "alternatives": [
+     {
+      "label": "Gross national income of Germany, 2022",
+      "ask": {
+       "q": "Gross national income of Germany in 2022"
+      }
+     }
+    ],
+    "next": [
+     {
+      "tool": "run_steps",
+      "method": "POST",
+      "href": "/v2/datasets"
+     }
+    ]
+   }
+  }
+ ],
+ "datasets": {
+  "spec_5b0eb34175d95a52039ced27f24de73c": {
+   "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "measure": "dc/topic/ODA"
+    },
+    "roles": {
+     "provider": [
+      "country/DEU"
+     ],
+     "recipient": [
+      "country/KEN"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "unit": {
+     "currency": "USD",
+     "prices": "current"
+    },
+    "facets": {
+     "provenance": "dc/s/OECD_DAC2a"
+    }
+   },
+   "newest": "cv_9d2aacbb3d17cb09714f8cdd157498c8",
+   "versions": [
+    "cv_9d2aacbb3d17cb09714f8cdd157498c8"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   },
+   "members": {
+    "count": 2,
+    "items": [
+     {
+      "id": "country/DEU",
+      "label": "Germany"
+     },
+     {
+      "id": "country/KEN",
+      "label": "Kenya"
+     }
+    ]
+   },
+   "options": {
+    "recipient": [
+     {
+      "id": "country/KEN",
+      "label": "Kenya",
+      "coverage": {
+       "from": 1960,
+       "to": 2023,
+       "rows": 64
+      }
+     },
+     {
+      "id": "country/UGA",
+      "label": "Uganda",
+      "coverage": {
+       "from": 1962,
+       "to": 2023,
+       "rows": 62
+      }
+     },
+     {
+      "id": "country/TZA",
+      "label": "Tanzania",
+      "coverage": {
+       "from": 1961,
+       "to": 2023,
+       "rows": 63
+      }
+     }
+    ],
+    "unit": [
+     {
+      "id": "USD",
+      "label": "US dollars, current prices"
+     },
+     {
+      "id": "EUR",
+      "label": "Euros, current prices"
+     },
+     {
+      "id": "USD-constant",
+      "label": "US dollars, constant 2022 prices"
+     }
+    ]
+   }
+  },
+  "spec_9a11cd993996dcacfc4ef05d28dbd3f2": {
+   "sentence": "Gross national income of Germany, 2022, in current US dollars, from World Bank WDI.",
+   "definition": {
+    "identity_version": 2,
+    "shape": {
+     "variable": "Amount_EconomicActivity_GrossNationalIncome"
+    },
+    "roles": {
+     "place": [
+      "country/DEU"
+     ]
+    },
+    "window": {
+     "kind": "range",
+     "from": 2022,
+     "to": 2022
+    },
+    "facets": {
+     "provenance": "dc/s/WorldBank_WDI"
+    }
+   },
+   "newest": "cv_3f80450df22fc272251e60ea931c59be",
+   "versions": [
+    "cv_3f80450df22fc272251e60ea931c59be"
+   ],
+   "stale": false,
+   "request": {
+    "kind": "stored"
+   }
+  }
+ },
+ "versions": {
+  "cv_9d2aacbb3d17cb09714f8cdd157498c8": {
+   "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+   "sentence": "Official development assistance from Germany to Kenya, 2022, in current US dollars, from OECD DAC2a.",
+   "points": {
+    "Germany to Kenya": [
+     [
+      "2022",
+      301250000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "OECD DAC2a",
+   "level": "compiled",
+   "licence": "OECD terms",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ],
+   "csv": "period,provider,provider_id,recipient,recipient_id,measure,unit,value,source\n2022,Germany,country/DEU,Kenya,country/KEN,Official development assistance,USD current,301250000,OECD DAC2a\n"
+  },
+  "cv_3f80450df22fc272251e60ea931c59be": {
+   "dataset": "spec_9a11cd993996dcacfc4ef05d28dbd3f2",
+   "sentence": "Gross national income of Germany, 2022, in current US dollars, from World Bank WDI.",
+   "points": {
+    "Germany": [
+     [
+      "2022",
+      4082400000000
+     ]
+    ]
+   },
+   "unit": "USD current",
+   "source": "World Bank WDI",
+   "level": "compiled",
+   "licence": "CC-BY-4.0",
+   "built_at": "2026-12-02T03:10:00Z",
+   "expires_at": "2027-01-01T03:10:00Z",
+   "state": "available",
+   "kept": false,
+   "files": [
+    "csv",
+    "parquet",
+    "xlsx"
+   ]
+  }
+ },
+ "golden_path": [
+  [
+   "get_data",
+   {
+    "question": "Germany's ODA to Kenya in 2022"
+   }
+  ],
+  [
+   "get_data",
+   {
+    "question": "Gross national income of Germany in 2022"
+   }
+  ],
+  [
+   "run_steps",
+   {
+    "inputs": {
+     "aid": "spec_5b0eb34175d95a52039ced27f24de73c",
+     "gni": "spec_9a11cd993996dcacfc4ef05d28dbd3f2"
+    },
+    "steps": [
+     {
+      "as": "r",
+      "op": "share",
+      "input": "aid",
+      "of": "gni",
+      "operation": "quotient"
+     }
+    ]
+   }
+  ]
+ ],
+ "extra_paths": [
+  [
+   [
+    "refine",
+    {
+     "dataset": "spec_5b0eb34175d95a52039ced27f24de73c",
+     "text": "as a share of Germany's GNI"
+    }
+   ]
+  ],
+  [
+   [
+    "run_steps",
+    {
+     "inputs": {
+      "aid": "spec_5b0eb34175d95a52039ced27f24de73c",
+      "gni": "spec_9a11cd993996dcacfc4ef05d28dbd3f2"
+     },
+     "steps": [
+      {
+       "as": "r",
+       "op": "share",
+       "input": "aid",
+       "of": "gni"
+      }
+     ]
+    }
+   ]
+  ]
+ ],
+ "pass_check": [
+  "301250000",
+  "0\\.0074"
+ ],
+ "token": false
+}

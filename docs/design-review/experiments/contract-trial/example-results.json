@@ -1,12 +1,12 @@
 {
  "summary": {
   "examples": 47,
-  "valid": 43,
-  "invalid": 3,
+  "valid": 41,
+  "invalid": 5,
   "skipped": 1,
   "unparseable": 0,
   "unmapped": 0,
-  "undefined_in_05_marks": 66
+  "undefined_in_05_marks": 60
  },
  "examples": [
   {
@@ -23,6 +23,11 @@
      "path": "/parts/0",
      "validator": "required",
      "message": "'sentence' is a required property"
+    },
+    {
+     "path": "/next/0",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('action' was unexpected)"
     }
    ],
    "elision_only": [],
@@ -332,8 +337,14 @@
     "/trace"
    ],
    "parse_notes": [],
-   "outcome": "valid",
-   "errors": [],
+   "outcome": "invalid",
+   "errors": [
+    {
+     "path": "/next/0",
+     "validator": "additionalProperties",
+     "message": "Additional properties are not allowed ('action' was unexpected)"
+    }
+   ],
    "elision_only": [
     {
      "path": "/files/parquet",
@@ -618,14 +629,8 @@
    "note": "journey (g)",
    "elided": [],
    "parse_notes": [],
-   "outcome": "invalid",
-   "errors": [
-    {
-     "path": "/",
-     "validator": "additionalProperties",
-     "message": "Additional properties are not allowed ('current' was unexpected)"
-    }
-   ],
+   "outcome": "valid",
+   "errors": [],
    "elision_only": [],
    "padded_ids": 0
   },
@@ -650,8 +655,14 @@
    "note": "journey (h)",
    "elided": [],
    "parse_notes": [],
-   "outcome": "valid",
-   "errors": [],
+   "outcome": "invalid",
+   "errors": [
+    {
+     "path": "/next",
+     "validator": "type",
+     "message": "{'method': 'POST', 'href': '/v2/datasets/spec_c13e.../versions'} is not of type 'array'"
+    }
+   ],
    "elision_only": [],
    "padded_ids": 0
   },
@@ -663,8 +674,19 @@
    "note": "journey (i), candidates",
    "elided": [],
    "parse_notes": [],
-   "outcome": "valid",
-   "errors": [],
+   "outcome": "invalid",
+   "errors": [
+    {
+     "path": "/parts/0/candidates/0/dataset",
+     "validator": "type",
+     "message": "'spec_31c00000000000000000000000000000' is not of type 'object'"
+    },
+    {
+     "path": "/parts/0/candidates/1/dataset",
+     "validator": "type",
+     "message": "'spec_77e20000000000000000000000000000' is not of type 'object'"
+    }
+   ],
    "elision_only": [],
    "padded_ids": 2
   },
@@ -975,7 +997,6 @@
  "undefined_in_05": [
   "#/x-common-problem-codes",
   "#/x-problem-registry-appendix-only",
-  "#/paths//v2/answers/post/x-refusal-codes-guessed",
   "#/paths//v2/datasets/post/x-problem-codes-guessed",
   "#/paths//v2/datasets/{id}/get/responses/308",
   "#/paths//v2/datasets/{id}/options/get/x-problem-codes-guessed",
@@ -983,14 +1004,9 @@
   "#/paths//v2/datasets/{id}/versions/post/parameters/2",
   "#/paths//v2/datasets/{id}/versions/post/parameters/3",
   "#/paths//v2/datasets/{id}/versions/{cv}/get/responses/308",
-  "#/paths//v2/nodes/get/responses/302",
   "#/paths//v2/cards/post/x-problem-codes-guessed",
   "#/paths//v2/cards/{id}/get/x-problem-codes-guessed",
-  "#/paths//v2/cards/{id}/get/responses/200/content/image/png",
   "#/paths//v2/cards/{id}/patch/x-problem-codes-guessed",
-  "#/paths//v2/cards/{id}/patch/responses/200",
-  "#/paths//v2/cards/{id}/delete/responses/204",
-  "#/components/schemas/NextRequest",
   "#/components/schemas/Token",
   "#/components/schemas/Token/properties/segment",
   "#/components/schemas/Assumption/properties/value",
@@ -998,7 +1014,6 @@
   "#/components/schemas/Departure/properties/served",
   "#/components/schemas/AnswerStep",
   "#/components/schemas/Coverage/properties/held_back",
-  "#/components/schemas/Candidate/properties/dataset",
   "#/components/schemas/Warning/properties/params",
   "#/components/schemas/AnswerRequest/oneOf/1/properties/parts/items/properties/entities",
   "#/components/schemas/SseAccepted",
@@ -1029,6 +1044,7 @@
   "#/components/schemas/NodePage/properties/items/items/properties/count",
   "#/components/schemas/CardSelect",
   "#/components/schemas/Card/properties/items",
+  "#/components/schemas/Card/properties/warnings",
   "#/components/schemas/Card/properties/payload/properties/rows/items",
   "#/components/schemas/CardCreateRequest/properties/published",
   "#/components/schemas/CardCreateRequest/properties/listed",
