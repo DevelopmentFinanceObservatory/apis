@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from dfo_analysis_engine.spec.frame_ref import FrameRef
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, run_analysis
+from dfo_apis.datasets.analysis.runner.answers import run_analysis
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from dfo_apis.datasets.runtime.config import frame1_decode_fitting
 from dfo_apis.maintenance.frame1_backfill import _job_budget_bytes
 from dfo_apis.maintenance.recipes.golden import cases, recorded_facts, replay_case

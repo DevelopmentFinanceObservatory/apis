@@ -36,7 +36,14 @@ from dfo_apis.datasets.analysis.roots.plans import (
 from dfo_apis.datasets.analysis.roots.source import (
     frame_from_frame_layout,
 )
+from dfo_apis.datasets.analysis.runner import computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.answers import (
+    run_analysis,
+)
+from dfo_apis.datasets.analysis.runner.computing import (
+    compute_analysis,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisBounds,
     AnalysisRequest,
@@ -45,8 +52,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     FrameUnavailable,
     RootExpired,
     RootRenderingUnreadable,
-    compute_analysis,
-    run_analysis,
 )
 from dfo_apis.datasets.doors.computed.publish import (
     held_stored_frame_hash,
@@ -414,7 +419,8 @@ def test_a_row_cap_refusal_is_over_ceiling_unless_the_output_outgrew_the_stored_
             functools.partial(compute_analysis, bounds=AnalysisBounds(max_root_rows=1)),
         )
     else:
-        monkeypatch.setattr(analysis, "PUBLISH_MAX_ROWS", 1)
+        monkeypatch.setattr(computing, "PUBLISH_MAX_ROWS", 1)
+        monkeypatch.setattr(recording, "PUBLISH_MAX_ROWS", 1)
 
     found, lines = _diff(stores)
 
@@ -499,7 +505,7 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
 
         return reading
 
-    class Tracked(analysis.Computed):
+    class Tracked(computing.Computed):
         def __init__(self, **fields: Any) -> None:
             super().__init__(**fields)
             alive.append(weakref.ref(self))
@@ -513,7 +519,8 @@ def test_every_frame_a_maintenance_replay_holds_is_reserved_and_freed_before_rel
 
     for name in ("read", "read_output"):
         monkeypatch.setattr(StoredRootSource, name, watched(getattr(StoredRootSource, name)))
-    monkeypatch.setattr(analysis, "Computed", Tracked)
+    monkeypatch.setattr(computing, "Computed", Tracked)
+    monkeypatch.setattr(recording, "Computed", Tracked)
     monkeypatch.setattr(Reservation, "release", recorded)
     refused = refuse_held_transactions(monkeypatch)
 

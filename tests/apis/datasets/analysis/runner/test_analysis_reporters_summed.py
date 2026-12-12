@@ -39,15 +39,21 @@ from dfo_apis.datasets.analysis.recipes.store import (
 )
 from dfo_apis.datasets.analysis.roots.plans import root_reporters_summed
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
+from dfo_apis.datasets.analysis.runner import answers as runner_answers
+from dfo_apis.datasets.analysis.runner import computing, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
+from dfo_apis.datasets.analysis.runner.answers import (
+    prepare_analysis,
+    run_analysis,
+)
+from dfo_apis.datasets.analysis.runner.computing import (
+    derived_facts_stamp,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisRequest,
     ResolvedRoot,
-    derived_facts_stamp,
     overlap_policy_key,
     overlapping_reporters,
-    prepare_analysis,
-    run_analysis,
 )
 from dfo_apis.datasets.doors.computed.analysis import AnalysisReady
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
@@ -554,8 +560,10 @@ def test_an_answer_stored_before_answers_warned_reporters_combined_is_not_served
         "inputs": {"data": {**root, "rendering": {"columns": []}}},
     }
     with monkeypatch.context() as earlier:
-        earlier.setattr(analysis, "ANSWER_FORMAT", "analysis_answer/12")
+        earlier.setattr(computing, "ANSWER_FORMAT", "analysis_answer/12")
+        earlier.setattr(runner_answers, "ANSWER_FORMAT", "analysis_answer/12")
         earlier.setattr(analysis, "analysis_warnings", lambda *_args, **_kwargs: [])
+        earlier.setattr(recording, "analysis_warnings", lambda *_args, **_kwargs: [])
         stored = client.post("/api/datasets/analysis", json={"tree": tree})
 
     answered = client.post("/api/datasets/analysis", json={"tree": tree})
@@ -1036,6 +1044,7 @@ def test_a_run_whose_warnings_pass_a_store_check_fails_and_stores_no_answer(
         code="reporters_summed", severity="warn", message=message
     )
     monkeypatch.setattr(analysis, "analysis_warnings", lambda *_args: [warning] * count)
+    monkeypatch.setattr(recording, "analysis_warnings", lambda *_args: [warning] * count)
 
     with pytest.raises(RunWarningsRefused) as refused:
         _run(stores, _SUMMED, _ledger_source(stores))

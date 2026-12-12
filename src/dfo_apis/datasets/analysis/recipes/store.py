@@ -61,8 +61,8 @@ releases a pair's key, so a frame of the same computation stored under another p
 it. The released recipe is still read by its pair.
 
 An analysis answer (`AnswerRecord`) is the 200 body of `POST /api/datasets/analysis`, kept in
-`datasets.analysis_answer` under the run's request key (`dfo_apis.datasets.analysis.runner.requests.request_key`)
-beside the frame pair it names and its facts basis (`dfo_apis.datasets.analysis.runner.requests.facts_basis`).
+`datasets.analysis_answer` under the run's request key (`dfo_apis.datasets.analysis.runner.answers.request_key`)
+beside the frame pair it names and its facts basis (`dfo_apis.datasets.analysis.runner.computing.facts_basis`).
 `write_answer` replaces the key's row, so a recomputed answer stands in for one whose frame
 file is not served. `read_answer` with `summary` false reads the body without its
 `summary`, removed by the query, for a request that does not ask for it, and the facts basis
@@ -290,7 +290,7 @@ class RecipeWritten:
 class AnswerRecord:
     """An analysis run's 200 body under its request key, the frame pair it names, and the
     facts basis a hit checks the record of its frame's move facts against
-    (`dfo_apis.datasets.analysis.runner.requests.facts_basis`), `None` for a body whose summary states none. A read
+    (`dfo_apis.datasets.analysis.runner.computing.facts_basis`), `None` for a body whose summary states none. A read
     also gives `recipe`, the `normal_form_hash` and `replay_key` of the pair's stored recipe
     now, `None` when the pair has none; a write leaves it unset."""
 

@@ -86,7 +86,8 @@ from dfo_apis.datasets.analysis.derived import (
 )
 from dfo_apis.datasets.analysis.published import PUBLISH_MAX_ROWS
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader, StoredRecipeInvalid
-from dfo_apis.datasets.analysis.runner.requests import derived_facts_stamp, overlapping_reporters
+from dfo_apis.datasets.analysis.runner.computing import derived_facts_stamp
+from dfo_apis.datasets.analysis.runner.requests import overlapping_reporters
 from dfo_apis.datasets.doors import (
     routing,  # noqa: F401
 )

@@ -13,10 +13,10 @@ last check is due (`presentation_api.share_slots`):
   whose record names no rendering this build reads refuses `rendering_not_recorded`, as the
   render routes accept no other frame for it.
 - a derived frame (`ops_`) is answered as `POST /api/datasets/analysis` answers a bare derived
-  root with `latest=true`: the run is keyed (`dfo_apis.datasets.analysis.runner.requests.prepare_analysis`), a key
+  root with `latest=true`: the run is keyed (`dfo_apis.datasets.analysis.runner.answers.prepare_analysis`), a key
   with a stored answer whose frame file is still served answers that frame
-  (`dfo_apis.datasets.analysis.runner.requests.stored_answer`), and only a new key computes its stored recipe again
-  on its datasets' newest versions (`dfo_apis.datasets.analysis.runner.requests.answer_prepared`). So an unchanged
+  (`dfo_apis.datasets.analysis.runner.answers.stored_answer`), and only a new key computes its stored recipe again
+  on its datasets' newest versions (`dfo_apis.datasets.analysis.runner.answers.answer_prepared`). So an unchanged
   recipe on unchanged roots computes nothing, and a key that another check or a
   `POST /api/datasets/analysis` in this process is computing answers `NewestPending` after the
   analysis door's join wait (both have one `RunningAnalyses`).
@@ -55,6 +55,11 @@ from datetime import timedelta
 from typing import Any, Protocol
 
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource, newest_spec_version
+from dfo_apis.datasets.analysis.runner.answers import (
+    answer_prepared,
+    prepare_analysis,
+    stored_answer,
+)
 from dfo_apis.datasets.analysis.runner.requests import (
     AnalysisPending,
     AnalysisRequest,
@@ -62,9 +67,6 @@ from dfo_apis.datasets.analysis.runner.requests import (
     RecipeFrozen,
     RecipeNotMigrated,
     RootRenderingUnreadable,
-    answer_prepared,
-    prepare_analysis,
-    stored_answer,
 )
 from dfo_apis.datasets.doors.computed.analysis import (
     RunningAnalyses,

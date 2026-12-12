@@ -26,7 +26,8 @@ from dfo_apis.datasets.analysis.recipes.replay_verdict import (
     Settleable,
     Verdict,
 )
-from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest, run_analysis
+from dfo_apis.datasets.analysis.runner.answers import run_analysis
+from dfo_apis.datasets.analysis.runner.requests import AnalysisRequest
 from tests.apis.datasets._analysis_doubles import AID, AID_V1, FakeRootSource, Stores, dataset, step
 
 TREE = step("aggregate", dataset(AID, AID_V1), aggregation="sum")
