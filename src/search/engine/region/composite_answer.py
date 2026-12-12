@@ -4,7 +4,7 @@ reads a composite.
 A composite answer is minted as the composite (`spec_build.build_spec(composite=)`,
 `scope.composite.CompositeMint`) over the read its elected reading names, so the one table that
 read resolved previews nothing of the composite. Its preview reads each component identity
-(`code_index.composites.component_identities`) with `resolve_spec_resubmit`, which elects
+(`dfo_data_tools.indexes.code_index.model.composites.component_identities`) with `resolve_spec_resubmit`, which elects
 its members as the mint does and scopes its reads to the provenance it binds, in worker threads
 that run together. Each component read embeds its preview
 (`include_observations`), elects under the component's window and reads rows in the
@@ -45,14 +45,16 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
-import dc_graph
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise import GraphReader
-from materialise.held_runs import HeldRun, merged_runs
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import Catalogue, bound_catalogue, recording_un_blocked_places
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.facets.held_runs import HeldRun, merged_runs
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import (
@@ -122,12 +124,11 @@ from search.scope.composite import (
 )
 from search.scope.region import region_groups
 from search.scope.tables import ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from code_index.scope_conventions import RolePopulation
+    from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
     from search.engine.response_cache_flow import PartMemoScope
 
 logger = logging.getLogger(__name__)
@@ -165,7 +166,7 @@ class ComponentReads:
     merge's read. No memoised result contains them.
 
     `catalogue` is the request's catalogue before any part narrows it to its source scope
-    (`origin_catalogue.scoped_reads`). The composite's served years (`composite_served`) and
+    (`dfo_data_tools.indexes.binding.catalogue.scoped_reads`). The composite's served years (`composite_served`) and
     its component reads read through it, so a component's pin
     (`resubmit_request.pinned_provenance_scope`) is the only scope its reads take."""
 
@@ -538,7 +539,10 @@ async def _resubmit(
             return _LostRead(timed_out=False, cause="refused its identity")
         except LOST_READ_ERRORS as exc:
             note_lost_read(f"resubmit preview: {about}", exc)
-            timed_out = isinstance(exc, TimeoutError | dc_graph.GraphDeadlineExceededError)
+            timed_out = isinstance(
+                exc,
+                TimeoutError | errors.GraphDeadlineExceededError,
+            )
             logger.warning(
                 "resubmit preview: %s identity=%r %s",
                 about,
@@ -731,7 +735,10 @@ class PlanPreview:
                     observations, warning = await asyncio.to_thread(reader.observations)
             except LOST_READ_ERRORS as exc:
                 note_lost_read("merged preview", exc)
-                timed_out = isinstance(exc, TimeoutError | dc_graph.GraphDeadlineExceededError)
+                timed_out = isinstance(
+                    exc,
+                    TimeoutError | errors.GraphDeadlineExceededError,
+                )
                 logger.warning(
                     "merged preview: plan read %s",
                     "crossed the request deadline" if timed_out else "failed",
@@ -810,7 +817,7 @@ async def with_composite_plans(
     (`CompositeRelaunch.plans`): the answer's plan for a component whose preview
     resolves the read the answer made, a resolve with no preview for each other one. The
     runs are merged per kind and source as the mint of the composite merges its components'
-    runs (`materialise.composite.compose_components`), each served as the composite's window
+    runs (`dfo_data_tools.materialise.run.composite.compose_components`), each served as the composite's window
     serves it (`held_back.window_held_back`). Its relaunch closure is kept, so a streamed or
     embedded preview reads after it and every path states the same runs. A path reading a
     preview passes no `continuation`, since the preview's reads state it

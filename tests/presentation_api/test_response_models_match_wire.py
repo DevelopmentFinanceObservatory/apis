@@ -6,9 +6,10 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from assembler.fakes import FakeFrameStore
-from assembler.ports import FrameRef
-from dfo_platform import HealthResponse, ProblemDetails
+from dfo_data_tools.assembler.core.ports import FrameRef
+from dfo_data_tools.assembler.testing.fakes import FakeFrameStore
+from dfo_data_tools.platform.wire.health import HealthResponse
+from dfo_data_tools.platform.wire.problem import ProblemDetails
 from presentation_api.models import (
     CapabilitiesResponse,
     ComponentReadResponse,
@@ -23,7 +24,7 @@ from presentation_api.models import (
     ReleaseDocumentResponse,
     WriteReplyResponse,
 )
-from tests.assembler._pipeline_support import _stored_resolved_frame
+from tests.data_tools.assembler._pipeline_support import stored_resolved_frame
 from tests.presentation_api.conftest import BARE_SPEC_ID
 
 _FRAME_REF = {
@@ -199,7 +200,7 @@ def test_fact_summary_unit_on_the_wire_matches_its_model(
     """The doors return built bodies, so nothing but this test holds `FactSummaryModel.unit`
     to the unit a stat_card's write and read send."""
     frame_store.put(
-        resolved_frame=_stored_resolved_frame(
+        resolved_frame=stored_resolved_frame(
             frame_ref=_UNIT_FRAME_REF,
             role_keys=("recipient",),
             rows=[

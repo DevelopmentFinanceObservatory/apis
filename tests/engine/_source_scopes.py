@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.source_scope import SourceReference, SourceScope, source_label
 from search.models import SourceMention
 

@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pytest
 
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
 from search.engine.binders import GeminiBinder
 from search.engine.concurrency import scoped_concurrency
 from search.engine.conjoin import BINDING_FOLDED, combine_regions
@@ -62,7 +62,7 @@ from search.models import (
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._builders import constraint_value_slot as _value_slot
 from tests.engine._builders import gref as _gr
-from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
+from tests.engine._conjoin_fixtures import PERSON_SHAPE, region_result
 from tests.engine._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.fixtures import FakeGraph
 
@@ -237,7 +237,7 @@ def _directional_member(
     spec = _where_bound_spec_with_provider(
         _recipient_only_shape(), recipient_dcid, provider_dcid, sv_dcid
     )
-    return _region(spec, variable_text, earliest_index=earliest_index)
+    return region_result(spec, variable_text, earliest_index=earliest_index)
 
 
 # ---------------------------------------------------------------------------
@@ -249,15 +249,15 @@ def test_collapse_same_shape_refuses_merge_with_disjoint_resolved_scopes():
     """Each defaulted scope belongs to its own StatVar; collapse must not
     union StatVars while retaining only the first member's scope."""
     spec_a = _spec_with_scope(
-        _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a"),
+        _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a"),
         ["country/AAA"],
     )
     spec_b = _spec_with_scope(
-        _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv_b"),
+        _spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b"),
         ["country/BBB"],
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -268,10 +268,10 @@ def test_collapse_same_shape_refuses_merge_with_disjoint_resolved_scopes():
 def test_collapse_same_shape_merges_with_identical_resolved_scopes():
     """The scope gate preserves normal collapse when every member agrees."""
     member_dcids = ["country/AAA", "country/BBB"]
-    spec_a = _spec_with_scope(_spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a"), member_dcids)
-    spec_b = _spec_with_scope(_spec(_PERSON_SHAPE, "ValB", sv_dcid="sv_b"), member_dcids)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec_with_scope(_spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a"), member_dcids)
+    spec_b = _spec_with_scope(_spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b"), member_dcids)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -288,8 +288,8 @@ def test_collapse_same_shape_where_axis_merge_distinct_from_base():
     spec_kenya = _where_bound_spec(shape, "country/KEN", "sv_kenya")
     spec_ethiopia = _where_bound_spec(shape, "country/ETH", "sv_ethiopia")
 
-    r_a = _region(spec_kenya, "aid to Kenya", earliest_index=0)
-    r_b = _region(spec_ethiopia, "aid to Ethiopia", earliest_index=1)
+    r_a = region_result(spec_kenya, "aid to Kenya", earliest_index=0)
+    r_b = region_result(spec_ethiopia, "aid to Ethiopia", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -312,8 +312,8 @@ def test_collapse_same_shape_unions_entities():
     shape = _recipient_only_shape()
     spec_a = _where_bound_spec(shape, "country/KEN", "sv_a")
     spec_b = _where_bound_spec(shape, "country/ETH", "sv_b")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -354,9 +354,9 @@ def test_a_merged_answer_states_the_places_no_part_serves(
         ]
 
     regions = [
-        _region(
+        region_result(
             _stating_unserved(
-                _spec(_PERSON_SHAPE, value, sv_dcid=f"sv_{value}", entities=places()), *unserved
+                _spec(PERSON_SHAPE, value, sv_dcid=f"sv_{value}", entities=places()), *unserved
             ),
             words,
             earliest_index=index,
@@ -397,11 +397,11 @@ def test_a_merged_answer_names_the_members_no_part_serves(sv_b: str, named: list
     merged answer names it in a `member_unavailable` departure while no part serves it, and
     names none once the second part's member is `sv_Left`."""
     left = GraphRef(ref="sv_Left", label="Left flow")
-    first = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_ValA")
+    first = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_ValA")
     first = first.model_copy(update={"resolved": first.resolved.stating_unserved_members((left,))})
     regions = [
-        _region(first, "ValA", earliest_index=0),
-        _region(_spec(_PERSON_SHAPE, "ValB", sv_dcid=sv_b), "ValB", earliest_index=1),
+        region_result(first, "ValA", earliest_index=0),
+        region_result(_spec(PERSON_SHAPE, "ValB", sv_dcid=sv_b), "ValB", earliest_index=1),
     ]
 
     response, _effective = combine_regions(
@@ -423,8 +423,8 @@ def test_collapse_same_shape_refuses_merge_when_dcid_flips_role():
     shape = _recipient_only_shape()
     spec_a = _where_bound_spec_with_provider(shape, "country/KEN", "country/XYZ", "sv_a")
     spec_b = _where_bound_spec_with_provider(shape, "country/ETH", "country/KEN", "sv_b")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -516,12 +516,12 @@ def test_collapse_same_shape_reversed_provider_recipient_stays_distinct():
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
-            shape=_PERSON_SHAPE,
+            shape=PERSON_SHAPE,
             slots=[_value_slot("constraintProp", constraint_val)],
             stat_vars=[
                 StatVar(
                     ref=_gr(sv_dcid),
-                    shape_id=_PERSON_SHAPE.shape_id,
+                    shape_id=PERSON_SHAPE.shape_id,
                     slot_values=[],
                     constraint_properties=[],
                 )
@@ -533,24 +533,24 @@ def test_collapse_same_shape_reversed_provider_recipient_stays_distinct():
         )
 
     group1 = [
-        _region(
+        region_result(
             _place_constraint_off_spec("ValA", "sv_1a", usa_to_eth),
             "var 1a",
             earliest_index=0,
         ),
-        _region(
+        region_result(
             _place_constraint_off_spec("ValB", "sv_1b", usa_to_eth),
             "var 1b",
             earliest_index=1,
         ),
     ]
     group2 = [
-        _region(
+        region_result(
             _place_constraint_off_spec("ValA", "sv_2a", eth_to_usa),
             "var 2a",
             earliest_index=0,
         ),
-        _region(
+        region_result(
             _place_constraint_off_spec("ValB", "sv_2b", eth_to_usa),
             "var 2b",
             earliest_index=1,
@@ -580,12 +580,12 @@ def test_collapse_same_shape_divergent_entities_on_non_where_axis_stays_residual
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
-            shape=_PERSON_SHAPE,
+            shape=PERSON_SHAPE,
             slots=[_value_slot("constraintProp", constraint_val)],
             stat_vars=[
                 StatVar(
                     ref=_gr(sv_dcid),
-                    shape_id=_PERSON_SHAPE.shape_id,
+                    shape_id=PERSON_SHAPE.shape_id,
                     slot_values=[],
                     constraint_properties=[],
                 )
@@ -597,8 +597,8 @@ def test_collapse_same_shape_divergent_entities_on_non_where_axis_stays_residual
 
     spec_a = _place_constraint_off_spec("ValA", "sv_a", kenya)
     spec_b = _place_constraint_off_spec("ValB", "sv_b", ethiopia)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -615,12 +615,12 @@ def test_collapse_same_shape_window_survives_merge():
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValA")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_a"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -633,12 +633,12 @@ def test_collapse_same_shape_window_survives_merge():
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValB")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_b"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -647,8 +647,8 @@ def test_collapse_same_shape_window_survives_merge():
         coverage=CoverageBare(has_data=True),
         requested_window=window,
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -673,12 +673,12 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValA")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_a"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -691,12 +691,12 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValB")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_b"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -705,8 +705,8 @@ def test_collapse_same_shape_refuses_merge_on_window_disagreement():
         coverage=CoverageBare(has_data=True),
         requested_window=window_b,
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -728,12 +728,12 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValA")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_a"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -746,12 +746,12 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
         composite=None,
         open_roles=(),
         measure_elected_properties=frozenset(),
-        shape=_PERSON_SHAPE,
+        shape=PERSON_SHAPE,
         slots=[_value_slot("constraintProp", "ValB")],
         stat_vars=[
             StatVar(
                 ref=_gr("sv_b"),
-                shape_id=_PERSON_SHAPE.shape_id,
+                shape_id=PERSON_SHAPE.shape_id,
                 slot_values=[],
                 constraint_properties=[],
             )
@@ -760,8 +760,8 @@ def test_combine_regions_keeps_window_refusal_parts_and_effective_regions_distin
         coverage=CoverageBare(has_data=True),
         requested_window=window_b,
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     response, effective = combine_regions(
         [r_a, r_b],
@@ -792,10 +792,10 @@ def test_collapse_same_shape_same_facets_merge_carries_facets_forward():
     definition.identity.facets and in a spec_id distinct from the same merge
     with no facet bound at all, proving the facet actually fed the hash."""
     unit_facets = {"unit": IdentityBindingValue(ref="unit/USDollar")}
-    spec_a = _spec_with_facet(_PERSON_SHAPE, "ValA", "sv_a", unit_facets)
-    spec_b = _spec_with_facet(_PERSON_SHAPE, "ValB", "sv_b", unit_facets)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec_with_facet(PERSON_SHAPE, "ValA", "sv_a", unit_facets)
+    spec_b = _spec_with_facet(PERSON_SHAPE, "ValB", "sv_b", unit_facets)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -804,12 +804,12 @@ def test_collapse_same_shape_same_facets_merge_carries_facets_forward():
     merged = effective[0].spec
     assert merged.definition.identity.facets == unit_facets
 
-    unconstrained_a = _spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a")
-    unconstrained_b = _spec(_PERSON_SHAPE, "ValB", sv_dcid="sv_b")
+    unconstrained_a = _spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a")
+    unconstrained_b = _spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b")
     unconstrained_effective, _ = collapse_same_shape(
         [
-            _region(unconstrained_a, "var A", earliest_index=0),
-            _region(unconstrained_b, "var B", earliest_index=1),
+            region_result(unconstrained_a, "var A", earliest_index=0),
+            region_result(unconstrained_b, "var B", earliest_index=1),
         ]
     )
     assert merged.spec_id != unconstrained_effective[0].spec.spec_id
@@ -822,10 +822,10 @@ def test_collapse_same_shape_refuses_merge_on_differing_facets():
     members survive separately, same as any other eligibility refusal."""
     facets_a = {"unit": IdentityBindingValue(ref="unit/USDollar")}
     facets_b = {"unit": IdentityBindingValue(ref="unit/Euro")}
-    spec_a = _spec_with_facet(_PERSON_SHAPE, "ValA", "sv_a", facets_a)
-    spec_b = _spec_with_facet(_PERSON_SHAPE, "ValB", "sv_b", facets_b)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec_with_facet(PERSON_SHAPE, "ValA", "sv_a", facets_a)
+    spec_b = _spec_with_facet(PERSON_SHAPE, "ValB", "sv_b", facets_b)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -848,13 +848,13 @@ def test_collapse_same_shape_merges_only_members_asking_the_same_open_roles(
 ):
     """The merged identity states one set of open roles for the group, so members that
     ask different ones stay apart, and members that ask the same carry them forward."""
-    r_a = _region(
-        _spec_with_facet(_PERSON_SHAPE, "ValA", "sv_a", {}, open_roles=open_a),
+    r_a = region_result(
+        _spec_with_facet(PERSON_SHAPE, "ValA", "sv_a", {}, open_roles=open_a),
         "var A",
         earliest_index=0,
     )
-    r_b = _region(
-        _spec_with_facet(_PERSON_SHAPE, "ValB", "sv_b", {}, open_roles=open_b),
+    r_b = region_result(
+        _spec_with_facet(PERSON_SHAPE, "ValB", "sv_b", {}, open_roles=open_b),
         "var B",
         earliest_index=1,
     )
@@ -874,10 +874,10 @@ def test_collapse_same_shape_merges_when_neither_member_has_facets():
     """When no member carries a facet binding, the merge proceeds exactly as
     before and the merged identity carries no facets member -- the facet
     eligibility gate must not affect the no-facets case."""
-    spec_a = _spec(_PERSON_SHAPE, "ValA")
-    spec_b = _spec(_PERSON_SHAPE, "ValB")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec(PERSON_SHAPE, "ValA")
+    spec_b = _spec(PERSON_SHAPE, "ValB")
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -896,13 +896,13 @@ def test_collapse_same_shape_same_resolved_facets_merge_carries_state_forward():
     """Equal facets merge, and the merged Spec keeps its lexicon version."""
     resolved_facets = {"unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar")}
     spec_a = _spec_with_resolved_facets(
-        _PERSON_SHAPE, "ValA", "sv_a", resolved_facets, None, "lexicon_v1"
+        PERSON_SHAPE, "ValA", "sv_a", resolved_facets, None, "lexicon_v1"
     )
     spec_b = _spec_with_resolved_facets(
-        _PERSON_SHAPE, "ValB", "sv_b", resolved_facets, None, "lexicon_v1"
+        PERSON_SHAPE, "ValB", "sv_b", resolved_facets, None, "lexicon_v1"
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -952,10 +952,10 @@ _MERGE_GRAPH = FakeGraph(
 
 def _member(constraint_val: str, sv_dcid: str, units: tuple[str, ...], index: int):
     spec = _spec_with_resolved_facets(
-        _PERSON_SHAPE, constraint_val, sv_dcid, {}, _unit_options(*units) if units else None
+        PERSON_SHAPE, constraint_val, sv_dcid, {}, _unit_options(*units) if units else None
     )
     return dataclasses.replace(
-        _region(spec, f"var {constraint_val}", earliest_index=index),
+        region_result(spec, f"var {constraint_val}", earliest_index=index),
         facet_probe=facet_probe([sv_dcid], {"observationAbout": [_KEN]}, years=None),
     )
 
@@ -1168,10 +1168,10 @@ def test_collapse_same_shape_refuses_merge_on_differing_resolved_facets():
     """Different resolved facets block merging even when both identity facet sets are empty."""
     facets_a = {"unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar")}
     facets_b = {"unit": ResolvedFacet(basis="bound", ref="unit/Euro", label="Euro")}
-    spec_a = _spec_with_resolved_facets(_PERSON_SHAPE, "ValA", "sv_a", facets_a)
-    spec_b = _spec_with_resolved_facets(_PERSON_SHAPE, "ValB", "sv_b", facets_b)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec_with_resolved_facets(PERSON_SHAPE, "ValA", "sv_a", facets_a)
+    spec_b = _spec_with_resolved_facets(PERSON_SHAPE, "ValB", "sv_b", facets_b)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1184,13 +1184,13 @@ def test_collapse_same_shape_refuses_merge_on_differing_unit_lexicon_version():
     """A differing unit lexicon version blocks merging because the lexicon build is process-wide."""
     facets = {"unit": ResolvedFacet(basis="bound", ref="unit/USDollar", label="US Dollar")}
     spec_a = _spec_with_resolved_facets(
-        _PERSON_SHAPE, "ValA", "sv_a", facets, unit_lexicon_version="lexicon_v1"
+        PERSON_SHAPE, "ValA", "sv_a", facets, unit_lexicon_version="lexicon_v1"
     )
     spec_b = _spec_with_resolved_facets(
-        _PERSON_SHAPE, "ValB", "sv_b", facets, unit_lexicon_version="lexicon_v2"
+        PERSON_SHAPE, "ValB", "sv_b", facets, unit_lexicon_version="lexicon_v2"
     )
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1201,12 +1201,12 @@ def test_collapse_same_shape_refuses_merge_on_differing_unit_lexicon_version():
 
 def test_collapse_same_shape_merges_declaration_version_onto_merged_spec():
     """The merged Spec keeps the declaration version shared by both members."""
-    spec_a = _spec(_PERSON_SHAPE, "ValA", "sv_a")
+    spec_a = _spec(PERSON_SHAPE, "ValA", "sv_a")
     spec_a = _with_declaration_version(spec_a, "index_v1")
-    spec_b = _spec(_PERSON_SHAPE, "ValB", "sv_b")
+    spec_b = _spec(PERSON_SHAPE, "ValB", "sv_b")
     spec_b = _with_declaration_version(spec_b, "index_v1")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1217,12 +1217,12 @@ def test_collapse_same_shape_merges_declaration_version_onto_merged_spec():
 
 def test_collapse_same_shape_refuses_merge_on_differing_declaration_version():
     """The process-wide code index must have one declaration version for every member."""
-    spec_a = _spec(_PERSON_SHAPE, "ValA", "sv_a")
+    spec_a = _spec(PERSON_SHAPE, "ValA", "sv_a")
     spec_a = _with_declaration_version(spec_a, "index_v1")
-    spec_b = _spec(_PERSON_SHAPE, "ValB", "sv_b")
+    spec_b = _spec(PERSON_SHAPE, "ValB", "sv_b")
     spec_b = _with_declaration_version(spec_b, "index_v2")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1234,7 +1234,7 @@ def test_collapse_same_shape_refuses_merge_on_differing_declaration_version():
 def test_collapse_same_shape_merge_preserves_slot_expansion():
     """The merge replaces only the slot binding; its expansion metadata must survive."""
     expansion = Expansion(added=[GraphRef(ref="added/x", label="X")])
-    spec_a = _spec(_PERSON_SHAPE, "ValA", "sv_a")
+    spec_a = _spec(PERSON_SHAPE, "ValA", "sv_a")
     patched_slots = [
         s.model_copy(update={"expansion": expansion})
         if s.key.property is not None and s.key.property.ref == "constraintProp"
@@ -1244,9 +1244,9 @@ def test_collapse_same_shape_merge_preserves_slot_expansion():
     spec_a = spec_a.model_copy(
         update={"resolved": spec_a.resolved.model_copy(update={"slots": patched_slots})}
     )
-    spec_b = _spec(_PERSON_SHAPE, "ValB", "sv_b")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_b = _spec(PERSON_SHAPE, "ValB", "sv_b")
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1262,10 +1262,10 @@ def test_collapse_same_shape_merge_preserves_slot_expansion():
 
 def test_collapse_same_shape_no_resolved_facet_state_merge_unchanged():
     """Members without resolved facet state still merge with empty defaults."""
-    spec_a = _spec(_PERSON_SHAPE, "ValA")
-    spec_b = _spec(_PERSON_SHAPE, "ValB")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec(PERSON_SHAPE, "ValA")
+    spec_b = _spec(PERSON_SHAPE, "ValB")
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1290,10 +1290,10 @@ def test_collapse_same_shape_merges_differing_fallback_resolved_facets():
         "measurementMethod": ResolvedFacet(basis="fallback", ref="method/B", label="Method B"),
         "unit": ResolvedFacet(basis="fallback", selection="per_series", refs=["CurrencyKES"]),
     }
-    spec_a = _spec_with_resolved_facets(_PERSON_SHAPE, "ValA", "sv_a", facets_a)
-    spec_b = _spec_with_resolved_facets(_PERSON_SHAPE, "ValB", "sv_b", facets_b)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec_with_resolved_facets(PERSON_SHAPE, "ValA", "sv_a", facets_a)
+    spec_b = _spec_with_resolved_facets(PERSON_SHAPE, "ValB", "sv_b", facets_b)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1318,10 +1318,10 @@ def test_collapse_same_shape_refuses_merge_on_differing_bound_facets_but_not_fal
         "unit": ResolvedFacet(basis="bound", ref="unit/Euro", label="Euro"),
         "measurementMethod": ResolvedFacet(basis="fallback", ref="method/B", label="Method B"),
     }
-    spec_a = _spec_with_resolved_facets(_PERSON_SHAPE, "ValA", "sv_a", facets_a)
-    spec_b = _spec_with_resolved_facets(_PERSON_SHAPE, "ValB", "sv_b", facets_b)
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec_with_resolved_facets(PERSON_SHAPE, "ValA", "sv_a", facets_a)
+    spec_b = _spec_with_resolved_facets(PERSON_SHAPE, "ValB", "sv_b", facets_b)
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -1340,10 +1340,10 @@ def test_collapse_same_shape_merge_outcome_invariant_to_facet_population():
     }
 
     def _merged_what_dcids(facets_a: dict, facets_b: dict) -> frozenset[str]:
-        spec_a = _spec_with_resolved_facets(_PERSON_SHAPE, "ValA", "sv_a", facets_a)
-        spec_b = _spec_with_resolved_facets(_PERSON_SHAPE, "ValB", "sv_b", facets_b)
-        r_a = _region(spec_a, "var A", earliest_index=0)
-        r_b = _region(spec_b, "var B", earliest_index=1)
+        spec_a = _spec_with_resolved_facets(PERSON_SHAPE, "ValA", "sv_a", facets_a)
+        spec_b = _spec_with_resolved_facets(PERSON_SHAPE, "ValB", "sv_b", facets_b)
+        r_a = region_result(spec_a, "var A", earliest_index=0)
+        r_b = region_result(spec_b, "var B", earliest_index=1)
         effective, residual = collapse_same_shape([r_a, r_b])
         assert residual == []
         merged_slot = next(s for s in effective[0].spec.resolved.slots if s.key.axis == "what")

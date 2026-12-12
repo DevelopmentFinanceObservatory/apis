@@ -10,33 +10,33 @@ import asyncio
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise.errors import MaterialisationUsageError
-from materialise.rate_tables import RateTableCache
-from materialise.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 from search.engine.concurrency import scoped_concurrency
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.state import EngineOptions
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
     MATERIALISE_BASE_URL,
     ObsFacetFixture,
-    _csv_header,
-    _csv_row,
-    _facet_from_fixture,
+    csv_header,
+    csv_row,
+    facet_from_fixture,
 )
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _SDMX_CSV_CONTENT_TYPE = "application/vnd.sdmx.data+csv;version=2.0.0"
 
@@ -70,14 +70,14 @@ class _FixedBindLLM:
 
 
 def _materialise_sdmx() -> MaterialiseSdmxClient:
-    main_body = _csv_header(["observationAbout"]) + _csv_row(
+    main_body = csv_header(["observationAbout"]) + csv_row(
         stat_var=_SV, role_dcids=[_KEN], fixture=_USD_FIXTURE, date_str="2022", value=100.0
     )
     bodies = {_SV: main_body}
 
     def observations(request: httpx.Request) -> httpx.Response:
         sv = request.url.params.get("c[variableMeasured]", "")
-        body = bodies.get(sv, _csv_header(["observationAbout"]))
+        body = bodies.get(sv, csv_header(["observationAbout"]))
         return httpx.Response(200, text=body, headers={"content-type": _SDMX_CSV_CONTENT_TYPE})
 
     server = RateTableServer(
@@ -99,7 +99,7 @@ def _materialise_graph() -> FakeGraphReader:
                 currencies=["CurrencyUSD", "CurrencyEUR"],
             ),
         },
-        facets={(_SV, _KEN): [_facet_from_fixture(_USD_FIXTURE)]},
+        facets={(_SV, _KEN): [facet_from_fixture(_USD_FIXTURE)]},
     )
 
 

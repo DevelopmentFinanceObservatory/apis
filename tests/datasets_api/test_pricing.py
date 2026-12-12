@@ -28,10 +28,10 @@ from datasets_api.deps import build_ledger
 from datasets_api.doors import files as files_door
 from datasets_api.ledger import ByteLedger, CallerClass, CapacityOverCeiling, admitting_as
 from datasets_api.pricing import OperatorClass, PriceKind, RootRead, Step
-from dfo_analysis_engine.engine.join import JoinAmbiguousKeyError, run_join
-from dfo_analysis_engine.op_spec import Verb
-from materialise.errors import OverCeilingError
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_analysis_engine.verbs.join import JoinAmbiguousKeyError, run_join
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
 
 _MIB = 2**20
 # The package that holds the ledger and every caller of it.

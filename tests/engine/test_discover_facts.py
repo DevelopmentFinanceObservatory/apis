@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from materialise.roles import DegenerateObservationProperties
+from dfo_data_tools.platform.vocabulary.declared_roles import DegenerateObservationProperties
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import (
     FiveTuple,
@@ -18,22 +18,22 @@ from search.engine.retrieval.facts import (
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.engine.shape import identity_shape_for
 from tests.engine._discover_fixtures import (
-    _TEST_SV_NAMESPACE,
     MEAS_PROP_DCID,
     POP_TYPE_DCID,
     PROP_PURPOSE,
     PROP_RECIPIENT,
     PROP_SCHEME,
     STAT_TYPE_DCID,
-    _fake_graph_with_svs,
-    _three_constraint_arcs,
+    TEST_SV_NAMESPACE,
+    fake_graph_with_svs,
+    three_constraint_arcs,
 )
 from tests.fixtures import FakeGraph
 
 
 class TestReadFiveTuple:
     def test_three_constraint_five_tuple(self):
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         ft = read_five_tuple(arcs)
         assert ft.pop_type_dcid == POP_TYPE_DCID
         assert ft.meas_prop_dcid == MEAS_PROP_DCID
@@ -183,7 +183,7 @@ class TestDenominatorIdentityPrecedence:
 
 class TestReadConstraints:
     def test_three_constraints_read_from_arcs(self):
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         constraints = read_constraints(arcs)
         assert constraints[PROP_SCHEME] == "ODAGrants"
         assert constraints[PROP_PURPOSE] == "DAC/Health"
@@ -208,7 +208,7 @@ class TestReadUnresolvedConstraints:
     """Separates absent constraints from present unresolved values."""
 
     def test_resolved_property_not_in_unresolved_set(self):
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
         assert read_unresolved_constraints(arcs) == frozenset()
 
     def test_absent_property_not_in_unresolved_set(self):
@@ -261,9 +261,9 @@ class TestReadSlotTaxonomy:
 
     def test_three_constraint_group_gets_observed_union(self):
         """The taxonomy contains the confirmed member's three constraint values."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
         assert len(shapes) == 1
@@ -319,9 +319,9 @@ class TestReadSlotTaxonomy:
 
     def test_read_slot_taxonomy_direct_three_constraint_shape(self):
         """The direct reader returns the three-constraint union."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph)
         shape = shapes[0]

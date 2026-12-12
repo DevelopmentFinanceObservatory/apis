@@ -6,10 +6,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from code_index.types import NationalCurrency
-from dfo_platform.roles import ROLE_PREPOSITIONS, role_axis_for_text
-from materialise.facets import nominal_currency
-from materialise.roles import axis_noun
+from dfo_data_tools.indexes.code_index.model.types import NationalCurrency
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.platform.vocabulary.declared_roles import axis_noun
+from dfo_data_tools.platform.vocabulary.roles import ROLE_PREPOSITIONS, role_axis_for_text
 from search.models import (
     Departure,
     EntityRoleKey,
@@ -24,7 +25,6 @@ from search.models import (
     SentenceToken,
     Spec,
 )
-from unit_words.currency_nouns import currency_noun
 
 from .departures import departure_tokens
 from .heading import Heading, heading_for, sibling_how_properties
@@ -403,7 +403,7 @@ _NARROWING_PREPOSITIONS: frozenset[str] = ROLE_PREPOSITIONS | {"in", "within", "
 def whole_set_role(term: str) -> tuple[bool, str | None]:
     """Whether entity text `term` names a whole set rather than a place ("all countries",
     "every provider", "all of the recipients"), and the role word it names, singular, where one
-    of its words is a role word `dfo_platform.roles.role_axis_for_text` maps to a flow axis
+    of its words is a role word `dfo_data_tools.platform.vocabulary.roles.role_axis_for_text` maps to a flow axis
     ("provider" for "all providers"). That word is the `open_roles` value that asks for every
     member of the role. A text that narrows the set with a preposition ("all countries in
     Africa") names no whole set."""

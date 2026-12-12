@@ -15,14 +15,14 @@ PROP_RECIPIENT = "FlowDestination"
 
 # A namespace prefix for self-authored test SV dcids below, distinguishing
 # them from any real StatVar dcid.
-_TEST_SV_NAMESPACE = "CrsShapedFixture/"
+TEST_SV_NAMESPACE = "CrsShapedFixture/"
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
 
-def _three_constraint_arcs(purpose: str, scheme: str, recipient: str) -> dict:
+def three_constraint_arcs(purpose: str, scheme: str, recipient: str) -> dict:
     """Build a minimal node_arcs dict for an SV carrying the three-constraint
     five-tuple above."""
     return {
@@ -42,7 +42,7 @@ def _three_constraint_arcs(purpose: str, scheme: str, recipient: str) -> dict:
     }
 
 
-def _fake_graph_with_svs(sv_arcs: dict[str, dict]) -> FakeGraph:
+def fake_graph_with_svs(sv_arcs: dict[str, dict]) -> FakeGraph:
     """Build a graph with the three constraint-property labels and supplied StatVars."""
     nodes: dict = {
         PROP_SCHEME: {"label": "Flow Scheme"},
@@ -54,7 +54,7 @@ def _fake_graph_with_svs(sv_arcs: dict[str, dict]) -> FakeGraph:
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
 
 
-def _std_sv_arcs(
+def std_sv_arcs(
     pop_type: str = "Person", meas_prop: str = "count", name: str | None = None
 ) -> dict:
     """Build standard SV arcs, with an optional name arc."""
@@ -68,7 +68,7 @@ def _std_sv_arcs(
     return arcs
 
 
-def _sdg_taxonomy_graph() -> FakeGraph:
+def sdg_taxonomy_graph() -> FakeGraph:
     """Model the live three-hop HIV taxonomy from Topic to peer group to sex-specific StatVars.
 
     Arc targets carry their `types`, as in the live API.
@@ -105,11 +105,11 @@ def _sdg_taxonomy_graph() -> FakeGraph:
         },
         "sdg/SH_HIV_INCD.SEX--F": {
             "label": "female",
-            "arcs": _std_sv_arcs("SDG_SH_HIV_INCD", "value"),
+            "arcs": std_sv_arcs("SDG_SH_HIV_INCD", "value"),
         },
         "sdg/SH_HIV_INCD.SEX--M": {
             "label": "male",
-            "arcs": _std_sv_arcs("SDG_SH_HIV_INCD", "value"),
+            "arcs": std_sv_arcs("SDG_SH_HIV_INCD", "value"),
         },
     }
     return FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})

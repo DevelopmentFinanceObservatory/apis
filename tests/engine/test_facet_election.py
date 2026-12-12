@@ -1,4 +1,4 @@
-"""The bulk scope and bulk role previews rank with `materialise.facets.rank_pool`.
+"""The bulk scope and bulk role previews rank with `dfo_data_tools.materialise.facets.selection.rank_pool`.
 
 Outside the origin catalogue's overlap set the order is the one each bulk path used before:
 series covered, then observations, then recency, then provenance, method, unit and facet id.
@@ -13,8 +13,9 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from materialise.window import RequestedWindow
-from origin_catalogue import BASE, DFO, Catalogue
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.clients.graph import Facet
 from search.engine.clients.sdmx import RoleFacetCandidate
 from search.engine.retrieval import facet_election
@@ -25,8 +26,11 @@ from search.engine.retrieval.facet_election import (
     rank_scope_candidates,
     role_continuation,
 )
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._role_candidates import ListedRolePairs, role_candidate
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _SV = "Count_Person"
 _DFO_PROVENANCE = "provenance/DfoImport"
@@ -250,7 +254,7 @@ def test_role_ranking_of_several_members_ranks_the_group_most_of_them_hold(
     index: dict, index_sourced: bool, expected: list[str]
 ):
     """Several StatVars rank only the facets of the key held by the most of them, the
-    group a mint elects (`materialise.group_facets.rank_group`): the facet id, or under an
+    group a mint elects (`dfo_data_tools.materialise.facets.group_facets.rank_group`): the facet id, or under an
     index-sourced family the provenance and unit. Among those the pairs lead."""
     merged = merge_role_candidates(index, list(index))
     ranked = rank_role_candidates(

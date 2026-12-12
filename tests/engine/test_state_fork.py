@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from search.engine.region import state as state_module
 from search.engine.region.state import ResolveState
 from tests.engine import test_aid_dataset_bind_e2e as aid
-from tests.engine._alternate_replay import _observed
+from tests.engine._alternate_replay import observed
 from tests.engine._binders import ReplyBinder
 
 # The aid fixtures' coverage and recorded exclusion reads, applied to every question here.
@@ -24,12 +24,12 @@ from tests.engine.test_aid_dataset_bind_e2e import (  # noqa: F401 (autouse fixt
 def _answered_state(monkeypatch: pytest.MonkeyPatch) -> ResolveState:
     """The state of "aid to Kenya" once it answers: the CRS disbursements elected with
     imputed aid nominated beside them."""
-    run, _response = _observed(
+    run, _response = observed(
         monkeypatch,
-        lambda: aid._resolve_scripted(
-            f"{aid._E} to Kenya",
-            aid._ScriptedLLM(aid._E, also_plausible=[1]),
-            graph=aid._graph(aid._E, members=(aid._CRS_MEMBER, aid._IMPUTED_MEMBER)),
+        lambda: aid.resolve_scripted(
+            f"{aid.E} to Kenya",
+            aid.ScriptedLLM(aid.E, also_plausible=[1]),
+            graph=aid.aid_graph(aid.E, members=(aid.CRS_MEMBER, aid.IMPUTED_MEMBER)),
             binder=ReplyBinder(),
         ),
     )

@@ -11,7 +11,7 @@ import pytest
 from artifact_store import ArtifactNotFoundError, ArtifactSigningError, Tier
 from datasets_api.codes_snapshot import SnapshotSigningFailed
 from datasets_api.doors.files import build_files_door, classify_files_exception, resolve_link
-from dc_sdmx import SdmxClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 from spec_registry import LiveSpecRegistry
 
 from ._app_factories import make_client

@@ -378,23 +378,26 @@ jobs:
       # stays on the serving image until traffic moves (see "Point the
       # scheduled jobs at the staged revision's image"). The apis service
       # and the datasets worker load the catalogue through
-      # ORIGIN_CATALOGUE_URI (`origin_catalogue.service.get_catalogue_service()`)
+      # ORIGIN_CATALOGUE_URI (`dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service()`)
       # and fail readiness when none can be loaded, so the deploy needs a
       # compatible build published before either moves. The scheduled job
       # owns freshness, and a running service reloads a newer build within
       # ORIGIN_CATALOGUE_RECHECK_SECONDS, so a deploy does not rebuild a
-      # catalogue that is already published.
+      # catalogue that is already published. The update also sets the job's
+      # args to the build module, so the image and the module it runs move
+      # together.
       - name: Point the origin catalogue candidate job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
             --image="${{ steps.image.outputs.image }}" \
+            --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # `python -m origin_catalogue.verify` loads the catalogue from
+      # `python -m dfo_data_tools.indexes.origin_catalogue.build.verify` loads the catalogue from
       # ORIGIN_CATALOGUE_URI with the loader the services call at startup and
       # exits non-zero unless a compatible build loads from this image's
       # format root. It runs as an execution of the candidate job with its
@@ -404,7 +407,7 @@ jobs:
       # Verify runs first. It passes whenever the new image's format root
       # holds a compatible build, however old, and the deploy goes on. The
       # first deploy and a format bump have no build in the new format root,
-      # so verify fails, the build job (`python -m origin_catalogue.job`)
+      # so verify fails, the build job (`python -m dfo_data_tools.indexes.origin_catalogue.build.job`)
       # runs on the candidate job, and a second verify confirms the build
       # published one, all before traffic moves. With no earlier build to
       # carry forward, that build is a full one, bounded by the job's
@@ -430,13 +433,14 @@ jobs:
               --region="${{ vars.REGION }}" \
               --project="${{ vars.PROJECT_ID }}" \
               --wait \
-              --args=-m,origin_catalogue.verify
+              --args=-m,dfo_data_tools.indexes.origin_catalogue.build.verify
           }
           if ! verify; then
             gcloud run jobs execute "${{ vars.JOB_ORIGIN_CATALOGUE_CANDIDATE }}" \
               --region="${{ vars.REGION }}" \
               --project="${{ vars.PROJECT_ID }}" \
-              --wait
+              --wait \
+              --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job
             verify
           fi
 
@@ -446,20 +450,23 @@ jobs:
       # step after the traffic move points it at the string the staged
       # revision records. A deploy that stops before traffic moves returns it to the
       # serving image (see "Return the graph release and search catalogue jobs
-      # to the serving image"). deploy/graph-release.md covers the job.
+      # to the serving image"). The update also sets the job's args to the
+      # build module, so the image and the module it runs move together.
+      # deploy/graph-release.md covers the job.
       - name: Point the graph release job at the new image
         if: steps.decide.outputs.deploy == 'true'
         run: |
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_GRAPH_RELEASE }}" \
             --image="${{ steps.pushed.outputs.image }}" \
+            --args=-m,dfo_data_tools.release.jobs.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
 
-      # `python -m graph_release.verify` opens the release GRAPH_RELEASE_URI's
+      # `python -m dfo_data_tools.release.jobs.verify` opens the release GRAPH_RELEASE_URI's
       # pointer names for the new image's format through
-      # `graph_release.service.ReleaseService`, building the serving views and
+      # `dfo_data_tools.release.serving.service.ReleaseService`, building the serving views and
       # the origin view, and exits non-zero unless they build and the release
       # was built from the new image's builder code hash and declarations hash
       # (outcome `stale_inputs`, unless the pointer is held). It runs as an
@@ -490,7 +497,7 @@ jobs:
               --region="${{ vars.REGION }}" \
               --project="${{ vars.PROJECT_ID }}" \
               --wait \
-              --args=-m,graph_release.verify
+              --args=-m,dfo_data_tools.release.jobs.verify
           }
           if ! verify; then
             gcloud run jobs execute "${{ vars.JOB_GRAPH_RELEASE }}" \
@@ -498,9 +505,9 @@ jobs:
               --project="${{ vars.PROJECT_ID }}" \
               --wait \
               --task-timeout=3630s \
-              --args=-m,graph_release.job,--wait-for-lease
+              --args=-m,dfo_data_tools.release.jobs.job,--wait-for-lease
             if ! verify; then
-              echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m graph_release.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
+              echo "::error::The second graph release verify failed; read its graph_release_verify line in the execution log of ${{ vars.JOB_GRAPH_RELEASE }}. When that line logged stale_inputs, or refused with an override field (an input-check refusal), no release from this image's builder code and declarations was published: to deploy anyway on the current release, run the override, python -m dfo_data_tools.release.jobs.hold set <release_id>, as an execution of the job, then run the deploy again. Any other outcome (refused with no override, no_pointer) names what failed, and a hold does not clear it (deploy/graph-release.md)."
               exit 1
             fi
           fi
@@ -775,6 +782,8 @@ jobs:
       # A failed update lets the steps after it run, and the last step fails
       # the run. A job then runs another image than the serving one, so the
       # next run of any commit deploys and its reconcile step moves the job.
+      # The origin catalogue and graph release updates also set each job's
+      # args to its build module, so the image and the module move together.
       - name: Point the scheduled jobs at the staged revision's image
         id: scheduled_job
         if: steps.decide.outputs.deploy == 'true'
@@ -783,11 +792,13 @@ jobs:
           set -euo pipefail
           gcloud run jobs update "${{ vars.JOB_ORIGIN_CATALOGUE }}" \
             --image="${{ steps.stage.outputs.image }}" \
+            --args=-m,dfo_data_tools.indexes.origin_catalogue.build.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet
           gcloud run jobs update "${{ vars.JOB_GRAPH_RELEASE }}" \
             --image="${{ steps.stage.outputs.image }}" \
+            --args=-m,dfo_data_tools.release.jobs.job \
             --region="${{ vars.REGION }}" \
             --project="${{ vars.PROJECT_ID }}" \
             --quiet

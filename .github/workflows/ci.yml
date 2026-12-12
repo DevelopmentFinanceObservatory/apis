@@ -175,6 +175,9 @@ jobs:
       - name: Type check
         run: uv run ty check
 
+      - name: Import contracts
+        run: uv run lint-imports
+
   # One shard of the suite per matrix entry, each on its own runner. Splitting
   # across machines instead of adding cores to one keeps every shard inside a
   # fresh runner, so one shard's xdist workers never compete with another
@@ -418,8 +421,8 @@ jobs:
       - name: Install dependencies (datasets and graph -- no engine extra)
         run: uv sync --frozen --no-default-groups --extra datasets --extra graph
 
-      - name: Smoke-check materialise, dfo_platform, dataset_store, datasets_api, and graph_api import
-        run: uv run python -c "import materialise; import dfo_platform; import dataset_store; import datasets_api; import graph_api; print('ok')"
+      - name: Smoke-check dfo_data_tools.materialise, dfo_data_tools.platform, dataset_store, datasets_api, and graph_api import
+        run: uv run python -c "import dfo_data_tools.materialise.run.pipeline; import dfo_data_tools.platform; import dataset_store; import datasets_api; import graph_api; print('ok')"
 
   graph_only_install:
     # Proves the `graph` extra installs on its own: graph_api.app imports
@@ -516,20 +519,20 @@ jobs:
       #
       # `deployed_surfaces()` mounts Search unconditionally, regardless of
       # `DFO_GRAPH_SURFACE`, and every surface serves from the graph release
-      # under `GRAPH_RELEASE_URI` (`graph_release.service.get_release_service`),
+      # under `GRAPH_RELEASE_URI` (`dfo_data_tools.release.serving.service.get_release_service`),
       # opening it with its views and origin view before it can answer any
       # request -- so this container needs a published release to start at
       # all. The image's own Python, with the checkout's `tests` mounted,
       # publishes a release whose views build
-      # (`tests.graph_release.support.build_view_release`: the packaged code
+      # (`tests.data_tools.release.support.build_view_release`: the packaged code
       # index and the recorded platform parts) into a runner directory, which
       # the app's container mounts read-only. Search also loads the origin
       # catalogue at construction
-      # (`origin_catalogue.service.get_catalogue_service`), so the job mounts
+      # (`dfo_data_tools.indexes.origin_catalogue.serving.service.get_catalogue_service`), so the job mounts
       # the committed sample build (`tests/fixtures/origin_catalogue`, written
       # by scripts/record_origin_catalogue_fixture.py) the same way. That
       # directory holds a format root's contents, so it mounts at the root
-      # name the image reads (`origin_catalogue.schema.FORMAT_ROOT`). Search
+      # name the image reads (`dfo_data_tools.indexes.origin_catalogue.tables.schema.FORMAT_ROOT`). Search
       # refuses to import without SEARCH_GRAPH_BASE, and healthz reads no
       # graph, so an unroutable host is enough. Search's startup proves
       # GEMINI_API_KEY with a models.get (`search.engine.clients.llm.warm`),
@@ -539,7 +542,7 @@ jobs:
       - name: Run the image read-only and confirm the Graph surface starts
         run: |
           format_root="$(docker run --rm dfo-apis:ci \
-            python -c 'from origin_catalogue.schema import FORMAT_ROOT; print(FORMAT_ROOT)')"
+            python -c 'from dfo_data_tools.indexes.origin_catalogue.tables.schema import FORMAT_ROOT; print(FORMAT_ROOT)')"
 
           release_dir="$RUNNER_TEMP/graph-release"
           mkdir -p "$release_dir"
@@ -547,7 +550,7 @@ jobs:
             -v "$(pwd)/tests:/app/tests:ro" \
             -v "$release_dir:/graph-release" \
             dfo-apis:ci \
-            python -c 'from tests.graph_release.support import build_view_release; build_view_release("file:///graph-release")'
+            python -c 'from tests.data_tools.release.support import build_view_release; build_view_release("file:///graph-release")'
 
           docker network create dfo-apis-ci > /dev/null
           docker run -d --name gemini-stub --network dfo-apis-ci \

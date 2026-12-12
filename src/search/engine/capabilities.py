@@ -9,10 +9,10 @@ from typing import get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from dfo_platform.build import build_commit
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine.config import (
     SEARCH_MAX_CODE_PARTS,
     SEARCH_MAX_ENTITY_TEXT_CHARS,
@@ -257,7 +257,7 @@ class Capabilities(BaseModel):
 def build_capabilities(index: CodeIndex | None = None) -> Capabilities:
     """Build capabilities from enforced config values and the stamp of `index`, by default the
     one `get_index()` returns. `code_index.exported_at` is the bound release's read time
-    (`graph_release.service.Release.exported_at`), the index's lineage.
+    (`dfo_data_tools.release.serving.service.Release.exported_at`), the index's lineage.
 
     App construction loads the index, so a missing or malformed export fails startup.
     """

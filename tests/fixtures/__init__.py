@@ -16,19 +16,21 @@ from typing import Any, TypeVar
 import pytest
 from pydantic import BaseModel
 
-import entity_resolution.shared as shared_module
-from code_index.shared import get_index
-from dc_graph import (
+import dfo_data_tools.indexes.entity_resolution.shared as shared_module
+from dfo_data_tools.datacommons.graph.wire.arcs import (
+    dedup_wire_arcs,
+    parse_arcs,
+)
+from dfo_data_tools.datacommons.graph.wire.facets import (
     DEFAULT_FACET_ARCS,
-    ArcTarget,
     FacetDefaultPolicy,
     declared_facet_policies,
     declared_facet_policy,
-    parse_arcs,
 )
-from dc_graph.client import UNRESOLVED_NODE, _dedup_wire_arcs
-from entity_resolution import EntityResolver, GraphLookup, acquire_shared
-from entity_resolution.membership import (
+from dfo_data_tools.datacommons.graph.wire.records import ArcTarget
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_unit_hold
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
     Membership,
@@ -36,11 +38,13 @@ from entity_resolution.membership import (
     Row,
     Sovereignty,
 )
-from entity_resolution.shared import shared_memberships
-from graph_generation import FakeGeneration, GenerationStamp
-from origin_catalogue import current_catalogue
-from origin_catalogue.context import current_unit_hold
-from origin_catalogue.graph import held_facets
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, shared_memberships
+from dfo_data_tools.indexes.entity_resolution.types import GraphLookup
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import held_facets
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.clients.graph import (
     DetectedSV,
     Detection,
@@ -54,11 +58,11 @@ from search.engine.config import settings
 from search.engine.errors import GraphInfraError, GraphReadFailure
 from search.engine.extract import _EXTRACTION_SYSTEM_PROMPT
 from search.engine.retrieval.facts import _dcids_for
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
 from tests.engine._fake_sdmx import scope_availability_of
 from tests.fixtures.keys import fixture_key
 from tests.fixtures.provenance import facet_provenance
 from tests.llm_miss_guard import HARVEST_MISS_PATH_ENV, note_miss
-from tests.materialise._scope_availability import ScopeAvailability
 
 _T = TypeVar("_T", bound=BaseModel)
 
@@ -67,7 +71,7 @@ _FIXTURES_DIR = Path(__file__).parent
 
 def make_resolver(graph: GraphLookup) -> EntityResolver:
     """Build an EntityResolver over `graph` using the session's shared resolver and the code
-    index production Search passes, so a node's kind follows `entity_resolution.kinds.classify`."""
+    index production Search passes, so a node's kind follows `dfo_data_tools.indexes.entity_resolution.kinds.classify`."""
     return EntityResolver(graph=graph, shared=acquire_shared(), code_index=get_index)
 
 
@@ -83,7 +87,7 @@ def declare_regions(
     here."""
     held = shared_memberships()
     policy = with_regions(held.policy, regions, omitted=omitted)
-    monkeypatch.setattr(shared_module, "_memberships", replace(held, policy=policy))
+    monkeypatch.setattr(shared_module, "memberships", replace(held, policy=policy))
 
 
 def with_regions(
@@ -147,7 +151,7 @@ def fixture_provenance_names(*extra: str) -> dict[str, str]:
     """Each provenance the fixture graph's observations carry (`graph_obs.json`), and each in
     `extra`, named by its fixture node's label, else by its dcid's last segment, the import
     name the graph names a base provenance by. A test lists them in its catalogue
-    (`tests.origin_catalogue.fake_catalogue.listing`), as production's lists every provenance
+    (`tests.data_tools.indexes.origin_catalogue.fake_catalogue.listing`), as production's lists every provenance
     it admits."""
     found = re.findall(r'"provenanceId": "([^"]+)"', (_FIXTURES_DIR / "graph_obs.json").read_text())
     nodes = _load_json("graph_nodes.json")
@@ -539,7 +543,7 @@ def _node_types(node: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 # Each fake graph has a generation token of its own, so no fake shares another's memoised
-# default scopes (`materialise.place_scope`).
+# default scopes (`dfo_data_tools.materialise.reads.place_scope`).
 _FAKE_GENERATIONS = itertools.count()
 
 
@@ -635,7 +639,7 @@ class FakeGraph:
         if node is None:
             return None
         arcs = node.get("arcs")
-        return _dedup_wire_arcs(arcs) if arcs else None
+        return dedup_wire_arcs(arcs) if arcs else None
 
     def node_type(self, dcid: str) -> str | None:
         if self._impl is not None:
@@ -841,7 +845,7 @@ class FakeGraph:
         key = f"{stat_var}|{entity}"
         raw = self._obs.get(key, [])
         # The deployment's client admits facets under the bound catalogue's unit hold
-        # (`origin_catalogue.graph.admit_facets`); the fixture applies the hold alone.
+        # (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`); the fixture applies the hold alone.
         facets = [
             Facet(
                 earliest_date=f.get("earliestDate"),
@@ -913,7 +917,7 @@ class FakeGraph:
                 result[dcid] = None
                 continue
             arcs = node.get("arcs")
-            result[dcid] = _dedup_wire_arcs(arcs) if arcs else None
+            result[dcid] = dedup_wire_arcs(arcs) if arcs else None
         return result
 
     def node_observation_properties_batch(self, dcids: list[str]) -> dict[str, tuple[str, ...]]:

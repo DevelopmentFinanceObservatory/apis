@@ -5,8 +5,8 @@ The fixture uses a fixture-index row without ``crsCooperationModality`` to pin t
 
 from __future__ import annotations
 
-from code_index.query import row_five_tuple
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.five_tuples import row_five_tuple
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.retrieval.derive import derive_shapes
 from tests.fixtures import FakeGraph
 

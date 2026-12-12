@@ -17,8 +17,8 @@ exclude: |
   (?x)^(
     baselines/.*|
     tests/fixtures/.*\.json|
-    tests/materialise/fixtures/bundle-citation-cff-1\.2\.0-schema\.json|
-    tests/materialise/fixtures/bundle-datapackage-2\.0-profile\.json|
+    tests/data_tools/materialise/fixtures/bundle-citation-cff-1\.2\.0-schema\.json|
+    tests/data_tools/materialise/fixtures/bundle-datapackage-2\.0-profile\.json|
     tests/spec_registry/fixtures/collection_id_vectors\.json|
     tests/promptlab/fixtures/blocks/extract/00-alpha-blankline\.md|
     uv\.lock
@@ -49,7 +49,7 @@ repos:
         args: [--fix=lf]
         # SDMX-CSV wire fixtures and the materialise CSV goldens are byte-exact
         # CRLF recordings (see .gitattributes).
-        exclude: ^tests/(dc_sdmx|materialise)/fixtures/.*\.csv$
+        exclude: ^tests/data_tools/(datacommons/sdmx|materialise)/fixtures/.*\.csv$
 
       # Conflicts & platform quirks
       - id: check-case-conflict

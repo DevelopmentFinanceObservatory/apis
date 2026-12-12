@@ -1,7 +1,7 @@
 """Read shape identity, constraint, and role facts from fetched graph arcs.
 
 An answer the catalogue's tables give is a read-only `FrozenArcs` shared by every request
-of its snapshot (`origin_catalogue.frozen_arcs`), so each reader here that returns an
+of its snapshot (`dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs`), so each reader here that returns an
 immutable value parses such an answer once and keeps the result on it
 (`FrozenArcs.derived`). Every phase of a resolve that reads a member's facts then reads
 the kept value. A live answer is parsed on every call.
@@ -13,9 +13,9 @@ import functools
 from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
-from dc_graph import label_or_self_name
-from materialise.roles import declared_roles, roles_by_axis
-from origin_catalogue.frozen_arcs import FrozenArcs
+from dfo_data_tools.datacommons.graph.wire.arcs import label_or_self_name
+from dfo_data_tools.indexes.origin_catalogue.tables.frozen_arcs import FrozenArcs
+from dfo_data_tools.platform.vocabulary.declared_roles import declared_roles, roles_by_axis
 from search.engine.errors import RoleSignatureError
 
 if TYPE_CHECKING:
@@ -208,7 +208,7 @@ def union_roles(role_sets: Sequence[tuple[str, ...]]) -> GroupRoles:
     one's order, with no optional role. Role sets that differ, such as a total's and its
     by-creditor breakdown's, give the union in the widest set's order, so input order does
     not change it; roles outside some set are optional, and the role class the query's bound
-    roles elect (`statvar_members.elect_role_class`) picks the members that answer. No role
+    roles elect (`dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`) picks the members that answer. No role
     set gives ``("observationAbout",)``.
 
     Raises ``RoleSignatureError`` when no single axis mapping covers the group: a

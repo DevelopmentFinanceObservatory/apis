@@ -11,9 +11,9 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine.test_resubmit_standard_widen import (
-    _ACTIVITY_SOURCE_BOUND,
-    _ACTIVITY_SOURCE_UNBOUND,
-    _GDP_ENTITY_DCID,
+    ACTIVITY_SOURCE_BOUND,
+    ACTIVITY_SOURCE_UNBOUND,
+    GDP_ENTITY_DCID,
 )
 from tests.fixtures import FakeGraph
 
@@ -21,9 +21,9 @@ from tests.fixtures import FakeGraph
 def test_a_widened_axis_the_served_member_still_declares_is_reported_open():
     """The widened activitySource stays unbound and reports the member's
     GrossDomesticProduction value as an open-axis fact."""
-    entities = [subject_entity(_GDP_ENTITY_DCID)]
+    entities = [subject_entity(GDP_ENTITY_DCID)]
     inp = ResubmitIdentityPayload(
-        identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_UNBOUND], entities=entities),
+        identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_UNBOUND], entities=entities),
     )
     region = resolve_spec_resubmit(
         inp=inp,
@@ -61,9 +61,9 @@ def test_a_widened_axis_the_served_member_still_declares_is_reported_open():
 
 def test_a_request_with_no_open_axis_still_publishes_none():
     """A bound activitySource leaves no constraint axis open."""
-    entities = [subject_entity(_GDP_ENTITY_DCID)]
+    entities = [subject_entity(GDP_ENTITY_DCID)]
     inp = ResubmitIdentityPayload(
-        identity=make_identity(GDP_SHAPE, [_ACTIVITY_SOURCE_BOUND], entities=entities),
+        identity=make_identity(GDP_SHAPE, [ACTIVITY_SOURCE_BOUND], entities=entities),
     )
     region = resolve_spec_resubmit(
         inp=inp,

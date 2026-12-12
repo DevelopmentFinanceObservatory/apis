@@ -1,5 +1,5 @@
 """Tests that `render_and_store` writes long output in the published layout
-(`materialise.projection`) while groupby collapse frames keep their grammar columns and
+(`dfo_data_tools.materialise.output.projection`) while groupby collapse frames keep their grammar columns and
 content versions: names beside every code, the split unit, and failed or missing names left
 empty with a warning. Every name read of one render shares one deadline and stops after the
 first failure. A frame-layout request skips the long layout and reads no names."""
@@ -21,9 +21,6 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
-from code_index.declarations import DAC2A, DAC2A_BILATERAL
-from code_index.types import PartyRow, RoleAxis, StatVarRow, WholeMarker
 from datasets_api import render as render_module
 from datasets_api.default_enrichment import with_default_enrichment
 from datasets_api.manifest_models import CitationSource
@@ -31,9 +28,20 @@ from datasets_api.mint_models import GroupbyOptions, MintOptions
 from datasets_api.move_facts import serving_facts_stamp
 from datasets_api.output_options import movable_totals_roles
 from datasets_api.render import RenderedDefinition, reads_graph_names, render_and_store
-from dc_graph import GraphDeadlineExceededError, GraphReadError
-from materialise.enrichment import EnrichmentLookup
-from materialise.frame_build import ParquetFrameChunks
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    IndexStamp,
+    PartyRow,
+    StatVarRow,
+    WholeMarker,
+)
+from dfo_data_tools.materialise.frames.frame_build import ParquetFrameChunks
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of

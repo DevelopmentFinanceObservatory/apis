@@ -5,7 +5,7 @@
 1. the body is no recipe the runner reads: no object, `roots` no list of root records naming a
    dataset version, a `tree` whose nodes are neither a root index inside `roots` nor an op-spec
    over inputs, a `tree` with an op-spec the engine does not parse
-   (`dfo_analysis_engine.evaluate.op_specs_parse`), which every run refuses `op_spec_invalid`,
+   (`dfo_analysis_engine.run.evaluate.op_specs_parse`), which every run refuses `op_spec_invalid`,
    or a `FROZEN_MARK` that is no string: `Frozen(body_unreadable)`.
 2. a root states a rendering the runner does not read (`root_options.record_rendering`), such as
    a pivot, or states a scope in a body at `RECIPE_FORM`, which has none, so nothing clears
@@ -47,7 +47,7 @@ from datasets_api.recipe_store import (
     states_scope,
 )
 from datasets_api.root_options import DatasetRoot, record_rendering
-from dfo_analysis_engine.evaluate import op_specs_parse
+from dfo_analysis_engine.run.evaluate import op_specs_parse
 
 _ANCHOR_ROOTS = "anchor_roots"
 

@@ -27,7 +27,7 @@ from datetime import date
 _DIGEST_CHARS = 16
 
 # The revision of the relations' sort keys. Revision 2 orders a code system's uncoded rows after
-# its coded ones (`code_index.query.code_order`).
+# its coded ones (`dfo_data_tools.indexes.code_index.model.five_tuples.code_order`).
 _ORDER_REVISION = 2
 
 

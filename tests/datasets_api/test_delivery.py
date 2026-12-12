@@ -23,12 +23,12 @@ from datasets_api.delivery import (
 )
 from datasets_api.doors import snapshot as snapshot_door
 from datasets_api.manifest_models import Manifest
-from dfo_platform.caller import (
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,
     reset_delivery_identity,
     set_delivery_identity,
 )
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
 
 from .test_exports import (
     _CALLER_HEADERS,

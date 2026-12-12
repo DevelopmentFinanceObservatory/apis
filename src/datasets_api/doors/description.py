@@ -3,7 +3,7 @@
 Routes:
 
 - `GET /api/datasets/{id}/{content_version}/description` answers the version's description
-  (`description.compose.describe_version`) in the `spec-kit` repository's description schema.
+  (`dfo_data_tools.description.text.compose.describe_version`) in the `spec-kit` repository's description schema.
 - `GET /api/datasets/{id}/{content_version}/description/values?property=&limit=&cursor=` pages
   the values the version's record has for one open dimension, with their variable counts.
 
@@ -30,11 +30,11 @@ warning rows in one transaction (`RecipeReader.read_recipe_with_warnings`) and o
 records of the inputs it was computed from, code-index lookups for codes, one batched label read for the places,
 organisations, variables and unindexed properties the version's record names and those each
 input's title names (`EnrichmentLookup.lookup`), and the source citations with their documents
-(`materialise.provenance_doc.read_source_citations`) of the sources the version credits, or for
+(`dfo_data_tools.materialise.reads.provenance_doc.read_source_citations`) of the sources the version credits, or for
 a computed version the sources its inputs' records credit, which give each source's current
 name, publisher and latest download date and read nothing for a source the origin catalogue
 lists.
-Each input is named by its title (`description.compose.version_title`). Both reads share one deadline, `_GRAPH_READ_SECONDS` (10 s)
+Each input is named by its title (`dfo_data_tools.description.text.compose.version_title`). Both reads share one deadline, `_GRAPH_READ_SECONDS` (10 s)
 from the start of the first. A failed, expired or size-capped graph read leaves the words at the labels the record kept at mint
 (`at_mint`) and the dates it could not read as gaps, and that render answers `no-store`. Any
 other render answers an `ETag` over its body and `Cache-Control: max-age=60, must-revalidate`.
@@ -71,9 +71,6 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import TypeAdapter, ValidationError
 
-from code_index.members import overlapping_reporters
-from code_index.query import CodeIndex
-from code_index.shared import get_measure_index
 from dataset_store.snapshot import (
     ManifestFacts,
     SnapshotNotFound,
@@ -102,19 +99,25 @@ from datasets_api.schema import (
     DescriptionValuesPage,
 )
 from datasets_api.timings import door_call, run_with_timings
-from dc_graph import GraphCapExceededError, GraphReadError
-from description.blocks import Words, input_evidence
-from description.compose import describe_version, version_title
-from description.facts import DescriptionRecord, DimensionValue
-from description.vocabulary import SourceDocumentFacts, Vocabulary, build_vocabulary
-from dfo_platform.doors import DoorContribution, route_registry_endpoints
-from dfo_platform.problem import Refusal
-from dfo_platform.static_response import dynamic_public_json
-from materialise import EnrichmentLookup
-from materialise.graph import GraphReader
-from materialise.provenance_doc import read_source_citations
-from origin_catalogue import current_catalogue
-from origin_catalogue.context import current_words_build
+from dfo_data_tools.datacommons.graph.errors import GraphCapExceededError, GraphReadError
+from dfo_data_tools.description.records.facts import DescriptionRecord, DimensionValue
+from dfo_data_tools.description.text.blocks import Words, input_evidence
+from dfo_data_tools.description.text.compose import describe_version, version_title
+from dfo_data_tools.description.words.vocabulary import (
+    SourceDocumentFacts,
+    Vocabulary,
+    build_vocabulary,
+)
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, current_words_build
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.views.members import overlapping_reporters
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.provenance_doc import read_source_citations
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.web.static_response import dynamic_public_json
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import IdentityQuarantined
 
 logger = logging.getLogger(__name__)

@@ -9,14 +9,14 @@ from search.engine.region import RegionResult
 from search.engine.region.codes import QUERY_QUALIFIER_DROPPED
 from search.engine.region.result import with_dropped_open_roles
 from search.models import EntityGroup
-from tests.engine._assemble_fixtures import _make_spec
+from tests.engine._assemble_fixtures import make_spec
 
 _DAC_MEMBERS = ["country/FRA", "country/USA"]
 
 
 def _donor_region(donors: list[str], group: EntityGroup | None) -> RegionResult:
     """A definite region whose one Spec binds `donors` on the origin, read as `group`."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     identity = spec.definition.identity.model_copy(update={"entities": {"origin": donors}})
     groups = None if group is None else {"origin": group}
     spec = spec.model_copy(

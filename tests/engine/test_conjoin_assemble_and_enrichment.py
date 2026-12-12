@@ -45,7 +45,7 @@ from search.render.no_data import UnlistedPopulation
 from tests.engine._builders import conjoin_spec as _spec
 from tests.engine._builders import constraint_value_slot as _value_slot
 from tests.engine._builders import gref as _gr
-from tests.engine._conjoin_fixtures import _ECON_SHAPE, _PERSON_SHAPE, _region
+from tests.engine._conjoin_fixtures import ECON_SHAPE, PERSON_SHAPE, region_result
 
 # ---------------------------------------------------------------------------
 # echo kwarg passthrough
@@ -74,8 +74,8 @@ def _resubmit_echo(variable_text: str = "aid to ethiopia") -> QueryEcho:
 
 def test_assemble_region_default_echo_uses_raw_text():
     """Without an explicit echo, assemble_region builds entry_path='raw_text'."""
-    spec = _spec(_PERSON_SHAPE, "any")
-    region = _region(spec, "population")
+    spec = _spec(PERSON_SHAPE, "any")
+    region = region_result(spec, "population")
     response = assemble_region(region, **_assemble_kwargs(region))
     assert response.query_echo.entry_path == "raw_text"
     assert response.query_echo.extract_skipped is False
@@ -94,7 +94,7 @@ def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
         return build_part(*args, **kwargs)
 
     monkeypatch.setattr(conjoin, "_build_part", slow_build_part)
-    region = _region(_spec(_PERSON_SHAPE, "any"), "population")
+    region = region_result(_spec(PERSON_SHAPE, "any"), "population")
     kwargs = _assemble_kwargs(region, start_ms=0)
 
     if assemble == "one":
@@ -108,8 +108,8 @@ def test_the_envelope_total_covers_building_the_parts(monkeypatch, assemble):
 
 def test_assemble_region_supplied_echo_used_verbatim():
     """When echo is supplied, assemble_region uses it verbatim (entry_path preserved)."""
-    spec = _spec(_PERSON_SHAPE, "any")
-    region = _region(spec, "aid to ethiopia")
+    spec = _spec(PERSON_SHAPE, "any")
+    region = region_result(spec, "aid to ethiopia")
     supplied = _resubmit_echo("aid to ethiopia")
     response = assemble_region(region, echo=supplied, **_assemble_kwargs(region))
     assert response.query_echo.entry_path == "dataset_resubmit"
@@ -129,7 +129,7 @@ def test_a_parts_total_leaves_out_the_stages_nested_inside_shape():
     }
     timing = {"extract": 50, "recall": 10, "shape": 100, **stages, "bind": 7}
     region = dataclasses.replace(
-        _region(_spec(_PERSON_SHAPE, "any"), "population"), timing_by_step=timing
+        region_result(_spec(PERSON_SHAPE, "any"), "population"), timing_by_step=timing
     )
 
     part = assemble_region(region, **_assemble_kwargs(region)).parts[0]
@@ -142,9 +142,9 @@ def test_a_parts_total_leaves_out_the_stages_nested_inside_shape():
 def test_assemble_region_candidates_keep_the_status_rules_order():
     """A candidates region states the elected reading first and its rivals in menu order,
     and assembly keeps that order whatever the retrieval scores, as `intent_rank`."""
-    spec_a = _spec(_PERSON_SHAPE, "any", sv_dcid="sv_a")
-    spec_b = _spec(_ECON_SHAPE, "any", sv_dcid="sv_b")
-    spec_c = _spec(_PERSON_SHAPE, "other", sv_dcid="sv_c")
+    spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
+    spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
+    spec_c = _spec(PERSON_SHAPE, "other", sv_dcid="sv_c")
 
     region = RegionResult(
         variable_text="test variable",
@@ -168,11 +168,11 @@ def test_assemble_region_candidates_keep_the_status_rules_order():
 
 def test_combine_regions_default_echo_uses_raw_text():
     """Without an explicit echo, combine_regions builds entry_path='raw_text'."""
-    spec_a = _spec(_PERSON_SHAPE, "any", sv_dcid="sv_a")
-    spec_b = _spec(_ECON_SHAPE, "any", sv_dcid="sv_b")
+    spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
+    spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     regions = [
-        _region(spec_a, "population", earliest_index=0),
-        _region(spec_b, "GDP", earliest_index=1),
+        region_result(spec_a, "population", earliest_index=0),
+        region_result(spec_b, "GDP", earliest_index=1),
     ]
     response, _effective = combine_regions(
         regions,
@@ -187,10 +187,10 @@ def test_combine_regions_default_echo_uses_raw_text():
 
 def test_combine_regions_no_data_part_carries_gate_and_alternate_match():
     """The first no_data part keeps its gate and alternate match when a second part is combined."""
-    alternate = _spec(_ECON_SHAPE, "any", sv_dcid="sdg/SH_HIV_INCD")
+    alternate = _spec(ECON_SHAPE, "any", sv_dcid="sdg/SH_HIV_INCD")
     regions = [
-        _region(
-            _spec(_PERSON_SHAPE, "any", sv_dcid="sv_a"),
+        region_result(
+            _spec(PERSON_SHAPE, "any", sv_dcid="sv_a"),
             "population",
             status="no_data",
             no_data_reason="no_matching_slice",
@@ -198,8 +198,8 @@ def test_combine_regions_no_data_part_carries_gate_and_alternate_match():
             gate="only_alternate_has_data",
             alternate_match=alternate,
         ),
-        _region(
-            _spec(_ECON_SHAPE, "any", sv_dcid="sv_b"),
+        region_result(
+            _spec(ECON_SHAPE, "any", sv_dcid="sv_b"),
             "GDP",
             status="no_data",
             no_data_reason="no_observations",
@@ -607,11 +607,11 @@ def test_assemble_region_threads_every_role_not_admitted_entity_term():
 
 def test_combine_regions_supplied_echo_used_verbatim():
     """When echo is supplied, combine_regions uses it verbatim across all branches."""
-    spec_a = _spec(_PERSON_SHAPE, "any", sv_dcid="sv_a")
-    spec_b = _spec(_ECON_SHAPE, "any", sv_dcid="sv_b")
+    spec_a = _spec(PERSON_SHAPE, "any", sv_dcid="sv_a")
+    spec_b = _spec(ECON_SHAPE, "any", sv_dcid="sv_b")
     regions = [
-        _region(spec_a, "population", earliest_index=0),
-        _region(spec_b, "GDP", earliest_index=1),
+        region_result(spec_a, "population", earliest_index=0),
+        region_result(spec_b, "GDP", earliest_index=1),
     ]
     supplied = _resubmit_echo("population and GDP")
     response, _effective = combine_regions(
@@ -631,11 +631,11 @@ def test_combine_regions_full_collapse_threads_echo():
     """A same-shape collapse reducing every part to one shared spec still
     threads the supplied echo through combine_regions' own per-part loop."""
     # Two regions with the same five-tuple collapse to one shared spec.
-    spec_a = _spec(_PERSON_SHAPE, "grants", sv_dcid="sv_grants")
-    spec_b = _spec(_PERSON_SHAPE, "loans", sv_dcid="sv_loans")
+    spec_a = _spec(PERSON_SHAPE, "grants", sv_dcid="sv_grants")
+    spec_b = _spec(PERSON_SHAPE, "loans", sv_dcid="sv_loans")
     regions = [
-        _region(spec_a, "grants", earliest_index=0),
-        _region(spec_b, "loans", earliest_index=1),
+        region_result(spec_a, "grants", earliest_index=0),
+        region_result(spec_b, "loans", earliest_index=1),
     ]
     supplied = _resubmit_echo("grants and loans")
     response, _effective = combine_regions(
@@ -665,10 +665,10 @@ def test_collapse_same_shape_propagates_enum_value_kind():
     _value_slot builds what-axis slots with value_kind='enum_value'. After collapse,
     the merged BindingSet values must also carry 'enum_value', not 'entity'.
     """
-    spec_a = _spec(_PERSON_SHAPE, "ValA")
-    spec_b = _spec(_PERSON_SHAPE, "ValB")
-    r_a = _region(spec_a, "var A", earliest_index=0)
-    r_b = _region(spec_b, "var B", earliest_index=1)
+    spec_a = _spec(PERSON_SHAPE, "ValA")
+    spec_b = _spec(PERSON_SHAPE, "ValB")
+    r_a = region_result(spec_a, "var A", earliest_index=0)
+    r_b = region_result(spec_b, "var B", earliest_index=1)
 
     effective, residual = collapse_same_shape([r_a, r_b])
 
@@ -721,9 +721,9 @@ def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_
     async def _body():
         call_log: list[str] = []
 
-        spec_a = _spec(_PERSON_SHAPE, "ValA")
-        spec_b = _spec(_PERSON_SHAPE, "ValB")
-        spec_c = _spec(_ECON_SHAPE, "any", sv_dcid="sv_c")
+        spec_a = _spec(PERSON_SHAPE, "ValA")
+        spec_b = _spec(PERSON_SHAPE, "ValB")
+        spec_c = _spec(ECON_SHAPE, "any", sv_dcid="sv_c")
 
         task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
         task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
@@ -731,17 +731,17 @@ def test_reconcile_after_collapse_relaunches_merged_region_against_its_own_spec_
         await asyncio.gather(task_a, task_b, task_c)
 
         r_a = dataclasses.replace(
-            _region(spec_a, "var A", earliest_index=0),
+            region_result(spec_a, "var A", earliest_index=0),
             slot_options_task=task_a,
             slot_options_relaunch=_make_relaunch(call_log, "a"),
         )
         r_b = dataclasses.replace(
-            _region(spec_b, "var B", earliest_index=1),
+            region_result(spec_b, "var B", earliest_index=1),
             slot_options_task=task_b,
             slot_options_relaunch=_make_relaunch(call_log, "b"),
         )
         r_c = dataclasses.replace(
-            _region(spec_c, "var C", earliest_index=2),
+            region_result(spec_c, "var C", earliest_index=2),
             slot_options_task=task_c,
             slot_options_relaunch=_make_relaunch(call_log, "c"),
         )
@@ -793,8 +793,8 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
     """Every streamed options event must name a spec in the final response."""
 
     async def _body():
-        spec_a = _spec(_PERSON_SHAPE, "ValA")
-        spec_b = _spec(_PERSON_SHAPE, "ValB")
+        spec_a = _spec(PERSON_SHAPE, "ValA")
+        spec_b = _spec(PERSON_SHAPE, "ValB")
 
         task_a = asyncio.create_task(_probe_coro(spec_a.spec_id))
         task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
@@ -802,12 +802,12 @@ def test_stream_slot_options_never_yields_event_for_a_spec_id_absent_from_respon
 
         call_log: list[str] = []
         r_a = dataclasses.replace(
-            _region(spec_a, "var A", earliest_index=0),
+            region_result(spec_a, "var A", earliest_index=0),
             slot_options_task=task_a,
             slot_options_relaunch=_make_relaunch(call_log, "a"),
         )
         r_b = dataclasses.replace(
-            _region(spec_b, "var B", earliest_index=1),
+            region_result(spec_b, "var B", earliest_index=1),
             slot_options_task=task_b,
             slot_options_relaunch=_make_relaunch(call_log, "b"),
         )
@@ -858,12 +858,12 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
-            shape=_PERSON_SHAPE,
+            shape=PERSON_SHAPE,
             slots=[_value_slot("constraintProp", "ValA")],
             stat_vars=[
                 StatVar(
                     ref=_gr("sv_a"),
-                    shape_id=_PERSON_SHAPE.shape_id,
+                    shape_id=PERSON_SHAPE.shape_id,
                     slot_values=[],
                     constraint_properties=[],
                 )
@@ -876,12 +876,12 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
             composite=None,
             open_roles=(),
             measure_elected_properties=frozenset(),
-            shape=_PERSON_SHAPE,
+            shape=PERSON_SHAPE,
             slots=[_value_slot("constraintProp", "ValB")],
             stat_vars=[
                 StatVar(
                     ref=_gr("sv_b"),
-                    shape_id=_PERSON_SHAPE.shape_id,
+                    shape_id=PERSON_SHAPE.shape_id,
                     slot_values=[],
                     constraint_properties=[],
                 )
@@ -894,12 +894,12 @@ def test_window_refusal_keeps_original_enrichment_tasks_joinable_to_visible_part
         task_b = asyncio.create_task(_probe_coro(spec_b.spec_id))
         await asyncio.gather(task_a, task_b)
         r_a = dataclasses.replace(
-            _region(spec_a, "var A", earliest_index=0),
+            region_result(spec_a, "var A", earliest_index=0),
             slot_options_task=task_a,
             slot_options_relaunch=_make_relaunch(call_log, "a"),
         )
         r_b = dataclasses.replace(
-            _region(spec_b, "var B", earliest_index=1),
+            region_result(spec_b, "var B", earliest_index=1),
             slot_options_task=task_b,
             slot_options_relaunch=_make_relaunch(call_log, "b"),
         )
@@ -975,7 +975,7 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     import json
     from typing import Any, cast
 
-    from origin_catalogue import current_catalogue
+    from dfo_data_tools.indexes.binding.catalogue import current_catalogue
     from search.engine.departures import warning_key
     from search.engine.events import DoneEvent, DoneTelemetry, ObservationsEvent, serialize_sse
     from search.engine.region import composite_answer
@@ -1023,9 +1023,9 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
         return asyncio.create_task(_read(spec_id))
 
     def _resubmit(*, inp: Any, **_clients: object) -> RegionResult:
-        spec = _spec(_PERSON_SHAPE, "merged")
+        spec = _spec(PERSON_SHAPE, "merged")
         observed = spec.resolved.model_copy(update={"observations": _projected("merged")})
-        return _region(spec.model_copy(update={"resolved": observed}), "merged")
+        return region_result(spec.model_copy(update={"resolved": observed}), "merged")
 
     monkeypatch.setattr(composite_answer, "resolve_spec_resubmit", _resubmit)
     reads = ComponentReads(
@@ -1040,17 +1040,17 @@ def test_each_part_of_a_fold_gets_its_own_late_departures_over_sse(monkeypatch):
     )
 
     async def _body():
-        spec_a = _spec(_PERSON_SHAPE, "ValA")
-        spec_b = _spec(_PERSON_SHAPE, "ValB")
+        spec_a = _spec(PERSON_SHAPE, "ValA")
+        spec_b = _spec(PERSON_SHAPE, "ValB")
         regions = [
             dataclasses.replace(
-                _region(spec_a, "health", earliest_index=0),
+                region_result(spec_a, "health", earliest_index=0),
                 warnings=(dropped,),
                 departure_facts={warning_key(dropped): dropped_fact},
                 observations_relaunch=_relaunch,
             ),
             dataclasses.replace(
-                _region(spec_b, "education", earliest_index=1),
+                region_result(spec_b, "education", earliest_index=1),
                 observations_relaunch=_relaunch,
             ),
         ]

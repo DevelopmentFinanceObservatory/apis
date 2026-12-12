@@ -9,7 +9,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from entity_resolution import Resolution
+from dfo_data_tools.indexes.entity_resolution.types import Resolution
 from search.engine.core import resolve_async
 from search.engine.extract import ExtractedEntity, Extraction, ExtractionResult
 from search.engine.leg_phase import enter_phase

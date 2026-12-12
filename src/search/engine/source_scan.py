@@ -77,8 +77,8 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
-from code_index.query import CodeIndex
-from entity_resolution.pack import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     is_organisation_name,
     longest_name_words,
     written_as_stored,
@@ -551,7 +551,7 @@ def find_organisations(
     each with the measures it qualifies (`_attach`).
 
     At each word the longest run of whole words the entity pack stores as an organisation's
-    name or alias (`entity_resolution.pack.organisations_named`) is one, where the query
+    name or alias (`dfo_data_tools.indexes.entity_resolution.pack.pack.organisations_named`) is one, where the query
     writes it as a name (`_names_an_organisation`). The scan then moves past it. A run
     overlapping an entity's words is no organisation, and the scan moves past the whole
     run: "Black Sea Trade and Development Bank" yields nothing where "Black Sea" is an
@@ -643,7 +643,7 @@ def _names_an_organisation(query: str, run: Sequence[_Word]) -> bool:
     """Whether the words `run` of `query` are an organisation's name in the entity pack,
     written as a name. A one-word name of at most five characters is an acronym and must be
     written in capitals ("WHO", "IFC") or, capital first, as a word of a name the pack
-    stores for it ("Gavi", "AfDB", "IsDB"; `entity_resolution.pack.written_as_stored`).
+    stores for it ("Gavi", "AfDB", "IsDB"; `dfo_data_tools.indexes.entity_resolution.pack.pack.written_as_stored`).
     Any other run must start and end with a capital ("Global Fund", "International Finance
     Corporation"), so a generic phrase listed as an alias, as "international
     finance" or "multilateral fund", names nothing. A name written in lower case reaches

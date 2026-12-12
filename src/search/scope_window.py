@@ -20,11 +20,11 @@ from typing import TYPE_CHECKING
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from materialise.window import RequestedWindow, election_window
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow, election_window
 from search.models import TimeWindow
 
 if TYPE_CHECKING:
-    from series_coverage.schema import YearHorizon
+    from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
 
 
 class ScopeWindowSettings(BaseSettings):
@@ -90,9 +90,9 @@ def read_range(
     `first_year` floors the start (an open start reads from it) and `last_year`, the
     coverage horizon's last year, caps the end. An explicit end is kept, so a window past
     `clock_year` reads projection years. An open end takes the end a datasets read of the same
-    identity takes (`materialise.window.election_window`): `clock_year`, or for a window
+    identity takes (`dfo_data_tools.materialise.vocabulary.window.election_window`): `clock_year`, or for a window
     starting after it `last_year`, and every later year without a horizon. A None
-    `clock_year` reads the datasets clock (`materialise.window.current_year`). The range
+    `clock_year` reads the datasets clock (`dfo_data_tools.materialise.vocabulary.window.current_year`). The range
     keeps `window`'s opt-in (`TimeWindow.include`).
     """
     start = window.start_year

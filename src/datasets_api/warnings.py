@@ -5,7 +5,7 @@ version hashes this catalogue, so wording and severity changes affect it.
 
 A new manifest raises `enrichment_unavailable`, `withheld_by_registry`, `un_system_unavailable`,
 `official_donors_read` (`datasets_api.origin.official_donors_warnings`),
-`currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `materialise`), and
+`currency_unmapped_omitted` and `deflator_missing_omitted` (the last two from `dfo_data_tools.materialise`), and
 a group-by collapse summing rows of several reporting organisations raises `reporters_summed`,
 and a frame whose rows set those of two or more of them side by side with no value adding two
 raises `reporters_combined`, counted once over the frame's rows as the mint or collapse writes
@@ -21,15 +21,15 @@ naming the whole frame, with the count the stored warning has
 (`datasets_api.description_record.served_record`). A version minted before versions counted
 their reporters gets the warning from `datasets-maintenance backfill-reporters-combined`.
 
-The `materialise` package keeps its warning catalogue independent, except that
-`enrichment_unavailable` takes its title and detail from `materialise.reshape`, which raises it.
+The `dfo_data_tools.materialise` package keeps its warning catalogue independent, except that
+`enrichment_unavailable` takes its title and detail from `dfo_data_tools.materialise.output.reshape`, which raises it.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from materialise.reshape import RESHAPE_CODE_CATALOGUE
+from dfo_data_tools.materialise.output.reshape import RESHAPE_CODE_CATALOGUE
 
 REPORTERS_SUMMED = "reporters_summed"
 """The warning a group-by collapse raises when a total sums rows that two or more reporting

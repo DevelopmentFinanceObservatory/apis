@@ -9,7 +9,7 @@ graph code. Every graph read takes the caller's absolute monotonic `deadline`, a
 expired deadline raises instead of naming no currency. `expressible` asks whether the engine can serve a request at all, which
 conversion widens to every ISO code and role shape at either price basis. Whether
 each `StatVar` can be converted is decided later, per member, by
-`materialise.member_conversion.decide_member_conversion`.
+`dfo_data_tools.materialise.conversion.member_conversion.decide_member_conversion`.
 """
 
 from __future__ import annotations
@@ -20,14 +20,15 @@ from typing import Final, Literal, NamedTuple
 
 from dfo_spec_kit.units import Money, UnpricedMoney, parse_unit
 
-import dc_graph
-from code_index.labels import PRICES_BY_QUALIFIER, PricesKind
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.indexes.code_index.views.labels import PRICES_BY_QUALIFIER
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.price_basis import PricesKind
+from dfo_data_tools.indexes.unit_words.unit_class import is_known_non_currency, is_purchasing_power
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import GraphInfraError
 from search.models import IdentityCurrencyRole, IdentityUnitRequest
-from unit_words.currency_codes import ISO_4217_CODES
-from unit_words.unit_class import is_known_non_currency, is_purchasing_power
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ def _graph_currency_read(
         return None, True
     try:
         return graph.currency_units(deadline=deadline).get(unit_dcid), True
-    except dc_graph.GraphDeadlineExceededError:
+    except errors.GraphDeadlineExceededError:
         raise
     except GraphInfraError as exc:
         logger.warning("currency units read failed; unit %s names no currency: %s", unit_dcid, exc)

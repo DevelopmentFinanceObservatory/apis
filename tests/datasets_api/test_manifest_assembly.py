@@ -15,9 +15,6 @@ import pyarrow.parquet as pq
 import pytest
 from pydantic import ValidationError
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeSystemDeclaration, IndexStamp, StatVarRow
 from dataset_store.snapshot import ManifestFacts, StoredVersion
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.manifest import (
@@ -47,38 +44,59 @@ from datasets_api.manifest_models import (
 )
 from datasets_api.render import DerivedVersion
 from datasets_api.versions import ArtifactRecord, NullVersionRecordWriter, VersionRecord
-from description.citation import citation_line
-from dfo_platform.roles import FlowFamily, role_wording
-from graph_release.context import current_release
-from materialise import (
-    EnrichmentLookup,
-    MaterialisationResult,
-)
-from materialise.dependencies import Dependencies
-from materialise.frame_build import build_frame
-from materialise.graph import Facet
-from materialise.profile import compute_output_profile
-from materialise.provenance_doc import CoverageFacts, read_provenance_doc, read_source_citations
-from materialise.series_conversion import SeriesConversion, SeriesKey
-from materialise.statistics import SeriesStatisticsSink, compute_series_statistics_table
-from materialise.trace import ManifestTrace
-from materialise.window import Coverage
-from origin_catalogue import (
-    BASE,
-    CardFacts,
-    CatalogueSnapshot,
-    ProvenanceRow,
-    SourceRef,
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.description.text.citation import citation_line
+from dfo_data_tools.indexes.binding.catalogue import (
     bound_catalogue,
 )
-from origin_catalogue.catalogue import Licence, SourceDocumentation
-from origin_catalogue.job import build_provenance_table
-from origin_catalogue.registry import parse_registry
-from series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeSystemDeclaration,
+    IndexStamp,
+    StatVarRow,
+)
+from dfo_data_tools.indexes.origin_catalogue.build.job import build_provenance_table
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    CardFacts,
+    CatalogueSnapshot,
+    Licence,
+    ProvenanceRow,
+    SourceDocumentation,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+)
+from dfo_data_tools.indexes.origin_catalogue.tables.registry import parse_registry
+from dfo_data_tools.indexes.series_coverage.schema import ABSENT_ENTITY, FacetMetadata, RoleNames
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.frames.frame_build import build_frame
+from dfo_data_tools.materialise.frames.statistics import (
+    SeriesStatisticsSink,
+    compute_series_statistics_table,
+)
+from dfo_data_tools.materialise.output.profile import compute_output_profile
+from dfo_data_tools.materialise.reads.enrichment import (
+    EnrichmentLookup,
+)
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    CoverageFacts,
+    read_provenance_doc,
+    read_source_citations,
+)
+from dfo_data_tools.materialise.run.dependencies import Dependencies
+from dfo_data_tools.materialise.run.request import (
+    MaterialisationResult,
+)
+from dfo_data_tools.materialise.vocabulary.trace import ManifestTrace
+from dfo_data_tools.materialise.vocabulary.window import Coverage
+from dfo_data_tools.platform.vocabulary.roles import FlowFamily, role_wording
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader, StoredDefinition
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
 
 from ._app_factories import make_client
 from ._artifact_doubles import FakeArtifactStore
@@ -173,7 +191,7 @@ def _coverage_service() -> FakeCoverageService:
 
 
 def _client(*, artifact_store=None, csv_by_stat_var=None):
-    from dc_sdmx import SdmxClient
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient
 
     store = FakeDatasetStore()
     graph = FakeMintGraphReader(
@@ -1359,7 +1377,7 @@ def _with_resolved_stat_var_a(result: MaterialisationResult) -> MaterialisationR
 def test_assemble_manifest_never_reads_the_process_singleton(monkeypatch):
     # A singleton lookup would fail this test.
     monkeypatch.setattr(
-        "code_index.shared.get_index",
+        "dfo_data_tools.indexes.code_index.model.shared.get_index",
         lambda: (_ for _ in ()).throw(AssertionError("must not read the process singleton")),
     )
     frame = _statistics_fixture_frame()

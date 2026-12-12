@@ -7,7 +7,7 @@ from collections.abc import Mapping
 
 from pydantic import ConfigDict
 
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 
 DOCUMENTATION_PATH = "/api/graph/documentation/{ref}"
 """The path of a source node's documentation; format it with the node's `ref`."""

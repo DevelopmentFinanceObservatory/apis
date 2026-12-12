@@ -18,7 +18,7 @@ from dfo_frame_grammar import Frame
 
 from datasets_api.analysis import AnalysisRequest, compute_analysis
 from dfo_analysis_engine.refusal import AnalysisRefused
-from materialise.frame_build import build_frame
+from dfo_data_tools.materialise.frames.frame_build import build_frame
 from tests.spec_kit_bundle import spec_kit_dir
 
 from ._analysis_doubles import AID, AID_V1, POPULATION, POPULATION_V1, FakeRootSource, dataset

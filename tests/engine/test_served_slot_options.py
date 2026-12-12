@@ -13,10 +13,12 @@ from dataclasses import replace
 
 import pytest
 
-from code_index.shared import get_index
-from graph_release.context import bound_release
-from materialise.facets import unit_currency_code
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.indexes.binding.release import bound_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.candidates import unit_currency_code
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine.bind import SlotBindingDraft
 from search.engine.region import resolve_spec_resubmit
 from search.engine.region.option_coverage import (
@@ -55,8 +57,14 @@ from search.models import (
     SpecDefinition,
     TimeWindow,
 )
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.materialise._rate_table_support import (
+    CONVERTIBLE_STAT_VAR_ARCS,
+    RateTableServer,
+    conversion_arcs,
+    recipe_table_bodies,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
+from tests.data_tools.release.support import origin_release
 from tests.engine._axis_doubles import axis_confirming_reader
 from tests.engine._base_identity import (
     destination_entity,
@@ -66,7 +74,7 @@ from tests.engine._base_identity import (
     subject_entity,
 )
 from tests.engine._builders import value_slot as _value_slot
-from tests.engine._conjoin_fixtures import _region
+from tests.engine._conjoin_fixtures import region_result
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     empty_coverage_snapshot,
@@ -79,18 +87,10 @@ from tests.engine._harness import (
     walk_options,
     with_member_arcs,
 )
-from tests.engine.test_conjoin_measure_merge import _recipient_only_shape, _where_bound_spec
-from tests.engine.test_resubmit_alternative_measure_round_trip import _arcs_for_row
+from tests.engine.test_conjoin_measure_merge import recipient_only_shape, where_bound_spec
+from tests.engine.test_resubmit_alternative_measure_round_trip import arcs_for_row
 from tests.fixtures import FakeGraph, _load_json
 from tests.fixtures.provenance import index_provenance
-from tests.graph_release.support import origin_release
-from tests.materialise._rate_table_support import (
-    CONVERTIBLE_STAT_VAR_ARCS,
-    RateTableServer,
-    conversion_arcs,
-    recipe_table_bodies,
-)
-from tests.materialise.conftest import FakeGraphReader
 
 _DEU = "country/DEU"
 _FRA = "country/FRA"
@@ -246,7 +246,7 @@ def _index_member_nodes() -> dict[str, dict]:
     them, so an answer whose index election spans the whole family re-reads every member's
     arcs and drops none under `members_absent_from_graph`."""
     return {
-        row.dcid: {"label": row.dcid, "type": "StatisticalVariable", "arcs": _arcs_for_row(row)}
+        row.dcid: {"label": row.dcid, "type": "StatisticalVariable", "arcs": arcs_for_row(row)}
         for row in get_index().statvars
     }
 
@@ -604,12 +604,12 @@ def test_a_merged_menu_counts_a_series_two_members_serve_once():
         [menu] = count_slot_options(
             [_options(_PURPOSE, "CRSPurposeCode110", "CRSPurposeCode120")], [fact], []
         )
-        spec = _where_bound_spec(_recipient_only_shape(), recipient, "sv_shared")
+        spec = where_bound_spec(recipient_only_shape(), recipient, "sv_shared")
         spec = spec.model_copy(
             update={"resolved": spec.resolved.model_copy(update={"slot_options": [menu]})}
         )
         return replace(
-            _region(spec, f"aid to {recipient}", earliest_index=index),
+            region_result(spec, f"aid to {recipient}", earliest_index=index),
             option_axis_facts=(fact,),
         )
 
@@ -939,7 +939,7 @@ _INSTRUMENT = "idsInstrument"
 
 
 def _instrument_pick(value: str, *roles: str):
-    from code_index.types import StatVarRow
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
     from search.engine.region.option_coverage import _IndexPick
     from search.engine.retrieval.member_facts import IndexMemberFacts
 
@@ -1186,7 +1186,7 @@ _TWO_DONORS_DIFFERENT_LAST_YEARS = [
                     (_PROJECT_EDUCATION, "crs_more", _DEU, _GTM, [2020]),
                 ],
                 # Two annual facets of one import (an unstated coverage facet is a cadence
-                # of its own, `materialise.facets.cadences_by_member`).
+                # of its own, `dfo_data_tools.materialise.facets.facets.cadences_by_member`).
                 "facet_metadata": {
                     "crs": FacetMetadata(provenance_id=_CRS_PROVENANCE, observation_period="P1Y"),
                     "crs_more": FacetMetadata(

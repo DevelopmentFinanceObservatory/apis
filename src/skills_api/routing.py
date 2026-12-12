@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from starlette.convertors import Convertor, register_url_convertor
 
-from skills_index.config import RESERVED_SKILL_IDS
+from dfo_data_tools.indexes.skills_index.config import RESERVED_SKILL_IDS
 
 # The longest `skill_id` the doors look up. A longer one refuses 400.
 SKILL_ID_MAX_LENGTH = 512

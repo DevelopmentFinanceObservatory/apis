@@ -2,7 +2,7 @@
 
 The Datasets surface owns two (`datasets_api.deps`), one for reads and one for materialising
 work, and every Datasets door submits to one of them. Presentation's doors one each. The
-module imports only the standard library, `dfo_platform`, `datasets_api.background_admission`,
+module imports only the standard library, `dfo_data_tools.platform`, `datasets_api.background_admission`,
 `datasets_api.ledger` and `datasets_api.shutdown`, so any surface's doors can use it.
 
 The work executor seats its jobs by caller class (`ClassSeats`): Studio may take every thread,
@@ -25,8 +25,8 @@ from dataclasses import dataclass, field
 from datasets_api.background_admission import HeadroomSemaphore
 from datasets_api.ledger import CallerClass, admitting_as, caller_class
 from datasets_api.shutdown import ShutdownBudget
-from dfo_platform.executor import ContextCarryingExecutor
-from dfo_platform.timings import PhaseTimings
+from dfo_data_tools.platform.runtime.executor import ContextCarryingExecutor
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings
 
 logger = logging.getLogger(__name__)
 

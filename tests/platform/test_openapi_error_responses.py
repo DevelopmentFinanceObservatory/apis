@@ -11,8 +11,8 @@ from pydantic import BaseModel
 
 import dfo_apis.app as dfo_apis_app
 from dfo_apis.app import create_app
-from dfo_platform.app import _install_problem_details_openapi
-from dfo_platform.problem import PROBLEM_JSON, ProblemDetails
+from dfo_data_tools.platform.web.app import install_problem_details_openapi
+from dfo_data_tools.platform.wire.problem import PROBLEM_JSON, ProblemDetails
 from search.engine.app import search_surface
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.fixtures import FakeGraph, FakeLLM
@@ -140,14 +140,14 @@ def test_component_name_collision_fails_closed():
     def _collide() -> Alternative:
         return Alternative(note="x")
 
-    _install_problem_details_openapi(collision_app)
+    install_problem_details_openapi(collision_app)
     with pytest.raises(AssertionError, match="Alternative"):
         collision_app.openapi()
 
 
 def test_openapi_schema_regenerates_when_a_route_is_added():
     minimal_app = FastAPI()
-    _install_problem_details_openapi(minimal_app)
+    install_problem_details_openapi(minimal_app)
 
     first = minimal_app.openapi()
     assert "/probe" not in first["paths"]

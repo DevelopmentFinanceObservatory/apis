@@ -2,7 +2,7 @@
 contains, chosen from the roles the version's frame has.
 
 A version's roles are its coverage dimensions less the years (`coverage_roles`), since
-`materialise.columnar.coverage` counts one dimension per role the frame declares.
+`dfo_data_tools.materialise.frames.columnar.coverage` counts one dimension per role the frame declares.
 `enrichment_columns` gives the type column of each typed role among them (`observationAbout`,
 `financingProvider`, `financingRecipient`), and the party kind, class and whole columns when one
 is a flow party role. The identity is not read: a flow identity that binds and opens no role, a
@@ -22,7 +22,7 @@ from collections.abc import Collection, Sequence
 from datasets_api.manifest_models import CoverageModel
 from datasets_api.mint_models import MintOptions
 from datasets_api.party_totals import YEARS_DIMENSION
-from dfo_analysis_engine.place_type import PARTY_ROLES, TYPED_ROLES, type_column
+from dfo_analysis_engine.vocabulary.place_type import PARTY_ROLES, TYPED_ROLES, type_column
 
 __all__ = [
     "KIND_COLUMNS",
@@ -38,7 +38,7 @@ KIND_COLUMNS: tuple[str, ...] = ("party_kind", "party_class", "party_whole")
 
 def coverage_roles(coverage: CoverageModel) -> tuple[str, ...]:
     """The role columns of a version's frame: its coverage dimensions, which count each role
-    the frame declares (`materialise.columnar.coverage`), less the years."""
+    the frame declares (`dfo_data_tools.materialise.frames.columnar.coverage`), less the years."""
     return tuple(
         dimension.label for dimension in coverage.dimensions if dimension.label != YEARS_DIMENSION
     )

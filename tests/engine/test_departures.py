@@ -57,14 +57,14 @@ from search.models import (
     TimeWindow,
     Warning,
 )
-from tests.engine._assemble_fixtures import _make_spec
+from tests.engine._assemble_fixtures import make_spec
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import build_observations_planned, materialise_double_from_obs
-from tests.engine.test_observations_window_and_label import _recorded_and_estimated_obs
+from tests.engine.test_observations_window_and_label import recorded_and_estimated_obs
 from tests.fixtures import FakeGraph
 
 
-def _spec(
+def served_spec(
     *,
     served: Sequence[tuple[str, str]] = (("1973", "2024"),),
     window: IdentityWindowAll | IdentityWindowLatest | IdentityWindowRange | None = None,
@@ -75,7 +75,7 @@ def _spec(
     """A Spec whose StatVars serve `served`, asked over `window`, with `method` as its one
     measurementMethod and `groups` as its entity groups. Its data holds `data_years`, by
     default the years `served` spans, as an unclipped read serves them."""
-    spec = _make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
+    spec = make_spec(sv_dcid="Count_Person", purpose_dcid="DAC/Health", place_dcid="country/ETH")
     members = [
         spec.resolved.members[0].model_copy(
             update={"data_date_range": DateRange(start=start, end=end)}
@@ -150,7 +150,7 @@ def test_year_unavailable_states_where_the_data_starts_unclipped(start, served, 
         places=["country/ETH"],
         declared=NO_DECLARED_POLICIES,
     )
-    spec = _spec(
+    spec = served_spec(
         served=[served_dates(plan)["Count_Person"]],
         window=IdentityWindowRange(start_year=start, end_year=2015),
         data_years=data_years(plan),
@@ -177,7 +177,7 @@ def test_year_unavailable_states_where_the_data_starts_unclipped(start, served, 
     ],
 )
 def test_year_unavailable_for_a_named_window_outside_the_served_span(window, served, asked, shown):
-    facts = spec_departure_facts(_spec(window=window, served=served), operations=())
+    facts = spec_departure_facts(served_spec(window=window, served=served), operations=())
 
     assert facts == [
         DepartureFact(
@@ -227,7 +227,7 @@ def test_a_window_gap_is_year_unavailable_showing_nothing(years, first, last, as
     ],
 )
 def test_no_year_fact_for_a_window_inside_the_served_span(window):
-    assert spec_departure_facts(_spec(window=window), operations=()) == []
+    assert spec_departure_facts(served_spec(window=window), operations=()) == []
 
 
 _FORECAST_NOT_RUN = DepartureFact(
@@ -262,7 +262,7 @@ _FORECAST_NOT_RUN = DepartureFact(
 )
 def test_a_forecast_departs_as_its_year_only_when_a_year_fact_states_it(served, expected):
     """`served` is the span of the part's Spec, `None` for a part with no Spec."""
-    spec = _spec(served=served) if served is not None else None
+    spec = served_spec(served=served) if served is not None else None
     forecast = Operation(verb="forecast", phrase="in 2030", target_year=2030)
 
     assert spec_departure_facts(spec, operations=[forecast]) == expected
@@ -275,7 +275,7 @@ def test_a_forecast_departs_as_its_year_only_when_a_year_fact_states_it(served, 
 def test_operation_not_applied_for_an_operation_search_does_not_run(verb, applied):
     operation = Operation(verb=verb, phrase="share of ODA going to Kenya out of")
 
-    facts = spec_departure_facts(_spec(), operations=[operation])
+    facts = spec_departure_facts(served_spec(), operations=[operation])
 
     expected = DepartureFact(
         code="operation_not_applied",
@@ -288,7 +288,7 @@ def test_operation_not_applied_for_an_operation_search_does_not_run(verb, applie
 
 @pytest.mark.parametrize(("method", "modelled"), [("Modelled", True), ("GrantEquivalent", False)])
 def test_modelled_values_from_the_served_measurement_method(method, modelled):
-    facts = spec_departure_facts(_spec(method=method), operations=())
+    facts = spec_departure_facts(served_spec(method=method), operations=())
 
     expected = DepartureFact(code="modelled_values", binding_ref=None, shown="modelled")
     assert facts == ([expected] if modelled else [])
@@ -324,7 +324,7 @@ def test_modelled_values_when_some_series_are_modelled(methods, projected, model
         )
         for index, method in enumerate(methods)
     ]
-    spec = _spec()
+    spec = served_spec()
     spec = spec.model_copy(
         update={
             "resolved": spec.resolved.model_copy(
@@ -350,7 +350,7 @@ def test_modelled_values_when_estimates_continue_the_reported_series(end_year, m
     (`_recorded_and_estimated_obs`). A window from 2020 to 2027 serves the estimates for 2025
     to 2027 under the reported facet, so the departure fires as partial. A window inside the
     reported years serves no estimate and departs nothing."""
-    materialise_graph, materialise_sdmx = materialise_double_from_obs(_recorded_and_estimated_obs())
+    materialise_graph, materialise_sdmx = materialise_double_from_obs(recorded_and_estimated_obs())
     observations, _warn = build_observations_planned(
         ["Count_Person"],
         {"observationAbout": ["country/KEN"]},
@@ -361,7 +361,7 @@ def test_modelled_values_when_estimates_continue_the_reported_series(end_year, m
         coverage=empty_coverage_snapshot(),
     )
     assert observations is not None and observations.series
-    spec = _spec()
+    spec = served_spec()
     spec = spec.model_copy(
         update={"resolved": spec.resolved.model_copy(update={"observations": observations})}
     )
@@ -386,7 +386,7 @@ def test_modelled_values_follow_the_continuation_the_preview_s_reads_state(
     """A composite's Spec reads its table identity's plan, while its preview's component
     reads state the continuation each serves in its own years. The departure follows the
     reads where they state one, and the Spec's own where they state none."""
-    spec = _spec()
+    spec = served_spec()
     observations = SpecObservations(series=[], total_obs=0, truncated=False)
     spec = spec.model_copy(
         update={
@@ -424,7 +424,9 @@ def test_group_read_as_members_asks_in_the_request_s_words(role, binding_ref, en
         )
     }
 
-    facts = spec_departure_facts(_spec(groups=groups), operations=(), entity_words=entity_words)
+    facts = spec_departure_facts(
+        served_spec(groups=groups), operations=(), entity_words=entity_words
+    )
 
     assert [
         (fact.code, fact.binding_ref, fact.asked, fact.group, fact.group_dcid) for fact in facts
@@ -521,7 +523,7 @@ def test_a_group_read_as_members_names_the_residuals_its_total_counts(role, prov
     """Africa read as its members leaves out the regional amounts DAC's Africa total counts,
     and names those the served dataset publishes on the role the group fills. The Spec's
     group states the same labels (`EntityGroup.left_out`), absent where it leaves none out."""
-    spec = _served_from(_spec(groups={role: _AFRICA_GROUP}), provenance)
+    spec = _served_from(served_spec(groups={role: _AFRICA_GROUP}), provenance)
 
     (fact,) = spec_departure_facts(spec, operations=())
 
@@ -552,7 +554,7 @@ def test_a_summed_group_counts_its_members_alone_and_names_the_residuals_it_bind
         ),
     ]
     spec = _served_from(
-        _spec(groups={"destination": _AFRICA_GROUP}), "provenance/OECDCreditorReportingSystem"
+        served_spec(groups={"destination": _AFRICA_GROUP}), "provenance/OECDCreditorReportingSystem"
     )
     resolved = spec.resolved.model_copy(update={"entities": entities}).stating_unserved(
         (("destination", "DACAfricaUnallocated"), ("destination", "country/KEN"))
@@ -589,7 +591,7 @@ def test_a_group_with_no_node_names_the_residuals_of_the_total_its_role_keeps():
     it as members keeps the total aside (`ResolvedSpec.group_totals`). CRS publishes every
     residual DAC's Asia total counts but the Mekong Delta Project."""
     spec = _served_from(
-        _spec(groups={"destination": EntityGroup(label="Asia (DAC)")}),
+        served_spec(groups={"destination": EntityGroup(label="Asia (DAC)")}),
         "provenance/OECDCreditorReportingSystem",
     )
     spec = spec.model_copy(
@@ -631,7 +633,7 @@ def test_a_group_whose_published_total_claims_no_sum_says_the_members_can_differ
     members can differ from (`PartyRow.sums_members` false). The DAC read as its members on a
     role a served dataset publishes that total on says so, and counts no residual."""
     spec = _served_from(
-        _spec(groups={role: EntityGroup(ref="groups/OECD.DAC", label="DAC")}), provenance
+        served_spec(groups={role: EntityGroup(ref="groups/OECD.DAC", label="DAC")}), provenance
     )
     spec = spec.model_copy(
         update={"resolved": spec.resolved.stating_group_totals(((role, "DACCountriesTotal"),))}
@@ -649,7 +651,7 @@ def test_a_group_whose_published_total_claims_no_sum_says_the_members_can_differ
 
 def test_a_group_read_as_its_total_departs_nothing():
     group = _AFRICA_GROUP.model_copy(update={"total": "DACAfrica"})
-    spec = _served_from(_spec(groups={"destination": group}), "provenance/OECDDAC2A")
+    spec = _served_from(served_spec(groups={"destination": group}), "provenance/OECDDAC2A")
 
     assert spec_departure_facts(spec, operations=()) == []
     assert with_members_left_out(spec) is spec
@@ -737,7 +739,7 @@ def test_member_unavailable_names_the_members_the_group_leaves_out(
     dcid, on the source slot where the answer binds one, else on the set binding naming
     them, with the source and the unit the answer's served series carry: a currency by its
     plural noun, another unit by label. A group serving every member departs nothing."""
-    spec = _spec()
+    spec = served_spec()
     spec = spec.model_copy(
         update={
             "resolved": spec.resolved.model_copy(
@@ -760,7 +762,7 @@ def test_entity_unavailable_names_each_role_s_unserved_entities_on_its_token():
         ResolvedEntity(ref="org/gates", label="Gates Foundation", role="origin"),
         ResolvedEntity(ref="org/unnamed", role="origin"),
     ]
-    spec = _spec()
+    spec = served_spec()
     resolved = spec.resolved.model_copy(update={"entities": entities}).stating_unserved(
         (("origin", "org/unnamed"), ("destination", "country/SOM"), ("origin", "org/gates"))
     )
@@ -804,7 +806,7 @@ def test_entity_unavailable_on_a_latest_request_names_the_latest_period(
         ResolvedEntity(ref="country/KEN", label="Kenya", role="observationAbout"),
         ResolvedEntity(ref="country/GHA", label="Ghana", role="observationAbout"),
     ]
-    spec = _spec(window=window)
+    spec = served_spec(window=window)
     resolved = (
         spec.resolved.model_copy(
             update={
@@ -834,7 +836,7 @@ def test_entity_unavailable_on_a_group_asks_for_the_group_and_names_no_member():
     ]
     eth = ResolvedEntity(ref="country/ETH", label="Ethiopia", role="destination")
     group = EntityGroup(label="European Union", entity_type="ContinentalUnion")
-    spec = _spec(groups={"origin": group})
+    spec = served_spec(groups={"origin": group})
     resolved = spec.resolved.model_copy(update={"entities": [*members, eth]}).stating_unserved(
         (("origin", "country/BGR"), ("origin", "country/CYP"))
     )
@@ -861,7 +863,7 @@ def test_an_entity_unserved_inside_a_group_counts_toward_the_group_alone():
         for code, label in (("KEN", "Kenya"), ("NOR", "Norway"), ("SOM", "Somalia"))
     ]
     donor = ResolvedEntity(ref="country/NOR", label="Norway", role="origin")
-    spec = _spec(groups={"destination": EntityGroup(label="United Nations")})
+    spec = served_spec(groups={"destination": EntityGroup(label="United Nations")})
     resolved = spec.resolved.model_copy(update={"entities": [donor, *members]}).stating_unserved(
         (("destination", "country/NOR"), ("destination", "country/SOM"))
     )
@@ -985,7 +987,7 @@ def test_entity_unavailable_counts_a_named_set_s_members_against_the_set(
     """A role binding every member of a set the request named beside other places carries
     no entity group. The set's members without values are counted under it, and only a
     place the request named one by one is named as the ask."""
-    spec = _spec()
+    spec = served_spec()
     resolved = (
         spec.resolved.model_copy(
             update={
@@ -1050,7 +1052,9 @@ def test_part_facts_join_raised_and_read_facts_in_precedence_order():
     direction = DepartureFact(code="direction_discarded", binding_ref="where:", asked="Kenya")
     share = Operation(verb="share_of", phrase="share of")
 
-    facts = part_departure_facts(_spec(method="Modelled"), raised=[direction], operations=[share])
+    facts = part_departure_facts(
+        served_spec(method="Modelled"), raised=[direction], operations=[share]
+    )
 
     assert [fact.code for fact in facts] == [
         "operation_not_applied",
@@ -1096,7 +1100,7 @@ _CRS_010_MEASURE_LABEL_AXES = [
 
 def _crs_010_flagged() -> Spec:
     """crs-010's flagged match: its how slot filters and its measure noun's axes."""
-    spec = _spec()
+    spec = served_spec()
     trace = spec.resolved.trace.model_copy(
         update={
             "slot_filters": [
@@ -1151,7 +1155,7 @@ def test_a_no_data_part_states_its_scope_limit_as_its_last_departure():
 def test_a_limit_with_no_name_is_left_out():
     """A declared default the code index does not hold and the graph gave no name, so its
     label is its dcid, is no limit; a code-index short name still names one."""
-    spec = _spec()
+    spec = served_spec()
     trace = spec.resolved.trace.model_copy(
         update={
             "slot_filters": [

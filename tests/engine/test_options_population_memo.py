@@ -10,11 +10,14 @@ import time
 
 import pytest
 
-from artifact_publication.jobs import Ingestion
-from graph_generation import FakeGeneration, GenerationStamp
-from graph_release.context import bound_release, current_release
-from origin_catalogue import CatalogueSnapshot, bound_catalogue
-from origin_catalogue.arc_tables import WalkPages
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.origin_catalogue.tables.arc_tables import WalkPages
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.publication.jobs import Ingestion
 from search.engine.errors import EngineInputError
 from search.engine.options import population as population_module
 from search.engine.options.population import OptionsPopulation
@@ -34,25 +37,24 @@ from search.models import (
     OptionsFor,
     OptionsRequest,
 )
-from statvar_members import MemberEnumerator
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_MEMBER_COUNT,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,
 )
-from tests.fixtures import FakeGraph
-from tests.graph_release.support import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.statvar_members.conftest import (
+    KENYA_LIFE_EXPECTANCY_ARCS,
+    FakeMemberArcReader,
+    kenya_reader,
+)
+from tests.data_tools.release.support import (
     KEYED_ALIKE_CHANGES,
     release_keyed_alike,
     release_of_import,
 )
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.statvar_members.conftest import (
-    _KENYA_LIFE_EXPECTANCY_ARCS,
-    FakeMemberArcReader,
-    kenya_reader,
-)
+from tests.fixtures import FakeGraph
 
 
 @pytest.fixture(autouse=True)
@@ -422,7 +424,7 @@ def test_a_population_serves_only_under_the_read_identity_it_was_derived_under(c
             catalogue = _walk_table_catalogue("memo-walk-next")
         case "source":
             graph = _CountingReader(
-                FakeMemberArcReader(arcs=_KENYA_LIFE_EXPECTANCY_ARCS, source_key="other"),
+                FakeMemberArcReader(arcs=KENYA_LIFE_EXPECTANCY_ARCS, source_key="other"),
                 generation=generation,
             )
     before = graph.node_subjects_calls
@@ -534,7 +536,7 @@ def test_two_memos_over_different_readers_never_share_a_population():
 
 # ---------------------------------------------------------------------------
 # Generation keying: every entry's own key and lifetime come from the
-# `graph_generation.GenerationProvider` stamp captured for that call.
+# `dfo_data_tools.platform.generation.protocol.GenerationProvider` stamp captured for that call.
 # ---------------------------------------------------------------------------
 
 

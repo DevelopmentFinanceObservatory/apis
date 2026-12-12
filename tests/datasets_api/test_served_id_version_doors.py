@@ -5,7 +5,7 @@ and revoked under either refuses `snapshot_revoked` on every door.
 
 The posted identity leaves the imputed multilateral table's invariants unbound, so its
 canonical form, the served identity, binds them and carries another `spec_id`
-(`code_index.members.canonical_identity`). `kinds.spec_id.resolve_served_definition` binds the
+(`dfo_data_tools.indexes.code_index.views.members.canonical_identity`). `kinds.spec_id.resolve_served_definition` binds the
 served id to the posted one, and the doors read the stored bindings, so a code index export
 that changes the canonical form leaves every issued address resolving."""
 
@@ -19,8 +19,6 @@ import pytest
 from httpx import Response
 
 from artifact_store import Tier
-from code_index import CodeIndex
-from code_index.shared import get_index
 from dataset_store.snapshot import ArtifactNotFound, Revocation, SnapshotRevoked, StoredVersion
 from datasets_api.codes_snapshot import ObservationsUnavailable
 from datasets_api.config import DatasetsBuildSettings
@@ -31,7 +29,9 @@ from datasets_api.doors.pin import build_pin_door, pin_artifact
 from datasets_api.doors.refresh import build_refresh_door
 from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.kinds.spec_id import resolve_served_definition
-from dfo_platform.problem import Refusal
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import (
     IdentityQuarantined,
     LiveSpecReader,
@@ -39,7 +39,7 @@ from spec_registry import (
     SpecReader,
     recompute_identity,
 )
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     IMPUTED_PROVENANCE,
     imputed_education_aid_identity,

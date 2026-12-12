@@ -8,7 +8,14 @@ from collections.abc import Sequence
 
 import pytest
 
-from code_index.types import PartyRow
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, DataCommons
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfile, read_facet_profiles
 from graph_api.availability import (
     COUNTRIES_ONLY_GAP,
     FacetFilter,
@@ -16,14 +23,12 @@ from graph_api.availability import (
     facet_items,
     held_facets,
 )
-from materialise.facet_profile import FacetProfile, read_facet_profiles
-from materialise.graph import Facet
-from origin_catalogue import BASE, DFO, Catalogue, DataCommons, bound_catalogue
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 _MAX_BYTES = 2 * 1024 * 1024
 _CRS = "provenance/OECDCreditorReportingSystem"

@@ -32,7 +32,7 @@ from pathlib import Path
 import pyarrow as pa
 from dfo_frame_grammar import Frame, canonical_frame_schema, derive_columns, unit_cell_array
 
-from dfo_analysis_engine.engine.paired import run_paired_compare, run_paired_sum_of
+from dfo_analysis_engine.paired_verbs.paired import run_paired_compare, run_paired_sum_of
 
 _YEARS = 20
 _VERBS = ("compare", "sum_of")

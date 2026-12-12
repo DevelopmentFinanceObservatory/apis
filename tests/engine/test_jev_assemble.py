@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders.base import ApplyPolicies, BindRequest
 from search.engine.binders.house_policy import PolicyChoice, PolicyPool

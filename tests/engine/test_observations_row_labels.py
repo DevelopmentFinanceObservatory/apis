@@ -3,14 +3,17 @@ paths."""
 
 from __future__ import annotations
 
-import statvar_members
-from dc_sdmx import SdmxObservation
-from origin_catalogue import BASE, ProvenanceRow, SourceRef
-from origin_catalogue.graph import admit_facets
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import admit_facets
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.indexes.statvar_members import enumerate
 from search.engine.clients.graph import Facet
 from search.engine.region.resubmit_request import posted_facet_filter
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from search.models import IdentityBindingValue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import restrictive_catalogue
+from tests.data_tools.indexes.origin_catalogue.support import build_arc_tables
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -20,8 +23,6 @@ from tests.engine._harness import (
     materialise_double_from_obs,
 )
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import restrictive_catalogue
-from tests.origin_catalogue.support import build_arc_tables
 
 # ---------------------------------------------------------------------------
 # Rows use member facts, rank by latest value, and keep points chronological.
@@ -37,7 +38,7 @@ def test_group_shaped_preview_labels_only_from_member_facts_never_enumerate_memb
     def _unreachable(*args: object, **kwargs: object) -> None:
         raise AssertionError("enumerate_members must not be called on the standard preview path")
 
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable)
+    monkeypatch.setattr(enumerate, "enumerate_members", _unreachable)
 
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
@@ -330,7 +331,7 @@ def test_a_scope_preview_of_a_growth_rate_shows_per_cent():
 def test_a_growth_rate_preview_filtered_by_the_unit_it_shows_serves_the_same_series():
     """A pair preview of a growth rate whose source states no unit shows `Percent`. Replayed
     with a filter on that unit ref, it serves the same series: the origin client admits the
-    member's facet in the unit its `statType` fixes (`origin_catalogue.graph.admit_facets`),
+    member's facet in the unit its `statType` fixes (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.admit_facets`),
     so the filter, the plan and the read all see `Percent`."""
     catalogue = restrictive_catalogue(
         provenances=[

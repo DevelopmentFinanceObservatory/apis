@@ -6,14 +6,20 @@ from __future__ import annotations
 
 from dfo_spec_kit.identity import spec_id_from_value
 
-from code_index.shared import get_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.statvar_members.cache import (
+    MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    slot_bindings_from_identity,
+)
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 from search.engine.bind import SlotBindingDraft
 from search.engine.retrieval.bound_values import bound_values_from_bindings
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from statvar_members import UNRESOLVED_NODE, MemberEnumerator, slot_bindings_from_identity
 
 from ._graph_doubles import FakeMintGraphReader
 from ._member_bounds import mint_bounds
@@ -122,7 +128,7 @@ def test_set_binding_admits_every_named_value_and_excludes_the_rest():
 
 
 def test_no_dominating_member_keeps_both_narrowed_siblings():
-    # Mirrors `tests.statvar_members.conftest._MALE_FEMALE_ONLY_ARCS`: no
+    # Mirrors `tests.data_tools.indexes.statvar_members.conftest._MALE_FEMALE_ONLY_ARCS`: no
     # unconstrained `Count_Person` node exists on this graph, so the
     # antichain has no subset relation to reduce over and keeps both.
     graph = FakeMintGraphReader(

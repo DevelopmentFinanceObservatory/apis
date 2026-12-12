@@ -2,7 +2,7 @@
 definitions and of its rewrite (`warning_formats.rewrite_old_formats`).
 
 Each old format is the message a writer stored before warnings counted their refs. The new
-shapes come from the current writers in `materialise.finish` and `datasets_api.origin`.
+shapes come from the current writers in `dfo_data_tools.materialise.run.finish` and `datasets_api.origin`.
 """
 
 from __future__ import annotations
@@ -12,13 +12,13 @@ from typing import cast
 
 from datasets_api.origin import un_system_unavailable_warning, withheld_by_registry_warning
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from materialise import finish as finish_module
-from materialise.codes import MATERIALISE_CODE_CATALOGUE
-from materialise.finish import (
+from dfo_data_tools.materialise.run import finish as finish_module
+from dfo_data_tools.materialise.run.finish import (
     currency_unmapped_omitted_warning,
     deflator_missing_omitted_warning,
     deflator_projected_warning,
 )
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE
 
 type StoredWarning = dict[str, object]
 
@@ -46,7 +46,7 @@ PROJECTED_EXAMPLES = [f"country/C{index:02}@2020" for index in range(12)]
 
 def _old_names(names: Sequence[str]) -> str:
     """The first five of `names` with a count of the rest, as warnings named them before they
-    counted (`dfo_platform.named.named_capped`)."""
+    counted (`dfo_data_tools.platform.wire.named.named_capped`)."""
     rest = len(names) - 5
     return ", ".join(names[:5]) + (f" and {rest} more" if rest > 0 else "")
 
@@ -114,7 +114,7 @@ def new_coverage(
     countries_fallback: bool = False,
 ) -> StoredWarning:
     return dict(
-        finish_module._coverage_below_scope_warning(
+        finish_module.coverage_below_scope_warning(
             unserved,
             countries_fallback=countries_fallback,
             off_cadence=members,

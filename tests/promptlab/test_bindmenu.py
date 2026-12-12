@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration, IndexStamp
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from promptlab.bindmenu import BindMenuError, parse_menu, truncate_menu
 from search.engine import bind as bind_module
 from search.engine.bind import _build_universal_bind_prompt

@@ -10,21 +10,25 @@ from collections.abc import Sequence
 import httpx
 import pytest
 
-from dc_graph import (
-    ArcTarget,
-    GraphCapExceededError,
+from dfo_data_tools.datacommons.graph.client import (
     GraphClient,
+)
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
     GraphNotAdvancingError,
     GraphReadError,
 )
+from dfo_data_tools.datacommons.graph.wire.records import (
+    ArcTarget,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import UnGeneration
+from dfo_data_tools.platform.generation.fake import FakeGeneration
 from graph_api import app as graph_app
 from graph_api import node_view
 from graph_api.deps import DcpExecutorSaturated
 from graph_api.doors import schema as schema_door
-from graph_generation import FakeGeneration
-from materialise.graph import GraphDeadlineExceededError
-from origin_catalogue.graph import UnGeneration
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 
 from .conftest import make_client
 from .test_node_view import _ARCS, _BASE, _NAMES, _PROVENANCES, _FakeGraph

@@ -10,7 +10,7 @@ from io import BytesIO
 from datasets_api.manifest_models import CitationSource
 from datasets_api.mint_models import MintOptions
 from datasets_api.render import render_and_store
-from materialise.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_of_rows

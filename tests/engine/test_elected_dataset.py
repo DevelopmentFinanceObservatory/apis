@@ -1,14 +1,14 @@
 """Search keeps a member's facets to its family's elected dataset by the mint's test, and
 refuses a member a mint of its answer serves where the mint refuses it, by the mint's own
-method (`materialise.facets.ElectedDataset.published`)."""
+method (`dfo_data_tools.materialise.facets.candidates.ElectedDataset.published`)."""
 
 from __future__ import annotations
 
 import pytest
 
-from dc_graph import Facet
-from materialise.errors import DatasetDisagreementError
-from materialise.facets import ElectedDataset
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.materialise.vocabulary.errors import DatasetDisagreementError
 from search.engine.retrieval.elected_dataset import check_elected_datasets, published
 
 _SV = "sv"
@@ -79,7 +79,7 @@ _KEN = "country/KEN"
 
 
 def _population_row(dcid: str, constraints: dict[str, str]):
-    from code_index.types import StatVarRow
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
 
     return StatVarRow(
         dcid=dcid,
@@ -108,7 +108,7 @@ def _population_arcs(constraints: dict[str, str]) -> dict:
 def _resolve_population(monkeypatch, members: dict[str, tuple[dict[str, str], str]]):
     """An index family of `members`, each dcid to its constraints and the provenance of its
     one facet, electing `_P` at Kenya with gender unbound."""
-    from code_index.members import DatasetFamily
+    from dfo_data_tools.indexes.code_index.views.members import DatasetFamily
     from search.engine.bind import SlotBindingDraft
     from search.engine.retrieval import bound_values
     from search.engine.retrieval.standard import standard_resolve

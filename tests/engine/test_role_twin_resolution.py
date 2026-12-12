@@ -13,6 +13,7 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import _UniversalBindOutput
 from search.engine.errors import RoleSignatureError
 from search.engine.quantity_read import QuantityOutput
@@ -29,7 +30,6 @@ from search.engine.shape import (
     required_role_names,
     role_names_by_axis,
 )
-from series_coverage.schema import RoleNames
 from tests.engine._fake_coverage import (
     FakeCoverageService,
     build_coverage_index,
@@ -39,8 +39,8 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
 
-_TOTAL = "Amount_DebtFixture_PublicOrPubliclyGuaranteed_Nominal"
-_BY_CREDITOR = "Amount_DebtFixture_PublicOrPubliclyGuaranteed_ByCreditor_Nominal"
+TOTAL = "Amount_DebtFixture_PublicOrPubliclyGuaranteed_Nominal"
+BY_CREDITOR = "Amount_DebtFixture_PublicOrPubliclyGuaranteed_ByCreditor_Nominal"
 _LENDER_NAMED = "Amount_DebtFixture_IDSNonConcessional_Nominal"
 
 _RECIPIENT_ONLY = RoleNames(donor=None, recipient="financingRecipient")
@@ -59,37 +59,37 @@ def _debt_arcs(roles: list[str], *, lender: str = "AllCreditors") -> dict:
     }
 
 
-def _shape(nodes: dict[str, dict], order: list[str]) -> ShapeDraft:
+def twin_shape_draft(nodes: dict[str, dict], order: list[str]) -> ShapeDraft:
     graph = FakeGraph(nodes=nodes, obs={}, detect={}, resolve={})
     shapes = derive_shapes(confirmed_svs=order, graph=graph)
     assert len(shapes) == 1
     return shapes[0]
 
 
-def _twin_nodes() -> dict[str, dict]:
+def twin_nodes() -> dict[str, dict]:
     return {
-        _TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
-        _BY_CREDITOR: {
+        TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
+        BY_CREDITOR: {
             "label": "Debt by creditor",
             "arcs": _debt_arcs(["financingProvider", "financingRecipient"]),
         },
     }
 
 
-def _twin_coverage() -> FakeCoverageService:
+def twin_coverage() -> FakeCoverageService:
     index = build_coverage_index(
         [
-            (_TOTAL, "f_total", "", "country/KEN", _YEARS),
-            (_BY_CREDITOR, "f_creditor", "country/CHN", "country/KEN", _YEARS),
+            (TOTAL, "f_total", "", "country/KEN", _YEARS),
+            (BY_CREDITOR, "f_creditor", "country/CHN", "country/KEN", _YEARS),
         ],
-        role_names={_TOTAL: _RECIPIENT_ONLY, _BY_CREDITOR: _BOTH_ROLES},
+        role_names={TOTAL: _RECIPIENT_ONLY, BY_CREDITOR: _BOTH_ROLES},
     )
     return FakeCoverageService(index)
 
 
-@pytest.mark.parametrize("order", [[_TOTAL, _BY_CREDITOR], [_BY_CREDITOR, _TOTAL]])
+@pytest.mark.parametrize("order", [[TOTAL, BY_CREDITOR], [BY_CREDITOR, TOTAL]])
 def test_twin_group_derives_one_shape_with_the_creditor_role_optional(order) -> None:
-    shape = _shape(_twin_nodes(), order)
+    shape = twin_shape_draft(twin_nodes(), order)
 
     assert shape.declared_roles == ("financingProvider", "financingRecipient")
     assert shape.optional_roles == frozenset({"financingProvider"})
@@ -101,7 +101,7 @@ def test_twin_group_derives_one_shape_with_the_creditor_role_optional(order) -> 
 
 
 def test_twin_shape_accepts_either_member_role_set() -> None:
-    shape = _shape(_twin_nodes(), [_TOTAL, _BY_CREDITOR])
+    shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
 
     assert declares_shape_roles(shape, ("financingRecipient",))
     assert declares_shape_roles(shape, ("financingRecipient", "financingProvider"))
@@ -110,7 +110,7 @@ def test_twin_shape_accepts_either_member_role_set() -> None:
 
 
 def test_optional_roles_keep_measure_siblings_apart() -> None:
-    shape = _shape(_twin_nodes(), [_TOTAL, _BY_CREDITOR])
+    shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
     sibling = dataclasses.replace(shape, meas_prop_dcid="debtService")
 
     assert _shapes_are_measure_siblings(shape, sibling)
@@ -308,7 +308,7 @@ def test_two_roles_on_one_axis_skip_the_group() -> None:
 
 def test_debtor_without_creditor_resolves_to_the_total() -> None:
     """Kenya as debtor, no creditor named: the total answers and no donor axis opens."""
-    shape = _shape(_twin_nodes(), [_BY_CREDITOR, _TOTAL])
+    shape = twin_shape_draft(twin_nodes(), [BY_CREDITOR, TOTAL])
 
     result = materialise(
         shape,
@@ -316,22 +316,22 @@ def test_debtor_without_creditor_resolves_to_the_total() -> None:
         {"financingRecipient": ["country/KEN"]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         discover_scope=True,
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_TOTAL]
+    assert result.sv_dcids == [TOTAL]
     assert result.open_origin_dcids is None
     assert result.facets_by_sv is not None
-    assert [f.facet_id for f in result.facets_by_sv[_TOTAL]] == ["f_total"]
+    assert [f.facet_id for f in result.facets_by_sv[TOTAL]] == ["f_total"]
 
 
 def test_an_open_creditor_resolves_to_the_breakdown_and_opens_the_creditor_axis() -> None:
     """Kenya as debtor with every creditor asked for. The by-creditor twin covers the open
     origin, so it displaces the total and the answer lists its creditors."""
-    shape = _shape(_twin_nodes(), [_TOTAL, _BY_CREDITOR])
+    shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
 
     result = materialise(
         shape,
@@ -339,14 +339,14 @@ def test_an_open_creditor_resolves_to_the_breakdown_and_opens_the_creditor_axis(
         {"financingRecipient": ["country/KEN"]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         discover_scope=True,
         open_axes=frozenset({"origin"}),
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_BY_CREDITOR]
+    assert result.sv_dcids == [BY_CREDITOR]
     assert result.open_axes == frozenset({"origin"})
     assert result.open_origin_dcids == frozenset({"country/CHN"})
 
@@ -357,7 +357,7 @@ def test_an_open_creditor_on_a_recipient_only_family_still_answers_the_total(
 ) -> None:
     """The open role is soft. A family no member of which declares a creditor answers with
     its total, refuses nothing, and leaves the creditor unnamed."""
-    shape = _shape({_TOTAL: _twin_nodes()[_TOTAL]}, [_TOTAL])
+    shape = twin_shape_draft({TOTAL: twin_nodes()[TOTAL]}, [TOTAL])
 
     result = graph_confirm_resolve(
         shape=shape,
@@ -367,18 +367,18 @@ def test_an_open_creditor_on_a_recipient_only_family_still_answers_the_total(
         sdmx=FakeSdmxClient(observations={}),
         discover_scope=True,
         open_axes=open_axes,
-        coverage_snapshot=_twin_coverage().snapshot(),
+        coverage_snapshot=twin_coverage().snapshot(),
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_TOTAL]
+    assert result.sv_dcids == [TOTAL]
     assert result.open_axes == frozenset()
     assert result.open_origin_dcids is None
 
 
 def test_bound_creditor_resolves_to_the_breakdown() -> None:
-    shape = _shape(_twin_nodes(), [_TOTAL, _BY_CREDITOR])
+    shape = twin_shape_draft(twin_nodes(), [TOTAL, BY_CREDITOR])
 
     result = materialise(
         shape,
@@ -386,19 +386,19 @@ def test_bound_creditor_resolves_to_the_breakdown() -> None:
         {"financingProvider": ["country/CHN"], "financingRecipient": ["country/KEN"]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_BY_CREDITOR]
+    assert result.sv_dcids == [BY_CREDITOR]
     assert result.facets_by_sv is not None
-    assert [f.facet_id for f in result.facets_by_sv[_BY_CREDITOR]] == ["f_creditor"]
+    assert [f.facet_id for f in result.facets_by_sv[BY_CREDITOR]] == ["f_creditor"]
 
 
 def test_admission_requires_a_bound_origin_the_shape_declares_no_role_for() -> None:
     """A bound origin fails step 1 of the role rule on a recipient-only population."""
-    shape = _shape({_TOTAL: _twin_nodes()[_TOTAL]}, [_TOTAL])
+    shape = twin_shape_draft({TOTAL: twin_nodes()[TOTAL]}, [TOTAL])
 
     result = graph_confirm_resolve(
         shape=shape,
@@ -407,7 +407,7 @@ def test_admission_requires_a_bound_origin_the_shape_declares_no_role_for() -> N
         origin_dcids=["country/CHN"],
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage_snapshot=_twin_coverage().snapshot(),
+        coverage_snapshot=twin_coverage().snapshot(),
         within=None,
     )
 
@@ -422,10 +422,10 @@ def test_breakdown_with_an_extra_unbound_constraint_gives_way_to_the_total() -> 
     breakdown_arcs["constraintProperties"]["nodes"].append({"dcid": "guaranteeStatus"})
     breakdown_arcs["guaranteeStatus"] = {"nodes": [{"dcid": "PublicOrPubliclyGuaranteed"}]}
     nodes = {
-        _TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
-        _BY_CREDITOR: {"label": "Debt by creditor, PPG", "arcs": breakdown_arcs},
+        TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
+        BY_CREDITOR: {"label": "Debt by creditor, PPG", "arcs": breakdown_arcs},
     }
-    shape = _shape(nodes, [_TOTAL, _BY_CREDITOR])
+    shape = twin_shape_draft(nodes, [TOTAL, BY_CREDITOR])
 
     result = materialise(
         shape,
@@ -433,12 +433,12 @@ def test_breakdown_with_an_extra_unbound_constraint_gives_way_to_the_total() -> 
         {"financingRecipient": ["country/KEN"]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_TOTAL]
+    assert result.sv_dcids == [TOTAL]
 
 
 def test_a_lender_named_member_of_other_constraint_values_gives_way_to_the_total() -> None:
@@ -446,7 +446,7 @@ def test_a_lender_named_member_of_other_constraint_values_gives_way_to_the_total
     the total. The query names no creditor and reads the total, the series published
     without one."""
     nodes = {
-        _TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
+        TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
         _LENDER_NAMED: {
             "label": "Debt, non-concessional",
             "arcs": _debt_arcs(
@@ -454,7 +454,7 @@ def test_a_lender_named_member_of_other_constraint_values_gives_way_to_the_total
             ),
         },
     }
-    shape = _shape(nodes, [_TOTAL, _LENDER_NAMED])
+    shape = twin_shape_draft(nodes, [TOTAL, _LENDER_NAMED])
 
     result = materialise(
         shape,
@@ -462,25 +462,25 @@ def test_a_lender_named_member_of_other_constraint_values_gives_way_to_the_total
         {"financingRecipient": ["country/KEN"]},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         within=None,
     )
 
     assert isinstance(result, Materialised)
-    assert result.sv_dcids == [_TOTAL]
+    assert result.sv_dcids == [TOTAL]
 
 
 def test_members_whose_role_sets_do_not_nest_still_refuse() -> None:
     """A debtor-only total beside a creditor-only member of another constraint value, with
     no place named: neither role set holds the other, so the survivors disagree."""
     nodes = {
-        _TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
+        TOTAL: {"label": "Debt total", "arcs": _debt_arcs(["financingRecipient"])},
         _LENDER_NAMED: {
             "label": "Debt, non-concessional",
             "arcs": _debt_arcs(["financingProvider"], lender="PrivateNonGuaranteedCreditors"),
         },
     }
-    shape = _shape(nodes, [_TOTAL, _LENDER_NAMED])
+    shape = twin_shape_draft(nodes, [TOTAL, _LENDER_NAMED])
 
     result = materialise(
         shape,
@@ -488,7 +488,7 @@ def test_members_whose_role_sets_do_not_nest_still_refuse() -> None:
         {},
         graph=FakeGraph(raise_on_call=True),
         sdmx=FakeSdmxClient(observations={}),
-        coverage=_twin_coverage().snapshot(),
+        coverage=twin_coverage().snapshot(),
         discover_scope=True,
         within=None,
     )

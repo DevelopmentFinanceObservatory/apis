@@ -4,26 +4,26 @@ from __future__ import annotations
 
 import pytest
 
-from dfo_platform.timings import PhaseTimings, collecting
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
 from search.engine.errors import GraphInfraError
 from search.engine.reading_coverage import ObservedYears
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import read_slot_taxonomy
 from search.engine.retrieval.member_facts import ArcsMemberFacts
-from series_coverage.index import CoverageIndex
-from series_coverage.schema import FacetMetadata, RoleNames
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._discover_fixtures import (
-    _TEST_SV_NAMESPACE,
     PROP_PURPOSE,
     PROP_RECIPIENT,
     PROP_SCHEME,
-    _fake_graph_with_svs,
-    _three_constraint_arcs,
+    TEST_SV_NAMESPACE,
+    fake_graph_with_svs,
+    three_constraint_arcs,
 )
 from tests.engine._fake_coverage import build_coverage_index
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 
 def _gender_race_arcs(prop: str, value: str) -> dict:
@@ -249,9 +249,9 @@ class TestAvailabilityFloor:
 
     def test_three_constraint_group_keeps_the_full_slot_key_union_at_a_place(self):
         """A place with data leaves the taxonomy and all three constraint slot keys whole."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
 
         shapes = derive_shapes(
             confirmed_svs=[sv_dcid],
@@ -386,9 +386,9 @@ class TestPlaceAvailableStamp:
 
     def test_false_for_a_three_constraint_group_probed_and_finding_nothing(self):
         """A three-constraint group with no observations gets ``False``."""
-        sv_dcid = f"{_TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
-        arcs = _three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
-        graph = _fake_graph_with_svs({sv_dcid: arcs})
+        sv_dcid = f"{TEST_SV_NAMESPACE}Health-ODAGrants-ETH"
+        arcs = three_constraint_arcs("DAC/Health", "ODAGrants", "country/ETH")
+        graph = fake_graph_with_svs({sv_dcid: arcs})
         shapes = derive_shapes(confirmed_svs=[sv_dcid], graph=graph, place_dcids=["country/ETH"])
         assert shapes[0].place_available is False
 

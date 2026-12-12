@@ -18,9 +18,11 @@ from functools import cached_property
 from typing import Literal
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from code_index.shared import get_index, get_measure_index
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from origin_catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
 from search.engine.bind_repair import (
     declared_default_slots_named,
     declared_default_words_named,
@@ -83,7 +85,6 @@ from search.models import (
     Warning,
 )
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -352,7 +353,7 @@ class CacheScope:
         self._deadline = deadline
         # Captured once, here, never re-read: a computation that started
         # under this stamp publishes under this stamp's key even if the
-        # generation moves on mid-request (see the `graph_generation.stamp`
+        # generation moves on mid-request (see the `dfo_data_tools.platform.generation.stamp`
         # docstring). `_stamp.key` folds into `_scope` below, and
         # `_stamp.max_age_s` becomes every entry this request publishes
         # (`_publish`).
@@ -366,7 +367,7 @@ class CacheScope:
             and request.input.kind in ("raw_text", "parsed")
         )
         self._bundle = trailing
-        # The bound build's refused places, which the key's `origin_catalogue` names.
+        # The bound build's refused places, which the key's `dfo_data_tools.indexes.origin_catalogue` names.
         self._refused_at_build = origin.un_blocked_places
         self._scope = (
             scope_document(

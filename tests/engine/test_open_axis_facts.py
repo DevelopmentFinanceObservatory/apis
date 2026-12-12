@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
 from search.engine.retrieval.bound_values import OpenAxisFact, open_constraint_axes
 from search.engine.retrieval.member_facts import ArcsMemberFacts, IndexMemberFacts
 from search.engine.spec_build import _open_axis_facts

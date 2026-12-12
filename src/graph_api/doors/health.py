@@ -12,15 +12,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request, Response
 
-from code_index.shared import get_index
-from dfo_platform import HealthResponse, ProblemSpec, health_response
-from dfo_platform.build import build_commit
-from dfo_platform.doors import DoorContribution
-from dfo_platform.static_response import gapped_public_json
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.web.doors import DoorContribution
+from dfo_data_tools.platform.web.static_response import gapped_public_json
+from dfo_data_tools.platform.wire.health import HealthResponse, health_response
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 from graph_api.capabilities import Capabilities, DataBuilds, build_capabilities
 from graph_api.deps import GRAPH_DEPS_SLOT, GraphDepsNotSet
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from origin_catalogue import current_catalogue
 
 
 def classify_health_exception(_exc: BaseException) -> ProblemSpec | None:

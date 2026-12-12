@@ -125,12 +125,12 @@ from datasets_api.versions import (
     NO_PARTY_ROLE,
     party_role_names,
 )
-from dfo_analysis_engine.calls import derive_frame_content_version
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.recipe import derived_nodes
 from dfo_analysis_engine.refusal import AnalysisRefused
-from dfo_platform.config import PublicSiteSettings
-from materialise.errors import OverCeilingError
+from dfo_analysis_engine.run.calls import derive_frame_content_version
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.recipe import derived_nodes
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.runtime.config import PublicSiteSettings
 from spec_registry.errors import SpecRegistryStoreError
 
 # A frame-layout file's rendering has no site setting, which only a bundle's names.

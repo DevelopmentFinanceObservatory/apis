@@ -48,7 +48,7 @@ from typing import Any
 
 import pytest
 
-from materialise.place_scope import DefaultPlaceScope, scope_of_places
+from dfo_data_tools.materialise.reads.place_scope import DefaultPlaceScope, scope_of_places
 from search.engine.bind import SlotBindingDraft
 from search.engine.extract import DateRequest
 from search.engine.place import default_place_scope_message
@@ -68,6 +68,8 @@ from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
 from search.engine.shape import ShapeDraft
 from search.models import NearestRealSpec, ResubmitIdentityPayload, Spec, TimeWindow
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine import test_first_answer_place_scenarios as scenarios
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
@@ -75,12 +77,10 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
 
-_KEN, _GHA, _TZA, _EARTH = scenarios._KEN, scenarios._GHA, scenarios._TZA, scenarios._EARTH
+_KEN, _GHA, _TZA, _EARTH = scenarios.KEN, scenarios.GHA, scenarios.TZA, scenarios.EARTH
 # Earth's countries (`scenarios._CHILDREN`).
-_COUNTRIES = tuple(scenarios._CHILDREN[_EARTH]["Country"])
+_COUNTRIES = tuple(scenarios.CHILDREN[_EARTH]["Country"])
 _SCOPE_CODES = (PLACE_SCOPE_DEFAULTED,)
 
 # One shape of deaths: of females, of males, and in total.
@@ -103,10 +103,10 @@ def _death_arcs(gender: str | None) -> dict:
 
 
 _NODES = {
-    **scenarios._NODES,
-    _FEMALE: scenarios._sv("Count of deaths, female", _death_arcs("Female")),
-    _MALE: scenarios._sv("Count of deaths, male", _death_arcs("Male")),
-    _TOTAL: scenarios._sv("Count of deaths", _death_arcs(None)),
+    **scenarios.NODES,
+    _FEMALE: scenarios.sv("Count of deaths, female", _death_arcs("Female")),
+    _MALE: scenarios.sv("Count of deaths, male", _death_arcs("Male")),
+    _TOTAL: scenarios.sv("Count of deaths", _death_arcs(None)),
     "Female": {"label": "Female", "type": "GenderType"},
     "Male": {"label": "Male", "type": "GenderType"},
 }
@@ -142,7 +142,7 @@ def _facets(place: str) -> list[dict]:
             "earliestDate": str(start),
             "latestDate": str(end),
             "obsCount": 5,
-            "provenanceId": scenarios._SOURCE,
+            "provenanceId": scenarios.SOURCE,
         }
     ]
 
@@ -185,14 +185,14 @@ def _menu(*stat_vars: str) -> str:
 
 
 _M, _EST, _PROJ, _FAR, _LIVE = (
-    scenarios._MORT,
-    scenarios._MORT_EST,
-    scenarios._MORT_PROJ,
-    scenarios._FAR,
-    scenarios._LIVESTOCK,
+    scenarios.MORT,
+    scenarios.MORT_EST,
+    scenarios.MORT_PROJ,
+    scenarios.FAR,
+    scenarios.LIVESTOCK,
 )
-_IDS, _IDS_BC, _PPP, _ATLAS = scenarios._IDS, scenarios._IDS_BC, scenarios._PPP, scenarios._ATLAS
-_NOR, _USA = scenarios._NOR, scenarios._USA
+_IDS, _IDS_BC, _PPP, _ATLAS = scenarios.IDS, scenarios.IDS_BC, scenarios.PPP, scenarios.ATLAS
+_NOR, _USA = scenarios.NOR, scenarios.USA
 _FEMALE_BINDING = SlotBindingDraft(
     axis="what", property_dcid="gender", kind="value", value_dcids=["Female"]
 )
@@ -219,7 +219,7 @@ _ROUTES = (
     ),
     _Route(
         "flagged-alternate",
-        scenarios._MORTALITY,
+        scenarios.MORTALITY,
         (_M, _FAR),
         (0.90, 0.84),
         placed=(_M, _FAR),
@@ -229,7 +229,7 @@ _ROUTES = (
     ),
     _Route(
         "flagged-three-member-alternate",
-        scenarios._MORTALITY,
+        scenarios.MORTALITY,
         (_M, _TOTAL, _FEMALE, _MALE),
         (0.90, 0.84, 0.835, 0.83),
         placed=(_TOTAL, _FEMALE, _MALE),
@@ -238,25 +238,25 @@ _ROUTES = (
     ),
     _Route(
         "adopted-sibling",
-        scenarios._MORTALITY,
-        scenarios._SIBLINGS[:2],
-        scenarios._SIBLING_SCORES[:2],
+        scenarios.MORTALITY,
+        scenarios.SIBLINGS[:2],
+        scenarios.SIBLING_SCORES[:2],
         placed=(_M, _EST),
         reaches=("definite", "flagged_match", "no_data"),
     ),
     _Route(
         "sibling-menu",
-        scenarios._MORTALITY,
-        scenarios._SIBLINGS,
-        scenarios._SIBLING_SCORES,
+        scenarios.MORTALITY,
+        scenarios.SIBLINGS,
+        scenarios.SIBLING_SCORES,
         placed=(_EST, _PROJ),
         reaches=(_menu(_EST, _PROJ), "definite", "flagged_match"),
     ),
     _Route(
         "sibling-menu-beside-flagged-alternate",
-        scenarios._MORTALITY,
-        (*scenarios._SIBLINGS, _FAR),
-        (*scenarios._SIBLING_SCORES, 0.80),
+        scenarios.MORTALITY,
+        (*scenarios.SIBLINGS, _FAR),
+        (*scenarios.SIBLING_SCORES, 0.80),
         placed=(_EST, _PROJ, _FAR),
         also_plausible=(3,),
         reaches=(
@@ -269,7 +269,7 @@ _ROUTES = (
     ),
     _Route(
         "unnominated-other-measures",
-        scenarios._MORTALITY,
+        scenarios.MORTALITY,
         (_M, _LIVE, _FAR),
         (0.90, 0.89, 0.84),
         placed=(_M, _LIVE),
@@ -277,7 +277,7 @@ _ROUTES = (
     ),
     _Route(
         "role-bearing-sibling",
-        scenarios._GNI,
+        scenarios.GNI,
         (_ATLAS, _PPP, _IDS),
         (0.85, 0.84, 0.83),
         placed=(_PPP,),
@@ -286,7 +286,7 @@ _ROUTES = (
     ),
     _Route(
         "role-bearing-elected-subject-alternate",
-        scenarios._GNI,
+        scenarios.GNI,
         (_IDS, _PPP),
         (0.85, 0.84),
         placed=(_PPP,),
@@ -617,9 +617,9 @@ class _Graph(FakeGraph):
                     "cosine_scores": list(case.route.scores),
                 }
             },
-            resolve=scenarios._RESOLVE,
-            places=scenarios._PLACES,
-            children=scenarios._CHILDREN,
+            resolve=scenarios.RESOLVE,
+            places=scenarios.PLACES,
+            children=scenarios.CHILDREN,
         )
         self._presence = _presence(case)
         self._availability = ScopeAvailability(
@@ -753,7 +753,7 @@ def _record_nearest_places(monkeypatch: pytest.MonkeyPatch, record: _DoorRecord)
 
 def _coverage(case: _Case) -> FakeCoverageService:
     return FakeCoverageService(
-        build_coverage_index(list(case.route.coverage_rows), role_names=scenarios._ROLE_NAMES)
+        build_coverage_index(list(case.route.coverage_rows), role_names=scenarios.ROLE_NAMES)
     )
 
 

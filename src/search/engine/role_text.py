@@ -10,7 +10,11 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
-from dfo_platform.roles import ROLE_PREPOSITIONS, ROLE_TEXT_AXES, role_axis_for_text
+from dfo_data_tools.platform.vocabulary.roles import (
+    ROLE_PREPOSITIONS,
+    ROLE_TEXT_AXES,
+    role_axis_for_text,
+)
 from search.models import ParsedPart, RoleAxis
 
 # Warning for parsed role_text values absent from the lexicon.
@@ -22,7 +26,7 @@ _RECIPIENT_PREPS: frozenset[str] = frozenset({"to"})
 assert _DONOR_PREPS | _RECIPIENT_PREPS == ROLE_PREPOSITIONS
 _TOKEN_RE = re.compile(r"[a-z][a-z'\-]*[a-z]|[a-z]")
 
-# `dfo_platform.roles` has the caller lexicon of role words, so render code can read it
+# `dfo_data_tools.platform.vocabulary.roles` has the caller lexicon of role words, so render code can read it
 # without loading the engine. test_role_text.py checks it against _ROLE_AXES.
 _ROLE_TEXT_TO_AXIS = ROLE_TEXT_AXES
 

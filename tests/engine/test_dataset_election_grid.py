@@ -43,21 +43,12 @@ from typing import cast
 
 import pytest
 
-from code_index import members as members_module
-from code_index import shared as shared_module
-from code_index.members import (
-    FamilyQuery,
-    canonical_identity,
-    elected_pins,
-    eligible_datasets,
-    family_for_five_tuple,
-    identity_family_query,
-    invariant_bindings,
-    option_families,
-)
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import (
+from datasets_api.adapter import resolve_definition_members
+from datasets_api.codes_materialise import RoleSignatureIncompatible
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
     CodeRow,
     CodeSystemDeclaration,
     DatasetDeclaration,
@@ -67,11 +58,25 @@ from code_index.types import (
     MeasureIndex,
     StatVarRow,
 )
-from datasets_api.adapter import resolve_definition_members
-from datasets_api.codes_materialise import RoleSignatureIncompatible
-from dfo_platform.roles import RoleAxis
-from entity_resolution import Admission, EntityResolver
-from materialise.facets import ElectedDataset
+from dfo_data_tools.indexes.code_index.views import members as members_module
+from dfo_data_tools.indexes.code_index.views.members import (
+    FamilyQuery,
+    canonical_identity,
+    elected_pins,
+    eligible_datasets,
+    family_for_five_tuple,
+    identity_family_query,
+    invariant_bindings,
+    option_families,
+)
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
+from dfo_data_tools.indexes.statvar_members.types import FiveTuple
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
 from search.engine.bind import (
     SlotBindingDraft,
     _build_universal_bind_prompt,
@@ -206,8 +211,8 @@ from search.models import (
 )
 from search.models.entity import EntityRoleDirectional
 from search.models.spec import Spec
-from series_coverage.schema import FacetMetadata, RoleNames
-from statvar_members import FiveTuple, MemberEnumerator, member_digest
+from tests.data_tools.indexes.statvar_members.conftest import FakeMemberArcReader
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._binders import as_bound
@@ -218,10 +223,8 @@ from tests.engine._index_slots import read_text
 from tests.engine._quantity import QuantityReadOnlyLLM
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
-from tests.statvar_members.conftest import FakeMemberArcReader
 
-_BROAD = "provenance/BroadLedger"
+BROAD = "provenance/BroadLedger"
 _DETAIL = "provenance/DetailLedger"
 _DONORS = "provenance/DonorLedger"
 _ALONE = "provenance/AloneLedger"
@@ -230,7 +233,7 @@ _TOTALS = "provenance/TotalLedger"
 
 _SHARED = ("TestFlow", "amount")
 _OPT_IN_ONLY = ("TestFlow", "lineAmount")
-_SOLE = ("TestFlow", "grantAmount")
+SOLE = ("TestFlow", "grantAmount")
 _MEASURED = ("TestFlow", "netAmount")
 _DRILLED = ("TestFlow", "drillAmount")
 _PINNED = ("TestFlow", "pinnedAmount")
@@ -263,13 +266,13 @@ def _row(
     )
 
 
-_ROWS = (
+ROWS = (
     # Each dataset of the shared five-tuple carries `channel` on a row, K3 outside
     # `_DETAIL`, so all four carry one property set and form one family.
     # `_BROAD` holds `basis` G on every row, so it declares `basis` as an invariant.
-    _row("broad_a", {"basis": "G", "flow": "F1", "sector": "A"}, _BROAD),
-    _row("broad_b", {"basis": "G", "flow": "F2", "sector": "B"}, _BROAD),
-    _row("both_c", {"basis": "G", "channel": "K3", "flow": "F3", "sector": "C"}, _BROAD, _DETAIL),
+    _row("broad_a", {"basis": "G", "flow": "F1", "sector": "A"}, BROAD),
+    _row("broad_b", {"basis": "G", "flow": "F2", "sector": "B"}, BROAD),
+    _row("both_c", {"basis": "G", "channel": "K3", "flow": "F3", "sector": "C"}, BROAD, _DETAIL),
     # `_DETAIL` holds `flow` F3 on every row, so it declares `flow`; `channel` is its own.
     _row("detail_d_k1", {"basis": "H", "channel": "K1", "flow": "F3", "sector": "D"}, _DETAIL),
     _row("detail_d_k2", {"basis": "H", "channel": "K2", "flow": "F3", "sector": "D"}, _DETAIL),
@@ -286,21 +289,21 @@ _ROWS = (
     _row("beside_e", {"basis": "G", "channel": "K3", "flow": "F9", "sector": "E"}, _BESIDE),
     _row("alone_a", {"basis": "G", "sector": "A"}, _ALONE, five_tuple=_OPT_IN_ONLY),
     _row("alone_b", {"basis": "G", "sector": "B"}, _ALONE, five_tuple=_OPT_IN_ONLY),
-    _row("sole_a", {"basis": "G", "sector": "A"}, _BROAD, five_tuple=_SOLE),
-    _row("sole_b", {"basis": "G", "sector": "B"}, _BROAD, five_tuple=_SOLE),
+    _row("sole_a", {"basis": "G", "sector": "A"}, BROAD, five_tuple=SOLE),
+    _row("sole_b", {"basis": "G", "sector": "B"}, BROAD, five_tuple=SOLE),
     # `_BROAD` reports `netting` gross, the measure vote's preferred value, and `_DONORS`
     # reports it net on its one row of the five-tuple. Both carry `flow`, so they are one
     # family.
     _row(
         "gross_a",
         {"basis": "G", "flow": "F1", "netting": "Gross", "sector": "A"},
-        _BROAD,
+        BROAD,
         five_tuple=_MEASURED,
     ),
     _row(
         "gross_b",
         {"basis": "G", "flow": "F2", "netting": "Gross", "sector": "B"},
-        _BROAD,
+        BROAD,
         five_tuple=_MEASURED,
     ),
     _row(
@@ -314,27 +317,27 @@ _ROWS = (
     # same five-tuple by sector and channel for donor and recipient, so the two are separate
     # families, and both record the donor-only channel K3 row.
     _row("total", {}, _TOTALS, roles=_DONOR, five_tuple=_DRILLED),
-    _row("drill_a", {"basis": "G", "channel": "K1", "sector": "A"}, _BROAD, five_tuple=_DRILLED),
-    _row("drill_b", {"basis": "G", "channel": "K2", "sector": "B"}, _BROAD, five_tuple=_DRILLED),
+    _row("drill_a", {"basis": "G", "channel": "K1", "sector": "A"}, BROAD, five_tuple=_DRILLED),
+    _row("drill_b", {"basis": "G", "channel": "K2", "sector": "B"}, BROAD, five_tuple=_DRILLED),
     _row(
         "shared_k3",
         {"basis": "G", "channel": "K3"},
-        _BROAD,
+        BROAD,
         _TOTALS,
         roles=_DONOR,
         five_tuple=_DRILLED,
     ),
     # `_BROAD` reports `flow` F2 alone and `_DETAIL` F3 alone, so each pins its own flow on
     # this five-tuple.
-    _row("pinned_f2_a", {"basis": "G", "flow": "F2", "sector": "A"}, _BROAD, five_tuple=_PINNED),
-    _row("pinned_f2_b", {"basis": "G", "flow": "F2", "sector": "B"}, _BROAD, five_tuple=_PINNED),
+    _row("pinned_f2_a", {"basis": "G", "flow": "F2", "sector": "A"}, BROAD, five_tuple=_PINNED),
+    _row("pinned_f2_b", {"basis": "G", "flow": "F2", "sector": "B"}, BROAD, five_tuple=_PINNED),
     _row("pinned_f3_a", {"basis": "G", "flow": "F3", "sector": "A"}, _DETAIL, five_tuple=_PINNED),
     _row("pinned_f3_b", {"basis": "G", "flow": "F3", "sector": "B"}, _DETAIL, five_tuple=_PINNED),
 )
 
 _CODES = {"channel": ("K1", "K2", "K3"), "sector": ("A", "B", "C", "D", "E")}
 
-_RANKS = {_BROAD: 0, _DETAIL: 1, _DONORS: 2, _ALONE: 3, _BESIDE: 4, _TOTALS: 5}
+_RANKS = {BROAD: 0, _DETAIL: 1, _DONORS: 2, _ALONE: 3, _BESIDE: 4, _TOTALS: 5}
 _OPT_IN = frozenset({_ALONE, _BESIDE})
 
 
@@ -351,11 +354,11 @@ def _invariants(rows: tuple[StatVarRow, ...], provenance: str) -> dict[str, str]
     }
 
 
-def _index(
+def fixture_index(
     *,
     ranks: Mapping[str, int] = _RANKS,
     opt_in: frozenset[str] = _OPT_IN,
-    rows: tuple[StatVarRow, ...] = _ROWS,
+    rows: tuple[StatVarRow, ...] = ROWS,
     codes: Mapping[str, tuple[str, ...]] = _CODES,
     parents: Mapping[str, str] | None = None,
     disjoint: bool = True,
@@ -416,7 +419,7 @@ def _index(
     )
 
 
-def _use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
+def use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
     """Serve `index` wherever a loaded module reads the fixture index."""
     packaged = shared_module.get_index
     for module in list(sys.modules.values()):
@@ -426,15 +429,15 @@ def _use_index(monkeypatch: pytest.MonkeyPatch, index: CodeIndex) -> None:
 
 @pytest.fixture
 def index(monkeypatch: pytest.MonkeyPatch) -> CodeIndex:
-    index = _index()
-    _use_index(monkeypatch, index)
+    index = fixture_index()
+    use_index(monkeypatch, index)
     return index
 
 
 def _derived_shape(
     five_tuple: tuple[str, str],
     *,
-    index_rows: tuple[StatVarRow, ...] = _ROWS,
+    index_rows: tuple[StatVarRow, ...] = ROWS,
     family_of: str | None = None,
 ) -> ShapeDraft:
     """A shape as `derive_shapes` builds it on `five_tuple` for one index family: the slot
@@ -442,7 +445,7 @@ def _derived_shape(
     the family publishes it, and a source slot. The family is the one `family_of` belongs
     to, else the five-tuple's first (`CodeIndex.families_by_five_tuple`)."""
     population_type, measured_property = five_tuple
-    families = _index(rows=index_rows).families_by_five_tuple[
+    families = fixture_index(rows=index_rows).families_by_five_tuple[
         FiveTuple(
             population_type=population_type,
             measured_property=measured_property,
@@ -521,7 +524,7 @@ class Outcome:
     """The elected dataset's pins (`elected_pins`) on the identity's query."""
 
 
-def _first_resolve(
+def first_resolve(
     five_tuple: tuple[str, str],
     source: str | None,
     roles: str,
@@ -529,7 +532,7 @@ def _first_resolve(
     *,
     window: TimeWindow | None = None,
     family_of: str | None = None,
-    index_rows: tuple[StatVarRow, ...] = _ROWS,
+    index_rows: tuple[StatVarRow, ...] = ROWS,
 ) -> Outcome:
     """Run the first resolve of one part on `five_tuple`'s shape of the family `family_of`
     belongs to among `index_rows` (`_derived_shape`), naming `source` or none, about the
@@ -760,35 +763,35 @@ _SCENARIOS: dict[tuple[str, str, str], Scenario] = {
         five_tuple=_SHARED,
         source=None,
         sector="C",
-        datasets=(_BROAD, _DETAIL, _DONORS),
+        datasets=(BROAD, _DETAIL, _DONORS),
         withheld={},
         by_roles={
             # `_DONORS` has no sector C row, so neither role set places exactly and the
             # rank serves the shared row from `_BROAD`.
-            "donor": Expected(_BROAD, {"both_c": (_BROAD, _DETAIL)}, _BROAD_PINS),
-            "donor-recipient": Expected(_BROAD, {"both_c": (_BROAD, _DETAIL)}, _BROAD_PINS),
+            "donor": Expected(BROAD, {"both_c": (BROAD, _DETAIL)}, _BROAD_PINS),
+            "donor-recipient": Expected(BROAD, {"both_c": (BROAD, _DETAIL)}, _BROAD_PINS),
         },
     ),
     ("unnamed", "two", "opt-in"): Scenario(
         five_tuple=_SHARED,
         source=None,
         sector="A",
-        datasets=(_BROAD, _DETAIL, _DONORS),
+        datasets=(BROAD, _DETAIL, _DONORS),
         withheld={},
         by_roles={
             "donor": Expected(_DONORS, {"donors_a": (_DONORS,)}, _DONORS_PINS),
-            "donor-recipient": Expected(_BROAD, {"broad_a": (_BROAD,)}, _BROAD_PINS),
+            "donor-recipient": Expected(BROAD, {"broad_a": (BROAD,)}, _BROAD_PINS),
         },
     ),
     ("unnamed", "one", "not-opt-in"): Scenario(
-        five_tuple=_SOLE,
+        five_tuple=SOLE,
         source=None,
         sector="A",
-        datasets=(_BROAD,),
+        datasets=(BROAD,),
         withheld={},
         by_roles={
-            "donor": Expected(_BROAD, {"sole_a": (_BROAD,)}, _BROAD_PINS),
-            "donor-recipient": Expected(_BROAD, {"sole_a": (_BROAD,)}, _BROAD_PINS),
+            "donor": Expected(BROAD, {"sole_a": (BROAD,)}, _BROAD_PINS),
+            "donor-recipient": Expected(BROAD, {"sole_a": (BROAD,)}, _BROAD_PINS),
         },
     ),
     ("unnamed", "one", "opt-in"): Scenario(
@@ -810,8 +813,8 @@ _SCENARIOS: dict[tuple[str, str, str], Scenario] = {
         datasets=(_DETAIL,),
         withheld={"flow": "F3"},
         by_roles={
-            "donor": Expected(_DETAIL, {"both_c": (_BROAD, _DETAIL)}, {"flow": "F3"}),
-            "donor-recipient": Expected(_DETAIL, {"both_c": (_BROAD, _DETAIL)}, {"flow": "F3"}),
+            "donor": Expected(_DETAIL, {"both_c": (BROAD, _DETAIL)}, {"flow": "F3"}),
+            "donor-recipient": Expected(_DETAIL, {"both_c": (BROAD, _DETAIL)}, {"flow": "F3"}),
         },
     ),
     ("named", "two", "opt-in"): Scenario(
@@ -828,14 +831,14 @@ _SCENARIOS: dict[tuple[str, str, str], Scenario] = {
         },
     ),
     ("named", "one", "not-opt-in"): Scenario(
-        five_tuple=_SOLE,
-        source=_BROAD,
+        five_tuple=SOLE,
+        source=BROAD,
         sector="A",
-        datasets=(_BROAD,),
+        datasets=(BROAD,),
         withheld=_BROAD_PINS,
         by_roles={
-            "donor": Expected(_BROAD, {"sole_a": (_BROAD,)}, _BROAD_PINS),
-            "donor-recipient": Expected(_BROAD, {"sole_a": (_BROAD,)}, _BROAD_PINS),
+            "donor": Expected(BROAD, {"sole_a": (BROAD,)}, _BROAD_PINS),
+            "donor-recipient": Expected(BROAD, {"sole_a": (BROAD,)}, _BROAD_PINS),
         },
     ),
     ("named", "one", "opt-in"): Scenario(
@@ -870,7 +873,7 @@ class Cell:
         return {"sector": self.scenario.sector, **pins}
 
     def resolve(self) -> Outcome:
-        return _first_resolve(
+        return first_resolve(
             self.scenario.five_tuple,
             self.scenario.source,
             self.roles,
@@ -960,7 +963,7 @@ def test_a_code_only_the_second_dataset_carries_elects_it_at_every_door(index):
     """The unnamed part's bind model sees `_DETAIL`'s own `channel` codes. Binding one
     elects `_DETAIL` over the first-ranked `_BROAD`, and every door serves `_DETAIL`. The part
     names no dataset, so the identity binds only what the model bound."""
-    outcome = _first_resolve(_SHARED, None, "donor-recipient", {"channel": "K1"})
+    outcome = first_resolve(_SHARED, None, "donor-recipient", {"channel": "K1"})
 
     assert outcome.elected == _DETAIL
     assert outcome.members == {
@@ -1044,8 +1047,8 @@ def test_a_part_excluding_a_dataset_answers_from_the_other_publishers(index):
 # `_BROAD` and the opt-in `_BESIDE` alone publish a five-tuple of their own, as one family.
 _SLOTTED = ("TestFlow", "slotAmount")
 _SLOTTED_ROWS = (
-    *_ROWS,
-    _row("slotted_broad", {"basis": "G", "flow": "F1", "sector": "A"}, _BROAD, five_tuple=_SLOTTED),
+    *ROWS,
+    _row("slotted_broad", {"basis": "G", "flow": "F1", "sector": "A"}, BROAD, five_tuple=_SLOTTED),
     _row(
         "slotted_beside",
         {"basis": "G", "flow": "F9", "sector": "A"},
@@ -1096,7 +1099,7 @@ def _worded_resolve(
     roles: str,
     model: Mapping[str, str],
     *,
-    index_rows: tuple[StatVarRow, ...] = _ROWS,
+    index_rows: tuple[StatVarRow, ...] = ROWS,
     admitted: tuple[QualifierMatch, ...] = (),
 ) -> Outcome | RegionResult:
     """Run the first resolve of a part on `five_tuple` whose words name the table `source`
@@ -1157,12 +1160,12 @@ def _resubmit_door(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
     nodes: dict[str, dict] = {
         place: {"label": place, "type": "Country"} for place in _DCIDS.values()
     }
-    for row in _ROWS:
+    for row in ROWS:
         nodes[row.dcid] = {
             "label": row.dcid,
             "type": "StatisticalVariable",
             "arcs": {
-                **_arcs(row),
+                **recall_arcs(row),
                 "typeOf": {"nodes": [{"dcid": "StatisticalVariable"}]},
                 "observationProperties": {
                     "nodes": [{"dcid": prop} for prop in row.observation_properties]
@@ -1185,7 +1188,7 @@ def _resubmit_door(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
                     "constraintProperties": tuple(row.constraint_properties),
                     **{prop: (value,) for prop, value in row.constraint_properties.items()},
                 }
-                for row in _ROWS
+                for row in ROWS
             }
         ),
     )
@@ -1199,8 +1202,8 @@ def _resubmit_door(monkeypatch: pytest.MonkeyPatch, outcome: Outcome) -> Spec:
     [
         (_DETAIL, "donor-recipient", "C", _DETAIL),
         (_BESIDE, "donor-recipient", "A", _BESIDE),
-        (_excluded(_BROAD), "donor-recipient", "C", _DETAIL),
-        (_excluded(_DONORS), "donor", "A", _BROAD),
+        (_excluded(BROAD), "donor-recipient", "C", _DETAIL),
+        (_excluded(_DONORS), "donor", "A", BROAD),
     ],
     ids=["named", "opt-in-named", "excluded-rank", "excluded-roles"],
 )
@@ -1221,7 +1224,7 @@ def test_source_words_name_the_table_the_identity_binds(
     assert outcome.identity is not None
     facets = outcome.identity.model_dump(mode="json", exclude_none=True)["facets"]
     assert facets["provenance"]["ref"] == named
-    assert outcome.spec_id == _first_resolve(_SHARED, named, roles, {"sector": sector}).spec_id
+    assert outcome.spec_id == first_resolve(_SHARED, named, roles, {"sector": sector}).spec_id
     resubmitted = _resubmit_door(monkeypatch, outcome)
     assert resubmitted.spec_id == outcome.spec_id
     assert identity_dataset(resubmitted.definition.identity) == named
@@ -1246,10 +1249,10 @@ def test_an_exclusion_that_changes_no_election_leaves_the_part_unnamed(
     election where it was. The part names no table and mints the plain question's identity,
     which the dataset_resubmit door rebuilds under the same spec_id."""
     outcome = _worded_resolve(_SHARED, source, roles, {"sector": sector})
-    plain = _first_resolve(_SHARED, None, roles, {"sector": sector})
+    plain = first_resolve(_SHARED, None, roles, {"sector": sector})
 
     assert isinstance(outcome, Outcome)
-    assert outcome.elected == plain.elected == _BROAD
+    assert outcome.elected == plain.elected == BROAD
     assert outcome.identity is not None
     assert identity_query(outcome.identity).source is None
     assert outcome.spec_id == plain.spec_id
@@ -1276,13 +1279,13 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
         )
         for five_tuple in (_PINNED, _SHARED)
     ]
-    scope = _worded_scope(_excluded(_BROAD)) if excluded else None
+    scope = _worded_scope(_excluded(BROAD)) if excluded else None
     pinned, shared = _dataset_candidates(roled, scope)
     shared = dataclasses.replace(
         shared,
         sv_arc_facts={
-            row.dcid: _arcs(row)
-            for row in _ROWS
+            row.dcid: recall_arcs(row)
+            for row in ROWS
             if (row.population_type, row.measured_property) == _SHARED
         },
     )
@@ -1307,9 +1310,9 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
     model = {"basis": "G", "flow": "F1", "sector": "A"}
     outcome = _minted(walked.shape, list(walked.bindings), "donor-recipient")
     fresh = (
-        _worded_resolve(_SHARED, _excluded(_BROAD), "donor-recipient", model)
+        _worded_resolve(_SHARED, _excluded(BROAD), "donor-recipient", model)
         if excluded
-        else _first_resolve(_SHARED, None, "donor-recipient", model)
+        else first_resolve(_SHARED, None, "donor-recipient", model)
     )
     assert isinstance(fresh, Outcome)
     assert walked.shape.named_dataset == (_DONORS if excluded else None)
@@ -1318,7 +1321,7 @@ def test_an_alternate_under_an_exclusion_mints_the_identity_a_fresh_question_min
 
 @pytest.mark.parametrize(
     ("source", "refused"),
-    [(_excluded(_BROAD), [[_BROAD], [_BESIDE]]), (_BESIDE, None)],
+    [(_excluded(BROAD), [[BROAD], [_BESIDE]]), (_BESIDE, None)],
     ids=["excluded-none-left", "opt-in-named"],
 )
 def test_words_that_leave_no_table_refuse_naming_the_excluded_and_opt_in_tables(
@@ -1328,7 +1331,7 @@ def test_words_that_leave_no_table_refuse_naming_the_excluded_and_opt_in_tables(
     leaves no table an unnamed part may answer from, so the part refuses
     `qualifier_not_bound` naming `_BROAD`, and `_BESIDE`, which a part answers from only by
     naming it. Naming `_BESIDE` answers from it."""
-    _use_index(monkeypatch, _index(rows=_SLOTTED_ROWS))
+    use_index(monkeypatch, fixture_index(rows=_SLOTTED_ROWS))
 
     outcome = _worded_resolve(
         _SLOTTED, source, "donor-recipient", {"sector": "A"}, index_rows=_SLOTTED_ROWS
@@ -1402,8 +1405,8 @@ def test_words_naming_a_table_refuse_a_bound_code_the_table_lacks(
 @pytest.mark.parametrize(
     ("source", "sector", "elected"),
     [
-        (_excluded(_BROAD), "A", _DONORS),
-        (_excluded(_BROAD), "C", _DETAIL),
+        (_excluded(BROAD), "A", _DONORS),
+        (_excluded(BROAD), "C", _DETAIL),
         (_excluded(_DETAIL), "D", None),
     ],
     ids=["excluded-broad-sector-a", "excluded-broad-sector-c", "excluded-detail-sector-d"],
@@ -1462,8 +1465,8 @@ def test_the_code_check_reads_the_part_s_tables_less_the_excluded_ones(index, ex
     [
         (_DETAIL, "sector A aid", True),
         (_DETAIL, "B aid", True),
-        (_BROAD, "B aid", False),
-        (_BROAD, "D aid", True),
+        (BROAD, "B aid", False),
+        (BROAD, "D aid", True),
     ],
     ids=[
         "detail-sector-a",
@@ -1535,9 +1538,9 @@ async def _no_record(_state: ResolveState) -> None:
 def test_a_donor_only_question_reads_the_donor_only_dataset_though_it_ranks_last(index):
     """`_BROAD` ranks first and carries sector A for donor and recipient. A question naming
     the donor alone reads `_DONORS`, whose rows declare exactly that role."""
-    outcome = _first_resolve(_SHARED, None, "donor", {"sector": "A"})
+    outcome = first_resolve(_SHARED, None, "donor", {"sector": "A"})
 
-    assert _RANKS[_DONORS] > _RANKS[_BROAD]
+    assert _RANKS[_DONORS] > _RANKS[BROAD]
     assert outcome.elected == _DONORS
     assert set(outcome.members) == {"donors_a"}
     _assert_doors_agree(outcome, index)
@@ -1548,12 +1551,12 @@ def test_the_election_reads_no_observation(index):
     `_DETAIL` might cover still elects `_BROAD` for the shared row. The fixture index
     carries no observations. The window changes the identity and nothing the election
     reads."""
-    outcome = _first_resolve(
+    outcome = first_resolve(
         _SHARED, None, "donor-recipient", {"sector": "C"}, window=TimeWindow(start_year=2030)
     )
-    plain = _first_resolve(_SHARED, None, "donor-recipient", {"sector": "C"})
+    plain = first_resolve(_SHARED, None, "donor-recipient", {"sector": "C"})
 
-    assert outcome.elected == plain.elected == _BROAD
+    assert outcome.elected == plain.elected == BROAD
     assert outcome.members == plain.members
     assert outcome.spec_id != plain.spec_id
     _assert_doors_agree(outcome, index)
@@ -1580,7 +1583,7 @@ def test_the_grid_is_green_on_the_fixture_index(index):
 
 def test_reversing_the_ranks_turns_the_rank_decided_cells_red(monkeypatch):
     """With the ranks reversed, the shared row of sector C is served by `_DETAIL`."""
-    _use_index(monkeypatch, _index(ranks={p: len(_RANKS) - r for p, r in _RANKS.items()}))
+    use_index(monkeypatch, fixture_index(ranks={p: len(_RANKS) - r for p, r in _RANKS.items()}))
 
     red = _red_cells()
 
@@ -1597,27 +1600,27 @@ def test_reversing_the_ranks_turns_the_rank_decided_cells_red(monkeypatch):
 def test_treating_every_dataset_as_not_opt_in_turns_the_unnamed_cells_red(monkeypatch):
     """Every unnamed part on the shared five-tuple would answer from `_BESIDE`'s rows too,
     and the shape only `_ALONE` publishes would name no dataset."""
-    _use_index(monkeypatch, _index(opt_in=frozenset()))
+    use_index(monkeypatch, fixture_index(opt_in=frozenset()))
 
     red = _red_cells()
 
     assert {
         cell_id
         for cell_id in _CELLS
-        if cell_id.startswith("unnamed-") and _CELLS[cell_id].scenario.five_tuple != _SOLE
+        if cell_id.startswith("unnamed-") and _CELLS[cell_id].scenario.five_tuple != SOLE
     } <= red
     assert _CELLS["unnamed-one-opt-in-donor-pins"].resolve().datasets == (_ALONE,)
 
 
 def test_dropping_the_exact_role_set_preference_turns_the_donor_only_cells_red(monkeypatch):
     """Without it a donor-only question reads `_BROAD`, which ranks first."""
-    _use_index(monkeypatch, _index())
-    monkeypatch.setattr(members_module, "_places_exactly", lambda facts, rows, role_keys: True)
+    use_index(monkeypatch, fixture_index())
+    monkeypatch.setattr(members_module, "places_exactly", lambda facts, rows, role_keys: True)
 
     red = _red_cells()
 
     assert {"unnamed-two-opt-in-donor-pins", "unnamed-two-opt-in-donor-none"} <= red
-    assert _CELLS["unnamed-two-opt-in-donor-pins"].resolve().elected == _BROAD
+    assert _CELLS["unnamed-two-opt-in-donor-pins"].resolve().elected == BROAD
 
 
 # ---------------------------------------------------------------------------
@@ -1639,7 +1642,7 @@ def _flow_shape(
     five_tuple: tuple[str, str],
     *,
     roles: tuple[str, ...],
-    index_rows: tuple[StatVarRow, ...] = _ROWS,
+    index_rows: tuple[StatVarRow, ...] = ROWS,
     source: str | None = None,
     scope: SourceScope | None = None,
 ) -> ShapeDraft:
@@ -1808,22 +1811,22 @@ def test_a_question_naming_no_place_elects_under_no_role_key_at_every_door(index
     serves `_BROAD`: Search, the option coverage of the bound sector, the mint, the options
     door and a resubmit read the same dataset, family and pins, and the identity binds only
     the sector the question names."""
-    outcome = _first_resolve(_SHARED, None, "none", {"sector": "A"})
+    outcome = first_resolve(_SHARED, None, "none", {"sector": "A"})
 
     assert outcome.identity is not None
     query = identity_query(outcome.identity)
     assert query.role_keys == frozenset()
-    assert outcome.elected == _BROAD
+    assert outcome.elected == BROAD
     assert outcome.members == {
         "broad_a": ElectedDataset(
-            provenance=_BROAD, provenances=(_BROAD,), recorded_provenances=(_BROAD,)
+            provenance=BROAD, provenances=(BROAD,), recorded_provenances=(BROAD,)
         )
     }
     assert _bound_slots(outcome.identity) == {"sector": "A"}
     assert outcome.pins == _BROAD_PINS
     families = option_families(index, query, "sector", ["A"])
     assert families is not None
-    assert families["A"].provenance == _BROAD
+    assert families["A"].provenance == BROAD
     assert [row.dcid for row in families["A"].rows] == ["broad_a"]
     _assert_doors_agree(outcome, index)
 
@@ -1835,7 +1838,7 @@ def test_unbinding_a_default_and_the_measure_partition_takes_back_what_they_stat
     (`unbind_unrealisable`), the default's warning and the phrase it answered go, and so
     do the measure election's partition and dropped axes."""
     default = DeclaredDefault(code="A", when_bound_under=(), when_open=True)
-    _use_index(monkeypatch, _index(defaults={"sector": default}))
+    use_index(monkeypatch, fixture_index(defaults={"sector": default}))
     shape = _flow_shape(_MEASURED, roles=_DONOR_RECIPIENT)
     state = _repair_state(shape, _PLACES["donor-recipient"], {})
     state.bind_result.bindings = [
@@ -1981,14 +1984,14 @@ _DONOR_PLACE = "country/DEU"
 
 # Each `_DRILLED` member's facets at the donor, `_BROAD`'s and `_TOTALS`', by points held.
 _DRILLED_POINTS = {
-    "drill_a": {_BROAD: 2, _TOTALS: 9},
-    "drill_b": {_BROAD: 4, _TOTALS: 8},
-    "shared_k3": {_BROAD: 3, _TOTALS: 7},
+    "drill_a": {BROAD: 2, _TOTALS: 9},
+    "drill_b": {BROAD: 4, _TOTALS: 8},
+    "shared_k3": {BROAD: 3, _TOTALS: 7},
     "total": {_TOTALS: 5},
 }
 
 
-def _arcs(row: StatVarRow) -> dict[str, dict[str, list[dict[str, str]]]]:
+def recall_arcs(row: StatVarRow) -> dict[str, dict[str, list[dict[str, str]]]]:
     """`row` as the recall reads its arcs."""
     return {
         "populationType": {"nodes": [{"dcid": row.population_type}]},
@@ -2033,9 +2036,11 @@ def test_a_bound_invariant_scopes_its_slot_menu_around_its_value(monkeypatch):
     """`flow` is hierarchical here, F3 a child of F. A part naming `_DETAIL` on `_PINNED`
     binds `_DETAIL`'s `flow` invariant F3, and its menu is the one the index scopes around
     F3 (`level_scoped_options`), not the unbound menu of every root and its children."""
-    index = _index(codes={**_CODES, "flow": ("F", "F2", "F3")}, parents={"F2": "F", "F3": "F"})
-    _use_index(monkeypatch, index)
-    outcome = _first_resolve(_PINNED, _DETAIL, "donor", {})
+    index = fixture_index(
+        codes={**_CODES, "flow": ("F", "F2", "F3")}, parents={"F2": "F", "F3": "F"}
+    )
+    use_index(monkeypatch, index)
+    outcome = first_resolve(_PINNED, _DETAIL, "donor", {})
     assert outcome.identity is not None
     assert _bound_slots(outcome.identity)["flow"] == "F3"
     assert outcome.pins["flow"] == "F3"
@@ -2050,19 +2055,19 @@ def test_a_bound_invariant_scopes_its_slot_menu_around_its_value(monkeypatch):
 def _option_points(
     outcome: Outcome,
     *,
-    rows: tuple[StatVarRow, ...] = _ROWS,
+    rows: tuple[StatVarRow, ...] = ROWS,
     points: Mapping[str, Mapping[str, int]] = _DRILLED_POINTS,
 ) -> dict[tuple[str, str], int]:
     """Each option's points at the donor, by property and value, as the trailing coverage
     probe states them over the recalled members of `_DRILLED` among `rows`, each holding
     `points`."""
-    from materialise.graph import Facet as MaterialiseFacet
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
 
     assert outcome.shape is not None
     shape = dataclasses.replace(
         outcome.shape,
         sv_arc_facts={
-            row.dcid: _arcs(row) for row in rows if row.measured_property == "drillAmount"
+            row.dcid: recall_arcs(row) for row in rows if row.measured_property == "drillAmount"
         },
     )
     reader = FakeGraphReader(
@@ -2125,15 +2130,15 @@ def test_a_donor_total_and_its_breakdowns_are_two_families(index):
     shape of each. The donor total's shape elects `_TOTALS` and offers the channel menu
     alone; the breakdowns' shape elects `_BROAD` and offers channel and sector. `shared_k3`,
     which both tables record, is a member of each family."""
-    total = _first_resolve(_DRILLED, None, "donor", {}, family_of=_TOTALS)
+    total = first_resolve(_DRILLED, None, "donor", {}, family_of=_TOTALS)
 
     assert total.elected == _TOTALS
     assert set(total.members) == {"total", "shared_k3"}
     assert _menus(total) == {"channel": set(_CODES["channel"])}
 
-    breakdowns = _first_resolve(_DRILLED, None, "donor", {}, family_of=_BROAD)
+    breakdowns = first_resolve(_DRILLED, None, "donor", {}, family_of=BROAD)
 
-    assert breakdowns.elected == _BROAD
+    assert breakdowns.elected == BROAD
     assert "shared_k3" in breakdowns.members
     assert _menus(breakdowns) == {
         "channel": set(_CODES["channel"]),
@@ -2144,11 +2149,11 @@ def test_a_donor_total_and_its_breakdowns_are_two_families(index):
 def test_a_named_donor_total_offers_no_menu_its_table_does_not_carry(index):
     """Named, `_TOTALS` serves its own family, whose rows carry channel alone. A part naming
     `_TOTALS` keeps no shape of `_BROAD`'s family, which `_TOTALS` does not publish."""
-    outcome = _first_resolve(_DRILLED, _TOTALS, "donor", {}, family_of=_TOTALS)
+    outcome = first_resolve(_DRILLED, _TOTALS, "donor", {}, family_of=_TOTALS)
 
     assert outcome.elected == _TOTALS
     assert _menus(outcome) == {"channel": set(_CODES["channel"])}
-    assert _first_resolve(_DRILLED, _TOTALS, "donor", {}, family_of=_BROAD).datasets is None
+    assert first_resolve(_DRILLED, _TOTALS, "donor", {}, family_of=BROAD).datasets is None
 
 
 class _EchoLabels:
@@ -2161,7 +2166,7 @@ class _EchoLabels:
 @pytest.mark.parametrize(
     ("source", "family_of", "menus"),
     [
-        (None, _BROAD, {"channel", "sector"}),
+        (None, BROAD, {"channel", "sector"}),
         (None, _TOTALS, {"channel"}),
         (_TOTALS, _TOTALS, {"channel"}),
     ],
@@ -2197,9 +2202,9 @@ def test_each_option_counts_the_facets_of_the_table_its_election_serves(monkeypa
     it once bound, `_BROAD`. Channel K3, which both tables record, counts `_BROAD`'s points.
     A `_TOTALS` row of K1 belongs to the totals' own family, so the K1 option still elects
     `_BROAD` and counts `drill_a` alone."""
-    rows = (*_ROWS, *extra)
-    _use_index(monkeypatch, _index(rows=rows))
-    outcome = _first_resolve(_DRILLED, None, "donor", {}, family_of=_BROAD)
+    rows = (*ROWS, *extra)
+    use_index(monkeypatch, fixture_index(rows=rows))
+    outcome = first_resolve(_DRILLED, None, "donor", {}, family_of=BROAD)
 
     assert _option_points(
         outcome, rows=rows, points={**_DRILLED_POINTS, "totals_k1": {_TOTALS: 1}}
@@ -2215,10 +2220,10 @@ def test_each_option_counts_the_facets_of_the_table_its_election_serves(monkeypa
 @pytest.mark.parametrize(
     ("prop", "value", "members"),
     [
-        ("sector", "A", {"drill_a": (_BROAD,)}),
-        ("sector", "B", {"drill_b": (_BROAD,)}),
-        ("channel", "K1", {"drill_a": (_BROAD,)}),
-        ("channel", "K3", {"shared_k3": (_BROAD, _TOTALS)}),
+        ("sector", "A", {"drill_a": (BROAD,)}),
+        ("sector", "B", {"drill_b": (BROAD,)}),
+        ("channel", "K1", {"drill_a": (BROAD,)}),
+        ("channel", "K3", {"shared_k3": (BROAD, _TOTALS)}),
     ],
 )
 def test_resubmitting_a_picked_option_elects_the_table_its_coverage_read(
@@ -2226,19 +2231,17 @@ def test_resubmitting_a_picked_option_elects_the_table_its_coverage_read(
 ):
     """The family an option's coverage reads (`option_families`) is the one every door
     serves once the option is bound."""
-    total = _first_resolve(_DRILLED, None, "donor", {})
+    total = first_resolve(_DRILLED, None, "donor", {})
     families = option_families(
         index, identity_query(cast(BaseIdentity, total.identity)), prop, [value]
     )
 
-    picked = _first_resolve(_DRILLED, None, "donor", {prop: value})
+    picked = first_resolve(_DRILLED, None, "donor", {prop: value})
 
     assert families is not None
-    assert families[value].provenance == picked.elected == _BROAD
+    assert families[value].provenance == picked.elected == BROAD
     assert picked.members == {
-        dcid: ElectedDataset(
-            provenance=_BROAD, provenances=(_BROAD,), recorded_provenances=recorded
-        )
+        dcid: ElectedDataset(provenance=BROAD, provenances=(BROAD,), recorded_provenances=recorded)
         for dcid, recorded in members.items()
     }
     assert {row.dcid: row.datasets for row in families[value].rows} == members
@@ -2251,7 +2254,7 @@ def test_option_families_share_a_memo_across_the_slot_s_own_binding_alone(index)
     entry, so a donor-only query elects `_DONORS` for sector A where a donor-and-recipient
     query elects `_BROAD`."""
     query = identity_query(
-        cast(BaseIdentity, _first_resolve(_SHARED, None, "donor-recipient", {}).identity)
+        cast(BaseIdentity, first_resolve(_SHARED, None, "donor-recipient", {}).identity)
     )
     donor = dataclasses.replace(query, role_keys=frozenset({"origin"}))
     picked = dataclasses.replace(query, slots={**query.slots, "sector": ("value", "B")})
@@ -2262,9 +2265,9 @@ def test_option_families_share_a_memo_across_the_slot_s_own_binding_alone(index)
     }
 
     assert {name: found and found["A"].provenance for name, found in families.items()} == {
-        "open": _BROAD,
+        "open": BROAD,
         "donor": _DONORS,
-        "picked": _BROAD,
+        "picked": BROAD,
     }
     assert families["picked"] is not None and families["open"] is not None
     assert families["picked"]["A"] is families["open"]["A"]
@@ -2275,7 +2278,7 @@ def test_an_option_another_table_serves_under_another_pinned_value_elects_that_t
     is `_DETAIL`'s alone, under `basis` H. The answer names no dataset, so its identity
     leaves `basis` unbound, and the option's coverage, a resubmit that binds sector D and a
     fresh question binding it all elect `_DETAIL`."""
-    answer = _first_resolve(_SHARED, None, "donor-recipient", {})
+    answer = first_resolve(_SHARED, None, "donor-recipient", {})
     assert answer.identity is not None
     families = option_families(index, identity_query(answer.identity), "sector", ["D"])
     document = answer.identity.model_dump(mode="json", exclude_none=True)
@@ -2284,9 +2287,9 @@ def test_an_option_another_table_serves_under_another_pinned_value_elects_that_t
             slot["binding"] = {"state": "value", "ref": "D"}
     resubmitted = canonicalise_identity(mint_identity(document)[1])
 
-    fresh = _first_resolve(_SHARED, None, "donor-recipient", {"sector": "D"})
+    fresh = first_resolve(_SHARED, None, "donor-recipient", {"sector": "D"})
 
-    assert answer.elected == _BROAD
+    assert answer.elected == BROAD
     assert families is not None
     assert families["D"].provenance == identity_dataset(resubmitted) == fresh.elected == _DETAIL
     assert [row.dcid for row in families["D"].rows] == sorted(fresh.members)
@@ -2304,7 +2307,7 @@ _COLLIDE_ROWS = (
     _row(
         "collide_shared",
         {"flow": "F1", "sector": "A"},
-        _BROAD,
+        BROAD,
         _DETAIL,
         roles=_DONOR,
         five_tuple=_COLLIDE,
@@ -2312,13 +2315,13 @@ _COLLIDE_ROWS = (
     _row(
         "collide_broad",
         {"sector": "A"},
-        _BROAD,
+        BROAD,
         roles=("creditor", "financingRecipient"),
         five_tuple=_COLLIDE,
     ),
 )
 # The rows each dataset's facets hold of any series.
-_DATASET_ROWS = {_BROAD: 1, _DETAIL: 2}
+_DATASET_ROWS = {BROAD: 1, _DETAIL: 2}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -2346,7 +2349,7 @@ class _DatasetRowsFilter:
 def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row(monkeypatch):
     """Flow F1 and sector A both read `collide_shared`, from `_BROAD` and from `_DETAIL`.
     Each option counts the facets of the dataset its own pick elects."""
-    _use_index(monkeypatch, _index(rows=_COLLIDE_ROWS, ranks={_BROAD: 0, _DETAIL: 1}))
+    use_index(monkeypatch, fixture_index(rows=_COLLIDE_ROWS, ranks={BROAD: 0, _DETAIL: 1}))
     shape = dataclasses.replace(
         _derived_shape(_COLLIDE, index_rows=_COLLIDE_ROWS), declared_roles=_DONOR
     )
@@ -2364,7 +2367,7 @@ def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row
     assert {
         (fact.property, value): fact.rows(value).rows for fact in facts for value in fact.served
     } == {
-        ("flow", "F1"): _DATASET_ROWS[_BROAD],
+        ("flow", "F1"): _DATASET_ROWS[BROAD],
         ("sector", "A"): _DATASET_ROWS[_DETAIL],
     }
 
@@ -2372,8 +2375,8 @@ def test_each_pick_counts_the_facets_of_its_own_election_where_picks_share_a_row
 _SUBJECT = ("observationAbout",)
 _PLACE_AMOUNT = ("TestFlow", "placeAmount")
 _PLACE_ROWS = (
-    _row("place_a", {"sector": "A"}, _BROAD, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT),
-    _row("place_b", {"sector": "B"}, _BROAD, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT),
+    _row("place_a", {"sector": "A"}, BROAD, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT),
+    _row("place_b", {"sector": "B"}, BROAD, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT),
 )
 # Sector D, which `_DETAIL` alone carries, so a pick of it elects `_DETAIL`.
 _PLACE_D = _row("place_d", {"sector": "D"}, _DETAIL, roles=_SUBJECT, five_tuple=_PLACE_AMOUNT)
@@ -2392,7 +2395,7 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
     whose series the plan does not hold, so the menu gets no fact and stays for the probe,
     which counts each option over the dataset its election serves."""
     rows = (*_PLACE_ROWS, *extra)
-    _use_index(monkeypatch, _index(rows=rows, ranks={_BROAD: 0, _DETAIL: 1}))
+    use_index(monkeypatch, fixture_index(rows=rows, ranks={BROAD: 0, _DETAIL: 1}))
     monkeypatch.setattr(
         option_coverage_module,
         "_plan_series",
@@ -2406,7 +2409,7 @@ def test_a_subject_place_menu_is_counted_from_the_plan_only_when_one_dataset_can
         [],
         menus={"sector": ["A", "B", "D"]},
         plan=PairPlan(members=(), years=None, declared=NO_DECLARED_POLICIES),
-        member_facts={row.dcid: IndexMemberFacts(row=row, dataset=_BROAD) for row in _PLACE_ROWS},
+        member_facts={row.dcid: IndexMemberFacts(row=row, dataset=BROAD) for row in _PLACE_ROWS},
         served_filter=None,
         facets_pinned=False,
     )
@@ -2427,13 +2430,13 @@ _GUARDED = ("TestFlow", "guardAmount")
 # reports sector A alone.
 def _guard_rows(second: str) -> tuple[StatVarRow, ...]:
     return (
-        _row("guard_a", {"sector": "A"}, _BROAD, five_tuple=_GUARDED),
-        _row("guard_b", {"sector": "B"}, _BROAD, five_tuple=_GUARDED),
+        _row("guard_a", {"sector": "A"}, BROAD, five_tuple=_GUARDED),
+        _row("guard_b", {"sector": "B"}, BROAD, five_tuple=_GUARDED),
         *(
             dataclasses.replace(row, measurement_qualifier="RealValue")
             for row in (
                 _row(
-                    "guard_real_a_k1", {"channel": "K1", "sector": "A"}, _BROAD, five_tuple=_GUARDED
+                    "guard_real_a_k1", {"channel": "K1", "sector": "A"}, BROAD, five_tuple=_GUARDED
                 ),
                 _row("guard_real_a", {"sector": "A"}, second, five_tuple=_GUARDED),
                 _row(
@@ -2465,7 +2468,7 @@ def _guard_shape(qualifier: str | None) -> ShapeDraft:
 
 @pytest.mark.parametrize(
     ("second", "stamped"),
-    [(_BESIDE, (_BROAD,)), (_DETAIL, (_BROAD, _DETAIL))],
+    [(_BESIDE, (BROAD,)), (_DETAIL, (BROAD, _DETAIL))],
     ids=["opt-in-second-table", "second-table-not-opt-in"],
 )
 def test_an_alternate_is_judged_by_the_rows_of_the_table_that_serves_it(
@@ -2476,7 +2479,7 @@ def test_an_alternate_is_judged_by_the_rows_of_the_table_that_serves_it(
     `_BROAD` row narrows to a channel the elected reading does not name, so the guard
     refuses the alternate. Judged by every candidate table's rows, the second table's
     sector-only row would pass and admit it."""
-    _use_index(monkeypatch, _index(rows=_ROWS + _guard_rows(second)))
+    use_index(monkeypatch, fixture_index(rows=ROWS + _guard_rows(second)))
     elected, alternate = _dataset_candidates([_guard_shape(None), _guard_shape("RealValue")], None)
     assert alternate.datasets == stamped
 
@@ -2510,7 +2513,7 @@ def _real_terms_alternate(constraints: Mapping[str, str]) -> ShapeDraft:
         slot_keys=tuple(
             SlotKeyDraft(axis="how", property_dcid=prop, label=prop) for prop in sorted(constraints)
         ),
-        sv_arc_facts={"alt": _arcs(row)},
+        sv_arc_facts={"alt": recall_arcs(row)},
         sv_arc_facts_complete=False,
     )
 
@@ -2535,7 +2538,7 @@ def test_the_guard_judges_alternates_against_the_family_the_answer_serves(
     that family, an alternate holding the answer's values passes, and one holding values
     only `_BROAD`'s rows hold differs in concept, whether the model or the engine bound
     the channel."""
-    outcome = _first_resolve(_SHARED, None, "donor-recipient", {"channel": "K1"})
+    outcome = first_resolve(_SHARED, None, "donor-recipient", {"channel": "K1"})
     assert outcome.shape is not None
     assert outcome.elected == _DETAIL
     bindings = [binding.model_copy(update={"evidence": evidence}) for binding in outcome.bindings]
@@ -2566,13 +2569,13 @@ def test_the_guard_widens_an_elected_code_as_its_binding_reads(
     their children's, A's reading spans A2 and an alternate on A2 is that reading. Where a
     parent row is its children's total, A names A alone, and A2 is another concept. A
     query naming A pins the same values."""
-    index = _index(
+    index = fixture_index(
         codes={**_CODES, "sector": (*_CODES["sector"], "A2")},
         parents={"A2": "A"},
         disjoint=disjoint,
     )
-    _use_index(monkeypatch, index)
-    outcome = _first_resolve(_SHARED, None, "donor-recipient", {"sector": "A"})
+    use_index(monkeypatch, index)
+    outcome = first_resolve(_SHARED, None, "donor-recipient", {"sector": "A"})
     assert outcome.shape is not None
     judge = AlternateJudge(
         query_pins("amount", quantity=quantity_requirement(["amount"]), bindings=outcome.bindings),
@@ -2658,9 +2661,9 @@ def test_every_binding_of_the_pins_that_elects_one_family_reaches_one_spec_id(mo
     (`canonical_pin_bindings`) all reach that one identity, whichever invariants the input
     binds."""
     source = _PAIRED
-    rows = _ROWS + _TWO_PIN_ROWS
-    index = _index(rows=rows, ranks=_TWO_PIN_RANKS)
-    _use_index(monkeypatch, index)
+    rows = ROWS + _TWO_PIN_ROWS
+    index = fixture_index(rows=rows, ranks=_TWO_PIN_RANKS)
+    use_index(monkeypatch, index)
     document = _two_pin_document(source, **bound)
     expected_id, expected = mint_identity(_two_pin_document(source, basis="G", flow="F3"))
     family = family_for_five_tuple(index, identity_family_query(index, document))
@@ -2703,8 +2706,8 @@ def test_an_invariant_with_descendants_binds_as_a_value_binding_spells_it(sector
     while an `exact` binding does not. All three forms of an identity naming `_PARENT` elect
     the same family. The unbound and `exact` ones canonicalise to the `value` binding Search
     spells, which is canonical as posted."""
-    index = _index(
-        rows=_ROWS + _PARENT_PIN_ROWS,
+    index = fixture_index(
+        rows=ROWS + _PARENT_PIN_ROWS,
         ranks={**_RANKS, _PARENT: 6},
         codes={**_CODES, "sector": (*_CODES["sector"], "A1")},
         parents={"A1": "A"},
@@ -2758,7 +2761,7 @@ def test_the_canonical_form_depends_only_on_the_elected_family():
     family and is its own canonical form, and every variant that binds another subset of
     the elected dataset's invariants and elects the same family has the same canonical
     form."""
-    index = _index(rows=_ROWS + _TWO_PIN_ROWS, ranks=_TWO_PIN_RANKS)
+    index = fixture_index(rows=ROWS + _TWO_PIN_ROWS, ranks=_TWO_PIN_RANKS)
     variants = 0
     for five_tuple, index_family in sorted(
         (
@@ -2835,8 +2838,8 @@ _MIXED = ("TestFlow", "mixedAmount")
 _MIXED_ROWS = tuple(
     _row(dcid, {**constraints, "channel": "K1"}, dataset, roles=roles, five_tuple=_MIXED)
     for dcid, constraints, dataset, roles in (
-        ("mixed_subject_a", {"basis": "G", "sector": "A"}, _BROAD, ()),
-        ("mixed_subject_b", {"basis": "G", "sector": "B"}, _BROAD, ()),
+        ("mixed_subject_a", {"basis": "G", "sector": "A"}, BROAD, ()),
+        ("mixed_subject_b", {"basis": "G", "sector": "B"}, BROAD, ()),
         ("mixed_flow_a", {"basis": "H", "sector": "A"}, _DETAIL, _DONOR_RECIPIENT),
     )
 )
@@ -2853,7 +2856,7 @@ def _mixed_shape(*, decided: bool) -> ShapeDraft:
         constraints = {
             prop: value for prop, value in row.constraint_properties.items() if prop in props
         }
-        arcs = _arcs(dataclasses.replace(row, constraint_properties=constraints))
+        arcs = recall_arcs(dataclasses.replace(row, constraint_properties=constraints))
         if row.observation_properties:
             arcs["observationProperties"] = {
                 "nodes": [{"dcid": role} for role in row.observation_properties]
@@ -2888,7 +2891,7 @@ def test_the_wire_slots_and_the_identity_agree_when_the_role_class_election_rebi
     the places bind again, and the canonical identity binds nothing more, since the index
     decides no family for slot keys it does not cover. Either way the slots the answer states
     are the identity's."""
-    _use_index(monkeypatch, _index(rows=_ROWS + _MIXED_ROWS))
+    use_index(monkeypatch, fixture_index(rows=ROWS + _MIXED_ROWS))
     shape = _mixed_shape(decided=decided)
     state = _repair_state(shape, _PLACES["none"], {"basis": "G", "sector": "A"})
     bindings = _repair(monkeypatch, state)
@@ -2946,7 +2949,7 @@ def test_a_constant_no_serving_dataset_declares_stays_in_the_bind_menu_and_the_i
     (shape,) = _dataset_candidates([_derived_shape(_PINNED)], None)
 
     prompt = _build_universal_bind_prompt("pinned amount", [shape])
-    outcome = _first_resolve(_PINNED, None, "donor-recipient", {"basis": "G", "flow": "F3"})
+    outcome = first_resolve(_PINNED, None, "donor-recipient", {"basis": "G", "flow": "F3"})
 
     assert "property_dcid=basis" in prompt
     assert outcome.withheld == {}
@@ -2963,10 +2966,10 @@ def test_a_constant_no_serving_dataset_declares_stays_in_the_bind_menu_and_the_i
 @pytest.mark.parametrize(
     ("five_tuple", "model", "base_roles", "posted_roles", "elected"),
     [
-        (_SHARED, {"sector": "A"}, "donor", "donor-recipient", _BROAD),
+        (_SHARED, {"sector": "A"}, "donor", "donor-recipient", BROAD),
         (_SHARED, {"sector": "A"}, "donor-recipient", "donor", _DONORS),
         # `_DONORS` pins `flow` F1 and `_BROAD`'s sector B row holds F2.
-        (_SHARED, {"sector": "B"}, "donor", "donor-recipient", _BROAD),
+        (_SHARED, {"sector": "B"}, "donor", "donor-recipient", BROAD),
         (_PINNED, {"flow": "F3"}, "donor-recipient", "donor-recipient", _DETAIL),
         (_PINNED, {"flow": "F3"}, "donor", "donor-recipient", _DETAIL),
     ],
@@ -2987,8 +2990,8 @@ def test_a_resubmit_that_changes_the_roles_reaches_the_family_a_fresh_question_r
     serves the dataset those roles elect. A code the question binds that only one dataset reports
     (`flow` F3, `_DETAIL`'s alone) stays bound, since unbinding it would elect another
     dataset, with no edit or with the recipient added."""
-    base = _first_resolve(five_tuple, None, base_roles, model)
-    fresh = _first_resolve(five_tuple, None, posted_roles, model)
+    base = first_resolve(five_tuple, None, base_roles, model)
+    fresh = first_resolve(five_tuple, None, posted_roles, model)
     assert base.identity is not None
     assert fresh.identity is not None
     document = base.identity.model_dump(mode="json", exclude_none=True)
@@ -3038,8 +3041,8 @@ def _axis_index(
     *,
     opt_in: frozenset[str] = frozenset(),
 ) -> CodeIndex:
-    index = _index(rows=rows, ranks={_PARTIAL: 0, _FULL: 1, _THIRD: 2}, opt_in=opt_in)
-    _use_index(monkeypatch, index)
+    index = fixture_index(rows=rows, ranks={_PARTIAL: 0, _FULL: 1, _THIRD: 2}, opt_in=opt_in)
+    use_index(monkeypatch, index)
     return index
 
 
@@ -3256,7 +3259,7 @@ def _named_part_shape(part: NamedPart) -> ShapeDraft:
     return dataclasses.replace(
         shape,
         slot_keys=tuple(key for key in shape.slot_keys if key.property_dcid != "channel"),
-        sv_arc_facts={recorded.dcid: _arcs(recorded)},
+        sv_arc_facts={recorded.dcid: recall_arcs(recorded)},
     )
 
 
@@ -3373,7 +3376,7 @@ def test_a_shape_the_index_does_not_carry_names_no_table(monkeypatch):
         slot_keys=(SlotKeyDraft(axis="how", property_dcid="channel", label="channel"),),
         slot_taxonomy={"how:channel": ["K1"]},
         slot_taxonomy_index_sourced=False,
-        sv_arc_facts={unindexed.dcid: _arcs(unindexed)},
+        sv_arc_facts={unindexed.dcid: recall_arcs(unindexed)},
     )
     assert shape_datasets(shape, index) == ()
     assert eligible_datasets(index, shape_query(shape, [], ())) == (_FULL,)
@@ -3403,7 +3406,7 @@ def test_a_recipient_question_never_reads_a_publisher_holding_the_recipient_on_s
     not, so it does not declare the recipient and `_FULL` serves at every door."""
     index = _axis_index(monkeypatch, _PARTIAL_ROWS + _FULL_ROWS)
 
-    outcome = _first_resolve(
+    outcome = first_resolve(
         _SHARED, None, "donor-recipient", model, index_rows=_PARTIAL_ROWS + _FULL_ROWS
     )
 
@@ -3419,8 +3422,8 @@ def test_a_recipient_question_never_reads_a_publisher_holding_the_recipient_on_s
 # One family of `_SHARED`, since every row carries `channel`. `_BROAD` holds sector A and
 # channel K2 on separate rows, and `_DETAIL` alone holds them on one.
 _JOINT_LEDGER_ROWS = (
-    _row("broad_a_k1", {"sector": "A", "channel": "K1"}, _BROAD),
-    _row("broad_b_k2", {"sector": "B", "channel": "K2"}, _BROAD),
+    _row("broad_a_k1", {"sector": "A", "channel": "K1"}, BROAD),
+    _row("broad_b_k2", {"sector": "B", "channel": "K2"}, BROAD),
     _row("detail_a_k2", {"sector": "A", "channel": "K2"}, _DETAIL),
 )
 
@@ -3472,10 +3475,10 @@ def _refused_names(result: RegionResult | None) -> list[list[str]]:
          [[_DETAIL]], None),
         (_JOINT_LEDGER_ROWS, None, (), {"sector": "A", "channel": "K2"}, None, _DETAIL),
         (_JOINT_LEDGER_ROWS, None, (_excluded(_DETAIL),), {"sector": "A", "channel": "K1"},
-         None, _BROAD),
-        (_ROWS, None, (_DETAIL,), {"sector": "C", "channel": "K1"}, [[_DETAIL]], None),
-        (_ROWS, _DETAIL, (), {"sector": "C", "channel": "K1"}, [[_DETAIL]], None),
-        (_ROWS, _DETAIL, (), {"sector": "D", "channel": "K1"}, None, _DETAIL),
+         None, BROAD),
+        (ROWS, None, (_DETAIL,), {"sector": "C", "channel": "K1"}, [[_DETAIL]], None),
+        (ROWS, _DETAIL, (), {"sector": "C", "channel": "K1"}, [[_DETAIL]], None),
+        (ROWS, _DETAIL, (), {"sector": "D", "channel": "K1"}, None, _DETAIL),
     ],
     ids=[
         "excluded-table-alone-holds-the-codes-together",
@@ -3495,7 +3498,7 @@ def test_a_part_none_of_whose_tables_holds_its_codes_together_refuses_naming_the
     excludes, where that table alone holds the row, and the table it names, by its ref or
     by its words, where that table lacks it. It answers from no other table. A part
     one of whose tables holds the row answers from it."""
-    _use_index(monkeypatch, _index(rows=rows))
+    use_index(monkeypatch, fixture_index(rows=rows))
     scope = part_scope(source) if source is not None else _worded_scope(*slots)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, scope=scope)
     state = _part_state(shape, "donor-recipient", model, scope=scope)
@@ -3517,8 +3520,8 @@ def test_a_part_naming_two_tables_neither_serves_refuses_naming_only_those_table
     them on one. The part refuses `qualifier_not_bound` naming the two tables it named and
     no table it left out."""
     rows = (*_JOINT_LEDGER_ROWS, _row("beside_b_k1", {"sector": "B", "channel": "K1"}, _BESIDE))
-    _use_index(monkeypatch, _index(rows=rows))
-    scope = _worded_scope(_BROAD, _DETAIL)
+    use_index(monkeypatch, fixture_index(rows=rows))
+    scope = _worded_scope(BROAD, _DETAIL)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, scope=scope)
     state = _part_state(shape, "donor-recipient", {"sector": "B", "channel": "K1"}, scope=scope)
 
@@ -3529,7 +3532,7 @@ def test_a_part_naming_two_tables_neither_serves_refuses_naming_only_those_table
     assert result.unbound_sources == ()
     _terms, sources, _naming = _unbound_terms(dataclasses.replace(result, source_scope=scope))
     assert [[ref.ref for ref in record.named] for record in sources or ()] == [
-        [_BROAD],
+        [BROAD],
         [_DETAIL],
     ]
 
@@ -3540,12 +3543,12 @@ def test_a_plain_part_with_one_table_is_left_alone_whatever_rows_the_table_holds
     table can serve it: settling refuses nothing, names no table, and leaves the shape and
     the model's bindings as they were. Every door then resolves no member for it."""
     rows = _JOINT_LEDGER_ROWS[:2]
-    index = _index(rows=rows)
-    _use_index(monkeypatch, index)
+    index = fixture_index(rows=rows)
+    use_index(monkeypatch, index)
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows)
     model = {"sector": "A", "channel": "K2"}
     state = _part_state(shape, "donor-recipient", model)
-    assert eligible_datasets(index, shape_query(shape, [], ())) == shape.datasets == (_BROAD,)
+    assert eligible_datasets(index, shape_query(shape, [], ())) == shape.datasets == (BROAD,)
 
     assert _settle(monkeypatch, state) is None
 
@@ -3680,18 +3683,18 @@ def _early_refusal_state(monkeypatch: pytest.MonkeyPatch, case: str) -> ResolveS
             [dataclasses.replace(_named_part_shape(part), declared_roles=_DONOR_RECIPIENT)], None
         )
         return _part_state(shape, "donor-recipient", {"sector": "A"})
-    _use_index(monkeypatch, _index(rows=_ROWS))
+    use_index(monkeypatch, fixture_index(rows=ROWS))
     if case == "no-table-serves-a-part-binding-no-code":
 
         def _not_served(*_args: object) -> None:
             raise PartNotServed
 
         monkeypatch.setattr(phase_election_module, "_name_served_dataset", _not_served)
-        shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=_ROWS)
+        shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=ROWS)
         return _part_state(shape, "donor-recipient", {})
     model = {"sector": "A"} if case == "unheld-code" else {"sector": "C", "channel": "K1"}
     scope = part_scope(_DETAIL)
-    shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=_ROWS, scope=scope)
+    shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=ROWS, scope=scope)
     return _part_state(shape, "donor-recipient", model, scope=scope)
 
 
@@ -3745,9 +3748,9 @@ def _settled_ledger_state(monkeypatch: pytest.MonkeyPatch) -> ResolveState:
     holding one requirement of each rule: the stray value Female (`ValueRule`), sector D,
     which the answer binds, and sector C, which it does not (`CodeRule`), the query record
     "widgets" ("unbound") and the term "gizmos" no answer is judged on (`None`)."""
-    _use_index(monkeypatch, _index(rows=_ROWS))
+    use_index(monkeypatch, fixture_index(rows=ROWS))
     scope = part_scope(_DETAIL)
-    shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=_ROWS, scope=scope)
+    shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=ROWS, scope=scope)
     state = _part_state(shape, "donor-recipient", {"sector": "D", "channel": "K1"}, scope=scope)
     _record_stray_female(state)
     assert _settle(monkeypatch, state) is None
@@ -3866,14 +3869,14 @@ def test_an_excluded_table_does_not_serve_after_a_slot_default(monkeypatch):
     the default finds no D to bind, and the family the final bindings elect is not
     `_DETAIL`'s."""
     rows = (
-        _row("a", {"basis": "G", "flow": "F1", "sector": "A"}, _BROAD),
-        _row("b", {"basis": "G", "flow": "F2", "sector": "B"}, _BROAD),
+        _row("a", {"basis": "G", "flow": "F1", "sector": "A"}, BROAD),
+        _row("b", {"basis": "G", "flow": "F2", "sector": "B"}, BROAD),
         _row("d", {"basis": "H", "flow": "F3", "sector": "D"}, _DETAIL),
         _row("e", {"basis": "H", "flow": "F3", "sector": "E"}, _DETAIL),
     )
     default = DeclaredDefault(code="D", when_bound_under=(), when_open=True, note="Default D")
-    index = _index(rows=rows, defaults={"sector": default})
-    _use_index(monkeypatch, index)
+    index = fixture_index(rows=rows, defaults={"sector": default})
+    use_index(monkeypatch, index)
     scope = _worded_scope(_excluded(_DETAIL))
     shape = _flow_shape(_SHARED, roles=_DONOR_RECIPIENT, index_rows=rows, scope=scope)
     state = _part_state(shape, "donor-recipient", {}, scope=scope)
@@ -3889,22 +3892,22 @@ def test_an_excluded_table_does_not_serve_after_a_slot_default(monkeypatch):
     assert asyncio.run(_phase_settle(as_bound(state))) is None
     assert state.scope is not None
     assert _DETAIL not in state.scope.allowed
-    assert state.shape_draft.datasets == (_BROAD,)
+    assert state.shape_draft.datasets == (BROAD,)
     bindings = _repair(monkeypatch, state)
 
     elected = members_module.index_family(
         index, shape_query(state.shape_draft, bindings, {"origin", "destination"})
     )
     assert elected is not None
-    assert elected.provenance == _BROAD
+    assert elected.provenance == BROAD
 
 
 @pytest.mark.parametrize(
     ("sources", "sector", "elected"),
     [
-        ((_DETAIL, _BROAD), "C", _BROAD),
-        ((_excluded(_BROAD), _excluded(_DETAIL)), "A", _DONORS),
-        ((_DETAIL, _excluded(_BROAD)), "C", _DETAIL),
+        ((_DETAIL, BROAD), "C", BROAD),
+        ((_excluded(BROAD), _excluded(_DETAIL)), "A", _DONORS),
+        ((_DETAIL, _excluded(BROAD)), "C", _DETAIL),
     ],
     ids=["two-named", "two-excluded", "named-beside-another-excluded"],
 )
@@ -3934,18 +3937,18 @@ def test_an_exclusion_pin_elects_the_family_and_members_of_the_shape_query(index
     state = _part_state(shape, "donor-recipient", {"sector": "C"}, scope=scope)
     assert _settle(monkeypatch, state) is None
 
-    pinned = _minted(state.shape_draft, state.bindings, "donor-recipient", served=(_BROAD,))
+    pinned = _minted(state.shape_draft, state.bindings, "donor-recipient", served=(BROAD,))
 
     role_keys = entity_role_keys(_ENTITIES["donor-recipient"], open_axes=())
     queries = (
         shape_query(state.shape_draft, pinned.bindings, role_keys.bound),
         identity_query(cast(BaseIdentity, pinned.identity)),
     )
-    assert [query.source for query in queries] == [None, _BROAD]
+    assert [query.source for query in queries] == [None, BROAD]
     by_shape, by_identity = (members_module.index_family(index, query) for query in queries)
     assert by_shape is not None
     assert by_shape == by_identity
-    assert by_shape.provenance == _BROAD
+    assert by_shape.provenance == BROAD
     shape_members, identity_members = (
         {
             dcid: fact.read_dataset()
@@ -3958,7 +3961,7 @@ def test_an_exclusion_pin_elects_the_family_and_members_of_the_shape_query(index
 
 # The property test's worlds: two or three default tables and, in some, an opt-in one,
 # publishing rows of `_SHARED` by sector, by channel, by both or by neither.
-_WORLD_TABLES = (_BROAD, _DETAIL, _DONORS)
+_WORLD_TABLES = (BROAD, _DETAIL, _DONORS)
 _OPEN_AXES: tuple[tuple[RoleAxis, ...], ...] = (
     (),
     ("origin",),
@@ -4035,7 +4038,7 @@ def _world_shapes(
                         slot_keys=tuple(
                             key for key in full.slot_keys if key.property_dcid != left_out
                         ),
-                        sv_arc_facts={recorded.dcid: _arcs(recorded)},
+                        sv_arc_facts={recorded.dcid: recall_arcs(recorded)},
                     )
                 )
         shapes.extend(
@@ -4078,8 +4081,8 @@ def test_no_door_serves_a_part_from_a_table_it_excludes_or_does_not_own(monkeypa
     for world in range(280):
         rows = _one_axis_world_rows(rng) if world % 7 >= 5 else _world_rows(rng)
         with monkeypatch.context() as patched:
-            index = _index(rows=rows)
-            _use_index(patched, index)
+            index = fixture_index(rows=rows)
+            use_index(patched, index)
             published = index.datasets_by_five_tuple[_WORLD_FIVE_TUPLE]
             for _part in range(12):
                 shapes = _world_shapes(index, rows)

@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from datasets_api.manifest_models import Manifest, OptionsEnvelope
 from datasets_api.schema import OperationResource
 from dfo_apis.app import all_surfaces
-from dfo_platform.app import Surface, create_app
+from dfo_data_tools.platform.web.app import Surface, create_app
 from search.models.observations import SpecObservations
 
 _HTTP_METHODS = frozenset({"get", "put", "post", "delete", "options", "head", "patch", "trace"})

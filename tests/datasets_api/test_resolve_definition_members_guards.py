@@ -8,9 +8,6 @@ from collections.abc import Callable, Mapping, Sequence
 import pytest
 from pydantic import ValidationError
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import IndexStamp, StatVarRow
 from datasets_api.adapter import (
     MemberReadBounds,
     check_reproducible,
@@ -23,11 +20,22 @@ from datasets_api.codes_materialise import (
     SpecNotExportable,
 )
 from datasets_api.mint_models import StatVarSetInput
-from materialise import graph as materialise_graph
-from materialise.errors import OverCeilingError
-from statvar_members import MemberEnumerator, MemberFamily, MemberReadDeadline, member_digest
-from statvar_members.enumerate import CANDIDATE_CAP
-from statvar_members.types import UNRESOLVED_NODE
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.statvar_members.cache import (
+    MemberEnumerator,
+)
+from dfo_data_tools.indexes.statvar_members.digest import (
+    MemberFamily,
+    member_digest,
+)
+from dfo_data_tools.indexes.statvar_members.member_groups import (
+    CANDIDATE_CAP,
+    MemberReadDeadline,
+)
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.vocabulary.arc_markers import UNRESOLVED_NODE
 
 from ._graph_doubles import FakeMintGraphReader
 
@@ -824,7 +832,7 @@ def test_multi_valued_constraint_refuses_member_not_resolvable(
 ):
     # `ODAGrantsAmount` asserts two bound values for its own `slots`-covered
     # constraint property -- `Member.constraints` can only ever carry one,
-    # so `statvar_members.MultiValuedConstraint` fires inside enumeration
+    # so `dfo_data_tools.indexes.statvar_members.member_groups.MultiValuedConstraint` fires inside enumeration
     # itself, before this candidate could ever become a `Member`. A value the graph could
     # not resolve is graph content a read under the same generation returns again, so that
     # refusal is final too.
@@ -907,7 +915,9 @@ def test_a_multi_valued_member_beside_a_root_a_read_missed_refuses_by_what_a_ret
     no node for the total is as final, so the walk refuses the conflicted member, which is
     not retryable."""
     if reprobe_budget is not None:
-        monkeypatch.setattr("statvar_members.enumerate._REPROBE_BUDGET", reprobe_budget)
+        monkeypatch.setattr(
+            "dfo_data_tools.indexes.statvar_members.enumerate.REPROBE_BUDGET", reprobe_budget
+        )
     arcs = _root_and_gendered_arcs()
     arcs["Count_Person_Female"]["gender"] = ("Female", "Male")
 
@@ -959,7 +969,7 @@ def test_member_role_disagreement_refuses_role_signature_incompatible():
     # `ODAGrantsAmount` declares `recipient`, `ODALoansAmount` declares
     # `provider` -- both survive the antichain (same size-1 constraint set),
     # but disagree on `declared_roles`, caught inside `enumerate_members`
-    # itself (`statvar_members.MemberRoleDisagreement`) before either ever
+    # itself (`dfo_data_tools.indexes.statvar_members.member_groups.MemberRoleDisagreement`) before either ever
     # becomes a `StatVarShape`.
     graph = FakeMintGraphReader(
         arcs={
@@ -1067,11 +1077,6 @@ def _root_and_gendered_arcs() -> dict[str, dict[str, tuple[str, ...]]]:
             "gender": ("Female",),
         },
     }
-
-
-def test_statvar_members_unresolved_node_marker_matches_materialise_graphs():
-    # The two packages define this marker separately, so their reader contract must keep it equal.
-    assert UNRESOLVED_NODE == materialise_graph.UNRESOLVED_NODE
 
 
 _IDS_POPULATION_TYPE = "FinancialPosition"

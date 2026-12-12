@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from search.models import Spec
-from series_coverage.schema import RoleNames
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -35,14 +35,14 @@ _RECALLED_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
 )
-_EXTRA_SV = (
+EXTRA_SV = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA01_CRSPurposeCode51010_Nominal"
 )
 _PROP_PURPOSE = "crsPurpose"
 _EXTRA_PURPOSE = "CRSPurposeCode51010"
-_ROLES = ("financingProvider", "financingRecipient")
-_ROLE_RECIPIENT = "financingRecipient"
+ROLES = ("financingProvider", "financingRecipient")
+ROLE_RECIPIENT = "financingRecipient"
 
 # Subject-only FinancialFlow/amount alternate with no measure family.
 # Shares the elected shape's populationType (FinancialFlow) but declares no
@@ -69,7 +69,7 @@ def _sv_arcs(dcid: str, *, constraint_props: list[str], **constraint_values: str
         "statType": {"nodes": [{"dcid": _STAT_TYPE}]},
         "measurementQualifier": {"nodes": [{"dcid": _MEAS_QUAL}]},
         "constraintProperties": {"nodes": [{"dcid": p} for p in constraint_props]},
-        "observationProperties": {"nodes": [{"dcid": p} for p in _ROLES]},
+        "observationProperties": {"nodes": [{"dcid": p} for p in ROLES]},
         **{p: {"nodes": [{"dcid": constraint_values[p]}]} for p in constraint_props},
     }
 
@@ -106,10 +106,10 @@ _NODES = {
         "arcs": _sv_arcs_from_real_row(_RECALLED_SV),
     },
     # Grounding reads this index-only member by name. Its node declares the flow roles.
-    _EXTRA_SV: {
+    EXTRA_SV: {
         "label": "test index-only sibling",
         "type": "StatisticalVariable",
-        "arcs": _sv_arcs_from_real_row(_EXTRA_SV),
+        "arcs": _sv_arcs_from_real_row(EXTRA_SV),
     },
     _EXTRA_PURPOSE: {"label": "CRS purpose 51010"},
     _ALT_SV: {
@@ -138,8 +138,8 @@ _GRAPH_OBS = {
 
 # Only _EXTRA_SV survives the crsPurpose bind. Kenya binds the destination.
 # No assertion uses the donor dcid.
-_ROLE_NAMES = RoleNames(donor=_ROLES[0], recipient=_ROLES[1])
-_COVERAGE_ROWS = [(_EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2018, 2019, 2020])]
+ROLE_NAMES = RoleNames(donor=ROLES[0], recipient=ROLES[1])
+_COVERAGE_ROWS = [(EXTRA_SV, "f1", "country/USA", _KEN_DCID, [2018, 2019, 2020])]
 
 
 class _ElectGrantEquivalentAlsoPlausibleAidSpendingLLM:
@@ -161,9 +161,9 @@ class _ElectGrantEquivalentAlsoPlausibleAidSpendingLLM:
         ), None
 
 
-def _run(monkeypatch):
+def run(monkeypatch):
     _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _COVERAGE_ROWS, role_names={_EXTRA_SV: _ROLE_NAMES}
+        monkeypatch, _COVERAGE_ROWS, role_names={EXTRA_SV: ROLE_NAMES}
     )
     graph = FakeGraph(nodes=_NODES, detect=_DETECT, resolve={"Kenya": _KEN_DCID}, obs=_GRAPH_OBS)
     return asyncio.run(
@@ -185,7 +185,7 @@ def _run(monkeypatch):
     )
 
 
-def _spec_for(specs: list[Spec], sv_dcid: str) -> Spec:
+def spec_for(specs: list[Spec], sv_dcid: str) -> Spec:
     return next(
         spec for spec in specs if any(sv.ref.ref == sv_dcid for sv in spec.resolved.members)
     )
@@ -193,16 +193,16 @@ def _spec_for(specs: list[Spec], sv_dcid: str) -> Spec:
 
 def test_the_role_bearing_candidate_publishes_a_label_and_no_real_alternatives(monkeypatch):
     # The elected family has no measure alternatives. The subject-only shape has no family.
-    result = _run(monkeypatch)
+    result = run(monkeypatch)
     # Both the elected and plausible members must reach the response.
     assert result.status == "candidates"
     assert len(result.specs) == 2
     assert {sv.ref.ref for spec in result.specs for sv in spec.resolved.members} == {
-        _EXTRA_SV,
+        EXTRA_SV,
         _ALT_SV,
     }
 
-    crs_spec = _spec_for(result.specs, _EXTRA_SV)
+    crs_spec = spec_for(result.specs, EXTRA_SV)
     assert crs_spec.resolved.measure_label is not None
     assert crs_spec.resolved.alternative_measures == []
 
@@ -211,8 +211,8 @@ def test_the_role_bearing_candidate_wire_label_names_what_the_group_shares(monke
     """The composed label uses the measure label and shared axes.
     It omits each member's StatVar name.
     """
-    result = _run(monkeypatch)
-    crs_spec = _spec_for(result.specs, _EXTRA_SV)
+    result = run(monkeypatch)
+    crs_spec = spec_for(result.specs, EXTRA_SV)
 
     label = crs_spec.resolved.shape.label
     assert label != "test index-only sibling"
@@ -226,8 +226,8 @@ def test_the_role_bearing_candidate_wire_label_names_what_the_group_shares(monke
 
 
 def test_the_alt_candidate_outside_any_measure_family_publishes_null_on_both_fields(monkeypatch):
-    result = _run(monkeypatch)
-    alt_spec = _spec_for(result.specs, _ALT_SV)
+    result = run(monkeypatch)
+    alt_spec = spec_for(result.specs, _ALT_SV)
 
     assert alt_spec.resolved.measure_label is None
     assert alt_spec.resolved.alternative_measures is None

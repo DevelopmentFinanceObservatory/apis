@@ -28,7 +28,7 @@ from tests.engine._harness import (
     observe_answer,
     offline_resolve,
 )
-from tests.engine.test_response_cache_e2e import _QUERY_A, _QUERY_B, _AliasedLLM, _CountingLLM
+from tests.engine.test_response_cache_e2e import QUERY_A, QUERY_B, AliasedLLM, CountingLLM
 from tests.fixtures import PINNED_DATE, FakeGraph, FakeLLM
 
 _BUILD_COMMIT = "test-build"
@@ -265,7 +265,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
 
     monkeypatch.setattr("search.engine.fanout.resolve_variable", _slow_resolve_variable)
 
-    llm = _CountingLLM(_AliasedLLM(alias_query=_QUERY_B, canonical_query=_QUERY_A))
+    llm = CountingLLM(AliasedLLM(alias_query=QUERY_B, canonical_query=QUERY_A))
     cache = ResponseCache()
 
     async def _run_one(query: str) -> ResolveResponse:
@@ -278,7 +278,7 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
         )
 
     async def _run_both() -> tuple[ResolveResponse, ResolveResponse]:
-        return await asyncio.gather(_run_one(_QUERY_A), _run_one(_QUERY_B))
+        return await asyncio.gather(_run_one(QUERY_A), _run_one(QUERY_B))
 
     with patch("search.engine.extract.date") as mock_date:
         mock_date.today.return_value = PINNED_DATE
@@ -287,8 +287,8 @@ def test_different_single_variable_queries_bind_independently(monkeypatch):
 
     assert llm.calls.count("_UniversalBindOutput") == 2
     assert r1.status == r2.status == "definite"
-    assert r1.query_echo.raw_query == _QUERY_A
-    assert r2.query_echo.raw_query == _QUERY_B
+    assert r1.query_echo.raw_query == QUERY_A
+    assert r2.query_echo.raw_query == QUERY_B
 
 
 def test_layer2_multivariable_leader_timeout_wakes_the_follower_with_timed_out_done(

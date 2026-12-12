@@ -18,11 +18,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from code_index import CodeIndex
-from code_index.shared import get_index
-from dfo_platform.app import Surface, create_app
-from dfo_platform.doors import combine_classifiers, flatten
-from entity_resolution.membership import (
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.indexes.binding.catalogue import (
+    bound_catalogue,
+)
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.pack.membership import (
     COUNTRY_CLASS,
     Authority,
     Membership,
@@ -31,7 +33,23 @@ from entity_resolution.membership import (
     Row,
     Sovereignty,
 )
-from entity_resolution.shared import SharedResolver
+from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    Catalogue,
+    CatalogueSnapshot,
+    DatasetRef,
+    ProvenanceRow,
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+)
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.web.app import Surface, create_app
+from dfo_data_tools.platform.web.doors import combine_classifiers, flatten
 from graph_api import cursor
 from graph_api.codes import GRAPH_CODE_CATALOGUE
 from graph_api.deps import GRAPH_DEPS_SLOT, DcpReadExecutor, GraphDeps, new_check_executor
@@ -41,23 +59,20 @@ from graph_api.doors.node import NODE_MEMBERSHIP_SLOT, build_node_door
 from graph_api.doors.schema import new_schema_cache
 from graph_api.doors.sources import new_provenance_doc_cache
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import UNKNOWN_GENERATION
-from materialise.graph import GraphReadError
-from origin_catalogue import (
-    BASE,
-    DFO,
-    Catalogue,
-    CatalogueSnapshot,
-    DatasetRef,
-    ProvenanceRow,
-    SourceRef,
-    bound_catalogue,
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    restrictive_catalogue,
 )
-from origin_catalogue.service import get_catalogue_service
-from series_coverage.shared import get_coverage_service
+from tests.data_tools.materialise._ledger import (
+    LEDGER,
+    MEMBERS,
+    NORTH,
+    SOLO,
+    SOLO_MEMBER,
+    SOUTH,
+    ledger_index,
+)
 from tests.datasets_api._release_doubles import bound_index
-from tests.materialise._ledger import LEDGER, MEMBERS, NORTH, SOLO, SOLO_MEMBER, SOUTH, ledger_index
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, restrictive_catalogue
 
 from .conftest import FakeGraphNodeReader, make_client, make_resolver
 
@@ -754,7 +769,7 @@ _LEDGER_SOURCE = SourceRef(ref="dc/s/LedgerPublisher", label="Ledger publisher")
 
 
 def _ledger_index() -> CodeIndex:
-    """The Ledger index (`tests.materialise._ledger`) with variables under each dataset."""
+    """The Ledger index (`tests.data_tools.materialise._ledger`) with variables under each dataset."""
     index = ledger_index()
     base = get_index().statvars[0]
     return CodeIndex(

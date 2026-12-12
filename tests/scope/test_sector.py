@@ -15,8 +15,9 @@ from typing import NamedTuple
 
 import pytest
 
-from code_index.scope_conventions import SECTOR_GROUPINGS
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.scope_conventions import SECTOR_GROUPINGS
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.bind import _UniversalBindOutput
 from search.engine.errors import EngineInputError
 from search.engine.qualifier_match import QualifierMatch
@@ -43,8 +44,7 @@ from search.scope.build import build_part_scope
 from search.scope.sector import read_sector, sector_concept, sector_rule
 from search.scope.state import AxisRecord, ScopeState
 from search.scope.tables import ScopeFacts
-from series_coverage.schema import FacetMetadata, RoleNames
-from tests.code_index.aid_identity import CRS_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient

@@ -45,7 +45,7 @@ from datasets_api.render import (
     is_statistics_rendering,
 )
 from datasets_api.versions import HeadVersion, link_stamp
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 _GROUPBY_KEY = "groupby"
 _WITHOUT_PARTY_TOTALS_KEY = "without_party_totals"

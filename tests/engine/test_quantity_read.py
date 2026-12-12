@@ -16,7 +16,7 @@ from search.engine.quantity_read import QuantityOutput, build_quantity_prompt
 from search.models import GraphRef
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine._quantity import NO_QUANTITY
-from tests.engine.test_bind import _shape
+from tests.engine.test_bind import shape_draft
 from tests.fixtures import FakeLLM
 
 
@@ -43,7 +43,7 @@ def test_the_bind_schema_and_prompts_carry_no_quantity_reading():
     """The quantity read is the reading's one carrier: bind's schema has none of its fields,
     and neither bind prompt lists the denominators or asks for the reading."""
     assert not set(QuantityOutput.model_fields) & set(_UniversalBindOutput.model_fields)
-    prompt = _build_universal_bind_prompt("widget to GDP", [_shape("widget")])
+    prompt = _build_universal_bind_prompt("widget to GDP", [shape_draft("widget")])
     for text in (_MEASURING_BIND_SYSTEM_PROMPT, prompt):
         assert "DENOMINATORS" not in text
         assert "PART 3" not in text

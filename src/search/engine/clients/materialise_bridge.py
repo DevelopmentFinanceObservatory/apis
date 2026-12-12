@@ -1,6 +1,6 @@
-"""Adapters between Search clients and the shared ``materialise`` core.
+"""Adapters between Search clients and the shared ``dfo_data_tools.materialise`` core.
 
-Search's ``LiveGraphClient`` also implements ``materialise.GraphReader`` and
+Search's ``LiveGraphClient`` also implements ``dfo_data_tools.materialise.reads.graph.GraphReader`` and
 serves both paths. Materialise uses a separate SDMX client, which caches its
 observation reads, and both SDMX clients share one GET semaphore.
 
@@ -19,15 +19,18 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from dc_graph import (
-    Facet,
+from dfo_data_tools.datacommons.graph.errors import (
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dfo_platform.executor import submit_with_context
-from dfo_platform.request_deadline import bounded_deadline
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from materialise.graph import GraphReader
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    Facet,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline
 from search.engine.clients.materialise_sdmx_cache import CachingMaterialiseSdmxClient
 from search.engine.clients.sdmx import SDMX_TOTAL_SEMAPHORE
 from search.engine.errors import GraphInfraError

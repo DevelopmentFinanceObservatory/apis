@@ -37,24 +37,24 @@ from tests.fixtures import FakeGraph
 
 _PURPOSE_SLOT = _value_slot("how", "FlowPurpose", "sector/purpose", "DAC/Health", "Health (Total)")
 
-_GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
-_GDP_ENTITY_DCID = "country/IND"
+GDP_SV_DCID = "Amount_EconomicActivity_GrossDomesticProduction_Nominal"
+GDP_ENTITY_DCID = "country/IND"
 
 
-def _edited_identity(shape, slots, *, entities=None, facets=None):
+def edited_identity(shape, slots, *, entities=None, facets=None):
     return build_spec_identity(
         shape, slots, entities=entities, explicit_facets=facets, open_roles=()
     )[1]
 
 
-_PROVENANCE_DCID = "dc/base/WorldDevelopmentIndicators"
-_EXTRA_PROVENANCE_DCID = "dc/base/India_NationalAccountsStatistics"
+PROVENANCE_DCID = "dc/base/WorldDevelopmentIndicators"
+EXTRA_PROVENANCE_DCID = "dc/base/India_NationalAccountsStatistics"
 
-_MEASUREMENT_METHOD_A = "dc/measurementMethod/MethodA"
-_MEASUREMENT_METHOD_B = "dc/measurementMethod/MethodB"
+MEASUREMENT_METHOD_A = "dc/measurementMethod/MethodA"
+MEASUREMENT_METHOD_B = "dc/measurementMethod/MethodB"
 
 
-def _method_facet(provenance_dcid: str, measurement_method: str, *, dates: list[str]) -> dict:
+def method_facet(provenance_dcid: str, measurement_method: str, *, dates: list[str]) -> dict:
     """Build a facet with measurement method, provenance, and date metadata."""
     return {
         "earliestDate": dates[0],
@@ -72,27 +72,27 @@ class TestMeasurementMethodNarrowsResponseMetadata:
 
     def test_standard_promote_branch_narrows_the_same_way(self):
         """Standard promotion applies the same metadata narrowing."""
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
-        pair_key = f"{_GDP_SV_DCID}|{_GDP_ENTITY_DCID}"
+        entities = [subject_entity(GDP_ENTITY_DCID)]
+        pair_key = f"{GDP_SV_DCID}|{GDP_ENTITY_DCID}"
         graph = FakeGraph(
             obs={
                 pair_key: [
-                    _method_facet(_PROVENANCE_DCID, _MEASUREMENT_METHOD_A, dates=["2020"]),
-                    _method_facet(
-                        _EXTRA_PROVENANCE_DCID, _MEASUREMENT_METHOD_B, dates=["2015", "2016"]
+                    method_facet(PROVENANCE_DCID, MEASUREMENT_METHOD_A, dates=["2020"]),
+                    method_facet(
+                        EXTRA_PROVENANCE_DCID, MEASUREMENT_METHOD_B, dates=["2015", "2016"]
                     ),
                 ]
             }
         )
         inp = ResubmitIdentityPayload(
-            identity=_edited_identity(
+            identity=edited_identity(
                 GDP_SHAPE,
                 [
                     _unbound_slot("how", "activitySource", "activity source"),
                     *where_slots_for(entities),
                 ],
                 entities=entities,
-                facets={"measurementMethod": IdentityBindingValue(ref=_MEASUREMENT_METHOD_A)},
+                facets={"measurementMethod": IdentityBindingValue(ref=MEASUREMENT_METHOD_A)},
             ),
         )
         region = resolve_spec_resubmit(
@@ -107,7 +107,7 @@ class TestMeasurementMethodNarrowsResponseMetadata:
 
         assert resolved.coverage.observation_count == 1
         sources = {s.ref for s in resolved.trace.resolved_sources}
-        assert sources == {_PROVENANCE_DCID}
+        assert sources == {PROVENANCE_DCID}
         date_range = resolved.members[0].data_date_range
         assert date_range is not None
         assert date_range.start == "2020"
@@ -137,9 +137,9 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
     """A currency outside ISO 4217 raises `facet_binding_unsupported` (501) before graph reads."""
 
     def test_standard_promote_branch_refuses_before_any_graph_read(self):
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
-            identity=_edited_identity(
+            identity=edited_identity(
                 GDP_SHAPE,
                 [
                     _unbound_slot("how", "activitySource", "activity source"),
@@ -174,9 +174,9 @@ class TestInexpressibleUnitHoistedBeforeGraphAccess:
         )
         assert late is not None
 
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         inp = ResubmitIdentityPayload(
-            identity=_edited_identity(
+            identity=edited_identity(
                 GDP_SHAPE,
                 [
                     _unbound_slot("how", "activitySource", "activity source"),
@@ -207,7 +207,7 @@ class TestRefusals:
     def test_duplicate_edited_slot_property_refuses_before_any_graph_read(self):
         """The request model permits duplicate slot properties; the identity
         core rejects them before resolution can silently widen the ask."""
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         base_identity = make_identity(
             GDP_SHAPE,
             slots=[_PURPOSE_SLOT],
@@ -241,7 +241,7 @@ class TestRefusals:
 
 class TestExactBindingRefusal:
     def test_exact_slot_in_posted_identity_refuses_before_any_graph_read(self):
-        entities = [subject_entity(_GDP_ENTITY_DCID)]
+        entities = [subject_entity(GDP_ENTITY_DCID)]
         base_identity = make_identity(GDP_SHAPE, slots=[_PURPOSE_SLOT], entities=entities)
         exact_slot = base_identity.slots[0].model_copy(
             update={"binding": IdentityBindingExact(ref="CRSPurposeCode100")}
@@ -302,13 +302,13 @@ def _weo_facet(unit: str, *, facet_id: str) -> dict:
 # WEO publishes GDP in US dollars everywhere and in national currency where it has one; the
 # graph names each country's currency through nationalCurrencyOf, and no currency names World.
 _WEO_GDP_OBS = {
-    f"{_GDP_SV_DCID}|country/KEN": [
+    f"{GDP_SV_DCID}|country/KEN": [
         _weo_facet("CurrencyUSD", facet_id="weo-usd"),
         _weo_facet("CurrencyKES", facet_id="weo-kes"),
     ],
-    f"{_GDP_SV_DCID}|country/USA": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
-    f"{_GDP_SV_DCID}|country/PAN": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
-    f"{_GDP_SV_DCID}|Earth": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
+    f"{GDP_SV_DCID}|country/USA": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
+    f"{GDP_SV_DCID}|country/PAN": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
+    f"{GDP_SV_DCID}|Earth": [_weo_facet("CurrencyUSD", facet_id="weo-usd")],
 }
 _NATIONAL_CURRENCIES = {"country/KEN": "KES", "country/USA": "USD", "country/PAN": "PAB"}
 
@@ -323,7 +323,7 @@ def _resubmit_national_currency(places: list[str]):
 
     entities = [subject_entity(place) for place in places]
     inp = ResubmitIdentityPayload(
-        identity=_edited_identity(
+        identity=edited_identity(
             GDP_SHAPE,
             [
                 _unbound_slot("how", "activitySource", "activity source"),
@@ -410,16 +410,23 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     facet, and the IMF still leads, since its facets together serve every place."""
     from types import MappingProxyType
 
-    from materialise.facets import FacetBinding, NationalCurrency
-    from materialise.window import RequestedWindow
+    from dfo_data_tools.materialise.facets.candidates import FacetBinding, NationalCurrency
+    from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
     from search.engine.unit.conversion_catalogue import (
         ConversionCatalogue,
         bound_conversion_catalogue,
     )
-    from tests.materialise._weo_recorded import PLACES, preview, recorded_currencies, rows
-    from tests.materialise.test_accept_national_currency import _with_a_second_source_in_euros
+    from tests.data_tools.materialise._weo_recorded import (
+        PLACES,
+        preview,
+        recorded_currencies,
+        rows,
+    )
+    from tests.data_tools.materialise.facets.test_accept_national_currency import (
+        with_a_second_source_in_euros,
+    )
 
-    facets_by_place, values = _with_a_second_source_in_euros() if second_source else (None, None)
+    facets_by_place, values = with_a_second_source_in_euros() if second_source else (None, None)
     minted = preview(
         PLACES,
         window=RequestedWindow(kind="all"),
@@ -436,12 +443,12 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     for row in rows(minted):
         minted_units.setdefault(str(row["observationAbout"]), set()).add(str(row["unit"]))
 
-    from tests.materialise._weo_recorded import recorded_facets
+    from tests.data_tools.materialise._weo_recorded import recorded_facets
 
     held = facets_by_place if facets_by_place is not None else recorded_facets()
     graph = FakeGraph(
         obs={
-            f"{_GDP_SV_DCID}|{place}": [
+            f"{GDP_SV_DCID}|{place}": [
                 {
                     "earliestDate": f.earliest_date,
                     "latestDate": f.latest_date,
@@ -458,7 +465,7 @@ def test_a_resubmitted_national_currency_serves_what_its_mint_serves(second_sour
     )
     entities = [subject_entity(place) for place in PLACES]
     inp = ResubmitIdentityPayload(
-        identity=_edited_identity(
+        identity=edited_identity(
             GDP_SHAPE,
             [
                 _unbound_slot("how", "activitySource", "activity source"),
@@ -500,7 +507,7 @@ def _resubmit_unit(binding, places: list[str], *, obs: dict | None = None, graph
     """A resubmit of WEO GDP at `places` binding `binding` as its unit."""
     entities = [subject_entity(place) for place in places]
     inp = ResubmitIdentityPayload(
-        identity=_edited_identity(
+        identity=edited_identity(
             GDP_SHAPE,
             [
                 _unbound_slot("how", "activitySource", "activity source"),
@@ -549,7 +556,7 @@ def test_a_literal_unit_resubmit_reads_its_members_held_to_the_bound_units(monke
     monkeypatch.setattr(resubmit_promote, "identity_unit_held_reads", _recording)
     obs = {
         **_WEO_GDP_OBS,
-        f"{_GDP_SV_DCID}|country/GHA": [_weo_facet("CurrencyGHS", facet_id="weo-ghs")],
+        f"{GDP_SV_DCID}|country/GHA": [_weo_facet("CurrencyGHS", facet_id="weo-ghs")],
     }
 
     region = _resubmit_unit(binding, ["country/KEN", "country/GHA"], obs=obs)
@@ -560,7 +567,7 @@ def test_a_literal_unit_resubmit_reads_its_members_held_to_the_bound_units(monke
     assert served["country/KEN"] <= {"CurrencyKES", "CurrencyUSD"}
     (record,) = records
     assert record is not None
-    assert record.pairs() == ((_GDP_SV_DCID, "country/GHA"),)
+    assert record.pairs() == ((GDP_SV_DCID, "country/GHA"),)
 
 
 @pytest.mark.parametrize(
@@ -620,7 +627,7 @@ def test_an_emptied_unit_refuses_only_when_it_emptied_every_place_read_for_a_mem
     """`resubmit_request.emptied_unit_refusal` refuses when the hold emptied every place the
     read resolved for the elected members (here `GDP`), and never for a pair of another
     StatVar."""
-    from origin_catalogue import UnitEmptied
+    from dfo_data_tools.indexes.binding.catalogue import UnitEmptied
     from search.engine.region.resubmit_request import emptied_unit_refusal
 
     emptied = UnitEmptied()

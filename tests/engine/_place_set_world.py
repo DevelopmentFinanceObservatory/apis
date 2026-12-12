@@ -34,10 +34,11 @@ from typing import Any
 import httpx
 import pytest
 
-from dc_sdmx import SdmxClient
-from entity_resolution import Admission
-from materialise.graph import Facet as MaterialiseFacet
-from origin_catalogue import note_un_blocked_places
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
+from dfo_data_tools.indexes.entity_resolution.admission import Admission
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.core import resolve_async
 from search.engine.departures import spec_departure_facts
 from search.engine.errors import GraphInfraError
@@ -63,7 +64,6 @@ from search.models import (
     ResubmitParsedEntry,
     Spec,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
 from tests.datasets_api._app_factories import make_client
@@ -252,7 +252,7 @@ def _place(dcid: str) -> dict:
     }
 
 
-_NODES: dict = {
+NODES: dict = {
     **{dcid: _place(dcid) for dcid in (*LABEL, _CITY, *EU_MEMBERS, *AFRICAN_UNION)},
     # Each health series' label holds a word the other's lacks, so a question naming both
     # picks neither, and the reading bind names beside the elected one is a rival (status
@@ -364,7 +364,7 @@ class _Graph(FakeGraph):
 
     def __init__(self, recorder: _Recorder) -> None:
         super().__init__(
-            nodes=_NODES,
+            nodes=NODES,
             obs=_OBS,
             detect={
                 text: {"svs": [stat_var], "cosine_scores": [0.9]}

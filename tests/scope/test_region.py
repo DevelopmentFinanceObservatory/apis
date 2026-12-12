@@ -8,10 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from code_index.scope_conventions import OPTION_LABELS, REGION_READINGS, RegionReading
-from code_index.shared import get_index
-from code_index.types import PartyRow
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
+    OPTION_LABELS,
+    REGION_READINGS,
+    RegionReading,
+)
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
 from search.engine.spec_id import identity_spec_id
 from search.models import BaseIdentity, EntityGroup, Operation, PartScope
 from search.scope.build import build_part_scope

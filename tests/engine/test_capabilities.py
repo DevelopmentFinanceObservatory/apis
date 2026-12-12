@@ -13,9 +13,9 @@ import pytest
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from code_index.shared import get_index
-from dfo_platform.build import build_commit
-from graph_release.context import current_release
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.platform.runtime.build import build_commit
 from search.engine import config, schema
 from search.engine.capabilities import build_capabilities
 from search.engine.codes import CODE_CATALOG
@@ -78,7 +78,7 @@ class TestCapabilitiesShape:
         assert capabilities_body["facet_axes"] == sorted(get_args(FacetAxis))
 
     def test_recipe_classes_lists_the_conversion_recipe_members(self, capabilities_body):
-        # Sourced from materialise.recipe_bodies.RECIPE_CLASSES, the sorted
+        # Sourced from dfo_data_tools.materialise.rates.recipe_bodies.RECIPE_CLASSES, the sorted
         # keys of the deployed recipe bodies.
         assert capabilities_body["recipe_classes"] == [
             "ConversionRecipeDAC",
@@ -107,7 +107,7 @@ class TestCapabilitiesShape:
 
 
 class TestCodeIndexStamp:
-    """The published `code_index` field must match the process-wide
+    """The published `dfo_data_tools.indexes.code_index` field must match the process-wide
     `CodeIndex` singleton, not a hand-copied value."""
 
     def test_code_index_matches_the_loaded_index(self, capabilities_body):
@@ -177,13 +177,12 @@ def _reworded_description(document: dict) -> None:
 
 
 _UNREADABLE_INDEX_PROBE = """
-import code_index
-import code_index.loader
+import dfo_data_tools.indexes.code_index.exchange.loader as loader
 
 def unreadable(payload, **kwargs):
     raise RuntimeError("a code index was parsed")
 
-code_index.parse_index = code_index.loader.parse_index = unreadable
+loader.parse_index = unreadable
 import search.engine.config as config
 print("imported")
 config.settings().capability_version
@@ -450,7 +449,7 @@ class TestCodesEndpoint:
 
 class TestSchemaAndCapabilitiesAreFrozenDocuments:
     """`/api/search/json-schema` and `/api/search/capabilities` are each served by
-    a `dfo_platform.static_response.FrozenJSON` built once per surface (see
+    a `dfo_data_tools.platform.web.static_response.FrozenJSON` built once per surface (see
     `search.engine.app.search_surface`'s `freeze_public_json` call sites), so both
     routes carry an ETag and `Cache-Control`, honor gzip negotiation and
     `If-None-Match`, and serve exactly the same JSON a plain `JSONResponse`

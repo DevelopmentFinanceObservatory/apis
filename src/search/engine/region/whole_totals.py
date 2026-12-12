@@ -1,10 +1,10 @@
 """Whole totals: the published total of every party on one side of a flow.
 
 The code index marks a total as whole in a dataset where it has every party of some classes
-on its one axis (`code_index.types.WholeMarker.covers`): `"Official Donors, Total"`
+on its one axis (`dfo_data_tools.indexes.code_index.model.types.WholeMarker.covers`): `"Official Donors, Total"`
 (`DACOfficialDonors`) covers every `official` provider in DAC2a and DAC2b, and "All Recipients,
 Total" (`DACAllRecipients`) every `official` and `residual` recipient in DAC2a from 1984. It
-also names unions of whole totals read as one population (`code_index.types.WholeTotalSet`):
+also names unions of whole totals read as one population (`dfo_data_tools.indexes.code_index.model.types.WholeTotalSet`):
 `"all donors including private"` is the official providers' total and the private providers'.
 
 A side reads as its whole population (`retrieval.whole_reading.whole_reading`) where it binds
@@ -29,20 +29,20 @@ import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
-from code_index.declarations import CONTAINING_TOTALS
-from code_index.scope_conventions import (
+from dfo_data_tools.indexes.code_index.model.declarations import CONTAINING_TOTALS
+from dfo_data_tools.indexes.code_index.model.scope_conventions import (
     RolePopulation,
     bilateral_side_total,
     reads_dac_recipient_list,
 )
-from code_index.shared import get_index
-from code_index.types import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import (
     POPULATION_CLASS,
     PartyClass,
     PartyRow,
 )
-from dfo_platform.roles import role_key_axis
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.extract import DateRequest
 from search.engine.region.codes import WHOLE_TOTAL_AVAILABLE
 from search.engine.region.coverage_series import series_held
@@ -78,9 +78,9 @@ from search.render.departures import (
 from search.scope_window import first_read_year
 
 if TYPE_CHECKING:
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+    from dfo_data_tools.indexes.series_coverage.schema import YearHorizon
     from search.engine.region.result import RegionResult
-    from series_coverage.index import CoverageIndex
-    from series_coverage.schema import YearHorizon
 
 
 def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -> YearsAsked | None:
@@ -105,7 +105,7 @@ def requested_years(date_request: DateRequest | None, *, horizon: YearHorizon) -
 
 def containing_reading(dcid: str, *, datasets: Sequence[str]) -> WholeReading | None:
     """The side `dcid` represents when every one of `datasets` serves it as the containing total of
-    one flow axis (`code_index.declarations.CONTAINING_TOTALS`) and the code index publishes
+    one flow axis (`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`) and the code index publishes
     it on that axis in each of them (`PartyRow.publishes`), or `None`. The reading names
     the registry group represented by the total (`PartyRow.totals`) where the membership policy lists
     that group, and covers no class."""
@@ -140,7 +140,7 @@ def containing_reading(dcid: str, *, datasets: Sequence[str]) -> WholeReading | 
 
 def containing_totals(axes: Collection[RoleAxis]) -> tuple[str, ...]:
     """The containing totals some dataset serves on one of `axes`, by dcid
-    (`code_index.declarations.CONTAINING_TOTALS`)."""
+    (`dfo_data_tools.indexes.code_index.model.declarations.CONTAINING_TOTALS`)."""
     return tuple(
         sorted({held.total for (_, axis), held in CONTAINING_TOTALS.items() if axis in axes})
     )

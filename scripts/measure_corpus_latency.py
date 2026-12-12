@@ -36,13 +36,13 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from entity_resolution import acquire_shared, release_shared
+from dfo_data_tools.indexes.entity_resolution.shared import acquire_shared, release_shared
 from search.eval.cases import Case, load_cases
 from search.eval.runner import build_request
 from search.models import ResolveRequest
 
 if TYPE_CHECKING:
-    from entity_resolution import SharedResolver
+    from dfo_data_tools.indexes.entity_resolution.shared import SharedResolver
     from search.models import ResolveResponse
 
     ResolveCallable = Callable[[ResolveRequest], Awaitable[ResolveResponse]]
@@ -294,8 +294,8 @@ def main() -> None:
         args.deadline_seconds if args.deadline_seconds is not None else settings().request_timeout_s
     )
 
-    from graph_release.context import bound_served_release
-    from graph_release.service import get_release_service
+    from dfo_data_tools.indexes.binding.release import bound_served_release
+    from dfo_data_tools.release.serving.service import get_release_service
 
     # The resolver's entity pack holds the served release's records.
     with bound_served_release(get_release_service()):

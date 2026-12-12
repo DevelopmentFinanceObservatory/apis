@@ -22,9 +22,9 @@ from datasets_api.operations.task_create_pool import TaskCreates
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.version_store import LiveVersionLister
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
-from dfo_platform.app import create_app
-from materialise.rate_tables import RateTableCache
-from origin_catalogue.service import CatalogueService
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.platform.web.app import create_app
 from spec_registry import SpecRegistry
 from spec_registry.reader import SpecReader
 
@@ -253,11 +253,11 @@ def mint_deps(
     Each call creates a rate cache and defaults to a null version writer. Coverage uses the recorded
     one-StatVar slice. Inject matching coverage for fake StatVars outside the slice.
     """
-    from code_index.shared import get_index
-    from materialise import EnrichmentLookup
-    from materialise.rate_tables import RateTableCache
-    from series_coverage.shared import get_coverage_service
-    from statvar_members import MemberEnumerator
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
+    from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+    from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+    from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
     index = code_index if code_index is not None else get_index()
     return MintDeps(

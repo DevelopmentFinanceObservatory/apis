@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol, cast
 
 from dataset_store.store import DatasetStore, Transaction
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 # The 30-day working-tier retention clock ignores downloads.
 WORKING_TIER_RETENTION = timedelta(days=30)
@@ -98,7 +98,7 @@ class ManifestFacts:
     `output_profile` is the version's `OutputProfile` JSON, `None` on a version minted before
     versions stored it. `series_conversions` has one conversion record per converted observation group,
     `None` on an unconverted version and on a derived one. Otherwise it is the list of
-    per-group entries `materialise.series_conversion.encode_series_conversions` gives, or the
+    per-group entries `dfo_data_tools.materialise.conversion.series_conversion.encode_series_conversions` gives, or the
     packed object `decode_series_conversion_entries` also reads.
     `default_scope_plural` says whether the mint's default place scope had more than one place,
     `None` on a collapse and on a version minted before versions stored it.
@@ -112,7 +112,7 @@ class ManifestFacts:
     `labels_incomplete` says why `output_profile`'s graph fields were not read
     (`datasets_api.serve.LabelsIncomplete`): `deadline` when the label read ran out of time,
     `graph_error` when the graph failed it. Every ref then counts as missing each graph field
-    (`materialise.profile.MeasuredProfile.unlabelled`). `None` when the labels were read, and
+    (`dfo_data_tools.materialise.output.profile.MeasuredProfile.unlabelled`). `None` when the labels were read, and
     on a version recorded before versions stored it or by an image that does not write it,
     neither of which records a profile whose read failed.
     """
@@ -142,7 +142,7 @@ class FrameLineage:
 
     `continuations` has the entries the publish door derived from the versions the frame was
     computed from (`datasets_api.lineage_continuations`), each a
-    `materialise.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
+    `dfo_data_tools.materialise.vocabulary.continued_series.ContinuedSeries.as_entry`, empty when the frame has no
     continued groups, and `None` on a version recorded before versions stored them, until the
     `backfill-descriptions` task fills it.
 

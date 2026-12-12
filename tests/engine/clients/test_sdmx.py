@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 import search.engine.clients.sdmx as sdmx_module
-from dc_sdmx.errors import SdmxQueryError
-from dc_sdmx.results import SdmxObservation
+from dfo_data_tools.datacommons.sdmx.errors import SdmxQueryError
+from dfo_data_tools.datacommons.sdmx.results import SdmxObservation
 from search.engine.clients.sdmx import (
     LiveSdmxClient,
     _facets_from_sdmx_rows,
@@ -415,10 +415,10 @@ def test_role_series_facet_budget_boundary_matches_real_joint_query_cost(monkeyp
 
     def real_joint_len(candidate_facet_id: str) -> int:
         params = {
-            "c[variableMeasured]": sdmx_module._or_list("variableMeasured", [variable]),
-            "c[facetId]": sdmx_module._or_list("facetId", [candidate_facet_id]),
-            **sdmx_module._entity_params(entities),
-            "c[TIME_PERIOD]": sdmx_module._time_period_param(time_period),
+            "c[variableMeasured]": sdmx_module.or_list("variableMeasured", [variable]),
+            "c[facetId]": sdmx_module.or_list("facetId", [candidate_facet_id]),
+            **sdmx_module.entity_params(entities),
+            "c[TIME_PERIOD]": sdmx_module.time_period_param(time_period),
         }
         return len(str(httpx.QueryParams(params)))
 
@@ -482,14 +482,14 @@ def test_role_series_long_facet_fits_with_longest_variable_not_with_half_budget_
     variables = ["Count_Person"]
     budget = 8000
 
-    fixed_params = dict(sdmx_module._entity_params(entities))
-    fixed_params["c[TIME_PERIOD]"] = sdmx_module._time_period_param(time_period)
+    fixed_params = dict(sdmx_module.entity_params(entities))
+    fixed_params["c[TIME_PERIOD]"] = sdmx_module.time_period_param(time_period)
     fixed_len = len(str(httpx.QueryParams(fixed_params)))
     a = budget - fixed_len
     longest_variable_len = len(
         str(
             httpx.QueryParams(
-                {"c[variableMeasured]": sdmx_module._or_list("variableMeasured", variables)}
+                {"c[variableMeasured]": sdmx_module.or_list("variableMeasured", variables)}
             )
         )
     )
@@ -526,11 +526,11 @@ def test_role_series_facet_ids_within_half_budget_of_headroom_pack_into_one_chun
     budget = 8000
     facet_ids = {"facet-alpha", "facet-beta", "facet-gamma"}
 
-    fixed_params = dict(sdmx_module._entity_params(entities))
-    fixed_params["c[TIME_PERIOD]"] = sdmx_module._time_period_param(time_period)
+    fixed_params = dict(sdmx_module.entity_params(entities))
+    fixed_params["c[TIME_PERIOD]"] = sdmx_module.time_period_param(time_period)
     fixed_len = len(str(httpx.QueryParams(fixed_params)))
     a = budget - fixed_len
-    c = len(sdmx_module._or_list("facetId", sorted(facet_ids)))
+    c = len(sdmx_module.or_list("facetId", sorted(facet_ids)))
     assert c <= a // 2, "test fixture must exercise the c <= a/2 regime"
 
     chunks = sdmx_module._split_facet_ids_for_request(
@@ -701,7 +701,7 @@ def test_role_series_rejects_entities_without_a_filter(entities):
 
 
 def test_role_series_max_rows_cap_propagates_uncaught():
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     rows = [_csv_row(time_period=str(2018 + i)) for i in range(3)]
     client = _client(_csv_transport(rows))
@@ -811,7 +811,7 @@ def test_availability_values_passes_absolute_deadline_to_sdmx_client():
 
 
 def test_availability_values_max_values_cap_propagates_uncaught():
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     availability_body = {
         "data": {
@@ -1074,7 +1074,7 @@ def _subject_csv_transport(
 
 
 def test_subject_observations_max_rows_cap_propagates_uncaught():
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     rows = [_subject_csv_row(entity=f"country/E{i}") for i in range(3)]
     client = _client(_subject_csv_transport(rows))
@@ -1122,7 +1122,7 @@ def test_subject_observations_reads_a_long_place_list_in_url_budget_slices():
     assert [place for slice_places in named for place in slice_places] == places
     assert set(result["Count_Person"]) == {slice_places[0] for slice_places in named}
 
-    from dc_sdmx.errors import SdmxCapExceededError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxCapExceededError
 
     with pytest.raises(SdmxCapExceededError):
         client.subject_observations(

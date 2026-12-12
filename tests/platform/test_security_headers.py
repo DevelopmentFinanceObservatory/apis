@@ -6,8 +6,8 @@ import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from dfo_platform.app import HSTS_HEADER, HSTS_VALUE, Surface, create_app
-from dfo_platform.problem import ProblemSpec
+from dfo_data_tools.platform.web.app import HSTS_HEADER, HSTS_VALUE, Surface, create_app
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 
 class _RefusedError(Exception):

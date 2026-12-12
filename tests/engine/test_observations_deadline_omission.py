@@ -7,14 +7,14 @@ from __future__ import annotations
 
 import asyncio
 
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.region.codes import (
     OBSERVATIONS_BULK_FETCH_FAILED,
     OBSERVATIONS_PROBE_FAILED,
     OBSERVATIONS_TIMED_OUT,
 )
-from series_coverage.schema import RoleNames
-from series_coverage.shared import CoverageSnapshot
 from tests.engine._fake_coverage import FakeCoverageService, empty_coverage_snapshot, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import (
@@ -125,7 +125,7 @@ def test_per_pair_all_fail_mixed_timeout_and_hard_failure_reports_probe_failed(
     `observations_probe_failed` and reports 2 dispatched, 1 hard failure.
     """
     import search.engine.region.observations.fetch as region_fetch
-    from materialise import GraphReadError
+    from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     timeout_entity = _RECIPIENT
     hard_fail_entity = "country/BRReceiverB"

@@ -7,7 +7,7 @@ from pydantic import (
     model_validator,
 )
 
-from description.blocks import documentation_link
+from dfo_data_tools.description.text.blocks import documentation_link
 
 from .base import StrictModel
 from .vocab import Axis, DataCommonsId, RoleAxis, SentenceAxis, SentenceSegment, ValueKind
@@ -76,7 +76,7 @@ class ProvenanceRef(GraphRef):
 
 type HeldKind = Literal["partial", "projected"]
 """A class of years a read holds back unless its window opts in to them: a source's partly
-reported period, and projected rows (`materialise.held_back`)."""
+reported period, and projected rows (`dfo_data_tools.indexes.source_facts.held_back`)."""
 
 
 def _absent(value: object) -> bool:
@@ -87,7 +87,7 @@ class TimeWindow(StrictModel):
     """A date window. Absence of a bound means open-ended in that direction.
 
     `include` is the window's opt-in to years a read holds back otherwise
-    (`materialise.held_back`), sorted and without repeats, absent when empty, so a window
+    (`dfo_data_tools.indexes.source_facts.held_back`), sorted and without repeats, absent when empty, so a window
     without it serialises with no `include` key. A window Search reads or derives
     for coverage carries the opt-in of the request it serves."""
 
@@ -222,7 +222,7 @@ class Expansion(StrictModel):
     """Codes a hierarchical value/set binding resolved to beyond its own bound
     value(s): the descendant codes admitted by walking the code index's
     `specializationOf` closure for a dimension the index declares
-    `hierarchical` (code_index.query.CodeIndex.descendants).
+    `hierarchical` (dfo_data_tools.indexes.code_index.model.query.CodeIndex.descendants).
 
     Additive only. Never a substitute for `binding`, and never fed into spec
     identity -- `BindingValue`/`BindingSet` are the sole identity-bearing wire

@@ -40,7 +40,7 @@ from fastapi import Request, Response
 from fastapi.routing import APIRoute
 
 from datasets_api.config import DatasetsBuildSettings
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire.problem import Refusal
 
 logger = logging.getLogger(__name__)
 

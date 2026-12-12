@@ -13,7 +13,7 @@ A caller selects a mode with `preview_mode`, then builds the preview from its re
 `assemble_role_bulk` or `assemble_scope_bulk`, or `observations_too_large` for an omitted
 preview. Every assembly reads its labels in one `LabelSource.node_labels_batch` call and lets
 the label source's errors propagate. Its flow entities' party kinds come from the code index
-alone (`materialise.enrichment.read_party_kinds`), with no read.
+alone (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`), with no read.
 """
 
 from __future__ import annotations
@@ -27,18 +27,19 @@ from typing import Protocol
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CompositeDeclaration
-from description.blocks import documentation_link
-from materialise.bundle_sources import composite_bundle_label
-from materialise.enrichment import read_party_kinds
-from materialise.member_folds import dataset_origin
-from materialise.provenance_doc import ProvenanceNameReader, provenance_names
-from materialise.roles import axis_for_role
-from materialise.series_conversion import SeriesConversion, SeriesKey
-from origin_catalogue import ProvenanceRow, current_catalogue
+from dfo_data_tools.description.text.blocks import documentation_link
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CompositeDeclaration
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow
+from dfo_data_tools.indexes.source_facts.member_folds import dataset_origin
+from dfo_data_tools.materialise.conversion.series_conversion import SeriesConversion, SeriesKey
+from dfo_data_tools.materialise.download.bundle_sources import composite_bundle_label
+from dfo_data_tools.materialise.reads.enrichment import read_party_kinds
+from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceNameReader, provenance_names
+from dfo_data_tools.platform.vocabulary.roles import axis_for_role
 from search.models import (
     DataCommonsRef,
     EntityRoleKey,
@@ -143,7 +144,7 @@ def _dataset_citation(
     """The name, source and Data Commons of `dcid` when it is a declared dataset with member
     provenances (`CodeIndex.provenances_of` differs from `(dcid,)`), else None. The name is
     `labels`', else the declared label. The source and Data Commons are those every member's
-    catalogue row shares (`materialise.member_folds.dataset_origin`, which the mint's
+    catalogue row shares (`dfo_data_tools.indexes.source_facts.member_folds.dataset_origin`, which the mint's
     citation reads too), and None where the members name different ones or none has a row."""
     index = get_index()
     members = index.provenances_of(dcid)
@@ -166,7 +167,7 @@ def provenance_ref(dcid: str, labels: Mapping[str, str]) -> ProvenanceRef | None
     """The provenance ref for `dcid`, with the catalogue row's name, source and Data Commons.
     A declared dataset with member provenances, which an answer cites by its id, takes the
     name, source and Data Commons `_dataset_citation` gives it, whatever its member count. A provenance absent from the catalogue takes its name from `labels`, which supplies
-    what `materialise.provenance_doc.provenance_names` gives it, and has no source or Data
+    what `dfo_data_tools.materialise.reads.provenance_doc.provenance_names` gives it, and has no source or Data
     Commons. `None` when neither names it."""
     row = current_catalogue().provenance(dcid)
     if row is not None:
@@ -192,7 +193,7 @@ def provenance_facet_ref(dcid: str, labels: Mapping[str, str]) -> SeriesFacetRef
     """The provenance-axis facet ref for `dcid`, with the catalogue row's members and the
     route of its document. A declared dataset with member provenances takes the name, source
     and Data Commons `_dataset_citation` gives it, as its `provenance_ref` does. A provenance absent from the catalogue takes its name from `labels`, if any. A declared composite
-    (`code_index.composites`), which neither the graph nor the catalogue contains, takes its
+    (`dfo_data_tools.indexes.code_index.model.composites`), which neither the graph nor the catalogue contains, takes its
     bundle name (`composite_facet_ref`) and no document route."""
     composite = DECLARED_COMPOSITES.get(dcid)
     if composite is not None:
@@ -323,7 +324,7 @@ def as_entity_role_key(role: str) -> EntityRoleKey | None:
 def _is_iso_currency(currency: str) -> bool:
     """Whether `currency` is an upper-case ISO 4217 alpha code (`"USD"`), as
     opposed to a spec role key (`"observationAbout"`, `"origin"`,
-    `"destination"`). Mirrors `materialise.facets._is_iso_currency`."""
+    `"destination"`). Mirrors `dfo_data_tools.materialise.facets.facets.is_iso_currency`."""
     return len(currency) == 3 and currency.isalpha() and currency.isupper()
 
 
@@ -490,7 +491,7 @@ class SeriesRead:
     limit. Fewer points means the read was cut. `facets` maps each declared axis of the
     elected facet (`provenance`, `measurementMethod`, `unit`) to its ref. After `conversion`,
     that facet still records the native `unit`. `holds_estimates` is true if any point uses an
-    estimated method (`materialise.member_folds.status_of`), including continuation points.
+    estimated method (`dfo_data_tools.indexes.source_facts.member_folds.status_of`), including continuation points.
     `reporting_organisation` is the member provenance that reported every point in a
     declared dataset (`shared_reporter`). It is `None` for a plain table.
     """
@@ -505,7 +506,7 @@ class SeriesRead:
 
 def shared_reporter(cells: Iterable[object]) -> str | None:
     """The member provenance when every row has the same `reporting_organisation`
-    (`materialise.columnar.dataset_cells`). A plain table or a group reported by
+    (`dfo_data_tools.materialise.frames.columnar.dataset_cells`). A plain table or a group reported by
     several members returns `None`."""
     reporters = set(cells)
     if len(reporters) != 1:
@@ -567,7 +568,7 @@ def _with_stated_units(
     would state (`search.engine.region.observations.fetch._stated_units`), and a stored
     version's read passes an empty map, since its frame has the unit its mint stated. A
     read per indicator needs none: its facets and rows state the unit as they are read
-    (`materialise.stated_unit`)."""
+    (`dfo_data_tools.materialise.frames.stated_unit`)."""
     stated: dict[SeriesKey, SeriesRead] = {}
     for key, read in reads.items():
         unit = (
@@ -589,7 +590,7 @@ def _read_labels(
 ) -> dict[str, str]:
     """Every label `reads` show: role entities, statistical variables, method and unit refs, member
     constraint values and the target currency in one batch, no batch when nothing needs a
-    label, and each provenance's name (`materialise.provenance_doc.provenance_names`). A
+    label, and each provenance's name (`dfo_data_tools.materialise.reads.provenance_doc.provenance_names`). A
     failed provenance name read, which that function logs, leaves the provenances the
     catalogue does not list unnamed and calls `on_names_unread`: Search notes a degraded read,
     and the Datasets observations door refuses."""
@@ -647,7 +648,7 @@ def _series(
 ) -> ObservationSeries:
     """One `ObservationSeries` for `read`, showing `points`. Each flow entity includes its
     party kind from `index` for the facet provenance, or from all datasets when no facet
-    provenance is given (`materialise.enrichment.read_party_kinds`).
+    provenance is given (`dfo_data_tools.materialise.reads.enrichment.read_party_kinds`).
     Its axes are its `StatVar`'s `member_constraints`, each value labelled from `labels`, else by
     its humanised dcid (`_humanize_ref`), as the `StatVar`'s row label names it. For a converted
     read, replace the `unit` facet with `target_currency_ref` if supplied, or remove it otherwise.
@@ -742,7 +743,7 @@ def assemble_per_series(
     for it (`_series`). A converted read shows `target_currency_ref` (the `CurrencyUnit` a
     currency request converts to, `currency_unit_ref`) as its unit, or no unit for a role
     currency. A read of a `StatVar` whose `statType` fixes a unit shows it where its source
-    states none, as the read's facets and rows already state it (`materialise.stated_unit`).
+    states none, as the read's facets and rows already state it (`dfo_data_tools.materialise.frames.stated_unit`).
     Sort by `series_rank` within each unit group (`ranked_series`).
 
     `total_obs` sums every read's `total_rows`. Above `obs_inline_max`, keep the last

@@ -13,8 +13,9 @@ from collections.abc import Sequence
 
 import pytest
 
-from code_index.shared import get_index
-from code_index.types import BroadReading
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import BroadReading
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.bind_repair import apply_broad_readings
 from search.engine.core import resolve_async
@@ -24,7 +25,6 @@ from search.engine.retrieval.bound_values import served_members
 from search.engine.shape import ShapeDraft, shape_draft_from
 from search.engine.stated_words_read import StatedWordsOutput
 from search.models import ParsedEntity, ParsedInput, ParsedPart, Resolution, ResolveRequest
-from series_coverage.schema import FacetMetadata, RoleNames
 from tests.engine._fake_coverage import patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._quantity import NO_QUANTITY, NO_RATING

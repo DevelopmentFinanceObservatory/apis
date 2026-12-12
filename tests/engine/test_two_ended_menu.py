@@ -39,10 +39,11 @@ from typing import Literal
 import httpx
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import DatasetDeclaration, IndexStamp, StatVarRow
-from entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration, IndexStamp, StatVarRow
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import ShapeRating, SlotBindingDraft, _UniversalBindOutput
 from search.engine.binders import GeminiBinder, JevBinder, gemini_decision
 from search.engine.binders.base import BindRequest, BindResult, PolicyContractError
@@ -59,7 +60,7 @@ from search.engine.region.state import ResolveState
 from search.engine.source_scope import SourceScope
 from search.models import Operation, RoleAxis
 from search.scope.state import AxisRecord
-from series_coverage.schema import RoleNames
+from tests.data_tools.release.support import serving_index
 from tests.engine._binders import MenuRecordingBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -67,16 +68,15 @@ from tests.engine._harness import door_roles_for_test_query
 from tests.engine._quantity import NO_QUANTITY
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph, make_resolver
-from tests.graph_release.support import serving_index
 
 _KEN = "country/KEN"
 _CHN = "country/CHN"
-_SUBJECT_SV = "TESTFIXTURE/TwoEndedMenu/DebtGovernment"
+SUBJECT_SV = "TESTFIXTURE/TwoEndedMenu/DebtGovernment"
 _FLOW_SV = "TESTFIXTURE/TwoEndedMenu/DebtByCreditor"
 _CREDITOR_SV = "TESTFIXTURE/TwoEndedMenu/DebtLentByCreditor"
 _DEBTOR_SV = "TESTFIXTURE/TwoEndedMenu/DebtOwedByDebtor"
 _FRA = "country/FRA"
-_CRS_SV = (
+CRS_SV = (
     "Amount_FinancialFlow_Gross_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSPurposeCode11110_Nominal"
 )
@@ -85,7 +85,7 @@ _DAC1_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType1010_Nominal"
 _DAC1_FLOW_SV = "Amount_FinancialFlow_Net_Disbursement_DAC1AidType8863_Nominal"
 _DAC1_MULTILATERAL_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC1AidType2000_Nominal"
 _DAC2A_IMPUTED_SV = "AttributedAmount_FinancialFlow_Gross_Disbursement_DAC2aAidType106_Nominal"
-_DAC2A_ODA_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
+DAC2A_ODA_SV = "Amount_FinancialFlow_Gross_Disbursement_DAC2aAidType206_Nominal"
 # DAC2a's row with the fewest constraints, the row `clients.graph.house_family_rows` gives
 # for DAC2a's family (`phase_rank_bind._house_dataset_step`).
 _DAC2A_SV = "Amount_FinancialFlow_Disbursement_DAC2aAidType210_Nominal"
@@ -180,7 +180,7 @@ def _debt_arcs(qualifier: str, roles: tuple[str, ...] = ()) -> dict:
     return arcs
 
 
-def _index_row_node(found: str | StatVarRow) -> dict:
+def index_row_node(found: str | StatVarRow) -> dict:
     """The graph node of the index row `found`, a row or the dcid of a fixture index row, with
     the roles and constraints the row declares."""
     row = (
@@ -202,8 +202,8 @@ def _index_row_node(found: str | StatVarRow) -> dict:
     return {"label": dcid, "arcs": arcs}
 
 
-_NODES = {
-    _SUBJECT_SV: {"label": "Government debt", "arcs": _debt_arcs("Government")},
+NODES = {
+    SUBJECT_SV: {"label": "Government debt", "arcs": _debt_arcs("Government")},
     _FLOW_SV: {
         "label": "Debt by creditor",
         "arcs": _debt_arcs("ByCreditor", ("creditor", "debtor")),
@@ -216,19 +216,19 @@ _NODES = {
         "label": "Debt owed by debtor",
         "arcs": _debt_arcs("OwedByDebtor", ("debtor",)),
     },
-    _CRS_SV: _index_row_node(_CRS_SV),
-    _DAC1_SV: _index_row_node(_DAC1_SV),
-    _DAC1_FLOW_SV: _index_row_node(_DAC1_FLOW_SV),
-    _DAC1_MULTILATERAL_SV: _index_row_node(_DAC1_MULTILATERAL_SV),
-    _DAC2A_IMPUTED_SV: _index_row_node(_DAC2A_IMPUTED_SV),
-    _DAC2A_ODA_SV: _index_row_node(_DAC2A_ODA_SV),
-    _DAC2A_SV: _index_row_node(_DAC2A_SV),
-    _CRS_GRANT_EQUIVALENT_SV: _index_row_node(_CRS_GRANT_EQUIVALENT_SV),
-    _SECTORS_SV: _index_row_node(_SECTORS_SV),
-    _CRS_COMMITMENT_SV: _index_row_node(_CRS_COMMITMENT_SV),
-    _DAC1_COMMITMENT_SV: _index_row_node(_DAC1_COMMITMENT_SV),
-    _PROVIDER_ROW.dcid: _index_row_node(_PROVIDER_ROW),
-    _RECIPIENT_ROW.dcid: _index_row_node(_RECIPIENT_ROW),
+    CRS_SV: index_row_node(CRS_SV),
+    _DAC1_SV: index_row_node(_DAC1_SV),
+    _DAC1_FLOW_SV: index_row_node(_DAC1_FLOW_SV),
+    _DAC1_MULTILATERAL_SV: index_row_node(_DAC1_MULTILATERAL_SV),
+    _DAC2A_IMPUTED_SV: index_row_node(_DAC2A_IMPUTED_SV),
+    DAC2A_ODA_SV: index_row_node(DAC2A_ODA_SV),
+    _DAC2A_SV: index_row_node(_DAC2A_SV),
+    _CRS_GRANT_EQUIVALENT_SV: index_row_node(_CRS_GRANT_EQUIVALENT_SV),
+    _SECTORS_SV: index_row_node(_SECTORS_SV),
+    _CRS_COMMITMENT_SV: index_row_node(_CRS_COMMITMENT_SV),
+    _DAC1_COMMITMENT_SV: index_row_node(_DAC1_COMMITMENT_SV),
+    _PROVIDER_ROW.dcid: index_row_node(_PROVIDER_ROW),
+    _RECIPIENT_ROW.dcid: index_row_node(_RECIPIENT_ROW),
     _FRA: {"label": "France", "type": "Country"},
     _KEN: {"label": "Kenya", "type": "Country"},
     _CHN: {"label": "China", "type": "Country"},
@@ -256,12 +256,12 @@ class _ElectFirst:
         return elected_reply(0), None
 
 
-def _resolve(
+def resolve_two_ended(
     query: str,
     entities: list[str],
     *,
     variable: str = "debt",
-    recalled: tuple[tuple[str, float], ...] = ((_SUBJECT_SV, 0.9), (_FLOW_SV, 0.8)),
+    recalled: tuple[tuple[str, float], ...] = ((SUBJECT_SV, 0.9), (_FLOW_SV, 0.8)),
     operations: tuple[Operation, ...] = (),
     open_axes: frozenset[RoleAxis] = frozenset(),
     query_text: str | None = None,
@@ -284,7 +284,7 @@ def _resolve(
     binder = binder or MenuRecordingBinder()
     graph = FakeGraph(
         nodes={
-            **_NODES,
+            **NODES,
             **{
                 dcid: {"label": name, "type": "Place"}
                 for name, dcid in places.items()
@@ -359,7 +359,7 @@ def _resolve(
 def test_a_two_ended_query_elects_the_role_bearing_shape() -> None:
     """With China as origin and Kenya as destination the menu holds only the by-creditor
     series, so the top-ranked government debt series cannot be elected and refuse."""
-    result, menu = _resolve("debt from China to Kenya", ["China", "Kenya"])
+    result, menu = resolve_two_ended("debt from China to Kenya", ["China", "Kenya"])
 
     assert menu == [(_FLOW_SV,)]
     assert result.status == "definite", result
@@ -372,12 +372,12 @@ def test_a_two_ended_query_elects_the_role_bearing_shape() -> None:
     ("recalled", "menu"),
     [
         # "Aid from Norway to Ethiopia": the flow ranks first and evicts the subject series.
-        pytest.param(((_CRS_SV, 0.8), (_SUBJECT_SV, 0.7)), [(_CRS_SV,)], id="flow-ranked-first"),
+        pytest.param(((CRS_SV, 0.8), (SUBJECT_SV, 0.7)), [(CRS_SV,)], id="flow-ranked-first"),
         # "GDP of Ethiopia" beside it: a flow only the floor's index exemption admits,
         # ranked below the subject series, evicts nothing.
         pytest.param(
-            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
-            [(_SUBJECT_SV,), (_CRS_SV,)],
+            ((SUBJECT_SV, 0.9), (CRS_SV, 0.61)),
+            [(SUBJECT_SV,), (CRS_SV,)],
             id="exempt-flow-ranked-below",
         ),
     ],
@@ -387,7 +387,9 @@ def test_subject_shapes_leave_only_for_a_role_bearing_shape_that_outranks_them(
 ) -> None:
     """dq-crs-066 asks for aid from Norway to Ethiopia and GDP of Ethiopia, and the GDP part
     carries both flow ends."""
-    _result, got = _resolve("debt from China to Kenya", ["China", "Kenya"], recalled=recalled)
+    _result, got = resolve_two_ended(
+        "debt from China to Kenya", ["China", "Kenya"], recalled=recalled
+    )
 
     assert got == menu
 
@@ -404,9 +406,9 @@ def test_a_query_naming_one_flow_end_or_none_keeps_every_shape(
     query: str, entities: list[str]
 ) -> None:
     """The subject-only series stays on the menu, ranked first by its recall score."""
-    _result, menu = _resolve(query, entities)
+    _result, menu = resolve_two_ended(query, entities)
 
-    assert menu == [(_SUBJECT_SV,), (_FLOW_SV,)]
+    assert menu == [(SUBJECT_SV,), (_FLOW_SV,)]
 
 
 @pytest.mark.parametrize(
@@ -426,7 +428,7 @@ def test_a_shape_without_an_axis_the_query_needs_leaves_the_menu(
     """The creditor-only series ranks first but declares no debtor, so the menu holds the
     by-creditor series that does."""
     entities = ["Kenya"] if "Kenya" in query else ["China"]
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         query,
         entities,
         recalled=((_CREDITOR_SV, 0.95), (_FLOW_SV, 0.8)),
@@ -443,7 +445,7 @@ def test_a_shape_without_an_axis_the_query_needs_leaves_the_menu(
         pytest.param(
             "debt from China",
             "destination",
-            (_CREDITOR_SV, _SUBJECT_SV),
+            (_CREDITOR_SV, SUBJECT_SV),
             id="beside-a-subject-only-shape",
         ),
         pytest.param(
@@ -463,7 +465,7 @@ def test_an_open_axis_keeps_a_shape_the_index_does_not_carry(
     """Every member of `open_axis` is asked for and the first-ranked series declares no
     role there. The index does not carry it, so its recalled members do not show what its
     family declares, and it stays whatever is recalled beside it."""
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         query,
         ["Kenya"] if "Kenya" in query else ["China"],
         recalled=tuple((sv, 0.95 - 0.05 * rank) for rank, sv in enumerate(recalled)),
@@ -478,25 +480,25 @@ def test_an_open_axis_keeps_a_shape_the_index_does_not_carry(
     [
         pytest.param(
             frozenset({"destination"}),
-            (_DAC1_SV, _CRS_SV),
-            [(_CRS_SV,)],
+            (_DAC1_SV, CRS_SV),
+            [(CRS_SV,)],
             id="beside-a-shape-declaring-the-axis",
         ),
         pytest.param(
             frozenset({"destination"}),
-            (_DAC1_FLOW_SV, _CRS_SV),
-            [(_CRS_SV,)],
+            (_DAC1_FLOW_SV, CRS_SV),
+            [(CRS_SV,)],
             id="recalled-by-a-member-holding-the-axis",
         ),
         pytest.param(
             frozenset({"destination"}),
-            (_DAC1_SV, _SUBJECT_SV),
-            [(_DAC1_SV,), (_SUBJECT_SV,)],
+            (_DAC1_SV, SUBJECT_SV),
+            [(_DAC1_SV,), (SUBJECT_SV,)],
             id="beside-a-subject-only-shape",
         ),
         # With no recipient asked for, the CRS flow publishes on an axis the query does not
         # name and DAC1 reads the query as well without it (`without_unasked_axes`).
-        pytest.param(frozenset(), (_DAC1_SV, _CRS_SV), [(_DAC1_SV,)], id="no-open-axis"),
+        pytest.param(frozenset(), (_DAC1_SV, CRS_SV), [(_DAC1_SV,)], id="no-open-axis"),
     ],
 )
 def test_an_open_axis_removes_an_index_shape_only_for_one_declaring_it(
@@ -508,7 +510,7 @@ def test_an_open_axis_removes_an_index_shape_only_for_one_declaring_it(
     declares no recipient, whichever member recall confirmed, so it leaves for the CRS flow
     that lists recipients, and stays when no role-bearing shape does. With no recipient
     asked for, the CRS flow leaves instead."""
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         "aid from France",
         ["France"],
         variable="aid",
@@ -534,7 +536,7 @@ def test_two_open_axes_keep_the_index_shape_declaring_the_destination(
     destination is read first: the provider-only shape leaves for the recipient-only one,
     whichever ranks first, and no shape left declares the origin, so that one stays."""
     with serving_index(_one_end_index()):
-        _result, menu = _resolve(
+        _result, menu = resolve_two_ended(
             "aid",
             [],
             variable="aid",
@@ -554,21 +556,19 @@ def test_two_open_axes_keep_the_index_shape_declaring_the_destination(
             "aid from France",
             ["France"],
             "aid",
-            (_CRS_SV, _DAC1_SV),
+            (CRS_SV, _DAC1_SV),
             [(_DAC1_SV,)],
             id="donor-only",
         ),
-        pytest.param(
-            "aid worldwide", [], "aid", (_CRS_SV, _DAC1_SV), [(_DAC1_SV,)], id="worldwide"
-        ),
+        pytest.param("aid worldwide", [], "aid", (CRS_SV, _DAC1_SV), [(_DAC1_SV,)], id="worldwide"),
         # Kenya may be the donor or the recipient, and no rule settles which, so no axis is
         # unasked.
         pytest.param(
             "Kenya aid",
             ["Kenya"],
             "aid",
-            (_CRS_SV, _DAC1_SV),
-            [(_CRS_SV,), (_DAC1_SV,)],
+            (CRS_SV, _DAC1_SV),
+            [(CRS_SV,), (_DAC1_SV,)],
             id="undirected-place",
         ),
         # DAC1 declares France a provider, so France reads as the donor
@@ -577,7 +577,7 @@ def test_two_open_axes_keep_the_index_shape_declaring_the_destination(
             "France aid",
             ["France"],
             "aid",
-            (_CRS_SV, _DAC1_SV),
+            (CRS_SV, _DAC1_SV),
             [(_DAC1_SV,)],
             id="declared-provider",
         ),
@@ -660,8 +660,8 @@ def test_two_open_axes_keep_the_index_shape_declaring_the_destination(
             "aid from France",
             ["France"],
             "aid",
-            (_CRS_SV, _CRS_COMMITMENT_SV),
-            [(_CRS_SV,), (_DAC1_COMMITMENT_SV,)],
+            (CRS_SV, _CRS_COMMITMENT_SV),
+            [(CRS_SV,), (_DAC1_COMMITMENT_SV,)],
             id="rival-displaces-its-own-five-tuple-only",
         ),
         # "Attributed to donors" names the attributed-amount measure, which DAC1's
@@ -710,7 +710,7 @@ def test_a_shape_publishing_on_an_axis_the_query_does_not_ask_for_leaves_the_men
     not ask for and reads every phrase it reads (`without_unasked_axes`), across
     five-tuples, unless a named place has no direction. Both shapes are ones the index
     carries."""
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         query,
         entities,
         variable=variable,
@@ -906,19 +906,19 @@ _MEMBERS_ONLY = "region:members_only"
             "ODA from the United States to Kenya",
             ["United States", "Kenya"],
             "ODA",
-            _CRS_SV,
+            CRS_SV,
             None,
             _DAC2A,
             id="donor-to-recipient-elects-dac2a",
         ),
         pytest.param(
-            "ODA in Kenya", ["Kenya"], "ODA", _CRS_SV, None, _DAC2A, id="in-kenya-elects-dac2a"
+            "ODA in Kenya", ["Kenya"], "ODA", CRS_SV, None, _DAC2A, id="in-kenya-elects-dac2a"
         ),
         pytest.param(
             "Kenya's ODA receipts",
             ["Kenya"],
             "ODA receipts",
-            _CRS_SV,
+            CRS_SV,
             None,
             _DAC2A,
             id="receipts-elect-dac2a",
@@ -927,7 +927,7 @@ _MEMBERS_ONLY = "region:members_only"
             "total aid in Kenya in 2022",
             ["Kenya"],
             "total aid",
-            _CRS_SV,
+            CRS_SV,
             "total aid in Kenya in 2022",
             _DAC2A,
             id="total-aid-in-kenya-elects-dac2a",
@@ -936,7 +936,7 @@ _MEMBERS_ONLY = "region:members_only"
             "bilateral ODA to Kenya",
             ["Kenya"],
             "bilateral ODA",
-            _CRS_SV,
+            CRS_SV,
             None,
             _DAC2A,
             id="bilateral-to-a-recipient-elects-dac2a",
@@ -945,7 +945,7 @@ _MEMBERS_ONLY = "region:members_only"
             "total aid to Uganda across all sectors",
             ["Uganda"],
             "total aid",
-            _CRS_SV,
+            CRS_SV,
             "total aid to Uganda across all sectors",
             _DAC2A,
             id="across-all-sectors-elects-dac2a",
@@ -954,7 +954,7 @@ _MEMBERS_ONLY = "region:members_only"
             "total aid to Uganda, not by sector",
             ["Uganda"],
             "total aid",
-            _CRS_SV,
+            CRS_SV,
             "total aid to Uganda, not by sector",
             _DAC2A,
             id="not-by-sector-elects-dac2a",
@@ -987,7 +987,7 @@ _MEMBERS_ONLY = "region:members_only"
             id="per-sector-elects-the-crs",
         ),
         pytest.param(
-            "ODA from France", ["France"], "ODA", _CRS_SV, None, _DAC1, id="donor-only-elects-dac1"
+            "ODA from France", ["France"], "ODA", CRS_SV, None, _DAC1, id="donor-only-elects-dac1"
         ),
     ],
 )
@@ -1014,7 +1014,7 @@ def test_the_house_rule_s_dataset_is_seated_after_the_election(
     else:
         bound = _PickingBinder()
 
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         query,
         entities,
         variable=variable,
@@ -1037,39 +1037,39 @@ def test_the_house_rule_s_dataset_is_seated_after_the_election(
             "debt to Kenya",
             ["Kenya"],
             "debt",
-            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.3)),
+            ((SUBJECT_SV, 0.9), (CRS_SV, 0.3)),
             None,
-            [(_SUBJECT_SV,), (_CRS_SV,)],
-            _SUBJECT_SV,
+            [(SUBJECT_SV,), (CRS_SV,)],
+            SUBJECT_SV,
             id="debt-to-kenya",
         ),
         pytest.param(
             "foreign direct investment to Kenya",
             ["Kenya"],
             "foreign direct investment",
-            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
+            ((SUBJECT_SV, 0.9), (CRS_SV, 0.61)),
             None,
-            [(_SUBJECT_SV,), (_CRS_SV,)],
-            _SUBJECT_SV,
+            [(SUBJECT_SV,), (CRS_SV,)],
+            SUBJECT_SV,
             id="fdi-to-kenya",
         ),
         pytest.param(
             "exports from France",
             ["France"],
             "exports",
-            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
+            ((SUBJECT_SV, 0.9), (CRS_SV, 0.61)),
             None,
-            [(_SUBJECT_SV,), (_CRS_SV,)],
-            _SUBJECT_SV,
+            [(SUBJECT_SV,), (CRS_SV,)],
+            SUBJECT_SV,
             id="exports-from-france",
         ),
         pytest.param(
             "debt from China to Kenya",
             ["China", "Kenya"],
             "debt",
-            ((_SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (_CRS_SV, 0.61)),
+            ((SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (CRS_SV, 0.61)),
             None,
-            [(_FLOW_SV,), (_CRS_SV,)],
+            [(_FLOW_SV,), (CRS_SV,)],
             _FLOW_SV,
             id="debt-from-china-to-kenya",
         ),
@@ -1077,10 +1077,10 @@ def test_the_house_rule_s_dataset_is_seated_after_the_election(
             "debt of Kenya by sector",
             ["Kenya"],
             "debt",
-            ((_SUBJECT_SV, 0.9), (_CRS_SV, 0.61)),
+            ((SUBJECT_SV, 0.9), (CRS_SV, 0.61)),
             "debt of Kenya by sector",
-            [(_SUBJECT_SV,), (_CRS_SV,)],
-            _SUBJECT_SV,
+            [(SUBJECT_SV,), (CRS_SV,)],
+            SUBJECT_SV,
             id="debt-of-kenya-by-sector",
         ),
     ],
@@ -1101,7 +1101,7 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
     ones the part had without the step."""
     binder = _JevDouble()
 
-    _result, got = _resolve(
+    _result, got = resolve_two_ended(
         query,
         entities,
         variable=variable,
@@ -1121,7 +1121,7 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
     [
         pytest.param(
             "ODA",
-            (_CRS_SV,),
+            (CRS_SV,),
             None,
             ([], [_DAC2A]),
             {},
@@ -1129,11 +1129,11 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
             _CRS,
             id="a-scope-excluding-dac2a",
         ),
-        pytest.param("ODA", (_CRS_SV,), None, ([_CRS], []), {}, 0, _CRS, id="a-named-crs"),
+        pytest.param("ODA", (CRS_SV,), None, ([_CRS], []), {}, 0, _CRS, id="a-named-crs"),
         pytest.param(
             "ODA",
-            (_CRS_SV, _DAC2A_SV),
-            _CRS_SV,
+            (CRS_SV, _DAC2A_SV),
+            CRS_SV,
             None,
             {},
             0,
@@ -1142,7 +1142,7 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
         ),
         pytest.param(
             "other official flows",
-            (_CRS_SV,),
+            (CRS_SV,),
             None,
             None,
             {},
@@ -1152,7 +1152,7 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
         ),
         pytest.param(
             "ODA",
-            (_CRS_SV,),
+            (CRS_SV,),
             None,
             None,
             {"narrow|crsTypeOfFlow": 0.5},
@@ -1160,7 +1160,7 @@ def test_a_non_aid_part_keeps_its_menu_and_election(
             _CRS,
             id="jev-reads-a-narrowing",
         ),
-        pytest.param("ODA", (_CRS_SV,), None, None, "raise", 1, _CRS, id="a-failed-question-call"),
+        pytest.param("ODA", (CRS_SV,), None, None, "raise", 1, _CRS, id="a-failed-question-call"),
     ],
 )
 def test_the_step_after_the_election_keeps_the_answer_it_cannot_move(
@@ -1189,7 +1189,7 @@ def test_the_step_after_the_election_keeps_the_answer_it_cannot_move(
     source_scope = None if scope is None else part_scope(*scope[0], excluded=scope[1])
 
     with caplog.at_level(logging.WARNING, logger=phase_rank_bind.__name__):
-        _resolve(
+        resolve_two_ended(
             f"{variable} from France to Kenya",
             ["France", "Kenya"],
             variable=variable,
@@ -1226,11 +1226,11 @@ def test_the_step_after_the_election_keeps_the_answer_it_cannot_move(
         pytest.param(
             "ODA to Kenya excluding the CRS",
             "ODA",
-            (_CRS_SV, _DAC1_SV),
+            (CRS_SV, _DAC1_SV),
             [_CRS],
             id="excluding-the-crs",
         ),
-        pytest.param("ODA to Kenya", "ODA", (_CRS_SV, _DAC1_SV), [_CRS], id="the-crs-excluded"),
+        pytest.param("ODA to Kenya", "ODA", (CRS_SV, _DAC1_SV), [_CRS], id="the-crs-excluded"),
     ],
 )
 def test_a_part_with_no_election_seats_the_house_rule_s_dataset(
@@ -1248,7 +1248,7 @@ def test_a_part_with_no_election_seats_the_house_rule_s_dataset(
     aid type, reads on DAC2a, whose flows to countries are bilateral."""
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
 
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         query,
         ["Kenya"],
         variable=variable,
@@ -1304,7 +1304,7 @@ def test_a_part_with_no_election_the_house_rule_cannot_serve_stays_no_data(
     data."""
     binder = _JevDouble()
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         query,
         entities,
         variable=variable,
@@ -1322,10 +1322,10 @@ def test_a_part_with_no_election_the_house_rule_cannot_serve_stays_no_data(
 @pytest.mark.parametrize(
     ("binder", "recalled", "derived", "calls"),
     [
-        pytest.param("jev", (_CRS_SV,), 1, 1, id="jev-after-the-election"),
-        pytest.param("gemini", (_CRS_SV,), 1, 0, id="gemini-after-the-election"),
-        pytest.param("gemini", (_CRS_SV, _DAC2A_SV), 0, 0, id="gemini-in-the-band"),
-        pytest.param("jev", (_CRS_SV, _DAC2A_SV), 0, 1, id="jev-in-the-band"),
+        pytest.param("jev", (CRS_SV,), 1, 1, id="jev-after-the-election"),
+        pytest.param("gemini", (CRS_SV,), 1, 0, id="gemini-after-the-election"),
+        pytest.param("gemini", (CRS_SV, _DAC2A_SV), 0, 0, id="gemini-in-the-band"),
+        pytest.param("jev", (CRS_SV, _DAC2A_SV), 0, 1, id="jev-in-the-band"),
     ],
 )
 def test_the_house_rule_s_dataset_takes_no_phrase_the_pick_reads_and_it_cannot(
@@ -1345,12 +1345,12 @@ def test_the_house_rule_s_dataset_takes_no_phrase_the_pick_reads_and_it_cannot(
     answers = {"narrow|crsCooperationModality": 0.9}
     decisions.answers = answers
     bound: MenuRecordingBinder | _JevDouble = (
-        _JevDouble(_CRS_SV, answers=answers)
+        _JevDouble(CRS_SV, answers=answers)
         if binder == "jev"
-        else _PickingBinder(_CRS_SV, others=1.0)
+        else _PickingBinder(CRS_SV, others=1.0)
     )
 
-    _resolve(
+    resolve_two_ended(
         "ODA goods donations from France to Kenya",
         ["France", "Kenya"],
         variable="ODA goods donations",
@@ -1371,7 +1371,7 @@ def test_the_house_rule_s_dataset_takes_no_phrase_the_pick_reads_and_it_cannot(
         pytest.param(
             "total aid to Uganda across all sectors",
             "total aid",
-            _CRS_SV,
+            CRS_SV,
             (Operation(verb="aggregate", phrase="across all sectors", over="category"),),
             _DAC2A,
             id="a-sum-across-all-sectors-elects-dac2a",
@@ -1401,7 +1401,7 @@ def test_the_kind_of_question_follows_the_part_s_operations_and_channels(
     the aid, so DAC2a's recipient total moves to the CRS."""
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
 
-    _resolve(
+    resolve_two_ended(
         query,
         ["Uganda"],
         variable=variable,
@@ -1432,7 +1432,7 @@ _GRANTS = SlotBindingDraft(
             "ODA from France to Kenya",
             ["France", "Kenya"],
             "ODA",
-            (_CRS_SV,),
+            (CRS_SV,),
             (_GRANTS,),
             (),
             {"narrow|crsTypeOfFinance": 0.9},
@@ -1442,7 +1442,7 @@ _GRANTS = SlotBindingDraft(
             "climate ODA to Kenya",
             ["Kenya"],
             "climate ODA",
-            (_CRS_SV,),
+            (CRS_SV,),
             (),
             ("climate",),
             {"narrow|crsPurpose": 0.8},
@@ -1452,7 +1452,7 @@ _GRANTS = SlotBindingDraft(
             "non-concessional loans from France to India",
             ["France", "India"],
             "non-concessional loans",
-            (_CRS_SV,),
+            (CRS_SV,),
             (),
             ("loans", "non-concessional"),
             {"narrow|crsTypeOfFlow": 0.9},
@@ -1462,7 +1462,7 @@ _GRANTS = SlotBindingDraft(
             "aid to Kenya by type of flow",
             ["Kenya"],
             "aid",
-            (_CRS_SV,),
+            (CRS_SV,),
             (),
             (),
             {"split|crsTypeOfFlow": 0.9},
@@ -1472,7 +1472,7 @@ _GRANTS = SlotBindingDraft(
             "ODA to Kenya for each type of flow",
             ["Kenya"],
             "ODA",
-            (_CRS_SV,),
+            (CRS_SV,),
             (),
             (),
             {"split|crsTypeOfFlow": 0.9},
@@ -1482,7 +1482,7 @@ _GRANTS = SlotBindingDraft(
             "climate ODA to Kenya",
             ["Kenya"],
             "climate ODA",
-            (_CRS_SV, _DAC2A_SV),
+            (CRS_SV, _DAC2A_SV),
             (),
             ("climate",),
             {"narrow|crsPurpose": 0.5},
@@ -1512,12 +1512,12 @@ def test_the_election_moves_only_to_a_table_keeping_what_the_part_asks(
     on the menu, rated as the CRS is."""
     decisions.answers = answers
     bound: MenuRecordingBinder | _JevDouble = (
-        _JevDouble(_CRS_SV, others=1.0, bindings=bindings, answers=answers)
+        _JevDouble(CRS_SV, others=1.0, bindings=bindings, answers=answers)
         if binder == "jev"
-        else _PickingBinder(_CRS_SV, others=1.0, bindings=bindings)
+        else _PickingBinder(CRS_SV, others=1.0, bindings=bindings)
     )
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         query,
         entities,
         variable=variable,
@@ -1547,8 +1547,8 @@ _ODA = SlotBindingDraft(
 @pytest.mark.parametrize(
     "recalled",
     [
-        pytest.param((_CRS_SV,), id="seated-after-the-election"),
-        pytest.param((_CRS_SV, _DAC2A_SV), id="in-the-band"),
+        pytest.param((CRS_SV,), id="seated-after-the-election"),
+        pytest.param((CRS_SV, _DAC2A_SV), id="in-the-band"),
     ],
 )
 def test_a_value_the_house_dataset_reads_in_its_own_codes_moves_with_the_election(
@@ -1560,18 +1560,18 @@ def test_a_value_the_house_dataset_reads_in_its_own_codes_moves_with_the_electio
     DAC2a, rated as the CRS is, or the step after the election seats it: one check judges
     the move on both paths."""
     bound: MenuRecordingBinder | _JevDouble = (
-        _JevDouble(_CRS_SV, others=1.0, bindings=(_ODA,))
+        _JevDouble(CRS_SV, others=1.0, bindings=(_ODA,))
         if binder == "jev"
-        else _PickingBinder(_CRS_SV, others=1.0, bindings=(_ODA,))
+        else _PickingBinder(CRS_SV, others=1.0, bindings=(_ODA,))
     )
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         "ODA from France to Kenya",
         ["France", "Kenya"],
         variable="ODA",
         recalled=tuple((sv, 0.9) for sv in recalled),
         binder=bound,
-        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+        served=((CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (DAC2A_ODA_SV, _FRA, _KEN)),
     )
 
     assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]
@@ -1594,18 +1594,18 @@ def test_a_value_no_table_keys_by_keeps_its_refusal_through_the_move(
     DAC2a cannot hold it, the CRS keeps the election, and the answer refuses the value the
     words name and no slot binds, as it does with no move."""
     bound: MenuRecordingBinder | _JevDouble = (
-        _JevDouble(_CRS_SV, others=1.0, bindings=(_ODA, _FEMALE))
+        _JevDouble(CRS_SV, others=1.0, bindings=(_ODA, _FEMALE))
         if binder == "jev"
-        else _PickingBinder(_CRS_SV, others=1.0, bindings=(_ODA, _FEMALE))
+        else _PickingBinder(CRS_SV, others=1.0, bindings=(_ODA, _FEMALE))
     )
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         "female ODA from France to Kenya",
         ["France", "Kenya"],
         variable="female ODA",
-        recalled=((_CRS_SV, 0.9),),
+        recalled=((CRS_SV, 0.9),),
         binder=bound,
-        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+        served=((CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (DAC2A_ODA_SV, _FRA, _KEN)),
     )
 
     assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
@@ -1630,13 +1630,13 @@ def test_a_house_dataset_shape_stands_only_where_the_prune_s_rules_keep_it(
 
     monkeypatch.setattr(phase_rank_bind, rule, without_dac2a)
 
-    _resolve(
+    resolve_two_ended(
         "ODA from France to Kenya",
         ["France", "Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9),),
-        binder=_PickingBinder(_CRS_SV, others=1.0, bindings=(_ODA,)),
-        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+        recalled=((CRS_SV, 0.9),),
+        binder=_PickingBinder(CRS_SV, others=1.0, bindings=(_ODA,)),
+        served=((CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (DAC2A_ODA_SV, _FRA, _KEN)),
     )
 
     assert [_datasets(svs) for svs in seat.elected] == [{_CRS}]
@@ -1671,14 +1671,14 @@ def test_an_answer_on_the_seated_table_refuses_as_one_on_the_menu(
     "ODA" read beside the words it leaves unread."""
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         query,
         ["France", "Kenya"],
         variable=variable,
-        recalled=((_CRS_SV, 0.9),),
+        recalled=((CRS_SV, 0.9),),
         query_text=query,
         binder=bound,
-        served=((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (_DAC2A_ODA_SV, _FRA, _KEN)),
+        served=((CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN), (DAC2A_ODA_SV, _FRA, _KEN)),
     )
 
     assert [_datasets(svs) for svs in seat.elected] == [{_DAC2A}]
@@ -1690,9 +1690,9 @@ def test_an_answer_on_the_seated_table_refuses_as_one_on_the_menu(
 @pytest.mark.parametrize(
     "served",
     [
-        pytest.param(((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _GHA)), id="dac2a-elsewhere"),
+        pytest.param(((CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _GHA)), id="dac2a-elsewhere"),
         pytest.param(
-            ((_CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN)), id="dac2a-another-aid-type-here"
+            ((CRS_SV, _FRA, _KEN), (_DAC2A_SV, _FRA, _KEN)), id="dac2a-another-aid-type-here"
         ),
     ],
 )
@@ -1706,11 +1706,11 @@ def test_the_election_moves_only_to_a_table_with_data_where_the_part_asks(
     apply."""
     bound: MenuRecordingBinder | _JevDouble = _JevDouble() if binder == "jev" else _PickingBinder()
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         "ODA from France to Kenya",
         ["France", "Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9),),
+        recalled=((CRS_SV, 0.9),),
         binder=bound,
         served=served,
     )
@@ -1738,10 +1738,10 @@ def test_a_seated_menu_sends_its_frame_before_the_availability_read(
     monkeypatch.setattr(phase_rank_bind, "menu_read_places", lambda *_args: (_KEN,))
     monkeypatch.setattr(phase_rank_bind, "_read_availability", availability)
 
-    _resolve(
+    resolve_two_ended(
         "debt from China to Kenya",
         ["China", "Kenya"],
-        recalled=((_SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (_CRS_SV, 0.61)),
+        recalled=((SUBJECT_SV, 0.9), (_FLOW_SV, 0.8), (CRS_SV, 0.61)),
         emit=emit,
     )
 
@@ -1770,11 +1770,11 @@ def test_a_part_run_again_reads_its_quantity_once(
 
     monkeypatch.setattr(type(bound), "read_quantity", counted)
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         "ODA to Kenya excluding the CRS",
         ["Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
         query_text="ODA to Kenya excluding the CRS",
         source_scope=part_scope(excluded=[_CRS]),
         binder=bound,
@@ -1823,11 +1823,11 @@ def test_the_derivation_s_lost_reads_mark_the_answer_degraded_whether_or_not_it_
 
     monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         query,
         [place for place in ("France", "United States", "Kenya") if place in query],
         variable=variable,
-        recalled=((_CRS_SV, 0.9),),
+        recalled=((CRS_SV, 0.9),),
         query_text=query,
         binder=_PickingBinder(),
     )
@@ -1880,14 +1880,14 @@ def test_jev_is_asked_alone_whether_the_query_splits_or_narrows_the_pick(
     to DAC2a; where Jev reads "climate" as narrowing the CRS purpose, the CRS stays. Jev
     binds once either way. Neither query asks a breakdown, so Jev is asked no split
     question (`phase_rank_bind._asks_unplaced_split`)."""
-    binder = _JevDouble(_CRS_SV, others=1.0, answers=answers)
+    binder = _JevDouble(CRS_SV, others=1.0, answers=answers)
 
     with caplog.at_level(logging.INFO):
-        _resolve(
+        resolve_two_ended(
             query,
             entities,
             variable=variable,
-            recalled=((_CRS_SV, 0.9),),
+            recalled=((CRS_SV, 0.9),),
             query_text=query,
             binder=binder,
         )
@@ -1923,17 +1923,15 @@ def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
     house default, on the menu: no derivation runs, and the election moves to the menu
     shape, as it moves to a derived one."""
     binder = (
-        _PickingBinder(_CRS_SV, others=1.0)
-        if route == "gemini"
-        else _JevDouble(_CRS_SV, others=1.0)
+        _PickingBinder(CRS_SV, others=1.0) if route == "gemini" else _JevDouble(CRS_SV, others=1.0)
     )
 
     with caplog.at_level(logging.INFO):
-        _result, menu = _resolve(
+        _result, menu = resolve_two_ended(
             "ODA from France to Kenya",
             ["France", "Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
+            recalled=((CRS_SV, 0.9), (DAC2A_ODA_SV, 0.85)),
             query_text="ODA from France to Kenya",
             binder=binder,
         )
@@ -1946,7 +1944,7 @@ def test_a_house_dataset_shape_on_the_menu_takes_the_move_after_the_election(
     assert line["rows"] == []
     assert line["verdict"] == "move"
     assert line["moved"] is True
-    assert [menu[i] for i in line["menu"]] == [(_DAC2A_ODA_SV,)]
+    assert [menu[i] for i in line["menu"]] == [(DAC2A_ODA_SV,)]
 
 
 # "ODA from France to Kenya" asks no breakdown, so the move asks no split question
@@ -2071,13 +2069,13 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
     monkeypatch.setattr(phase_rank_bind, "decide", decide)
 
     with caplog.at_level(logging.INFO):
-        result, _menu = _resolve(
+        result, _menu = resolve_two_ended(
             "ODA from France to Kenya",
             ["France", "Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9),),
+            recalled=((CRS_SV, 0.9),),
             query_text="ODA from France to Kenya",
-            binder=_PickingBinder(_CRS_SV, others=1.0),
+            binder=_PickingBinder(CRS_SV, others=1.0),
         )
 
     (line,) = [
@@ -2119,7 +2117,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
             "gemini",
             "ODA from France to Kenya",
             "ODA",
-            (_CRS_SV,),
+            (CRS_SV,),
             [],
             _CRS,
             id="gemini-a-move-that-needs-a-question",
@@ -2137,7 +2135,7 @@ def test_the_gemini_route_asks_the_decision_model_whether_the_query_splits_or_na
             "gemini",
             "ODA to Kenya excluding the CRS",
             "ODA",
-            (_CRS_SV, _DAC1_SV),
+            (CRS_SV, _DAC1_SV),
             [_CRS],
             _DAC2A,
             id="gemini-no-election-excluding-the-crs",
@@ -2177,7 +2175,7 @@ def test_an_empty_decision_model_keeps_the_house_rule_and_asks_nothing(
     entities = ["France", "Kenya"] if "France" in query else ["Kenya"]
 
     with caplog.at_level(logging.INFO):
-        result, _menu = _resolve(
+        result, _menu = resolve_two_ended(
             query,
             entities,
             variable=variable,
@@ -2223,7 +2221,7 @@ _PART_FIELDS = (
             "_house_dataset_step",
             "ODA from France to Kenya",
             "ODA",
-            _CRS_SV,
+            CRS_SV,
             1,
             id="the-house-rule-s-dataset",
         ),
@@ -2285,7 +2283,7 @@ def test_a_move_breaking_the_policy_contract_leaves_the_part_as_it_was(
     monkeypatch.setattr(phase_rank_bind, "reelect", breach)
 
     with caplog.at_level(logging.INFO):
-        result, _menu = _resolve(
+        result, _menu = resolve_two_ended(
             query,
             ["France", "Kenya"],
             variable=variable,
@@ -2311,15 +2309,15 @@ def test_a_word_of_a_place_name_in_the_query_reads_no_code() -> None:
     Read from the raw query it would make the CRS flow read a phrase DAC2a does not, and
     DAC2a would leave the menu (`elect_five_tuple_family`); read without the place, both
     tables stay for bind."""
-    _result, menu = _resolve(
+    _result, menu = resolve_two_ended(
         "aid to developing countries unspecified",
         ["developing countries unspecified"],
         variable="aid",
-        recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
+        recalled=((CRS_SV, 0.9), (DAC2A_ODA_SV, 0.85)),
         query_text="aid to developing countries unspecified",
     )
 
-    assert sorted(menu) == sorted([(_CRS_SV,), (_DAC2A_ODA_SV,)])
+    assert sorted(menu) == sorted([(CRS_SV,), (DAC2A_ODA_SV,)])
 
 
 @pytest.mark.parametrize(
@@ -2344,11 +2342,11 @@ def test_a_derived_house_shape_is_judged_on_the_codes_the_part_pins_in_its_vocab
     holds, lets it stand, and imputed multilateral ODA, aid type 106, which it does not
     hold, refuses it as the prune refuses a menu shape, so the part keeps the CRS."""
     with caplog.at_level(logging.INFO):
-        _resolve(
+        resolve_two_ended(
             query,
             ["United States", "Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9),),
+            recalled=((CRS_SV, 0.9),),
             query_text=query,
             binder=_PickingBinder(),
         )
@@ -2377,7 +2375,7 @@ def test_a_derived_house_shape_is_judged_on_the_codes_the_part_pins_in_its_vocab
         pytest.param(
             "ODA to Kenya, imputed multilateral",
             "ODA",
-            (_CRS_SV, _DAC1_SV),
+            (CRS_SV, _DAC1_SV),
             0,
             True,
             id="the-prune-refuses-the-derived-shape",
@@ -2415,13 +2413,13 @@ def test_a_part_with_no_election_carries_the_derivation_s_lost_reads_on_every_ou
 
     monkeypatch.setattr(phase_rank_bind, "_derive_pool", losing)
 
-    result, menu = _resolve(
+    result, menu = resolve_two_ended(
         query,
         ["Kenya"],
         variable=variable,
         recalled=tuple((sv, 0.9) for sv in recalled),
         query_text=query,
-        source_scope=part_scope(excluded=[_CRS]) if _CRS_SV in recalled else None,
+        source_scope=part_scope(excluded=[_CRS]) if CRS_SV in recalled else None,
         binder=_PickingBinder(),
         binds=binds,
     )
@@ -2459,7 +2457,7 @@ def test_a_part_with_no_election_reads_the_next_five_tuple_where_the_first_deriv
     monkeypatch.setattr(phase_rank_bind, "_derived_house_shapes", derived)
 
     with caplog.at_level(logging.INFO):
-        _result, menu = _resolve(
+        _result, menu = resolve_two_ended(
             "ODA to Kenya",
             ["Kenya"],
             variable="ODA",
@@ -2504,11 +2502,11 @@ def test_a_part_excluding_the_house_rule_s_dataset_keeps_its_election(
     query = "ODA from the United States to Kenya, not from DAC2a"
 
     with caplog.at_level(logging.INFO):
-        _result, menu = _resolve(
+        _result, menu = resolve_two_ended(
             query,
             ["United States", "Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9),),
+            recalled=((CRS_SV, 0.9),),
             query_text=query,
             source_scope=part_scope(excluded=[_DAC2A]),
             binder=bound,
@@ -2530,20 +2528,20 @@ def test_a_house_dataset_shape_of_another_reading_on_the_menu_leaves_its_dataset
     other: list[int] = []
 
     def same(a, b) -> bool:
-        if _DAC2A_ODA_SV in (b.sv_arc_facts or ()) and not other:
+        if DAC2A_ODA_SV in (b.sv_arc_facts or ()) and not other:
             other.append(id(b))
         return id(b) not in other and reading(a, b)
 
     monkeypatch.setattr(phase_rank_bind, "same_reading", same)
 
     with caplog.at_level(logging.INFO):
-        _resolve(
+        resolve_two_ended(
             "ODA from France to Kenya",
             ["France", "Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9), (_DAC2A_ODA_SV, 0.85)),
+            recalled=((CRS_SV, 0.9), (DAC2A_ODA_SV, 0.85)),
             query_text="ODA from France to Kenya",
-            binder=_PickingBinder(_CRS_SV),
+            binder=_PickingBinder(CRS_SV),
         )
 
     (line,) = [
@@ -2564,11 +2562,11 @@ def test_a_part_whose_derived_shapes_seat_no_menu_answers_the_first_run_s_refusa
     first run's refusal, and not a refusal of the shapes it derived."""
 
     def resolve():
-        return _resolve(
+        return resolve_two_ended(
             "ODA to Kenya, imputed multilateral",
             ["Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+            recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
             query_text="ODA to Kenya, imputed multilateral",
             source_scope=part_scope(excluded=[_CRS]),
             binder=_PickingBinder(),
@@ -2602,11 +2600,11 @@ def test_a_failed_derivation_of_the_house_rule_s_dataset_marks_the_answer_degrad
 
     monkeypatch.setattr(phase_rank_bind, "_derive_pool", failing)
 
-    result, menu = _resolve(
+    result, menu = resolve_two_ended(
         "ODA from France to Kenya",
         ["France", "Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9),),
+        recalled=((CRS_SV, 0.9),),
         query_text="ODA from France to Kenya",
         binder=_PickingBinder(),
     )
@@ -2632,7 +2630,7 @@ def _bind_decisions(caplog: pytest.LogCaptureFixture) -> list[dict]:
             (_CRS_GRANT_EQUIVALENT_SV,), True, _DAC2A, id="a-derived-shape-of-the-sibling-s-reading"
         ),
         pytest.param(
-            (_CRS_GRANT_EQUIVALENT_SV, _DAC2A_ODA_SV),
+            (_CRS_GRANT_EQUIVALENT_SV, DAC2A_ODA_SV),
             True,
             _DAC2A,
             id="a-menu-shape-of-the-sibling-s-reading",
@@ -2669,7 +2667,7 @@ def test_the_house_rule_s_dataset_follows_a_move_to_a_basis_sibling(
     query = "grant equivalent ODA from France to Kenya"
 
     with caplog.at_level(logging.INFO):
-        _resolve(
+        resolve_two_ended(
             query,
             ["France", "Kenya"],
             variable="grant equivalent ODA",
@@ -2735,13 +2733,13 @@ def test_a_decision_call_counts_only_once_its_request_is_sent(
     monkeypatch.setattr(gemini_decision, "_CLIENTS", gemini_decision.LoopLocal())
     monkeypatch.setattr(gemini_decision, "CEILING_S", 0.05)
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         "ODA from France to Kenya",
         ["France", "Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9),),
+        recalled=((CRS_SV, 0.9),),
         query_text="ODA from France to Kenya",
-        binder=_PickingBinder(_CRS_SV, others=1.0),
+        binder=_PickingBinder(CRS_SV, others=1.0),
     )
 
     assert result.llm_usage == usage
@@ -2773,11 +2771,11 @@ def test_a_code_pinned_part_takes_the_house_step_like_any_other(
     monkeypatch.setattr(phase_rank_bind, "_pins_on_code", lambda state, admissible: True)
 
     with caplog.at_level(logging.INFO):
-        _resolve(
+        resolve_two_ended(
             query,
             ["United States", "Kenya"],
             variable="ODA",
-            recalled=((_CRS_SV, 0.9),),
+            recalled=((CRS_SV, 0.9),),
             query_text=query,
             binder=_PickingBinder(),
         )
@@ -2805,11 +2803,11 @@ def test_a_code_pinned_part_that_seats_no_menu_takes_the_house_rule(
     monkeypatch.setattr(phase_rank_bind, "_pins_on_code", lambda state, admissible: True)
     query = "ODA to Kenya excluding the CRS"
 
-    _resolve(
+    resolve_two_ended(
         query,
         ["Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
         query_text=query,
         source_scope=part_scope(excluded=[_CRS]),
         binder=_JevDouble() if binder == "jev" else _PickingBinder(),
@@ -2862,11 +2860,11 @@ def test_a_part_run_again_starts_from_the_state_the_first_run_started_from(
     monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", recorded)
     query = f"ODA to {place} excluding the CRS"
 
-    _resolve(
+    resolve_two_ended(
         query,
         [place],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
         query_text=query,
         source_scope=part_scope(excluded=[_CRS]),
         binder=_JevDouble() if binder == "jev" else _PickingBinder(),
@@ -2905,11 +2903,11 @@ def test_a_second_run_that_seats_no_menu_counts_both_runs_usage(
     monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", second_seats_nothing)
     query = "ODA to Kenya excluding the CRS"
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         query,
         ["Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
         query_text=query,
         source_scope=part_scope(excluded=[_CRS]),
         binder=_JevDouble() if binder == "jev" else _PickingBinder(),
@@ -2943,11 +2941,11 @@ def test_a_second_run_that_seats_no_menu_hands_on_its_lost_reads(
     monkeypatch.setattr(phase_rank_bind, "_prune_and_rank", second_loses_a_read)
     query = "ODA to Kenya excluding the CRS"
 
-    result, _menu = _resolve(
+    result, _menu = resolve_two_ended(
         query,
         ["Kenya"],
         variable="ODA",
-        recalled=((_CRS_SV, 0.9), (_DAC1_SV, 0.9)),
+        recalled=((CRS_SV, 0.9), (_DAC1_SV, 0.9)),
         query_text=query,
         source_scope=part_scope(excluded=[_CRS]),
         binder=_JevDouble() if binder == "jev" else _PickingBinder(),

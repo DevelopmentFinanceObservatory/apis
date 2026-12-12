@@ -12,9 +12,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import cast
 
-from assembler.pipeline.stored_revision import read_stored_revision
-from assembler.ports import FrameRef, FrameStore, RevisionStore
-from dfo_platform.caller import Caller
+from dfo_data_tools.assembler.core.ports import FrameRef, FrameStore, RevisionStore
+from dfo_data_tools.assembler.pipeline.stored_revision import read_stored_revision
+from dfo_data_tools.platform.wire.caller import Caller
 
 __all__ = ["pin_card_frames"]
 

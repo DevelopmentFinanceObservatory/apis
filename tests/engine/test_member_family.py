@@ -10,8 +10,8 @@ import sys
 
 import pytest
 
-from code_index import shared as shared_module
-from code_index.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model import shared as shared_module
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 from search.engine.retrieval.bound_values import (
     RoleKeys,
     five_tuple_member_facts,
@@ -27,14 +27,14 @@ from search.engine.retrieval.bound_values import (
 )
 from search.engine.retrieval.derive import derive_shapes
 from search.engine.retrieval.facts import FiveTuple
-from tests.code_index.test_elect_dataset import (
-    _PLAIN,
-    _TABLES,
-    _dataset,
-    _index,
-    _not_declared,
-    _row,
-    _split_index,
+from tests.data_tools.indexes.code_index.views.test_elect_dataset import (
+    PLAIN,
+    TABLES,
+    code_index_of,
+    dataset,
+    not_declared,
+    split_index,
+    statvar_row,
 )
 from tests.engine._source_scopes import part_scope
 from tests.fixtures import FakeGraph
@@ -43,7 +43,7 @@ _FIVE_TUPLE = FiveTuple("TestFlow", "amount", "measuredValue", None, None)
 
 
 def test_a_datasets_rows_share_its_family_when_another_family_holds_fewer_properties():
-    index = _split_index(sparse=True)
+    index = split_index(sparse=True)
 
     plain = member_family("plain_health", _FIVE_TUPLE, ("sector",), index)
     tables = member_family("tables_health", _FIVE_TUPLE, ("sector",), index)
@@ -51,8 +51,8 @@ def test_a_datasets_rows_share_its_family_when_another_family_holds_fewer_proper
 
     assert plain is not None
     assert tables is not None
-    assert plain.datasets == (_PLAIN,)
-    assert tables.datasets == (_TABLES,)
+    assert plain.datasets == (PLAIN,)
+    assert tables.datasets == (TABLES,)
     assert unindexed is tables
 
 
@@ -75,21 +75,21 @@ def _overlapping_index(*, tables_sector_only: bool = True) -> CodeIndex:
     the other's. With `tables_sector_only`, `_TABLES` publishes a `sector` row too, so the
     keys `{sector}` cover a row of each family and select neither."""
     rows = [
-        _row("plain_health", {"sector": "Health"}, _PLAIN),
-        _row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, _PLAIN),
-        _row("tables_health_gross", {"sector": "Health", "basis": "Gross"}, _TABLES),
+        statvar_row("plain_health", {"sector": "Health"}, PLAIN),
+        statvar_row("plain_health_ngo", {"sector": "Health", "channel": "NGO"}, PLAIN),
+        statvar_row("tables_health_gross", {"sector": "Health", "basis": "Gross"}, TABLES),
     ]
     if tables_sector_only:
-        rows.append(_row("tables_health", {"sector": "Health"}, _TABLES))
-    return _index(
+        rows.append(statvar_row("tables_health", {"sector": "Health"}, TABLES))
+    return code_index_of(
         *rows,
-        datasets=(_dataset(_PLAIN, rank=0), _dataset(_TABLES, rank=1)),
-        declarations=tuple(_not_declared(prop) for prop in ("sector", "channel", "basis")),
+        datasets=(dataset(PLAIN, rank=0), dataset(TABLES, rank=1)),
+        declarations=tuple(not_declared(prop) for prop in ("sector", "channel", "basis")),
     )
 
 
 _INDEXES = {
-    "nested": lambda: _split_index(sparse=True),
+    "nested": lambda: split_index(sparse=True),
     "overlapping": _overlapping_index,
     "overlapping-one-sector-only": lambda: _overlapping_index(tables_sector_only=False),
 }
@@ -137,22 +137,22 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
             "nested",
             ("plain_health", "tables_health"),
             {
-                _PLAIN: ({"plain_health"}, *_NESTED_PLAIN),
-                _TABLES: ({"tables_health"}, {"sector"}, {"tables_health"}),
+                PLAIN: ({"plain_health"}, *_NESTED_PLAIN),
+                TABLES: ({"tables_health"}, {"sector"}, {"tables_health"}),
             },
         ),
         # The keys `{sector}` cover a row of each family and select neither.
         (
             "overlapping",
             ("plain_health",),
-            {_PLAIN: ({"plain_health"}, *_OVERLAPPING_PLAIN)},
+            {PLAIN: ({"plain_health"}, *_OVERLAPPING_PLAIN)},
         ),
         (
             "overlapping",
             ("plain_health", "tables_health"),
             {
-                _PLAIN: ({"plain_health"}, *_OVERLAPPING_PLAIN),
-                _TABLES: ({"tables_health"}, *_OVERLAPPING_TABLES),
+                PLAIN: ({"plain_health"}, *_OVERLAPPING_PLAIN),
+                TABLES: ({"tables_health"}, *_OVERLAPPING_TABLES),
             },
         ),
         # A row carrying its family's sparse property selects that family by its keys too.
@@ -160,8 +160,8 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
             "overlapping",
             ("plain_health_ngo", "tables_health_gross"),
             {
-                _PLAIN: ({"plain_health_ngo"}, *_OVERLAPPING_PLAIN),
-                _TABLES: ({"tables_health_gross"}, *_OVERLAPPING_TABLES),
+                PLAIN: ({"plain_health_ngo"}, *_OVERLAPPING_PLAIN),
+                TABLES: ({"tables_health_gross"}, *_OVERLAPPING_TABLES),
             },
         ),
         # Only `_PLAIN` has a `sector`-only row, so the keys `{sector}` select its family.
@@ -169,8 +169,8 @@ def _derive(recalled: tuple[str, ...], index: CodeIndex) -> list:
             "overlapping-one-sector-only",
             ("plain_health", "tables_health_gross"),
             {
-                _PLAIN: ({"plain_health"}, *_OVERLAPPING_PLAIN),
-                _TABLES: ({"tables_health_gross"}, {"sector", "basis"}, {"tables_health_gross"}),
+                PLAIN: ({"plain_health"}, *_OVERLAPPING_PLAIN),
+                TABLES: ({"tables_health_gross"}, {"sector", "basis"}, {"tables_health_gross"}),
             },
         ),
     ],
@@ -213,7 +213,7 @@ def test_a_derived_shape_reads_the_family_its_members_are_recorded_in(
 
 @pytest.mark.parametrize(
     ("index_name", "selected"),
-    [("overlapping", None), ("overlapping-one-sector-only", _PLAIN)],
+    [("overlapping", None), ("overlapping-one-sector-only", PLAIN)],
 )
 def test_a_shape_with_no_recalled_member_reads_the_family_its_slot_properties_select(
     monkeypatch: pytest.MonkeyPatch, index_name: str, selected: str | None
@@ -268,7 +268,7 @@ def test_a_part_reads_its_shapes_own_tables_when_its_slot_keys_select_another_fa
     its member is recorded in, while its `sector` key alone selects `_TABLES`' family, which
     is what its unnamed identity resolves to at the mint. The part answers from `_PLAIN`
     and its identity names it. `_TABLES`' shape selects its own family and names none."""
-    index = _split_index(sparse=True)
+    index = split_index(sparse=True)
     _use_index(monkeypatch, index)
     shapes = _derive(("plain_health", "tables_health"), index)
     by_member = {next(iter(shape.sv_arc_facts or ())): shape for shape in shapes}
@@ -278,8 +278,8 @@ def test_a_part_reads_its_shapes_own_tables_when_its_slot_keys_select_another_fa
     )
     tables = by_member["tables_health"]
 
-    assert part_datasets(plain, None, index) == (_PLAIN,)
-    assert part_datasets(plain, part_scope(_TABLES), index) == ()
-    assert part_source(plain, [], _no_place) == _PLAIN
-    assert part_datasets(tables, None, index) == (_TABLES,)
+    assert part_datasets(plain, None, index) == (PLAIN,)
+    assert part_datasets(plain, part_scope(TABLES), index) == ()
+    assert part_source(plain, [], _no_place) == PLAIN
+    assert part_datasets(tables, None, index) == (TABLES,)
     assert part_source(tables, [], _no_place) is None

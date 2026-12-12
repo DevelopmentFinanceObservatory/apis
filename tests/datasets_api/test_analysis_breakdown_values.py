@@ -12,11 +12,11 @@ import pytest
 from dfo_client_contract import analysis_summary
 from dfo_client_contract.analysis_summary import check_wire_summary, summary_bytes
 
-from code_index import CodeIndex
 from datasets_api import analysis
 from datasets_api.analysis import StepNode, resolved_breakdown_values
 from datasets_api.config import DatasetsBuildSettings
-from tests.code_index.support import INDEX_FIXTURE, load_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE, load_index
 
 from ._deps_doubles import settings_with
 from .test_analysis_summed_roots import _aggregate, _count_work, _post, _rig

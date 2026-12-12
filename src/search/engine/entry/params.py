@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.binders import Binder
 from search.engine.clients.llm import SupportsLLM
 from search.engine.studio_router import StudioRouting
-from series_coverage.shared import CoverageSnapshot
-from skills_index import SkillsIndex
 
 
 @dataclass(frozen=True)
@@ -38,7 +38,7 @@ class EntryParams:
     stream_observations: bool
     include_observations: bool
 
-    # The request option defaults to false. `skills_index` is the request's shared
+    # The request option defaults to false. `dfo_data_tools.indexes.skills_index` is the request's shared
     # snapshot, or `None` when skills are off or the index has no initial build.
     include_skills: bool
     skills_index: SkillsIndex | None

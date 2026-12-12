@@ -12,11 +12,11 @@ Each shape includes confirmed member arcs and a slot taxonomy sourced from the i
 family members in the catalogue's tables, or its recall pool. Binding can proceed without
 further graph reads.
 
-`derive_shapes` marks its stages with `dfo_platform.timings.phase`: `shape_arcs` (Topic
+`derive_shapes` marks its stages with `dfo_data_tools.platform.telemetry.timings.phase`: `shape_arcs` (Topic
 expansion and the candidates' arc read), `shape_probe` (the place-availability probe, and
 within it `shape_probe_coverage`, the part coverage answers),
 `shape_labels` (the constraint label read) and `shape_groups` (grouping and building the
-shapes). The marks record onto the collector the caller binds with `dfo_platform.timings.collecting`
+shapes). The marks record onto the collector the caller binds with `dfo_data_tools.platform.telemetry.timings.collecting`
 (`_derive_pool` in `region/phase_intake.py` does so inside its worker closure), and nothing
 when none is bound.
 """
@@ -33,21 +33,29 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from code_index.labels import index_family_label
-from code_index.query import IndexFamily
-from code_index.shared import get_index, get_measure_index
-from dfo_platform.timings import phase
-from materialise.facets import role_bearing_facet_candidates_by_donor
-from materialise.recipe_bodies import RECIPE_BODIES
-from materialise.roles import DegenerateObservationProperties, declared_roles
-from origin_catalogue import (
-    DFO,
-    DataCommons,
-    SourceRef,
+from dfo_data_tools.indexes.binding.catalogue import (
     current_catalogue,
 )
-from origin_catalogue.families import FamilyKey, FamilySummary
-from origin_catalogue.graph import arcs_mirrored
+from dfo_data_tools.indexes.code_index.model.five_tuples import IndexFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.views.labels import index_family_label
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import (
+    SourceRef,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import arcs_mirrored
+from dfo_data_tools.indexes.origin_catalogue.tables.families import FamilyKey, FamilySummary
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    DFO,
+    DataCommons,
+)
+from dfo_data_tools.indexes.unit_words.unit_class import denominator_noun
+from dfo_data_tools.materialise.facets.candidates import role_bearing_facet_candidates_by_donor
+from dfo_data_tools.materialise.rates.recipe_bodies import RECIPE_BODIES
+from dfo_data_tools.platform.telemetry.timings import phase
+from dfo_data_tools.platform.vocabulary.declared_roles import (
+    DegenerateObservationProperties,
+    declared_roles,
+)
 from search.engine.clients.graph import EngineGraphClient, force_full_facets, stand_in
 from search.engine.config import settings
 from search.engine.degraded_reads import fail_open_reads, note_lost_read
@@ -83,13 +91,12 @@ from search.engine.shape import (
     is_role_bearing,
     shape_draft_from,
 )
-from unit_words.unit_class import denominator_noun
 
 if TYPE_CHECKING:
-    from code_index.ratio_twins import RatioTwins
-    from code_index.types import StatVarRow
-    from dc_graph import Facet
-    from series_coverage.index import CoverageIndex
+    from dfo_data_tools.datacommons.graph.wire.facets import Facet
+    from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+    from dfo_data_tools.indexes.code_index.views.ratio_twins import RatioTwins
+    from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
 
 logger = logging.getLogger(__name__)
 

@@ -18,8 +18,6 @@ import httpx
 import pytest
 
 from artifact_store import LiveArtifactInventory
-from code_index import CodeIndex, parse_index
-from code_index.shared import get_index
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, StoredArtifactLocation
 from datasets_api.recipe_store import LiveRecipeStore
 from datasets_api.render import current_enrichment_locations
@@ -32,12 +30,15 @@ from datasets_api.version_store import (
     rendering_key,
 )
 from datasets_api.versions import carries_party_kind, enrichment_stamp, link_digest
-from dc_sdmx import SdmxClient
-from dfo_platform import roles
-from series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.platform.vocabulary import roles
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from tests.code_index.support import INDEX_FIXTURE
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index
 
 from . import test_mint_single_role as subject_only

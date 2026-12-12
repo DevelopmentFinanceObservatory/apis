@@ -1,9 +1,9 @@
-"""Store exceptions. SQLSTATE parsing and safe diagnostics come from `dfo_platform.store_errors`."""
+"""Store exceptions. SQLSTATE parsing and safe diagnostics come from `dfo_data_tools.platform.wire.store_errors`."""
 
 from __future__ import annotations
 
 from dataset_store.connection import default_is_broken
-from dfo_platform.store_errors import extract_sqlstate, safe_diagnostics
+from dfo_data_tools.platform.wire.store_errors import extract_sqlstate, safe_diagnostics
 
 
 def is_unique_violation(exc: Exception) -> bool:
@@ -20,7 +20,7 @@ def violated_constraint(exc: Exception) -> str | None:
 
 class GeneratedIdCollision(Exception):
     """A freshly generated ID collided on SQLSTATE 23505. Retrying the create mints another ID.
-    A collision on the component write-token index raises `assembler.ports.WriteTokenInUse`
+    A collision on the component write-token index raises `dfo_data_tools.assembler.core.ports.WriteTokenInUse`
     instead. Other class-23 failures become non-retryable `PresentationStoreUnavailable` errors.
     """
 

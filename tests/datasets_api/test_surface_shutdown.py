@@ -21,9 +21,9 @@ from datasets_api.operation_store import NullOperationStore
 from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.shutdown import SHUTDOWN_BUDGET_SECONDS
 from datasets_api.versions import NullHeadWriter, NullVersionRecordWriter
-from dfo_platform.app import create_app
-from graph_generation.fake import FakeGeneration
-from materialise import facet_profile, shared_profiles
+from dfo_data_tools.materialise.facets import facet_profile, shared_profiles
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.web.app import create_app
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 

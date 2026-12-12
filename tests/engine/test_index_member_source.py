@@ -13,10 +13,14 @@ import json
 import pytest
 
 import search.engine.retrieval.bound_values as bound_values_module
-from code_index import FamilyQuery, StatVarRow, parse_index
-from code_index.loader import content_hash
-from code_index.shared import get_index, get_measure_index
 from datasets_api.adapter import resolve_definition_members
+from dfo_data_tools.indexes.code_index.exchange.loader import parse_index
+from dfo_data_tools.indexes.code_index.exchange.loader_checks import content_hash
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
 from search.engine.bind import SlotBindingDraft
 from search.engine.options.population import options_population
 from search.engine.options.population_memo import _population_key
@@ -42,9 +46,7 @@ from search.engine.retrieval.standard import (
 from search.engine.shape import ShapeDraft, SlotKeyDraft
 from search.engine.spec_id import mint_identity
 from search.models import BaseIdentity, IdentityShapeSchema
-from series_coverage.schema import RoleNames
-from statvar_members import MemberEnumerator
-from tests.code_index.aid_identity import (
+from tests.data_tools.indexes.code_index.aid_identity import (
     AID_TYPE,
     CRS_MEMBER_COUNT,
     CRS_PROVENANCE,
@@ -55,7 +57,7 @@ from tests.code_index.aid_identity import (
     education_aid_identity,
     imputed_education_aid_identity,
 )
-from tests.code_index.support import INDEX_FIXTURE
+from tests.data_tools.indexes.code_index.support import INDEX_FIXTURE
 from tests.datasets_api._graph_doubles import FakeMintGraphReader
 from tests.datasets_api._member_bounds import mint_bounds
 from tests.engine._fake_coverage import (

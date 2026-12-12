@@ -11,10 +11,11 @@ import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from code_index.shared import get_index
-from materialise import place_scope
-from materialise.member_conversion import request_conversion_reader
-from origin_catalogue import current_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue, recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.conversion.member_conversion import request_conversion_reader
+from dfo_data_tools.materialise.reads import place_scope
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.degraded_reads import recording_degraded_reads
@@ -29,10 +30,9 @@ from search.engine.spec_id import identity_spec_id
 from search.models import BaseIdentity, ResubmitIdentityPayload
 from search.scope.composite import CompositeMint, served_components
 from search.scope.tables import ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
-    from code_index.scope_conventions import RolePopulation
+    from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
 
 logger = logging.getLogger(__name__)
 

@@ -73,12 +73,12 @@ from datasets_api.version_store import (
 )
 from datasets_api.versions import NO_PARTY_ROLE, RENDER_FORMAT, SUM_RULE
 from datasets_api.warnings import reporters_summed_message
-from dfo_analysis_engine.frame_ref import FrameRef
-from dfo_analysis_engine.op_spec import Verb
-from materialise.content_version import mint_version
-from materialise.profile import ColumnProfile, OutputProfile
-from materialise.reshape import SUM_FOLD_VERSION
-from tests.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
+from dfo_analysis_engine.spec.frame_ref import FrameRef
+from dfo_analysis_engine.spec.op_spec import Verb
+from dfo_data_tools.materialise.frames.content_version import mint_version
+from dfo_data_tools.materialise.output.profile import ColumnProfile, OutputProfile
+from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION
+from tests.data_tools.materialise._ledger import LEDGER, NORTH, SOUTH, ledger_index
 
 from ._artifact_doubles import FakeArtifactStore
 from ._deps_doubles import Unwired, closable_ledgers, settings_with
@@ -2196,8 +2196,8 @@ def test_a_rendered_root_that_still_needs_a_render_is_refused_by_name() -> None:
 
 # The modules whose functions raise `rollup_not_summable` when a groupby sum refuses.
 _FOLD_MODULES = (
-    "materialise.reshape",
-    "materialise.groupby_codes",
+    "dfo_data_tools.materialise.output.reshape",
+    "dfo_data_tools.materialise.output.groupby_codes",
     "datasets_api.groupby",
     "datasets_api.render",
 )
@@ -2212,7 +2212,7 @@ _FOLD_FINGERPRINTS = {
     6: "a4d92287a1936bf4af275423d3c69e4f9a4ade201f5fa196d62addb2e047b0ed",
     7: "0d117ff38f3231356ca68af9edb9ca4dcee484e06abaffed608901bb36b79787",
     8: "7359c4d08fb64007bf5998ab4fbe3e41e6f71ce82d94cd07c49bf03c425b482b",
-    9: "18e4cd234df3b565408c79a35e7d1c124c7bb22e1f145a1616d5a5cf2c59dc33",
+    9: "e3fcc53bcce9fd2bdd199bfaf6f8c2c452539c87d5ecfd0a02a602a8267aa576",
 }
 
 # The checkout's root, whose source files outside `.venv` hold the repository's own modules.
@@ -2402,8 +2402,8 @@ def _fold_fingerprint() -> str:
     [
         ("datasets_api.groupby", "declared_axes_present"),
         ("datasets_api.groupby", "contributing_dcids"),
-        ("code_index.types", "summable_axes"),
-        ("code_index.members", "absent_member_reads_zero"),
+        ("dfo_data_tools.indexes.code_index.model.types", "summable_axes"),
+        ("dfo_data_tools.indexes.code_index.views.members", "absent_member_reads_zero"),
         ("datasets_api.decode", "build_decode_plan"),
     ],
 )

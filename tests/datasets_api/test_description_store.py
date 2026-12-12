@@ -19,8 +19,7 @@ from datasets_api.description_store import (
     LiveDescriptionStore,
     insert_description,
 )
-from description.compose import describe_version
-from description.facts import (
+from dfo_data_tools.description.records.facts import (
     SCHEMA_VERSION,
     Builds,
     ComputedFacts,
@@ -32,12 +31,13 @@ from description.facts import (
     SeriesFacts,
     StatusCounts,
 )
+from dfo_data_tools.description.text.compose import describe_version
+from tests.data_tools.description.text.test_accept_compose import todays_words
 from tests.datasets_api.test_description_record import (
     STAMPED_BINDINGS,
     _mint,
     family_raw_bound,
 )
-from tests.description.test_accept_compose import _words
 
 from ._version_record_store import FakeVersionRecordDatasetStore
 
@@ -255,7 +255,7 @@ def test_a_version_1_row_reads_as_the_latest_version_and_is_not_rewritten(
 
     assert read == _VERSION_1_RECORD
     assert batched == {(_OPS_ID, _OCV): _VERSION_1_RECORD}
-    assert describe_version(read, _words())["built_from"]["facts_schema"] == SCHEMA_VERSION
+    assert describe_version(read, todays_words())["built_from"]["facts_schema"] == SCHEMA_VERSION
     assert _stored_row(dataset_store) == (1, stored)
 
 
@@ -314,7 +314,7 @@ _RECORD_SCHEMA_DIGESTS = {
     4: "696ff47415a5c40fc63854e5a5340770729b2149511394c0d2354afc20e5cbef",
     5: "0d174085f610a352e2c87c430515a453f1aedfd3a69482f3f02804a9ad8d3adb",
     6: "8ac0ddea943c7e05801ab201592412d5ced61dc611de0095bf5d7033b0af5f45",
-    7: "02afe6e9c6fe3b94fed9cf3790c1e17ac9158ef4a5f5b7e71ea14860b34ecce6",
+    7: "561d7315ca8dce30df581f1066188407e2781915f145398594eddc6a1dc4f651",
 }
 
 # The members each schema version added to the record's models, by model name.

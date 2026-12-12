@@ -19,8 +19,8 @@ from datasets_api.mint_models import (
     MintOptions,
 )
 from datasets_api.models import DefinitionResponse, RegisterRequest
-from dfo_platform.problem import ProblemDetails
-from dfo_platform.wire import ResponseModel, is_none
+from dfo_data_tools.platform.wire.problem import ProblemDetails
+from dfo_data_tools.platform.wire.response_model import ResponseModel, is_none
 
 _SCHEMA_BASE = "https://schemas.dfo.one.org/datasets/v1"
 
@@ -92,11 +92,11 @@ class Manifest(ResponseModel):
     other than `move_facts`) are left as open objects here. Each door's own runtime models define their
     frozen field sets separately, so fixing them in this schema risks a
     second, competing shape. On definition retrieval, `trace` carries
-    `served_from` (`head` or `materialise`) and `confirmed_at` (conformance
+    `served_from` (`head` or `dfo_data_tools.materialise`) and `confirmed_at` (conformance
     clauses C150/C151, `docs/conformance-datasets-api-v1.md`), the
     currency-facing pair a caller checks alongside `content_version`.
     `series_coverage_stamp` is lineage only (C156): the
-    `series_coverage` artifact this request's sync-admission estimate ran
+    `dfo_data_tools.indexes.series_coverage` artifact this request's sync-admission estimate ran
     against, absent when a served-from-head response ran no estimate this
     call. `content_version` does not fold it in. An artifact entry carries
     `enrichment_stamp`, the digest of the code index's party kinds and

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import statvar_members
+from dfo_data_tools.indexes.statvar_members import enumerate
 from search.engine.retrieval.member_facts import ArcsMemberFacts
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import build_observations_planned, materialise_double_from_obs
@@ -32,7 +32,11 @@ def test_standard_group_whose_family_would_truncate_enumeration_still_previews_f
 
     The fake graph has no member arcs. Enumeration raises if called, so coverage must supply both
     members."""
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable_enumerate_members)
+    monkeypatch.setattr(
+        enumerate,
+        "enumerate_members",
+        _unreachable_enumerate_members,
+    )
 
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
@@ -76,7 +80,11 @@ def test_standard_group_whose_family_would_truncate_enumeration_still_previews_f
 def test_dominated_member_never_appears_beside_its_dominating_sibling(monkeypatch):
     """When a family total and part both appear, only the total previews.
     Drop the part before building pairs."""
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable_enumerate_members)
+    monkeypatch.setattr(
+        enumerate,
+        "enumerate_members",
+        _unreachable_enumerate_members,
+    )
 
     materialise_graph, materialise_sdmx = materialise_double_from_obs(
         {
@@ -120,7 +128,11 @@ def test_standard_group_at_or_under_ceiling_previews_exactly_its_restricted_memb
     `_minimal_constraint_svs` restricts nothing here -- both preview against
     every entity, exactly the (stat_var, entity) pairs sv_dcids x entities
     denotes, no more and no fewer."""
-    monkeypatch.setattr(statvar_members, "enumerate_members", _unreachable_enumerate_members)
+    monkeypatch.setattr(
+        enumerate,
+        "enumerate_members",
+        _unreachable_enumerate_members,
+    )
 
     entities = ["country/KEN", "country/TZA"]
     svs = ["LifeExpectancy_Person_Male", "LifeExpectancy_Person_Female"]

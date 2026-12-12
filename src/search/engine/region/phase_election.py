@@ -11,9 +11,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
-from code_index.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
-from code_index.shared import get_index, get_measure_index
-from code_index.types import BroadReading, MeasureAxis
+from dfo_data_tools.indexes.code_index.model.scope_conventions import ODA_FLOW, ODA_FLOW_SYSTEM
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import BroadReading, MeasureAxis
 from search.engine.bind import (
     SlotBindingDraft,
     claim_needs_walk,

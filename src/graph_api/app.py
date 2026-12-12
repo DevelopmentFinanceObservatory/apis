@@ -4,7 +4,7 @@ The lifespan acquires the graph generation first, then builds one shared graph
 reader keyed on it, which routes `undata/` dcids to the UN System Data Commons
 and reads UN availability from that deployment's SDMX root. It also builds the
 bounded DCP-read executor that refuses a read when every worker is busy. It
-acquires the process's shared facet profile cache (`materialise.shared_profiles`)
+acquires the process's shared facet profile cache (`dfo_data_tools.materialise.facets.shared_profiles`)
 over the same API root for graph reads and the mixer's SDMX availability, which
 Search and Datasets share when mounted beside it and naming the same roots.
 Beside it sit the caches of the national currencies and node facts a variable's
@@ -47,7 +47,7 @@ which a request under the same builds joins and a later build makes on its first
 injected graph builds on the first request.
 
 Door classifiers return `ProblemSpec`. The door whose route raised classifies
-first (`dfo_platform.doors.classify_by_door`), so a graph read failure is logged
+first (`dfo_data_tools.platform.web.doors.classify_by_door`), so a graph read failure is logged
 by its door, and the platform renders RFC 9457 responses. Callers reach the API through the
 website's proxy, which answers `429` once an IP passes its limit, 120 calls a minute on
 `/api/*` by default, counted in a fixed window that every proxy instance shares in Postgres. A
@@ -66,19 +66,65 @@ from contextlib import asynccontextmanager, contextmanager
 
 from fastapi import FastAPI
 
-from code_index.shared import get_index
-from dc_sdmx import SdmxClient
-from dfo_platform import ProblemSpec
-from dfo_platform.app import Surface
-from dfo_platform.doors import DoorContribution, classify_by_door, flatten
-from dfo_platform.problem import BACKPRESSURE_HEADERS
-from entity_resolution import (
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.entity_resolution.resolver import (
     EntityResolver,
+)
+from dfo_data_tools.indexes.entity_resolution.shared import (
     SharedResolver,
     acquire_shared,
     follow_swaps,
     release_shared,
 )
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    ARCS_CACHE_SIZE,
+    LABEL_TYPE_CACHE_SIZE,
+    OBS_CACHE_SIZE,
+    OBS_PROPERTIES_CACHE_SIZE,
+    build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_reads import (
+    UnGeneration,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.service import get_catalogue_service
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.materialise.facets.facet_profile import (
+    FLIGHT_TIMEOUT_S,
+    MAX_BYTES,
+    PROFILE_CACHE_MAXSIZE,
+    FacetProfileCache,
+    ProfileGraphReader,
+)
+from dfo_data_tools.materialise.facets.shared_profiles import (
+    FACET_READ_WORKERS,
+    PROFILE_WORKERS,
+    ProfileSource,
+    SharedProfiles,
+    acquire_shared_profiles,
+    release_shared_profiles,
+)
+from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader
+from dfo_data_tools.platform.generation.protocol import (
+    GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.generation.registry import (
+    RegistrationHandle,
+)
+from dfo_data_tools.platform.generation.shared import acquire_shared as acquire_shared_generation
+from dfo_data_tools.platform.generation.shared import release_shared as release_shared_generation
+from dfo_data_tools.platform.web.app import Surface
+from dfo_data_tools.platform.web.doors import DoorContribution, classify_by_door, flatten
+from dfo_data_tools.platform.wire.problem import BACKPRESSURE_HEADERS, ProblemSpec
+from dfo_data_tools.release.serving.service import get_release_service
 from graph_api.card_reads import CardReadCaches
 from graph_api.code_lookup import CodeIndexCodes
 from graph_api.codes import GRAPH_CODE_CATALOGUE
@@ -130,39 +176,6 @@ from graph_api.origin_usage import CatalogueGeneration
 from graph_api.reader import GraphNodeReader
 from graph_api.un_terms import UnTermsReader
 from graph_api.version import GRAPH_CAPABILITY_VERSION
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider, RegistrationHandle
-from graph_generation import acquire_shared as acquire_shared_generation
-from graph_generation import release_shared as release_shared_generation
-from graph_release.context import bound_served_release
-from graph_release.service import get_release_service
-from materialise.facet_profile import (
-    FLIGHT_TIMEOUT_S,
-    MAX_BYTES,
-    PROFILE_CACHE_MAXSIZE,
-    FacetProfileCache,
-    ProfileGraphReader,
-)
-from materialise.place_scope import AvailabilityReader
-from materialise.shared_profiles import (
-    FACET_READ_WORKERS,
-    PROFILE_WORKERS,
-    ProfileSource,
-    SharedProfiles,
-    acquire_shared_profiles,
-    release_shared_profiles,
-)
-from origin_catalogue import bound_catalogue
-from origin_catalogue.graph import (
-    ARCS_CACHE_SIZE,
-    LABEL_TYPE_CACHE_SIZE,
-    OBS_CACHE_SIZE,
-    OBS_PROPERTIES_CACHE_SIZE,
-    OriginGraphClient,
-    UnGeneration,
-    build_graph_client,
-)
-from origin_catalogue.service import get_catalogue_service
-from series_coverage.shared import ServedCoverage, get_coverage_service
 
 logger = logging.getLogger(__name__)
 
@@ -239,14 +252,14 @@ def graph_surface(
     `node_pool_size` sets the bounded DCP executor's worker count. `None` uses
     `GRAPH_NODE_POOL_SIZE`. `coverage`
     feeds the sources door's currency and granularity, and defaults to the bound release's
-    coverage (`series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
+    coverage (`dfo_data_tools.indexes.series_coverage.shared.ReleaseCoverage`). `profile_graph` and `availability`
     populate a separate facet profile cache on a dedicated executor, for an
     injected graph. A live surface ignores them and acquires the process's shared cache, and
     an injected graph runs without a profile cache unless both are given. An injected
     resolver leaves the membership policy for its caller to publish. `un_graph` feeds the UN
     terms route for an injected graph. A live surface ignores it and reads the UN deployment's
     client, and an injected graph without it serves no UN terms. `un_generation` stamps the
-    UN terms cache, `origin_catalogue.graph.UnGeneration` when `None`, the UN node view
+    UN terms cache, `dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration` when `None`, the UN node view
     cache and the search answers that read the UN deployment. `view_graph` and `un_view_graph` feed the node view route's mixer and UN reads for an
     injected graph. A live surface ignores them and reads the mixer's and the UN deployment's
     clients. An injected graph without `view_graph` answers the route 503, and one without

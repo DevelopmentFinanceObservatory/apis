@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dfo_data_tools.indexes.unit_words.currency_codes import ISO_4217_CODES
+from dfo_data_tools.indexes.unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 from search.engine.unit.lexicon import (
     AMBIGUOUS_CURRENCY_NAMES,
     AMBIGUOUS_ISO_CODES,
@@ -11,8 +13,6 @@ from search.engine.unit.lexicon import (
     ROLE_CURRENCY_PHRASES,
     UNSUPPORTED_PHRASES,
 )
-from unit_words.currency_codes import ISO_4217_CODES
-from unit_words.currency_nouns import CURRENCY_NOUNS, CURRENCY_SINGULAR_NOUNS
 
 
 def test_iso_codes_are_upper_case_three_letters() -> None:

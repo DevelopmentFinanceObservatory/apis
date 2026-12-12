@@ -105,7 +105,7 @@ def test_raise_on_call_node_arcs_many() -> None:
 
 def test_resolve_by_arc_ungeoregion_from_shared_fixture() -> None:
     """ "Southern Africa" resolves via the UNGeoRegion rung -- a covered type
-    in entity_resolution.graph's own fallback ladder."""
+    in dfo_data_tools.indexes.entity_resolution.graph's own fallback ladder."""
     g = FakeGraph()
     assert g.resolve_by_arc(["Southern Africa"], arc=_UNGEOREGION_ARC) == {
         "Southern Africa": ["SouthernAfrica"]

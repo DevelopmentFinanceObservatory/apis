@@ -40,13 +40,14 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from code_index.composites import binds_composite
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from dfo_platform.build import build_commit
-from dfo_platform.executor import submit_with_context
-from materialise import GraphReader
-from origin_catalogue import current_catalogue
-from origin_catalogue.read_identity import reader_identity
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.read_identity import reader_identity
+from dfo_data_tools.indexes.code_index.model.composites import binds_composite
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.runtime.executor import submit_with_context
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.clients.sdmx import EngineSdmxClient
 from search.engine.concurrency import create_owned_task
@@ -63,7 +64,6 @@ from search.engine.options.population_memo import OptionsPopulationMemo, Populat
 from search.engine.options.resolve import ResolvedOptionsTarget, resolve_options_target
 from search.engine.options.surface import ComputedOptions, compute_options
 from search.models import BaseIdentity, DefinitePart, OptionsRequest, ResolveResponse, Spec
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

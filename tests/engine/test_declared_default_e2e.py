@@ -19,7 +19,7 @@ from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine._quantity import NO_QUANTITY, NO_RATING
-from tests.engine.test_qualifier_suppression_and_provenance import _E2E_SV_DCID, _e2e_graph_for
+from tests.engine.test_qualifier_suppression_and_provenance import E2E_SV_DCID, e2e_graph_for
 from tests.fixtures import make_resolver
 
 _QUERY = "standard grants"
@@ -48,11 +48,11 @@ class _FlowOpenLLM:
 
 
 # The fixture's member measures grant equivalents, which count ODA as CRS flows 10 and 60
-# (`code_index.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
+# (`dfo_data_tools.indexes.code_index.model.scope_conventions.BASIS_MEASURES`), so the ODA default binds both.
 _GE_ODA_FLOWS = ["CRSTypeOfFlow10", "CRSTypeOfFlow60"]
 
 
-def _filter_for(spec, prop: str):
+def filter_for(spec, prop: str):
     return next(
         f
         for f in spec.resolved.trace.slot_filters
@@ -61,7 +61,7 @@ def _filter_for(spec, prop: str):
 
 
 def test_grants_question_with_no_flow_type_defaults_crs_type_of_flow_to_oda():
-    graph = _e2e_graph_for(_QUERY)
+    graph = e2e_graph_for(_QUERY)
 
     result = asyncio.run(
         resolve_variable(
@@ -84,20 +84,20 @@ def test_grants_question_with_no_flow_type_defaults_crs_type_of_flow_to_oda():
     spec = result.specs[0]
 
     # The default provenance is carried on the flow filter.
-    flow_filter = _filter_for(spec, "crsTypeOfFlow")
+    flow_filter = filter_for(spec, "crsTypeOfFlow")
     assert flow_filter.binding_kind == "set"
     assert [ref.ref for ref in flow_filter.refs] == _GE_ODA_FLOWS
     assert flow_filter.provenance == "declared_default"
 
     # The default leaves text-recognised finance provenance unchanged.
-    finance_filter = _filter_for(spec, "crsTypeOfFinance")
+    finance_filter = filter_for(spec, "crsTypeOfFinance")
     assert finance_filter.provenance == "text_recognized"
 
 
 def test_a_flow_type_named_in_text_keeps_its_own_binding_not_the_default():
     """Naming "ODA" binds the flow through text recognition."""
     query = "ODA standard grants"
-    graph = _e2e_graph_for(query)
+    graph = e2e_graph_for(query)
 
     result = asyncio.run(
         resolve_variable(
@@ -118,7 +118,7 @@ def test_a_flow_type_named_in_text_keeps_its_own_binding_not_the_default():
 
     assert result.status == "definite"
     spec = result.specs[0]
-    flow_filter = _filter_for(spec, "crsTypeOfFlow")
+    flow_filter = filter_for(spec, "crsTypeOfFlow")
     assert flow_filter.provenance == "text_recognized"
 
 
@@ -126,7 +126,7 @@ def test_non_concessional_aid_still_refuses_qualifier_not_bound():
     """Unsupported "non-concessional" text triggers ``qualifier_not_bound`` even when the
     declared flow default applies."""
     query = "non-concessional aid to Kenya"
-    graph = _e2e_graph_for(query)
+    graph = e2e_graph_for(query)
 
     result = asyncio.run(
         resolve_variable(
@@ -169,7 +169,7 @@ class _ExtractFlowOpenLLM(_FlowOpenLLM):
 
 def _flow_filters(response) -> list:
     return [
-        _filter_for(part.spec, "crsTypeOfFlow") for part in response.parts if part.spec is not None
+        filter_for(part.spec, "crsTypeOfFlow") for part in response.parts if part.spec is not None
     ]
 
 
@@ -177,7 +177,7 @@ def test_single_variable_raw_query_naming_aid_defaults_the_flow_type():
     """A single extracted variable lets the default match "aid" in the raw query."""
     response = offline_resolve(
         make_request("How much aid did Kenya get?"),
-        graph=_e2e_graph_for("funding"),
+        graph=e2e_graph_for("funding"),
         llm=_ExtractFlowOpenLLM(["funding"]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -198,7 +198,7 @@ def test_two_variable_raw_query_naming_aid_leaves_the_flow_type_open():
     row holds 400 and the record returns to ("loans", "no_vocabulary", "uncovered")."""
     response = offline_resolve(
         make_request("How much aid did Kenya get?"),
-        graph=_e2e_graph_for("funding", "loans"),
+        graph=e2e_graph_for("funding", "loans"),
         llm=_ExtractFlowOpenLLM(["funding", "loans"]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
         binder=RatingBinder(GeminiBinder(), {"loans": 0.0}),
@@ -212,8 +212,8 @@ def test_two_variable_raw_query_naming_aid_leaves_the_flow_type_open():
     ]
     flagged = loans.no_data.flagged_match
     assert flagged is not None
-    assert [member.ref.ref for member in flagged.resolved.members] == [_E2E_SV_DCID]
+    assert [member.ref.ref for member in flagged.resolved.members] == [E2E_SV_DCID]
     for spec in (funding.spec, flagged):
-        flow_filter = _filter_for(spec, "crsTypeOfFlow")
+        flow_filter = filter_for(spec, "crsTypeOfFlow")
         assert flow_filter.provenance == "binder"
         assert flow_filter.binding_kind == "unbound"

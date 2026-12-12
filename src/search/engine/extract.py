@@ -21,14 +21,14 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
 
-from code_index.shared import get_index, get_measure_index
-from dfo_platform.trace import get_trace_id
-from entity_resolution.pack import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.entity_resolution.pack.pack import (
     is_organisation_name,
     is_stored_name,
     longest_stored_name_tokens,
 )
-from materialise.held_back import HELD_KINDS
+from dfo_data_tools.indexes.source_facts.held_back import HELD_KINDS
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
 from search.engine.clients.llm import (
     LLM,
     MEMO_HIT_USAGE,
@@ -893,7 +893,7 @@ def _entities_on_admitted_measures(
 def _lends_the_measure(
     normalized_query: str, entity: ExtractedEntity, variables: list[str]
 ) -> bool:
-    """Whether `entity` is an organisation (`entity_resolution.pack.is_organisation_name`)
+    """Whether `entity` is an organisation (`dfo_data_tools.indexes.entity_resolution.pack.pack.is_organisation_name`)
     whose words in the query stand straight before a measure word (`_modifies_measure_word`):
     "IMF credit outstanding", "World Bank IDA concessional flows". A country's name there
     states no direction ("Kenya aid" is usually aid to Kenya), so only an organisation
@@ -965,7 +965,7 @@ def _bound_entities(extraction: Extraction) -> Extraction:
 
 def _widen_to_stored_names(query: str, extraction: Extraction) -> Extraction:
     """`extraction` with each entity whose occurrence in `query` runs on into a longer
-    name the entity pack stores (`entity_resolution.pack.is_stored_name`) read as that name,
+    name the entity pack stores (`dfo_data_tools.indexes.entity_resolution.pack.pack.is_stored_name`) read as that name,
     the longest one winning, and with each dropped qualifier that is exactly the words the
     longer name took removed. "aid to developing countries unspecified" read as "developing
     countries" with "unspecified" dropped names the DAC's bilateral unallocated line, which

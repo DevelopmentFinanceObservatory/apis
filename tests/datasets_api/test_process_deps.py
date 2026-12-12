@@ -22,10 +22,11 @@ from dataset_store import provider
 from datasets_api import generation as generation_module
 from datasets_api.app import datasets_surface
 from datasets_api.operations.task_client import LiveTaskClient
-from dc_sdmx import SdmxClient
-from dfo_platform.app import create_app
-from graph_generation.fake import FakeGeneration
-from origin_catalogue.graph import UN_BASE_URL, OriginGraphClient
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import OriginGraphClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import UN_BASE_URL
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.web.app import create_app
 
 _SDMX_BASE = "https://sdmx.example.org"
 
@@ -106,7 +107,7 @@ def test_the_surface_builds_one_client_of_each_kind_across_a_lifespan_serving_se
             client.get(path)
 
     # The second graph client and SDMX pair are the process's shared facet profile cache's
-    # (`materialise.shared_profiles`), which the surface acquires once with its own clients.
+    # (`dfo_data_tools.materialise.facets.shared_profiles`), which the surface acquires once with its own clients.
     assert counts == {
         "LiveArtifactStore": 1,
         "OriginGraphClient": 2,

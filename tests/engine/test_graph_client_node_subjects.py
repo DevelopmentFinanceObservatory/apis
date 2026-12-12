@@ -5,9 +5,9 @@ from typing import cast
 
 import pytest
 
-import dc_graph
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
-from dfo_platform.single_flight_cache import WaitTimeout
+from dfo_data_tools.datacommons.graph import errors, transport
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.platform.single_flight_cache import WaitTimeout
 from search.engine.clients.graph import EngineGraphClient, SubjectsCoverage, SubjectsPage
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.config import settings
@@ -31,7 +31,7 @@ def test_node_subjects_many_maps_every_coverage_flag_onto_subjects_page(monkeypa
         }
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     result = client.node_subjects_many(
         ["complete/LEAD", "capped/LEAD"], property="typeOf", max_results=1
     )
@@ -51,7 +51,7 @@ def test_node_subjects_many_repeated_token_raises_graph_infra_error(monkeypatch)
         }
 
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(dc_graph.GraphClient, "post", fake_post)
+    monkeypatch.setattr(transport.GraphTransport, "post", fake_post)
     with pytest.raises(GraphInfraError):
         client.node_subjects_many(["leaf/NODE"], property="typeOf", max_results=10)
 
@@ -157,7 +157,7 @@ def test_node_subjects_many_reads_a_complete_page_once_until_clear(monkeypatch) 
     read may complete it. `clear` empties the cache."""
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(dc_graph.GraphClient, "post", _subjects_post(posts))
+    monkeypatch.setattr(transport.GraphTransport, "post", _subjects_post(posts))
 
     def read(*dcids: str) -> dict[str, SubjectsPage]:
         return client.node_subjects_many(list(dcids), property="typeOf", max_results=1)
@@ -192,7 +192,7 @@ def test_a_warm_resubmit_reads_no_group_members(monkeypatch) -> None:
     payload = ResubmitIdentityPayload(identity=identity, entity_groups={"observationAbout": group})
     posts: list[dict] = []
     client = LiveGraphClient(base="http://fake")
-    monkeypatch.setattr(dc_graph.GraphClient, "post", _subjects_post(posts))
+    monkeypatch.setattr(transport.GraphTransport, "post", _subjects_post(posts))
 
     cold = resubmit_named_groups(payload, graph=client, deadline=None)
     cold_posts = len(posts)
@@ -253,7 +253,7 @@ class _GroupGraph:
 
 _CONTINENT = "Continent"
 _LOST_TO_THE_BUDGET = {
-    "deadline": dc_graph.GraphDeadlineExceededError("the read ran past its deadline"),
+    "deadline": errors.GraphDeadlineExceededError("the read ran past its deadline"),
     "timeout": TimeoutError("the read ran past its deadline"),
     "wait": WaitTimeout("the wait on a shared flight ran past its deadline"),
 }

@@ -1,25 +1,25 @@
 """Serve `GET /api/graph/variables`, every `StatVar` Search serves, one item per `StatVar`.
 
 The list is the set `GET /api/search/catalogue` counts as `indicators`
-(`series_coverage.served_variables.served_variables`): the variables the origin catalogue lists
+(`dfo_data_tools.indexes.series_coverage.served_variables.served_variables`): the variables the origin catalogue lists
 under the DFO, base Data Commons and UN System origins, and the coverage variables with an
 observation on a facet of an admitted provenance, less the withheld ones. Its unfiltered `total`
 is that count for the catalogue build and graph release the request binds. `complete` speaks for
 that inventory under the builds `built_from` names: the origin catalogue, coverage index and
-code index builds (`origin_catalogue`, `coverage_index`, `code_index`), and the id of the
-graph release whose arcs give the labels (`graph_release`). Search can also admit a base Data
+code index builds (`dfo_data_tools.indexes.origin_catalogue`, `coverage_index`, `dfo_data_tools.indexes.code_index`), and the id of the
+graph release whose arcs give the labels (`dfo_data_tools.release`). Search can also admit a base Data
 Commons indicator through a live lookup, and the inventory does not list such a variable.
 
-Each item, from `series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid
+Each item, from `dfo_data_tools.indexes.series_coverage.served_variables.variable_rows`, has the `StatVar`'s dcid
 (`ref`), its `label`, the origin groups serving it (`origins`: `dfo`, `data_commons`, `un`), the
 Dataset refs with it (`datasets`), each a ref `dataset=` accepts, and the sources
 `GET /api/graph/sources` lists those refs' entries under (`sources`), each a value `source=`
 accepts. A Dataset ref is a source-index entry `GET /api/graph/sources` lists, unless the entry
 has some member provenances of a declared code index dataset and not all of them
-(`series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
+(`dfo_data_tools.indexes.series_coverage.served_variables.split_dataset`). Such an entry is no ref, and its variables are
 listed under the declared dataset's id, as
 `GET /api/graph/node/{dcid}/members?relation=variables` lists them. The refs `dataset` accepts
-are built apart from the rows (`series_coverage.served_variables.VariableRows.dataset_refs`, and
+are built apart from the rows (`dfo_data_tools.indexes.series_coverage.served_variables.VariableRows.dataset_refs`, and
 the source index's entries), so a Dataset whose variables Search serves none of is still a ref,
 and its list is empty and complete.
 
@@ -127,14 +127,24 @@ from typing import Annotated, NamedTuple
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import ConfigDict, Field
 
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from dfo_platform import ProblemSpec
-from dfo_platform.compression import EncodedJSON, encode_json
-from dfo_platform.doors import DoorContribution, path_registry_endpoints
-from dfo_platform.problem import Cause
-from dfo_platform.static_response import FrozenBody, freeze_public_body
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.binding.release import served_origin_key
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot
+from dfo_data_tools.indexes.series_coverage.served_variables import (
+    ORIGIN_GROUPS,
+    OriginGroup,
+    VariableRow,
+    provenance_ref,
+    variable_rows,
+)
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot, ServedCoverage
+from dfo_data_tools.platform.web.compression import EncodedJSON, encode_json
+from dfo_data_tools.platform.web.doors import DoorContribution, path_registry_endpoints
+from dfo_data_tools.platform.web.static_response import FrozenBody, freeze_public_body
+from dfo_data_tools.platform.wire.problem import Cause, ProblemSpec
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api import cursor
 from graph_api.deps import GraphDepsDep
 from graph_api.doors.members import (
@@ -145,16 +155,6 @@ from graph_api.doors.members import (
 )
 from graph_api.openapi_examples import VARIABLES_DATASET, VARIABLES_ORIGIN, VARIABLES_SOURCE
 from graph_api.variables_table import TABLE_MEDIA_TYPE, VariablesBuiltFrom, encode_table
-from graph_release.context import served_origin_key
-from origin_catalogue import CatalogueSnapshot, current_catalogue
-from series_coverage.served_variables import (
-    ORIGIN_GROUPS,
-    OriginGroup,
-    VariableRow,
-    provenance_ref,
-    variable_rows,
-)
-from series_coverage.shared import CoverageSnapshot, ServedCoverage
 
 logger = logging.getLogger(__name__)
 

@@ -13,30 +13,33 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from dc_sdmx import SdmxClient as MaterialiseSdmxClient
-from materialise import GraphReader, RequestedWindow
-from materialise.errors import (
-    DefaultFacetUndefinedError,
-    FacetNotAvailableError,
-    MaterialisationError,
-)
-from materialise.facets import (
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.materialise.facets.candidates import (
     BreadthUnread,
     CoverageAdmission,
     ElectedDataset,
-    FacetSelection,
     MemberProbe,
     PendingBreadth,
     PlaceAdmission,
 )
-from materialise.facets import UnitRequest as MaterialiseUnitRequest
-from materialise.graph import Facet
+from dfo_data_tools.materialise.facets.candidates import UnitRequest as MaterialiseUnitRequest
+from dfo_data_tools.materialise.facets.selection import (
+    FacetSelection,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import (
+    DefaultFacetUndefinedError,
+    FacetNotAvailableError,
+    MaterialisationError,
+)
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from search.engine.region.convertibility import decide_spec_unit, unit_request_for_materialise
 from search.engine.region.phase_shared import UNIT_CONVERSION_REFUSALS
 from search.engine.retrieval.elected_dataset import NO_DATASETS, ElectedDatasets
 from search.engine.retrieval.read_plan import PlanYears, plan_window
 from search.models import IdentityUnitRequest
-from series_coverage.index import CoverageIndex
 
 # A candidate refused for one of these reasons cannot serve the unit, so the
 # fan-out omits its members and keeps the refusal for the no-survivor answer. Every other

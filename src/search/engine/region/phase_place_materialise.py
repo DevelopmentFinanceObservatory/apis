@@ -16,15 +16,15 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Final, Literal, cast
 
-import dc_graph
-from code_index.members import FamilyQuery
-from code_index.shared import get_index
-from code_index.types import NationalCurrency, UnitPin
-from dfo_platform.executor import submit_with_context
-from dfo_platform.trace import get_trace_id
-from materialise.facets import nominal_currency
-from materialise.roles import RoleAxis, axis_for_role
-from origin_catalogue import unit_held_reads
+from dfo_data_tools.datacommons.graph import errors
+from dfo_data_tools.indexes.binding.catalogue import unit_held_reads
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import NationalCurrency, UnitPin
+from dfo_data_tools.indexes.code_index.views.members import FamilyQuery
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.platform.runtime.executor import submit_with_context
+from dfo_data_tools.platform.telemetry.trace import get_trace_id
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, axis_for_role
 from search.engine.bind import (
     SlotBindingDraft,
     grounded_drafts,
@@ -2117,9 +2117,13 @@ async def _await_alternates_presence(
     failure leaves them unevaluated and the elected answer stands."""
     try:
         merge_presence(state, await asyncio.wrap_future(read))
-    except (TimeoutError, dc_graph.GraphDeadlineExceededError):
+    except (TimeoutError, errors.GraphDeadlineExceededError):
         return "timed_out"
-    except (GraphInfraError, dc_graph.GraphReadError, dc_graph.GraphCapExceededError):
+    except (
+        GraphInfraError,
+        errors.GraphReadError,
+        errors.GraphCapExceededError,
+    ):
         return "upstream_error"
     return None
 
@@ -3021,7 +3025,7 @@ class _FacetReads:
     """The part's graph, keeping the facets each `observation_facets_batch` read returns for
     each `StatVar`, place and date need, and passing every other call through. A view that
     `serves` answers a read of pairs all cached from its earlier reads, with no request, as the
-    live client's observation cache does (`dc_graph.GraphClient.observation_facets_batch`),
+    live client's observation cache does (`dfo_data_tools.datacommons.graph.client.GraphClient.observation_facets_batch`),
     and reads any other through the graph.
 
     A stand-in's probe reads through a view that keeps without serving: its first read is

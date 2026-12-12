@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import pytest
 
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
-from code_index.shared import get_index
-from origin_catalogue import BASE, DFO, UN_SYSTEM, ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import CRS, CRS_INCLUSIVE, DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import ProvenanceRow, SourceRef
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from search.engine.region.refs import provenance_labels
 from search.models import DataCommonsRef, ProvenanceRef
 from search.models import SourceRef as WireSourceRef
 from search.observations import composite_facet_ref, provenance_refs
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    provenance_row,
+    restrictive_catalogue,
+)
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import make_request, offline_resolve
 from tests.fixtures import FakeGraph
-from tests.origin_catalogue.fake_catalogue import provenance_row, restrictive_catalogue
 
 # ---------------------------------------------------------------------------
 # Integration test: resolved_sources populated end-to-end

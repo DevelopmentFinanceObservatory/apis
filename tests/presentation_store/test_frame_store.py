@@ -34,31 +34,6 @@ from artifact_store.errors import (
     ArtifactWriteError,
 )
 from artifact_store.store import ArtifactSink, StoredArtifact, Tier
-from assembler.bind import series_label
-from assembler.fakes import FakeReleaseRegistry, FakeRevisionStore
-from assembler.limits import LABEL_MAX
-from assembler.mint.provenance import _partial_period
-from assembler.pipeline import write_component
-from assembler.ports import (
-    Continuation,
-    FrameRef,
-    FrameUnavailable,
-    LeftOutSeries,
-    ResolvedFrame,
-    RollingAnchor,
-)
-from assembler.resolve import resolve_selectors
-from assembler.testing import (
-    build_frame_doc,
-    malaria_ethiopia_frame_ref,
-    malaria_ethiopia_rows,
-)
-from code_index.composites import DECLARED_COMPOSITES
-from code_index.declarations import DAC2A_BILATERAL
-from code_index.members import canonical_identity
-from code_index.query import CodeIndex
-from code_index.shared import get_index
-from code_index.types import CodeRow, IndexStamp
 from dataset_store.snapshot import (
     ArtifactNotFound,
     FrameLineage,
@@ -84,9 +59,28 @@ from datasets_api.recipe_store import RecipeRecord, RunWarnings
 from datasets_api.reference_store import ReferenceWrite
 from datasets_api.retention_admission import OpenPinBudgetExhausted, PinBudgetExhausted
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dc_graph.read_tally import note_unread
-from description.citation import citation_line
-from description.facts import (
+from dfo_data_tools.assembler.catalogue.limits import LABEL_MAX
+from dfo_data_tools.assembler.core.ports import (
+    Continuation,
+    FrameRef,
+    FrameUnavailable,
+    LeftOutSeries,
+    ResolvedFrame,
+    RollingAnchor,
+)
+from dfo_data_tools.assembler.intents.bind import series_label
+from dfo_data_tools.assembler.intents.resolve import resolve_selectors
+from dfo_data_tools.assembler.mint.provenance import partial_period
+from dfo_data_tools.assembler.pipeline.write import write_component
+from dfo_data_tools.assembler.testing.fakes import FakeReleaseRegistry, FakeRevisionStore
+from dfo_data_tools.assembler.testing.frames import (
+    build_frame_doc,
+    malaria_ethiopia_frame_ref,
+    malaria_ethiopia_rows,
+)
+from dfo_data_tools.datacommons.graph.errors import GraphReadError
+from dfo_data_tools.datacommons.graph.read_tally import note_unread
+from dfo_data_tools.description.records.facts import (
     Builds,
     CaveatFact,
     ComposedVariable,
@@ -99,18 +93,29 @@ from description.facts import (
     StatusCounts,
     VariableFacts,
 )
-from description.steps import Step
-from description.vocabulary import SourceDocumentFacts
-from dfo_platform.caller import Caller
-from dfo_platform.timings import PhaseTimings, collecting
-from graph_generation import FakeGeneration, GenerationStamp
-from graph_release.context import bound_release, current_release
-from materialise import provenance_doc
-from materialise.continued_series import ContinuedSeries
-from materialise.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
-from materialise.graph import GraphReadError
-from materialise.provenance_doc import PROVENANCE_NAME_PROPERTIES, SourceDocumentNotFound
-from origin_catalogue import BASE, bound_catalogue
+from dfo_data_tools.description.records.steps import Step
+from dfo_data_tools.description.text.citation import citation_line
+from dfo_data_tools.description.words.vocabulary import SourceDocumentFacts
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_release, current_release
+from dfo_data_tools.indexes.code_index.model.composites import DECLARED_COMPOSITES
+from dfo_data_tools.indexes.code_index.model.declarations import DAC2A_BILATERAL
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, IndexStamp
+from dfo_data_tools.indexes.code_index.views.members import canonical_identity
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE
+from dfo_data_tools.materialise.output.formats import CANONICAL_FRAME_MEDIA_TYPE, read_frame1
+from dfo_data_tools.materialise.reads import provenance_doc
+from dfo_data_tools.materialise.reads.provenance_doc import (
+    PROVENANCE_NAME_PROPERTIES,
+    SourceDocumentNotFound,
+)
+from dfo_data_tools.materialise.vocabulary.continued_series import ContinuedSeries
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from dfo_data_tools.platform.telemetry.timings import PhaseTimings, collecting
+from dfo_data_tools.platform.wire.caller import Caller
 from presentation_store import frame_store
 from presentation_store.frame_store import (
     FRAME1_MEDIA_TYPE,
@@ -126,17 +131,24 @@ from spec_registry.errors import (
     SpecRegistryUnavailable,
 )
 from spec_registry.reader import StoredDefinition
-from tests.code_index.aid_identity import IMPUTED_PROVENANCE, imputed_education_aid_identity
-from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
-from tests.dc_graph.lone_name_mixer import lone_name_client
-from tests.fixtures.provenance import arc_targets
-from tests.graph_release.support import release_at_revision
-from tests.materialise._canonical_frame import (
+from tests.data_tools.datacommons.graph.lone_name_mixer import lone_name_client
+from tests.data_tools.indexes.code_index.aid_identity import (
+    IMPUTED_PROVENANCE,
+    imputed_education_aid_identity,
+)
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
+    FakeCatalogue,
+    documenting,
+    provenance_row,
+)
+from tests.data_tools.indexes.origin_catalogue.serving import test_graph as origin_graph
+from tests.data_tools.materialise._canonical_frame import (
     canonical_frame_parquet,
     stored_canonical_frame_959f8bc,
 )
-from tests.origin_catalogue import test_graph as origin_graph
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue, documenting, provenance_row
+from tests.data_tools.release.support import release_at_revision
+from tests.datasets_api._version_record_store import FakeVersionRecordDatasetStore
+from tests.fixtures.provenance import arc_targets
 
 _NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -1206,7 +1218,7 @@ def _a_defect(**_: object) -> Never:
 
 def test_a_value_error_in_the_structural_view_is_a_defect(monkeypatch: pytest.MonkeyPatch):
     """A bare `ValueError` is a defect in the reading code, not malformed content
-    (`materialise.formats.STORED_FRAME_DECODE_ERRORS`). Raised in the structural view, it
+    (`dfo_data_tools.materialise.output.formats.STORED_FRAME_DECODE_ERRORS`). Raised in the structural view, it
     propagates, so the door answers `internal_error` (500) and no share reads the frame as
     gone."""
     snapshots, artifacts, frame_ref, _digest = _happy_path_fixture()
@@ -1643,23 +1655,25 @@ def test_load_labels_a_un_variable_from_the_tables_beside_an_unlisted_provenance
     """The origin client answers a UN variable's label from the catalogue's UN tables with no
     request, so a frame naming a provenance the catalogue does not list reads only that
     provenance's name and its other refs' labels."""
-    snapshots, artifacts, frame_ref = _world_bank_fixture(origin_graph._UN_MORTALITY)
-    graph = origin_graph._Graph(
+    snapshots, artifacts, frame_ref = _world_bank_fixture(origin_graph.UN_MORTALITY)
+    graph = origin_graph.Graph(
         labels={
-            origin_graph._UN_MORTALITY: "Under-five mortality (live)",
+            origin_graph.UN_MORTALITY: "Under-five mortality (live)",
             "country/ETH": "Ethiopia",
             "src_oecd_dac": "OECD DAC",
         }
     )
-    bind_catalogue(origin_graph._catalogue())
-    store = _store(snapshots=snapshots, artifacts=artifacts, graph=origin_graph._client(graph))
+    bind_catalogue(origin_graph.origin_catalogue())
+    store = _store(
+        snapshots=snapshots, artifacts=artifacts, graph=origin_graph.origin_graph_client(graph)
+    )
 
     resolved = store.load(frame_ref=frame_ref)
 
-    assert resolved.labels[f"dcid:{origin_graph._UN_MORTALITY}"] == "Under-five mortality"
+    assert resolved.labels[f"dcid:{origin_graph.UN_MORTALITY}"] == "Under-five mortality"
     assert resolved.labels["src_oecd_dac"] == "OECD DAC"
-    assert graph.on(origin_graph._UN_HOST) == []
-    assert origin_graph._UN_MORTALITY not in graph.dcids_sent(origin_graph._OURS_HOST)
+    assert graph.on(origin_graph.UN_HOST) == []
+    assert origin_graph.UN_MORTALITY not in graph.dcids_sent(origin_graph.OURS_HOST)
 
 
 def test_load_reads_the_description_of_the_versions_one_world_bank_variable():
@@ -6643,7 +6657,7 @@ def test_a_frame_s_partial_flag_needs_no_read_beyond_its_stored_record(fixture, 
         {"src_oecd_dac": {"typeOf": ("Provenance",), "partialObservationDate": ("2000",)}}
     )
     with bound_catalogue(marking):
-        assert _partial_period(resolved_frame=loaded, rows=None) is partial
+        assert partial_period(resolved_frame=loaded, rows=None) is partial
 
 
 def test_a_cached_frame_takes_the_record_a_later_mint_stores():
@@ -6656,11 +6670,11 @@ def test_a_cached_frame_takes_the_record_a_later_mint_stores():
     snapshots.versions[key] = replace(version, facts=partial)
     store = _store(snapshots=snapshots, artifacts=artifacts)
     first = store.load(frame_ref=frame_ref)
-    assert _partial_period(resolved_frame=first, rows=None)
+    assert partial_period(resolved_frame=first, rows=None)
     assert store.load(frame_ref=frame_ref) is first
 
     snapshots.versions[key] = replace(version, facts=replace(partial, incomplete_after=[]))
     later = store.load(frame_ref=frame_ref)
 
-    assert not _partial_period(resolved_frame=later, rows=None)
+    assert not partial_period(resolved_frame=later, rows=None)
     assert store.load(frame_ref=frame_ref) is later

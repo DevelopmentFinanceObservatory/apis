@@ -16,6 +16,7 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.assemble import definite_departures
 from search.engine.conjoin import BINDING_FOLDED
 from search.engine.deadline import _await_bounded
@@ -39,7 +40,6 @@ from search.engine.region import (
 from search.engine.region.un_system import refused_places, refused_places_fact
 from search.engine.sources.wire import SOURCES_STEP, part_readings, sources_of
 from search.models import DefinitePart, FacetOptions, Resolution, Warning, omitted_observations
-from series_coverage.shared import CoverageSnapshot
 
 logger = logging.getLogger(__name__)
 

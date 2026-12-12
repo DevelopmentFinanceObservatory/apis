@@ -11,14 +11,22 @@ from concurrent.futures import wait
 import pytest
 
 from datasets_api.doors.mint_errors import classify_mint_exception
-from dc_sdmx import SdmxCapExceededError, SdmxClient, SdmxHttpError, SdmxTransportError
-from graph_generation import UNKNOWN_GENERATION, GenerationStamp
-from materialise import place_scope
-from materialise.place_scope import (
+from dfo_data_tools.datacommons.sdmx.client import (
+    SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
+    SdmxHttpError,
+    SdmxTransportError,
+)
+from dfo_data_tools.materialise.reads import default_presence, place_scope
+from dfo_data_tools.materialise.reads.place_scope import (
     DefaultPlaceScope,
     PlaceScopeDeadlineError,
     PlaceScopeReadError,
 )
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from search.engine.app import classify_search_exception
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.degraded_reads import recording_degraded_reads
@@ -33,7 +41,7 @@ _KEN, _AFRICA = "country/KEN", "africa"
 @pytest.fixture(autouse=True)
 def _fresh_memo() -> Iterator[None]:
     yield
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
     place_scope.clear_memo()
 
@@ -179,12 +187,12 @@ def test_a_read_that_settled_after_the_window_at_the_scope_used_notes_nothing(
     """The read outlasts the request's window, so the request takes Kenya, its countries.
     A decision consulting the scope after the read settled notes it unsettled only when the
     settled scope differs."""
-    monkeypatch.setattr(place_scope, "EVERY_PLACE_SECONDS", 0.0)
+    monkeypatch.setattr(default_presence, "EVERY_PLACE_SECONDS", 0.0)
     release = threading.Event()
     graph = _Graph(nodes=[_AFRICA, _KEN], countries=[_KEN])
     presence = _read(graph, _Availability(places, error=error, release=release), [_SV])
     release.set()
-    while flights := list(place_scope._flights.values()):
+    while flights := list(place_scope.flights.values()):
         wait(flights)
 
     with recording_degraded_reads() as lost:
@@ -229,7 +237,7 @@ def test_a_read_search_started_fails_a_datasets_joiner_as_a_retryable_upstream_e
     """Reads are single-flight across doors, so a mint can wait on a read Search's SDMX
     client started. Its error carries neither door's type."""
     with pytest.raises(PlaceScopeReadError) as exc_info:
-        place_scope.read_default_presence(
+        default_presence.read_default_presence(
             graph=_Graph(),
             availability=_Availability(error=error),
             stat_vars=[_SV],

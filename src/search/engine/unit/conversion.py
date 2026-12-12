@@ -8,7 +8,7 @@ converted it.
 
 `ConversionAvailability` decides which years convert, for an answer and a target
 (currencies, price basis, base year). A row converts only when the tables have every term
-`materialise.convert` reads for it (`materialise.convert.row_terms`): the native
+`dfo_data_tools.materialise.conversion.convert` reads for it (`dfo_data_tools.materialise.conversion.convert.row_terms`): the native
 currency's rate in the row's year, and at current prices the target currency's rate in that
 year, or at constant prices the deflator of the row's entity on the recipe's deflator role
 in that year and in the base year, and the target's rate in the base year. The deflator
@@ -51,10 +51,13 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Final, Literal, Self
 
-from materialise.convert import TermKey, row_terms
-from materialise.facets import nominal_currency
-from materialise.recipe_bodies import ConversionRecipe, DeflationBasis
-from materialise.recipes import (
+from dfo_frame_grammar import DeflationBasis
+
+from dfo_data_tools.indexes.unit_words.currency_nouns import currency_noun
+from dfo_data_tools.materialise.conversion.convert import TermKey, row_terms
+from dfo_data_tools.materialise.facets.candidates import nominal_currency
+from dfo_data_tools.materialise.rates.recipe_bodies import ConversionRecipe
+from dfo_data_tools.materialise.rates.recipes import (
     RecipeNotDeclaredError,
     deflation_basis,
     graph_role_for_spec_role,
@@ -88,7 +91,6 @@ from search.models import (
     UnitConversion,
     Warning,
 )
-from unit_words.currency_nouns import currency_noun
 
 type PriceBasis = Literal["current", "constant"]
 type YearRun = tuple[int, int]
@@ -118,7 +120,7 @@ class ConvertedYears:
 def _kept_deflator_years(held: frozenset[int], base_year: int | None) -> frozenset[int]:
     """The years whose rows keep their deflator terms, given the years `held` the deflator
     table has for their key: all of them, or none when they lack `base_year`
-    (`materialise.convert` leaves out every row of such an entity). None leaves the
+    (`dfo_data_tools.materialise.conversion.convert` leaves out every row of such an entity). None leaves the
     base-year term unread. The offers (`ConversionAvailability.entity_years`) and the counts
     (`CountedConversion.kept_years`) both read this rule."""
     return held if base_year is None or base_year in held else frozenset()
@@ -137,7 +139,7 @@ class ConversionAvailability:
     contains, for each deflator entity, the years with a value for its key
     (`RecipeTables.deflator_years_of`). A missing rate refuses every row of its year, so the
     rates bound the years for all rows. A missing deflator leaves out only its entity's rows
-    (`materialise.convert`), so a year converts while any entity's deflator contains it. Build
+    (`dfo_data_tools.materialise.conversion.convert`), so a year converts while any entity's deflator contains it. Build
     one with `of`.
     """
 
@@ -181,7 +183,7 @@ class ConversionAvailability:
         base_year: int | None,
     ) -> ConvertedYears:
         """The years of `years` whose rows convert into `targets` at `prices`: each year in
-        which the tables have every rate term of `materialise.convert.row_terms(prices)` for
+        which the tables have every rate term of `dfo_data_tools.materialise.conversion.convert.row_terms(prices)` for
         every native currency and target, and at constant prices the deflator terms of at
         least one deflator entity (`entity_years`). A target's rate the tables miss in
         `base_year` does not leave any year; None leaves the base-year terms unread, as an offer
@@ -210,7 +212,7 @@ class ConversionAvailability:
     def base_years(self, *, targets: Collection[str]) -> frozenset[int]:
         """The base years a constant-price conversion into `targets` accepts: those in which
         the tables have the target's rate (the rate base-year term of
-        `materialise.convert.row_terms("constant")`) for every target and the deflator of at
+        `dfo_data_tools.materialise.conversion.convert.row_terms("constant")`) for every target and the deflator of at
         least one deflator entity. An entity whose deflator lacks the base year loses its
         rows, so it bounds no base year."""
         held = self._rates_held(targets)
@@ -249,7 +251,7 @@ class CountedConversion:
     A rate the tables lack refuses the conversion, and the period a unit request shows
     (`conversion_period`) already leaves out the years without one, so rates do not leave any row
     out of a count. A deflator the tables lack leaves out its entity's rows
-    (`materialise.convert`): at constant prices a group retains the years its entity on
+    (`dfo_data_tools.materialise.conversion.convert`): at constant prices a group retains the years its entity on
     `deflator_role` has a deflator in, and none when that entity's deflator lacks
     `base_year` (`ConversionAvailability.entity_years`). A conversion into each entity's
     currency (`target_role`) leaves out every row of an entity no single currency
@@ -599,7 +601,7 @@ def _deflator_roles(
 
 def _deflated_by(recipe: ConversionRecipe, members: Sequence[MemberFacts]) -> DeflationBasis | None:
     """Whose prices `recipe` deflates `members` by at constant prices, from the roles each
-    declares (`materialise.recipes.deflation_basis`)."""
+    declares (`dfo_data_tools.materialise.rates.recipes.deflation_basis`)."""
     return deflation_basis(recipe, role_sets=(member.read_declared_roles() for member in members))
 
 

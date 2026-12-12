@@ -9,8 +9,8 @@ import asyncio
 
 import pytest
 
-from code_index.query import CodeIndex
-from code_index.types import CodeRow, CodeSystemDeclaration, IndexStamp
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration, IndexStamp
 from search.engine.assemble import _surviving_qualifier_warnings, build_definite_part
 from search.engine.bind import SlotBindingDraft, _UniversalBindOutput
 from search.engine.extract import ExtractedEntity, Extraction
@@ -39,17 +39,17 @@ from tests.fixtures import FakeGraph, make_resolver
 # Half one: warning/sentence-note suppression, through the real raw_text door
 # ---------------------------------------------------------------------------
 
-_E2E_QUERY = "ODA standard grants"
-_E2E_SV_DCID = (
+E2E_QUERY = "ODA standard grants"
+E2E_SV_DCID = (
     "GrantEquivalent_FinancialFlow_Disbursement_CRSTypeOfFlow10_CRSTypeOfFinance110_"
     "CRSCooperationModalityA02_CRSPurposeCode11110_Nominal"
 )
-_E2E_KEN_DCID = "country/KEN"
+E2E_KEN_DCID = "country/KEN"
 
 
-def _e2e_sv_arcs(dcid: str = _E2E_SV_DCID) -> dict:
+def e2e_sv_arcs(dcid: str = E2E_SV_DCID) -> dict:
     """The graph arcs of the packaged index's StatVar `dcid`."""
-    from code_index.shared import get_index
+    from dfo_data_tools.indexes.code_index.model.shared import get_index
 
     row = next(r for r in get_index().statvars if r.dcid == dcid)
     return {
@@ -64,21 +64,19 @@ def _e2e_sv_arcs(dcid: str = _E2E_SV_DCID) -> dict:
     }
 
 
-_E2E_NODES = {
-    _E2E_KEN_DCID: {"label": "Kenya", "type": "Country"},
-    _E2E_SV_DCID: {
+E2E_NODES = {
+    E2E_KEN_DCID: {"label": "Kenya", "type": "Country"},
+    E2E_SV_DCID: {
         "label": "test grant equivalent flow",
         "type": "StatisticalVariable",
-        "arcs": _e2e_sv_arcs(),
+        "arcs": e2e_sv_arcs(),
     },
     "CRSTypeOfFlow10": {"label": "ODA"},
     "CRSTypeOfFinance110": {"label": "standard grant"},
 }
-_E2E_DETECT = {_E2E_QUERY: {"svs": [_E2E_SV_DCID], "cosine_scores": [0.9]}}
-_E2E_OBS = {
-    f"{_E2E_SV_DCID}|{_E2E_KEN_DCID}": [
-        {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
-    ]
+_E2E_DETECT = {E2E_QUERY: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]}}
+E2E_OBS = {
+    f"{E2E_SV_DCID}|{E2E_KEN_DCID}": [{"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}]
 }
 
 
@@ -86,7 +84,7 @@ class _ExtractAndBindLLM:
     """Returns scripted extraction and drafts no CRS-axis bindings."""
 
     def __init__(
-        self, dropped_qualifiers: list[str], variables: tuple[str, ...] = (_E2E_QUERY,)
+        self, dropped_qualifiers: list[str], variables: tuple[str, ...] = (E2E_QUERY,)
     ) -> None:
         self._dropped = dropped_qualifiers
         self._variables = list(variables)
@@ -106,18 +104,16 @@ class _ExtractAndBindLLM:
         return elected_reply(0, also_plausible=[]), None
 
 
-def _e2e_graph() -> FakeGraph:
+def e2e_graph() -> FakeGraph:
     return FakeGraph(
-        nodes=_E2E_NODES, detect=_E2E_DETECT, resolve={"Kenya": _E2E_KEN_DCID}, obs=_E2E_OBS
+        nodes=E2E_NODES, detect=_E2E_DETECT, resolve={"Kenya": E2E_KEN_DCID}, obs=E2E_OBS
     )
 
 
-def _e2e_graph_for(*detect_queries: str) -> FakeGraph:
+def e2e_graph_for(*detect_queries: str) -> FakeGraph:
     """Build the fixture graph with detect entries for each variable phrase."""
-    detect = {q: {"svs": [_E2E_SV_DCID], "cosine_scores": [0.9]} for q in detect_queries}
-    return FakeGraph(
-        nodes=_E2E_NODES, detect=detect, resolve={"Kenya": _E2E_KEN_DCID}, obs=_E2E_OBS
-    )
+    detect = {q: {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]} for q in detect_queries}
+    return FakeGraph(nodes=E2E_NODES, detect=detect, resolve={"Kenya": E2E_KEN_DCID}, obs=E2E_OBS)
 
 
 def test_admitted_dropped_qualifier_suppresses_warning_and_sentence_note():
@@ -125,8 +121,8 @@ def test_admitted_dropped_qualifier_suppresses_warning_and_sentence_note():
     query_qualifier_dropped warning for that phrase, and its sentence
     carries no terminal note for it."""
     response = offline_resolve(
-        make_request(_E2E_QUERY),
-        graph=_e2e_graph(),
+        make_request(E2E_QUERY),
+        graph=e2e_graph(),
         llm=_ExtractAndBindLLM(dropped_qualifiers=["standard grants"]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -148,8 +144,8 @@ def test_two_dropped_qualifiers_keeps_only_the_unadmitted_one():
     """Two dropped qualifiers, one admitted and one not, keeps exactly the
     unadmitted one, as a warning and as a departure on the part."""
     response = offline_resolve(
-        make_request(_E2E_QUERY),
-        graph=_e2e_graph(),
+        make_request(E2E_QUERY),
+        graph=e2e_graph(),
         llm=_ExtractAndBindLLM(
             dropped_qualifiers=["standard grants", "an entirely unrelated qualifier"]
         ),
@@ -177,8 +173,8 @@ def test_unadmitted_dropped_qualifier_survives_unchanged(phrase):
     """A dropped qualifier no region admitted survives unchanged -- the
     regression guard that behaviour still works unchanged."""
     response = offline_resolve(
-        make_request(_E2E_QUERY),
-        graph=_e2e_graph(),
+        make_request(E2E_QUERY),
+        graph=e2e_graph(),
         llm=_ExtractAndBindLLM(dropped_qualifiers=[phrase]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -202,7 +198,7 @@ def test_terminal_before_election_reports_no_admitted_phrases():
             if schema.__name__ == "Extraction":
                 return Extraction(
                     kind="resolution",
-                    variables=[_E2E_QUERY],
+                    variables=[E2E_QUERY],
                     entities=[ExtractedEntity(text="Kenya")],
                     dates=[],
                     dropped_qualifiers=self._dropped,
@@ -215,8 +211,8 @@ def test_terminal_before_election_reports_no_admitted_phrases():
             ), None
 
     response = offline_resolve(
-        make_request(_E2E_QUERY),
-        graph=_e2e_graph(),
+        make_request(E2E_QUERY),
+        graph=e2e_graph(),
         llm=_AskLLM(dropped_qualifiers=["standard grants"]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -237,8 +233,8 @@ def test_terminal_before_election_reports_no_admitted_phrases():
 def test_dropped_phrase_measure_match_warns_exactly_once_across_both_surfaces():
     """The entry and region warning surfaces produce one warning for `net`, not two."""
     response = offline_resolve(
-        make_request(_E2E_QUERY),
-        graph=_e2e_graph(),
+        make_request(E2E_QUERY),
+        graph=e2e_graph(),
         llm=_ExtractAndBindLLM(dropped_qualifiers=["net"]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -255,8 +251,8 @@ def test_dropped_phrase_measure_match_warns_exactly_once_across_both_surfaces():
 def test_two_conflicting_dropped_phrases_each_warn_exactly_once_across_both_surfaces():
     """Conflicting `gross` and `net` phrases each produce one warning across both surfaces."""
     response = offline_resolve(
-        make_request(_E2E_QUERY),
-        graph=_e2e_graph(),
+        make_request(E2E_QUERY),
+        graph=e2e_graph(),
         llm=_ExtractAndBindLLM(dropped_qualifiers=["gross", "net"]),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -279,7 +275,7 @@ def test_dropped_qualifier_absent_from_variable_text_is_still_admitted():
     """A dropped qualifier can bind a slot even when it is absent from the variable text."""
     response = offline_resolve(
         make_request("ODA at standard grant terms"),
-        graph=_e2e_graph_for("ODA"),
+        graph=e2e_graph_for("ODA"),
         llm=_ExtractAndBindLLM(dropped_qualifiers=["standard grants"], variables=("ODA",)),
         sdmx=FakeSdmxClient(observations={}, availability={}),
     )
@@ -303,7 +299,7 @@ def test_two_variable_query_attributes_its_dropped_qualifier_to_the_leg_that_can
     """
     response = offline_resolve(
         make_request("ODA and health spending"),
-        graph=_e2e_graph_for("ODA", "health spending"),
+        graph=e2e_graph_for("ODA", "health spending"),
         llm=_ExtractAndBindLLM(
             dropped_qualifiers=["standard grants"], variables=("ODA", "health spending")
         ),
@@ -663,7 +659,7 @@ def test_e2e_forced_binding_carries_text_recognized_provenance_binder_elects_the
     """A forced binding reaches trace.slot_filters carrying the
     text-recognition provenance; a binding the model elected on the same
     shape carries the binder's."""
-    graph = _e2e_graph()
+    graph = e2e_graph()
 
     class _PartlyElectingLLM:
         """Elects the recalled shape and drafts one binding of its OWN, on an
@@ -690,11 +686,11 @@ def test_e2e_forced_binding_carries_text_recognized_provenance_binder_elects_the
 
     result = asyncio.run(
         resolve_variable(
-            _E2E_QUERY,
+            E2E_QUERY,
             entities=["Kenya"],
             date_request=None,
-            detect_query=_E2E_QUERY,
-            role_query=_E2E_QUERY,
+            detect_query=E2E_QUERY,
+            role_query=E2E_QUERY,
             pac=True,
             graph=graph,
             resolver=make_resolver(graph),

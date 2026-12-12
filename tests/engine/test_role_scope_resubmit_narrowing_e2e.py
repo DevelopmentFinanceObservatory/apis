@@ -7,6 +7,8 @@ import asyncio
 
 import pytest
 
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
 from search.engine.clients.graph import Facet
 from search.engine.errors import EngineInputError
 from search.engine.extract import DateRequest
@@ -20,8 +22,7 @@ from search.models import (
     ResubmitIdentityPayload,
     TimeWindow,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import listing
 from tests.engine._binders import elected_reply
 from tests.engine._fake_coverage import (
     FIXTURE_PROVENANCE,
@@ -34,13 +35,12 @@ from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import walk_options
 from tests.engine._quantity import NO_QUANTITY
 from tests.fixtures import FakeGraph, make_resolver
-from tests.origin_catalogue.fake_catalogue import listing
 
 pytestmark = pytest.mark.usefixtures("request_log")
 
-_SV_DCID = "TESTFIXTURE/RoleScopeResubmitNarrowingE2E/Flow"
-_KEN = "country/KEN"
-_NOR = "country/NOR"
+SV_DCID = "TESTFIXTURE/RoleScopeResubmitNarrowingE2E/Flow"
+KEN = "country/KEN"
+NOR = "country/NOR"
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +50,7 @@ def _listed_catalogue(bind_catalogue) -> None:
     )
 
 
-def _facet(
+def facet(
     *,
     facet_id: str,
     unit: str | None = None,
@@ -83,8 +83,8 @@ def _declaring_arcs() -> dict:
     }
 
 
-_UNBOUND_DONOR = "TESTFIXTURE/RoleScopeResubmitNarrowingE2E/UnboundDonor"
-_ROLE_NAMES = {_SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
+UNBOUND_DONOR = "TESTFIXTURE/RoleScopeResubmitNarrowingE2E/UnboundDonor"
+ROLE_NAMES = {SV_DCID: RoleNames(donor="creditor", recipient="debtor")}
 
 
 def _coverage_seed(
@@ -100,15 +100,15 @@ def _coverage_seed(
     member_facet_ids = member_facet_ids or {}
     row_years = years if years is not None else [2020]
     return [
-        (_SV_DCID, member_facet_ids.get(member, facet_id), _UNBOUND_DONOR, member, row_years)
+        (SV_DCID, member_facet_ids.get(member, facet_id), UNBOUND_DONOR, member, row_years)
         for member in members
     ]
 
 
-def _nodes(*, resolve: dict[str, str], label_dcids: list[str]) -> dict:
+def nodes(*, resolve: dict[str, str], label_dcids: list[str]) -> dict:
     return {
         **{dcid: {"label": name, "type": "Country"} for name, dcid in resolve.items()},
-        _SV_DCID: {"label": "Test flow", "arcs": _declaring_arcs()},
+        SV_DCID: {"label": "Test flow", "arcs": _declaring_arcs()},
         **{dcid: {"label": dcid.rsplit("/", 1)[-1]} for dcid in label_dcids},
     }
 
@@ -123,7 +123,7 @@ class _FixedBindLLM:
         return elected_reply(0), None
 
 
-def _fresh_discover(
+def fresh_discover(
     *,
     resolve: dict[str, str],
     label_dcids: list[str],
@@ -135,8 +135,8 @@ def _fresh_discover(
     Spec a real client would have already downloaded and now edits with a
     facets binding, echoed via ResubmitIdentityPayload below."""
     graph = FakeGraph(
-        nodes=_nodes(resolve=resolve, label_dcids=label_dcids),
-        detect={"aid disbursed": {"svs": [_SV_DCID], "cosine_scores": [0.9]}},
+        nodes=nodes(resolve=resolve, label_dcids=label_dcids),
+        detect={"aid disbursed": {"svs": [SV_DCID], "cosine_scores": [0.9]}},
         resolve=resolve,
         obs={},
     )
@@ -171,7 +171,7 @@ def _resubmit_with_facets(
     adding `facets` as a fresh binding this edit posts -- no facet axis is
     bound in the base, so this is a genuine new constraint."""
     graph = FakeGraph(
-        nodes=_nodes(resolve=resolve, label_dcids=label_dcids), detect={}, resolve={}, obs={}
+        nodes=nodes(resolve=resolve, label_dcids=label_dcids), detect={}, resolve={}, obs={}
     )
     echo = ResubmitIdentityPayload(
         identity=BaseIdentity.model_validate(
@@ -198,7 +198,7 @@ def _resubmit_with_source_slot(
     coverage: CoverageSnapshot | None = None,
 ):
     graph = FakeGraph(
-        nodes=_nodes(resolve=resolve, label_dcids=label_dcids), detect={}, resolve={}, obs={}
+        nodes=nodes(resolve=resolve, label_dcids=label_dcids), detect={}, resolve={}, obs={}
     )
     identity_facets = {"provenance": IdentityBindingValue(ref=source_dcid)}
     if facets:
@@ -222,29 +222,29 @@ def _resubmit_with_source_slot(
 
 def test_unit_binding_narrows_which_sources_are_cited(monkeypatch):
     """Binding USD keeps Kenya's tuple, citing one source and one recipient."""
-    rows = _coverage_seed([_KEN, _NOR], member_facet_ids={_KEN: "fA", _NOR: "fB"}, years=[2021])
+    rows = _coverage_seed([KEN, NOR], member_facet_ids={KEN: "fA", NOR: "fB"}, years=[2021])
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         rows,
-        role_names=_ROLE_NAMES,
+        role_names=ROLE_NAMES,
         facet_metadata={
             "fA": FacetMetadata(unit="USD", provenance_id="source/A"),
             "fB": FacetMetadata(unit="EUR", provenance_id="source/B"),
         },
     )
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [
-                _facet(facet_id="fA", unit="USD", provenance_id="source/A", latest_date="2021")
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", KEN)): [
+                facet(facet_id="fA", unit="USD", provenance_id="source/A", latest_date="2021")
             ],
-            (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [
-                _facet(facet_id="fB", unit="EUR", provenance_id="source/B", latest_date="2021")
+            (("creditor", UNBOUND_DONOR), ("debtor", NOR)): [
+                facet(facet_id="fB", unit="EUR", provenance_id="source/B", latest_date="2021")
             ],
         }
     }
-    resolve = {"Kenya": _KEN, "Norway": _NOR}
+    resolve = {"Kenya": KEN, "Norway": NOR}
     label_dcids = ["source/A", "source/B"]
-    fresh = _fresh_discover(
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=label_dcids,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -272,7 +272,7 @@ def test_unit_binding_narrows_which_sources_are_cited(monkeypatch):
     when_slot = next(slot for slot in spec.resolved.slots if slot.key.axis == "when")
     assert when_slot.binding.value.time_window == TimeWindow(start_year=2021, end_year=2021)
     assert spec.resolved.scope is not None
-    assert [m.ref for m in spec.resolved.scope.members] == [_KEN]
+    assert [m.ref for m in spec.resolved.scope.members] == [KEN]
 
 
 def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch):
@@ -284,11 +284,11 @@ def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch)
     source/A, the sources dimension recounts to 1, the recipients dimension
     recounts to 1, and resolved.scope.members narrows to KEN alone.
     """
-    rows = _coverage_seed([_KEN, _NOR], member_facet_ids={_KEN: "fA", _NOR: "fB"})
+    rows = _coverage_seed([KEN, NOR], member_facet_ids={KEN: "fA", NOR: "fB"})
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         rows,
-        role_names=_ROLE_NAMES,
+        role_names=ROLE_NAMES,
         facet_metadata={
             "fA": FacetMetadata(measurement_method="dcAggregate/Census", provenance_id="source/A"),
             "fB": FacetMetadata(
@@ -297,16 +297,16 @@ def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch)
         },
     )
     observations = {
-        _SV_DCID: {
-            (("creditor", _UNBOUND_DONOR), ("debtor", _KEN)): [
-                _facet(
+        SV_DCID: {
+            (("creditor", UNBOUND_DONOR), ("debtor", KEN)): [
+                facet(
                     facet_id="fA",
                     measurement_method="dcAggregate/Census",
                     provenance_id="source/A",
                 )
             ],
-            (("creditor", _UNBOUND_DONOR), ("debtor", _NOR)): [
-                _facet(
+            (("creditor", UNBOUND_DONOR), ("debtor", NOR)): [
+                facet(
                     facet_id="fB",
                     measurement_method="dcAggregate/Estimate",
                     provenance_id="source/B",
@@ -314,9 +314,9 @@ def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch)
             ],
         }
     }
-    resolve = {"Kenya": _KEN, "Norway": _NOR}
+    resolve = {"Kenya": KEN, "Norway": NOR}
     label_dcids = ["source/A", "source/B"]
-    fresh = _fresh_discover(
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=label_dcids,
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -340,7 +340,7 @@ def test_measurement_method_binding_narrows_which_sources_are_cited(monkeypatch)
     assert dims["sources"] == 1
     assert dims["recipients"] == 1
     assert spec.resolved.scope is not None
-    assert [m.ref for m in spec.resolved.scope.members] == [_KEN]
+    assert [m.ref for m in spec.resolved.scope.members] == [KEN]
 
 
 # test_unit_binding_narrows_a_shared_facet_id_to_its_matching_role_tuples
@@ -377,15 +377,13 @@ def test_dateless_source_slot_is_validated_against_the_role_index(
     slot rather than the facets map."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_seed([_KEN]),
-        role_names=_ROLE_NAMES,
+        _coverage_seed([KEN]),
+        role_names=ROLE_NAMES,
         facet_metadata={"f1": FacetMetadata(provenance_id="source/A")},
     )
-    observations = {
-        _SV_DCID: {(("debtor", _KEN),): [_facet(facet_id="fA", provenance_id="source/A")]}
-    }
-    resolve = {"Kenya": _KEN}
-    fresh = _fresh_discover(
+    observations = {SV_DCID: {(("debtor", KEN),): [facet(facet_id="fA", provenance_id="source/A")]}}
+    resolve = {"Kenya": KEN}
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=["source/A", "source/B"],
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -430,24 +428,24 @@ def test_source_slot_and_unit_must_share_one_role_tuple(
     The role index must reject a source-A-plus-USD request even though each
     member appears independently, while retaining the two same-tuple controls.
     """
-    rows = _coverage_seed([_KEN, _NOR], member_facet_ids={_KEN: "fA", _NOR: "fB"})
+    rows = _coverage_seed([KEN, NOR], member_facet_ids={KEN: "fA", NOR: "fB"})
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
         rows,
-        role_names=_ROLE_NAMES,
+        role_names=ROLE_NAMES,
         facet_metadata={
             "fA": FacetMetadata(unit="EUR", provenance_id="source/A"),
             "fB": FacetMetadata(unit="USD", provenance_id="source/B"),
         },
     )
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [_facet(facet_id="fA", unit="EUR", provenance_id="source/A")],
-            (("debtor", _NOR),): [_facet(facet_id="fB", unit="USD", provenance_id="source/B")],
+        SV_DCID: {
+            (("debtor", KEN),): [facet(facet_id="fA", unit="EUR", provenance_id="source/A")],
+            (("debtor", NOR),): [facet(facet_id="fB", unit="USD", provenance_id="source/B")],
         }
     }
-    resolve = {"Kenya": _KEN, "Norway": _NOR}
-    fresh = _fresh_discover(
+    resolve = {"Kenya": KEN, "Norway": NOR}
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=["source/A", "source/B"],
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -494,12 +492,12 @@ def test_unavailable_role_scope_facet_refuses_from_role_index(monkeypatch, facet
     rather than finalising a definite empty scope.
     """
     _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _coverage_seed([_KEN]), role_names=_ROLE_NAMES
+        monkeypatch, _coverage_seed([KEN]), role_names=ROLE_NAMES
     )
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [
-                _facet(
+        SV_DCID: {
+            (("debtor", KEN),): [
+                facet(
                     facet_id="fA",
                     unit="USD",
                     measurement_method="dcAggregate/Census",
@@ -508,8 +506,8 @@ def test_unavailable_role_scope_facet_refuses_from_role_index(monkeypatch, facet
             ]
         }
     }
-    resolve = {"Kenya": _KEN}
-    fresh = _fresh_discover(
+    resolve = {"Kenya": KEN}
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=["source/A"],
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -540,12 +538,12 @@ def test_role_scope_facet_set_requires_every_member_from_every_stat_var(monkeypa
     tuple index has no EUR candidate.
     """
     _auto_coverage_index_1 = patch_coverage(
-        monkeypatch, _coverage_seed([_KEN]), role_names=_ROLE_NAMES
+        monkeypatch, _coverage_seed([KEN]), role_names=ROLE_NAMES
     )
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [
-                _facet(
+        SV_DCID: {
+            (("debtor", KEN),): [
+                facet(
                     facet_id="fA",
                     unit="USD",
                     provenance_id="source/A",
@@ -553,8 +551,8 @@ def test_role_scope_facet_set_requires_every_member_from_every_stat_var(monkeypa
             ]
         }
     }
-    resolve = {"Kenya": _KEN}
-    fresh = _fresh_discover(
+    resolve = {"Kenya": KEN}
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=["source/A"],
         sdmx=FakeSdmxClient(observations=observations, availability={}),
@@ -590,8 +588,8 @@ def test_available_role_scope_facet_still_resolves_definite(monkeypatch, facets)
     """A matching facet remains a definite placeless role-scope answer."""
     _auto_coverage_index_1 = patch_coverage(
         monkeypatch,
-        _coverage_seed([_KEN]),
-        role_names=_ROLE_NAMES,
+        _coverage_seed([KEN]),
+        role_names=ROLE_NAMES,
         facet_metadata={
             "f1": FacetMetadata(
                 unit="USD", measurement_method="dcAggregate/Census", provenance_id="source/A"
@@ -599,9 +597,9 @@ def test_available_role_scope_facet_still_resolves_definite(monkeypatch, facets)
         },
     )
     observations = {
-        _SV_DCID: {
-            (("debtor", _KEN),): [
-                _facet(
+        SV_DCID: {
+            (("debtor", KEN),): [
+                facet(
                     facet_id="fA",
                     unit="USD",
                     measurement_method="dcAggregate/Census",
@@ -610,8 +608,8 @@ def test_available_role_scope_facet_still_resolves_definite(monkeypatch, facets)
             ]
         }
     }
-    resolve = {"Kenya": _KEN}
-    fresh = _fresh_discover(
+    resolve = {"Kenya": KEN}
+    fresh = fresh_discover(
         resolve=resolve,
         label_dcids=["source/A"],
         sdmx=FakeSdmxClient(observations=observations, availability={}),

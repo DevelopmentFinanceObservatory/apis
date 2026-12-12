@@ -30,7 +30,7 @@ Each slice is checked as `PublishFrameRequest` checks its rows: the raw-key boun
 index offset by the rows before the slice, then the unit bounds
 (`publish_models.check_row_units`). Every other member is validated by the route's body
 field with an empty `rows` in place of the posted one. The first error and any `schema_version`
-error are all `dfo_platform.validation.validation_problem` reads, so the refusal gives the code,
+error are all `dfo_data_tools.platform.wire.validation.validation_problem` reads, so the refusal gives the code,
 pointer and detail the whole-body model gives: errors of members before `rows` in the model's
 field order, then the rows' first error by the model's precedence (a raw-key refusal, then more
 than `MAX_ROWS` rows, then the first row that fails its type, then the unit bounds), then the
@@ -39,7 +39,7 @@ so validation errors are raised only once the walk has reached the body's end.
 
 A slice that validates is built with `Frame.build`, and only its Arrow table is kept. Once the
 walk ends the tables are concatenated and `build_frame_from_arrow` sorts the rows and checks
-their grains once over the whole frame, as `materialise.formats.read_frame1` does. A grammar
+their grains once over the whole frame, as `dfo_data_tools.materialise.output.formats.read_frame1` does. A grammar
 refusal is kept, not raised: the first cell a slice refuses is the first the whole frame's
 `Frame.build` would refuse, a slice's duplicate grain gives way to a cell refusal in a later
 slice, and the caller raises it after the checks `publish_frame` makes before its build. No

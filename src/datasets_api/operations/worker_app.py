@@ -79,7 +79,6 @@ from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index.shared import get_index
 from dataset_store import DatasetStore, LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader
 from datasets_api.admission import RebuildFlights
@@ -123,22 +122,32 @@ from datasets_api.version_store import (
     LiveVersionLister,
     LiveVersionRecordWriter,
 )
-from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
-from dfo_platform.build import build_commit
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from graph_release.context import bound_served_release
-from graph_release.service import ReleaseService, get_release_service
-from materialise import EnrichmentLookup
-from materialise.facets import VariableBreadthReader
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
-from origin_catalogue import bound_catalogue
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
-from origin_catalogue.service import CatalogueService, get_catalogue_service
-from series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.release import bound_served_release
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    build_graph_client,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.service import (
+    CatalogueService,
+    get_catalogue_service,
+)
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage, get_coverage_service
+from dfo_data_tools.indexes.statvar_members.cache import shared_enumerator
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.release.serving.service import ReleaseService, get_release_service
 from spec_registry import LiveSpecRegistry
 from spec_registry.reader import LiveSpecReader
-from statvar_members import shared_enumerator
 
 logger = logging.getLogger(__name__)
 

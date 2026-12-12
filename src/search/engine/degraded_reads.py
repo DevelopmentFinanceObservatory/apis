@@ -63,8 +63,11 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Final
 
-from dc_graph import GraphCapExceededError, GraphDeadlineExceededError
-from dfo_platform.request_deadline import bounded_deadline, request_deadline
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphCapExceededError,
+    GraphDeadlineExceededError,
+)
+from dfo_data_tools.platform.runtime.request_deadline import bounded_deadline, request_deadline
 from search.engine.errors import UPSTREAM_READ_ERRORS, EngineInfraError
 
 logger = logging.getLogger(__name__)
@@ -197,7 +200,7 @@ LOST_READ_ERRORS: Final = (
 """What a read that fails open loses to: an infrastructure failure of the graph or LLM client
 (`EngineInfraError`, `GraphInfraError` among them), a deadline it crossed (a graph
 `GraphDeadlineExceededError`, or a `TimeoutError` such as a single-flight `WaitTimeout`), a
-response past its byte cap (`dc_graph.GraphCapExceededError`, which the engine's own cap error
+response past its byte cap (`dfo_data_tools.datacommons.graph.errors.GraphCapExceededError`, which the engine's own cap error
 extends), an SDMX failure, or an upstream answer the read could not use. A fault in the code,
 such as a `ValueError`, `TypeError` or pydantic `ValidationError`, is none of these and
 raises."""
@@ -270,7 +273,7 @@ def fail_open_reads(
     """Bound every read made in the block, and swallow the one it loses.
 
     The block's reads run under `budget_s` from entry, or the bound request deadline when
-    that comes first (`dfo_platform.request_deadline`), so a stalled read on the request's
+    that comes first (`dfo_data_tools.platform.runtime.request_deadline`), so a stalled read on the request's
     critical path can delay the request by at most that budget. The bound is the ambient deadline the
     graph and SDMX clients narrow each read with (`bounded_deadline`), so it reaches reads
     whose method has no deadline parameter, the waits that narrow by it, and the reads of worker

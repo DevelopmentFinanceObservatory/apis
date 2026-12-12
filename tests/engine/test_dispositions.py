@@ -17,10 +17,17 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from entity_resolution import Entity, Group, NotFound, Resolved, shared_membership_policy
-from entity_resolution import Resolution as EntityResolution
-from entity_resolution.membership import MembershipPolicy
-from entity_resolution.types import GraphLookup
+from dfo_data_tools.indexes.entity_resolution.pack.membership import MembershipPolicy
+from dfo_data_tools.indexes.entity_resolution.shared import shared_membership_policy
+from dfo_data_tools.indexes.entity_resolution.types import (
+    Entity,
+    GraphLookup,
+    Group,
+    NotFound,
+    Resolved,
+)
+from dfo_data_tools.indexes.entity_resolution.types import Resolution as EntityResolution
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
 from search.engine.core import SkillsIndexSource, resolve_async, resolve_events
 from search.engine.events import DoneEvent, Event, ResponseEvent, StepEvent
 from search.engine.extract import Extraction
@@ -37,7 +44,6 @@ from search.models import (
     ResolveRequest,
     ResubmitParsedEntry,
 )
-from skills_index import SkillsIndex
 from tests.engine._fake_sdmx import FakeSdmxClient
 from tests.engine._harness import EMPTY_SDMX, make_request, parse_sse
 from tests.engine._search_app import search_app
@@ -63,7 +69,7 @@ _RESOLUTIONS: dict[str, EntityResolution] = {
 }
 
 
-class _ExtractOnlyLLM:
+class ExtractOnlyLLM:
     """Answers the extract call with one fixed extraction and records every schema asked for.
     Any other call, such as bind, fails the test."""
 
@@ -80,7 +86,7 @@ class _ExtractOnlyLLM:
         return schema.model_validate(self._extraction), usage
 
 
-class _StubResolver:
+class StubResolver:
     """Resolves names from `_RESOLUTIONS` and records every call."""
 
     def __init__(self, *, error: Exception | None = None, delay_s: float = 0.0) -> None:
@@ -123,7 +129,7 @@ class _CountingGraph:
         return getattr(self._graph, name)
 
 
-def _extraction(kind: str, *, entities: Sequence[str] = (), variables: Sequence[str] = ()) -> dict:
+def extraction(kind: str, *, entities: Sequence[str] = (), variables: Sequence[str] = ()) -> dict:
     return {
         "kind": kind,
         "variables": list(variables),
@@ -132,10 +138,10 @@ def _extraction(kind: str, *, entities: Sequence[str] = (), variables: Sequence[
     }
 
 
-def _events(
+def raw_text_events(
     query: str,
-    llm: _ExtractOnlyLLM,
-    resolver: _StubResolver | None,
+    llm: ExtractOnlyLLM,
+    resolver: StubResolver | None,
     *,
     graph: Any = None,
     response_cache: ResponseCache | None = None,
@@ -166,7 +172,7 @@ def _events(
     return asyncio.run(_collect())
 
 
-def _response(events: list[Event]) -> Any:
+def response_of(events: list[Event]) -> Any:
     (response,) = [ev.response for ev in events if isinstance(ev, ResponseEvent)]
     return response
 
@@ -176,7 +182,7 @@ def _done(events: list[Event]) -> DoneEvent:
     return done
 
 
-def _shape(events: list[Event]) -> list[str]:
+def shape(events: list[Event]) -> list[str]:
     return [f"step({ev.step})" if isinstance(ev, StepEvent) else type(ev).__name__ for ev in events]
 
 
@@ -191,13 +197,13 @@ _SHORT_CIRCUIT_SEQUENCE = ["step(extract)", "ResponseEvent", "DoneEvent"]
 @pytest.mark.parametrize("reason", ["out_of_scope", "requires_analysis"])
 def test_a_declining_kind_answers_declined_with_its_reason(reason: str):
     query = "What should the next IDA replenishment prioritise?"
-    llm = _ExtractOnlyLLM(_extraction(reason))
+    llm = ExtractOnlyLLM(extraction(reason))
     graph = _CountingGraph()
 
-    events = _events(query, llm, None, graph=graph)
+    events = raw_text_events(query, llm, None, graph=graph)
 
-    assert _shape(events) == _SHORT_CIRCUIT_SEQUENCE
-    response = _response(events)
+    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    response = response_of(events)
     assert isinstance(response, DeclinedAnswer)
     assert response.reason == reason
     assert response.scope.place is None
@@ -224,13 +230,13 @@ def test_a_declining_kind_answers_declined_with_its_reason(reason: str):
 
 
 def test_the_catalogue_kind_answers_catalogue():
-    llm = _ExtractOnlyLLM(_extraction("catalogue"))
+    llm = ExtractOnlyLLM(extraction("catalogue"))
     graph = _CountingGraph()
 
-    events = _events("What data do you have?", llm, None, graph=graph)
+    events = raw_text_events("What data do you have?", llm, None, graph=graph)
 
-    assert _shape(events) == _SHORT_CIRCUIT_SEQUENCE
-    response = _response(events)
+    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
     assert llm.schemas == ["Extraction"] * 2
@@ -248,13 +254,13 @@ def test_the_catalogue_kind_answers_catalogue():
 def test_a_question_naming_a_place_reads_the_graph_only_through_the_resolver(
     entities: list[str], expected_reads: list[str], expected_place: GraphRef | None
 ):
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=entities))
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=entities))
     graph = _CountingGraph()
 
-    events = _events("What can I find there?", llm, None, graph=graph)
+    events = raw_text_events("What can I find there?", llm, None, graph=graph)
 
-    assert _shape(events) == _SHORT_CIRCUIT_SEQUENCE
-    response = _response(events)
+    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place == expected_place
     assert graph.reads == expected_reads
@@ -262,9 +268,9 @@ def test_a_question_naming_a_place_reads_the_graph_only_through_the_resolver(
 
 
 def test_the_sse_wire_carries_step_response_done_and_nothing_else():
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya"]))
     client = TestClient(
-        search_app(graph=FakeGraph(), resolver=_StubResolver(), llm=llm, sdmx=FakeSdmxClient()),
+        search_app(graph=FakeGraph(), resolver=StubResolver(), llm=llm, sdmx=FakeSdmxClient()),
         raise_server_exceptions=True,
     )
 
@@ -315,10 +321,10 @@ def test_the_sse_wire_carries_step_response_done_and_nothing_else():
 def test_scope_place_is_set_only_for_a_single_confirmed_country(
     entities: list[str], expected: GraphRef | None
 ):
-    llm = _ExtractOnlyLLM(_extraction("out_of_scope", entities=entities))
-    resolver = _StubResolver()
+    llm = ExtractOnlyLLM(extraction("out_of_scope", entities=entities))
+    resolver = StubResolver()
 
-    response = _response(_events("a question naming places", llm, resolver))
+    response = response_of(raw_text_events("a question naming places", llm, resolver))
 
     assert isinstance(response, DeclinedAnswer)
     assert response.scope.place == expected
@@ -326,22 +332,22 @@ def test_scope_place_is_set_only_for_a_single_confirmed_country(
 
 
 def test_a_resolver_failure_answers_without_a_place_and_is_not_cached():
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
-    resolver = _StubResolver(error=RuntimeError("graph unreachable"))
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya"]))
+    resolver = StubResolver(error=RuntimeError("graph unreachable"))
     cache = ResponseCache()
 
-    events = _events("What can I find on Kenya?", llm, resolver, response_cache=cache)
+    events = raw_text_events("What can I find on Kenya?", llm, resolver, response_cache=cache)
 
-    assert _shape(events) == _SHORT_CIRCUIT_SEQUENCE
-    response = _response(events)
+    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
     assert _done(events).timed_out is False
     assert _done(events).degraded_leg is True
 
-    repeat = _events("What can I find on Kenya?", llm, _StubResolver(), response_cache=cache)
-    assert _shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "a degraded answer is not stored"
-    assert _response(repeat).scope.place == GraphRef(ref="country/KEN", label="Kenya")
+    repeat = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
+    assert shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "a degraded answer is not stored"
+    assert response_of(repeat).scope.place == GraphRef(ref="country/KEN", label="Kenya")
 
 
 def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degrading_it(
@@ -351,15 +357,15 @@ def test_a_failed_source_scan_keeps_the_answer_out_of_the_cache_without_degradin
         raise RuntimeError("scan failed")
 
     monkeypatch.setattr("search.engine.entry.raw_text.scan_sources", _fail)
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya"]))
     cache = ResponseCache()
 
-    first = _events("What can I find on Kenya?", llm, _StubResolver(), response_cache=cache)
+    first = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
 
-    assert isinstance(_response(first), CatalogueAnswer)
+    assert isinstance(response_of(first), CatalogueAnswer)
     assert _done(first).degraded_leg is False
-    repeat = _events("What can I find on Kenya?", llm, _StubResolver(), response_cache=cache)
-    assert _shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "no cache entry was stored"
+    repeat = raw_text_events("What can I find on Kenya?", llm, StubResolver(), response_cache=cache)
+    assert shape(repeat) == _SHORT_CIRCUIT_SEQUENCE, "no cache entry was stored"
 
 
 @pytest.mark.parametrize(
@@ -372,33 +378,33 @@ def test_an_answer_asking_for_skills_from_an_index_that_may_omit_some_is_not_cac
     """A request that asks for skills while the index may omit published skills stores no
     answer, since a skill the index left out might have matched it. The same request against
     a complete index is stored."""
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya"]))
     cache = ResponseCache()
     index = SkillsIndex(skills={}, node_to_skills={}, issues=(), may_omit_published_skills=may_omit)
 
-    events = _events(
+    events = raw_text_events(
         "What can I find on Kenya?",
         llm,
-        _StubResolver(),
+        StubResolver(),
         response_cache=cache,
         options=ResolveOptions(include_skills=True),
         shared_skills_index=SimpleNamespace(index=index),
     )
 
-    assert isinstance(_response(events), CatalogueAnswer)
+    assert isinstance(response_of(events), CatalogueAnswer)
     assert _done(events).degraded_leg is False
     assert cache.stats().entries == (0 if may_omit else 1)
 
 
 def test_a_resolver_timeout_answers_without_a_place(search_settings):
     search_settings(request_timeout_s=0.2)
-    llm = _ExtractOnlyLLM(_extraction("out_of_scope", entities=["Kenya"]))
-    resolver = _StubResolver(delay_s=5.0)
+    llm = ExtractOnlyLLM(extraction("out_of_scope", entities=["Kenya"]))
+    resolver = StubResolver(delay_s=5.0)
 
-    events = _events("Temperature in Kenya right now", llm, resolver)
+    events = raw_text_events("Temperature in Kenya right now", llm, resolver)
 
-    assert _shape(events) == _SHORT_CIRCUIT_SEQUENCE
-    response = _response(events)
+    assert shape(events) == _SHORT_CIRCUIT_SEQUENCE
+    response = response_of(events)
     assert isinstance(response, DeclinedAnswer)
     assert response.scope.place is None
     assert _done(events).timed_out is True
@@ -411,16 +417,16 @@ def test_a_resolver_timeout_answers_without_a_place(search_settings):
 
 def test_a_repeated_catalogue_question_is_a_layer1_hit():
     cache = ResponseCache()
-    llm = _ExtractOnlyLLM(_extraction("catalogue", entities=["Kenya"]))
-    resolver = _StubResolver()
+    llm = ExtractOnlyLLM(extraction("catalogue", entities=["Kenya"]))
+    resolver = StubResolver()
 
-    first = _events("What can I find on Kenya?", llm, resolver, response_cache=cache)
-    second = _events("What can I find  on Kenya?", llm, resolver, response_cache=cache)
+    first = raw_text_events("What can I find on Kenya?", llm, resolver, response_cache=cache)
+    second = raw_text_events("What can I find  on Kenya?", llm, resolver, response_cache=cache)
 
-    assert _shape(second) == ["ResponseEvent", "DoneEvent"], "a hit emits what any hit emits"
+    assert shape(second) == ["ResponseEvent", "DoneEvent"], "a hit emits what any hit emits"
     assert llm.schemas == ["Extraction"] * 2, "the hit ran no extract"
     assert resolver.calls == [["Kenya"]], "the hit made no resolver call"
-    stored, served = _response(first), _response(second)
+    stored, served = response_of(first), response_of(second)
     assert isinstance(served, CatalogueAnswer)
     assert served.scope == stored.scope
     assert set(stored.diagnostics.timing_ms.by_step) == {
@@ -439,12 +445,12 @@ def test_a_repeated_catalogue_question_is_a_layer1_hit():
 
 def test_a_repeated_declined_question_is_a_layer1_hit():
     cache = ResponseCache()
-    llm = _ExtractOnlyLLM(_extraction("requires_analysis"))
+    llm = ExtractOnlyLLM(extraction("requires_analysis"))
 
-    _events("Should donors fund IDA?", llm, _StubResolver(), response_cache=cache)
-    second = _events("Should donors fund IDA?", llm, _StubResolver(), response_cache=cache)
+    raw_text_events("Should donors fund IDA?", llm, StubResolver(), response_cache=cache)
+    second = raw_text_events("Should donors fund IDA?", llm, StubResolver(), response_cache=cache)
 
-    served = _response(second)
+    served = response_of(second)
     assert isinstance(served, DeclinedAnswer)
     assert served.reason == "requires_analysis"
     assert llm.schemas == ["Extraction"] * 2
@@ -460,20 +466,22 @@ def test_a_yielding_kind_that_names_a_measure_resolves(kind: str):
     """An unrecorded measure recalls nothing on the fake graph, so it ends no_data without
     bind. An out_of_scope reading that names a measure is no exception, so text in the
     query cannot decline a data question."""
-    llm = _ExtractOnlyLLM(_extraction(kind, variables=["zzq unrecorded measure"]))
+    llm = ExtractOnlyLLM(extraction(kind, variables=["zzq unrecorded measure"]))
 
-    response = _response(_events("zzq unrecorded measure", llm, _StubResolver(), graph=FakeGraph()))
+    response = response_of(
+        raw_text_events("zzq unrecorded measure", llm, StubResolver(), graph=FakeGraph())
+    )
 
     assert isinstance(response, Resolution)
     assert [part.status for part in response.parts] == ["no_data"]
 
 
 def test_a_resolution_with_no_variables_answers_as_a_catalogue():
-    llm = _ExtractOnlyLLM(_extraction("resolution"))
+    llm = ExtractOnlyLLM(extraction("resolution"))
 
-    events = _events("hello", llm, _StubResolver())
+    events = raw_text_events("hello", llm, StubResolver())
 
-    response = _response(events)
+    response = response_of(events)
     assert isinstance(response, CatalogueAnswer)
     assert response.scope.place is None
 
@@ -491,13 +499,13 @@ _UNRECORDED_PART = ParsedPart(variable_text="zzq unrecorded measure")
 )
 def test_the_parsed_and_resubmit_doors_always_resolve(request_input):
     """Neither door runs extract, so an LLM that would decline everything is never asked."""
-    llm = _ExtractOnlyLLM(_extraction("out_of_scope"))
+    llm = ExtractOnlyLLM(extraction("out_of_scope"))
 
     response = asyncio.run(
         resolve_async(
             ResolveRequest(input=request_input),
             graph=FakeGraph(),
-            resolver=_StubResolver(),
+            resolver=StubResolver(),
             llm=llm,
             sdmx=EMPTY_SDMX,
         )

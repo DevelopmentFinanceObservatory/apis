@@ -22,8 +22,6 @@ import datasets_api.current as current_module
 import datasets_api.doors.refresh as refresh_module
 import datasets_api.serve as serve_module
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex, DatasetDeclaration
-from code_index.shared import get_index
 from dataset_store.snapshot import (
     EVERY_FACTS_ROW,
     WORKING_TIER_RETENTION,
@@ -48,13 +46,16 @@ from datasets_api.version_store import (
     LiveVersionRecordWriter,
     rendering_key,
 )
-from dc_sdmx import SdmxClient
-from materialise import EnrichmentLookup
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.model.types import DatasetDeclaration
+from dfo_data_tools.indexes.statvar_members.cache import MemberEnumerator
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 from spec_registry import LiveSpecRegistry
 from spec_registry.identity import recompute_identity
 from spec_registry.reader import LiveSpecReader
-from statvar_members import MemberEnumerator
 
 from . import test_serve_groupby_collapse as collapse_fixture
 from . import test_serve_party_totals as party_fixture
@@ -761,7 +762,7 @@ def test_a_rebuild_moves_a_cut_frame_to_the_cut_of_the_new_head():
 
 def _totals_alone_rig(*, code_index: CodeIndex, stores_of: _Rig | None = None) -> _Rig:
     """A rig over the party-totals dataset whose DAC total stands alone in 2021, under
-    `code_index`."""
+    `dfo_data_tools.indexes.code_index`."""
     return _rig(
         graph=party_fixture._graph(),
         coverage=selector_fixture._totals_alone_coverage(),

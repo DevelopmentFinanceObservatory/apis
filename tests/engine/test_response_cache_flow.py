@@ -15,9 +15,18 @@ import pytest
 from pydantic import BaseModel
 
 import search.engine.clients.llm as llm_module
-from dfo_platform.cloud_logging import JsonFormatter
-from graph_generation import UNKNOWN_GENERATION, FakeGeneration, GenerationProvider
-from origin_catalogue import bound_catalogue
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.generation.fake import (
+    FakeGeneration,
+)
+from dfo_data_tools.platform.generation.protocol import (
+    GenerationProvider,
+)
+from dfo_data_tools.platform.generation.provider import (
+    UNKNOWN_GENERATION,
+)
+from dfo_data_tools.platform.telemetry.cloud_logging import JsonFormatter
 from search.engine import config, response_cache_flow
 from search.engine.binders import Binder, Fallbacks, configured_binder
 from search.engine.clients.llm import (
@@ -57,7 +66,7 @@ from search.models import (
     Warning,
 )
 from search.scope.state import ScopeIntake
-from series_coverage.shared import CoverageSnapshot
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import FakeCatalogue
 from tests.engine._binders import KeyedBinder
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
@@ -66,7 +75,6 @@ from tests.engine._harness import (
     observe_answer,
     offline_resolve,
 )
-from tests.origin_catalogue.fake_catalogue import FakeCatalogue
 
 _BUILD_COMMIT = "test-build"
 _MODEL = "test-model"
@@ -92,7 +100,7 @@ _DEADLINE_HORIZON_S = 60.0  # generous: only the deadline-specific tests below n
 _COVERAGE_SNAPSHOT = empty_coverage_snapshot()
 
 
-def _make_scope(
+def make_scope(
     cache: ResponseCache | None,
     *,
     request: ResolveRequest | None = None,
@@ -148,7 +156,7 @@ async def _assert_inactive_noop(scope: CacheScope, base: ResolveResponse) -> Non
 
 
 async def _test_inactive_when_cache_is_none(base: ResolveResponse):
-    await _assert_inactive_noop(_make_scope(None), base)
+    await _assert_inactive_noop(make_scope(None), base)
 
 
 async def _test_inactive_for_a_dataset_resubmit(base: ResolveResponse):
@@ -157,7 +165,7 @@ async def _test_inactive_for_a_dataset_resubmit(base: ResolveResponse):
             entries=[ResubmitParsedEntry(part=ParsedPart(variable_text="gdp"))]
         )
     )
-    await _assert_inactive_noop(_make_scope(_new_cache(), request=resubmit_request), base)
+    await _assert_inactive_noop(make_scope(_new_cache(), request=resubmit_request), base)
 
 
 async def _test_a_transport_with_trailing_events_never_reads_a_response_entry(
@@ -166,12 +174,12 @@ async def _test_a_transport_with_trailing_events_never_reads_a_response_entry(
     cache = _new_cache()
     options = ResolveOptions(include_observations=True)
     request = ResolveRequest(input=RawTextInput(query="q"), response_options=options)
-    stored = _make_scope(cache, request=request)
+    stored = make_scope(cache, request=request)
     assert await stored.lookup_raw("q") is None
     await observe_answer(stored, base)
     assert cache.stats().entries == 1
 
-    streaming = _make_scope(cache, request=request, trailing=True)
+    streaming = make_scope(cache, request=request, trailing=True)
     assert streaming.active
     assert await streaming.lookup_raw("q") is None
     await streaming.release()
@@ -180,12 +188,12 @@ async def _test_a_transport_with_trailing_events_never_reads_a_response_entry(
 async def _test_full_miss_then_store_then_layer1_hit_carries_the_new_wording(base: ResolveResponse):
     cache = _new_cache()
     query_1 = "total population india"
-    scope_1 = _make_scope(cache)
+    scope_1 = make_scope(cache)
     assert await scope_1.lookup_raw(query_1) is None
     await observe_answer(scope_1, base)
 
     query_2 = "total  population   india"  # same normalised key (whitespace only), different literal wording
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     restored = await scope_2.lookup_raw(query_2)
 
     assert restored is not None
@@ -208,13 +216,13 @@ async def _test_layer2_hit_for_a_reworded_query_with_the_same_extraction(base: R
     }
 
     query_1 = "total population india"
-    scope_1 = _make_scope(cache)
+    scope_1 = make_scope(cache)
     assert await scope_1.lookup_raw(query_1) is None
     assert await scope_1.lookup_parsed(query=query_1, **extraction) is None
     await observe_answer(scope_1, base)
 
     query_2 = "how many people live in india"
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     assert await scope_2.lookup_raw(query_2) is None  # a different query string misses layer 1
     hit = await scope_2.lookup_parsed(query=query_2, **extraction)
     await scope_2.release()  # the layer-1 lease scope_2 claimed above is never filled
@@ -240,7 +248,7 @@ async def _test_layer2_hit_does_not_reset_the_shared_entrys_ttl(base: ResolveRes
     }
 
     query_1 = "total population india"
-    scope_1 = _make_scope(cache)
+    scope_1 = make_scope(cache)
     assert await scope_1.lookup_raw(query_1) is None
     assert await scope_1.lookup_parsed(query=query_1, **extraction) is None
     await observe_answer(scope_1, base)
@@ -250,7 +258,7 @@ async def _test_layer2_hit_does_not_reset_the_shared_entrys_ttl(base: ResolveRes
     expires_at_after_first_store = cache._store[layer2_key].expires_at
 
     query_2 = "how many people live in india"
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     assert await scope_2.lookup_raw(query_2) is None
     hit = await scope_2.lookup_parsed(query=query_2, **extraction)
     assert hit is not None
@@ -264,7 +272,7 @@ async def _test_layer2_hit_does_not_reset_the_shared_entrys_ttl(base: ResolveRes
 
 
 async def _new_scope_hits_layer1(cache: ResponseCache, query: str) -> bool:
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     return await scope.lookup_raw(query) is not None
 
 
@@ -290,13 +298,13 @@ def test_single_variable_queries_cannot_share_an_unindexed_value_grounding_resul
         extraction = _population_india_extraction()
         female = "female population India"
         male = "male population India"
-        writer = _make_scope(cache)
+        writer = make_scope(cache)
         assert await writer.lookup_raw(female) is None
         extraction["query_text"] = female
         assert await writer.lookup_parsed(query=female, **extraction) is None
         await observe_answer(writer, base)
 
-        reader = _make_scope(cache)
+        reader = make_scope(cache)
         assert await reader.lookup_raw(male) is None
         extraction["query_text"] = male
         assert await reader.lookup_parsed(query=male, **extraction) is None
@@ -323,7 +331,7 @@ def test_queries_whose_words_state_another_scope_never_share_a_layer2_entry():
             message=None, part_texts=["bilateral ODA to India", "GDP of India"]
         )
         plain = [ScopeIntake(), ScopeIntake()]
-        writer = _make_scope(cache)
+        writer = make_scope(cache)
         assert await writer.lookup_raw("bilateral ODA and GDP of India") is None
         assert (
             await writer.lookup_parsed(
@@ -333,7 +341,7 @@ def test_queries_whose_words_state_another_scope_never_share_a_layer2_entry():
         )
         await observe_answer(writer, base)
 
-        reader = _make_scope(cache)
+        reader = make_scope(cache)
         assert await reader.lookup_raw("ODA and GDP of India") is None
         assert (
             await reader.lookup_parsed(
@@ -343,7 +351,7 @@ def test_queries_whose_words_state_another_scope_never_share_a_layer2_entry():
         )
         await reader.release()
 
-        repeat = _make_scope(cache)
+        repeat = make_scope(cache)
         assert await repeat.lookup_raw("bilateral ODA, and GDP of India") is None
         hit = await repeat.lookup_parsed(
             query="bilateral ODA, and GDP of India", stated_scopes=bilateral, **extraction
@@ -358,11 +366,11 @@ async def _woken_layer2_follower(
     cache: ResponseCache, extraction: dict, *, query_1: str, query_2: str
 ) -> tuple[CacheScope, CacheScope, ResolveResponse]:
     """Starts a layer-2 leader and registers a differently worded follower before publication."""
-    leader = _make_scope(cache)
+    leader = make_scope(cache)
     assert await leader.lookup_raw(query_1) is None
     assert await leader.lookup_parsed(query=query_1, **extraction) is None
 
-    follower = _make_scope(cache)
+    follower = make_scope(cache)
     assert await follower.lookup_raw(query_2) is None  # its own, distinct layer-1 key
     follower_task = asyncio.ensure_future(follower.lookup_parsed(query=query_2, **extraction))
     await asyncio.sleep(0)  # let the follower register as a non-leader layer-2 lease
@@ -418,7 +426,7 @@ async def _test_layer2_follower_of_a_degraded_leader_gets_no_layer1_entry(base: 
     assert follower.outcome == "hit layer2"
     assert (await _done_of_hit(follower, result)).degraded_leg is True
     # A follower that publishes passes the verdict on to its own followers.
-    second = _make_scope(cache)
+    second = make_scope(cache)
     second_task = asyncio.ensure_future(second.lookup_raw(query_2))
     await asyncio.sleep(0)
     await observe_answer(follower, result)
@@ -462,12 +470,12 @@ async def _test_layer2_follower_deadline_shorter_than_leaders_run_proceeds_unlea
     extraction = _population_india_extraction()
 
     query_1 = "total population india"
-    leader = _make_scope(cache, deadline=time.monotonic() + 60)
+    leader = make_scope(cache, deadline=time.monotonic() + 60)
     assert await leader.lookup_raw(query_1) is None
     assert await leader.lookup_parsed(query=query_1, **extraction) is None
 
     query_2 = "how many people live in india"
-    follower = _make_scope(cache, deadline=time.monotonic() + 0.05)
+    follower = make_scope(cache, deadline=time.monotonic() + 0.05)
     assert await follower.lookup_raw(query_2) is None
     started = time.monotonic()
     result = await follower.lookup_parsed(query=query_2, **extraction)
@@ -492,7 +500,7 @@ async def _test_store_publishes_both_leases_when_this_request_holds_both(
     cache = _new_cache()
     extraction = _population_india_extraction()
     query = "total population india"
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw(query) is None
     assert await scope.lookup_parsed(query=query, **extraction) is None
     assert scope._layer1_lease is not None
@@ -506,7 +514,7 @@ async def _test_store_publishes_both_leases_when_this_request_holds_both(
         scope.note_extraction(_judged(second, lambda _second: agreed))
     else:
         scope.note_extraction(FixedAgreement(agreed))
-    waiter = _make_scope(cache)
+    waiter = make_scope(cache)
     waiting = asyncio.ensure_future(waiter.lookup_raw(query))
     await asyncio.sleep(0)
 
@@ -517,7 +525,7 @@ async def _test_store_publishes_both_leases_when_this_request_holds_both(
     assert scope._layer2_lease is None
     assert await _new_scope_hits_layer1(cache, query) is agreed
 
-    other = _make_scope(cache)
+    other = make_scope(cache)
     assert await other.lookup_raw("a wording that is not the one stored above") is None
     hit = await other.lookup_parsed(
         query="a wording that is not the one stored above", **extraction
@@ -530,7 +538,7 @@ async def _test_release_abandons_both_leases_when_this_request_holds_both():
     cache = _new_cache()
     extraction = _population_india_extraction()
     query = "q-release-both-layers"
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw(query) is None
     assert await scope.lookup_parsed(query=query, **extraction) is None
     assert scope._layer1_lease is not None
@@ -541,11 +549,11 @@ async def _test_release_abandons_both_leases_when_this_request_holds_both():
     assert scope._layer1_lease is None
     assert scope._layer2_lease is None
 
-    layer1_successor = _make_scope(cache)
+    layer1_successor = make_scope(cache)
     assert await layer1_successor.lookup_raw(query) is None
     assert layer1_successor._layer1_lease is not None and layer1_successor._layer1_lease.is_leader
 
-    layer2_successor = _make_scope(cache)
+    layer2_successor = make_scope(cache)
     assert await layer2_successor.lookup_parsed(query=query, **extraction) is None
     assert layer2_successor._layer2_lease is not None and layer2_successor._layer2_lease.is_leader
 
@@ -556,37 +564,37 @@ async def _test_release_abandons_both_leases_when_this_request_holds_both():
 async def _test_store_does_not_persist_when_timed_out_was_noted(base: ResolveResponse):
     cache = _new_cache()
     query = "q-timed-out"
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw(query) is None
     scope.note_health(timed_out=True, degraded_leg=False)
     await observe_answer(scope, base)
 
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     assert await scope_2.lookup_raw(query) is None
 
 
 async def _test_store_does_not_persist_when_a_leg_degraded(base: ResolveResponse):
     cache = _new_cache()
     query = "q-degraded"
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw(query) is None
     scope.note_health(timed_out=False, degraded_leg=True)
     await observe_answer(scope, base)
 
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     assert await scope_2.lookup_raw(query) is None
 
 
 async def _test_note_health_true_sticks_even_after_a_later_false_report(base: ResolveResponse):
     cache = _new_cache()
     query = "q-sticky"
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw(query) is None
     scope.note_health(timed_out=True, degraded_leg=False)
     scope.note_health(timed_out=False, degraded_leg=False)
     await observe_answer(scope, base)
 
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     assert await scope_2.lookup_raw(query) is None
 
 
@@ -594,10 +602,10 @@ async def _test_store_wakes_a_waiter_with_the_response_when_unstorable(base: Res
     """An unstorable response reaches current waiters but is absent from later lookups."""
     cache = _new_cache()
     query = "q-unstorable-wakes-waiter"
-    leader = _make_scope(cache)
+    leader = make_scope(cache)
     assert await leader.lookup_raw(query) is None
 
-    waiter = _make_scope(cache)
+    waiter = make_scope(cache)
     waiter_task = asyncio.ensure_future(waiter.lookup_raw(query))
     await asyncio.sleep(0)  # let the waiter register as a non-leader lease
 
@@ -609,17 +617,17 @@ async def _test_store_wakes_a_waiter_with_the_response_when_unstorable(base: Res
     assert result.query_echo.raw_query == query
     assert (await _done_of_hit(waiter, result)).timed_out is True
 
-    later = _make_scope(cache)
+    later = make_scope(cache)
     assert await later.lookup_raw(query) is None  # nothing was ever stored under the key
 
 
 async def _test_waiter_becomes_the_new_leader_when_its_leader_abandons():
     cache = _new_cache()
     query = "q-waiter"
-    leader = _make_scope(cache)
+    leader = make_scope(cache)
     assert await leader.lookup_raw(query) is None
 
-    waiter = _make_scope(cache)
+    waiter = make_scope(cache)
     waiter_task = asyncio.ensure_future(waiter.lookup_raw(query))
     await asyncio.sleep(
         0
@@ -639,7 +647,7 @@ async def _test_a_cancelled_leaders_finally_still_releases_the_lease():
     """Cancellation runs the leader's `finally`, releases its lease, and lets the waiter lead."""
     cache = _new_cache()
     query = "q-cancelled"
-    leader = _make_scope(cache)
+    leader = make_scope(cache)
 
     async def _leader_body() -> None:
         try:
@@ -651,7 +659,7 @@ async def _test_a_cancelled_leaders_finally_still_releases_the_lease():
     leader_task = asyncio.ensure_future(_leader_body())
     await asyncio.sleep(0)  # let the leader claim the lease and reach its sleep
 
-    waiter = _make_scope(cache)
+    waiter = make_scope(cache)
     waiter_task = asyncio.ensure_future(waiter.lookup_raw(query))
     await asyncio.sleep(0)  # let the waiter register as a non-leader lease
 
@@ -679,10 +687,10 @@ async def _test_follower_deadline_shorter_than_leaders_run_proceeds_unleased_on_
     """
     cache = _new_cache()
     query = "q-short-deadline-follower"
-    leader = _make_scope(cache, deadline=time.monotonic() + 60)
+    leader = make_scope(cache, deadline=time.monotonic() + 60)
     assert await leader.lookup_raw(query) is None
 
-    follower = _make_scope(cache, deadline=time.monotonic() + 0.05)
+    follower = make_scope(cache, deadline=time.monotonic() + 0.05)
     started = time.monotonic()
     result = await follower.lookup_raw(query)
     elapsed = time.monotonic() - started
@@ -704,7 +712,7 @@ class _RaisingOnPublishCache(ResponseCache):
 
 async def _test_store_swallows_a_publish_failure(base: ResolveResponse):
     cache = _RaisingOnPublishCache(max_bytes=10_000_000, max_entry_bytes=10_000_000, ttl_s=60)
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw("q-raises") is None
 
     await observe_answer(scope, base)  # must not propagate the RuntimeError
@@ -713,18 +721,18 @@ async def _test_store_swallows_a_publish_failure(base: ResolveResponse):
 async def _test_release_after_a_miss_frees_the_key_for_a_new_leader():
     cache = _new_cache()
     query = "q-release"
-    scope_1 = _make_scope(cache)
+    scope_1 = make_scope(cache)
     assert await scope_1.lookup_raw(query) is None
     assert scope_1._layer1_lease is not None and scope_1._layer1_lease.is_leader
     await scope_1.release()
 
-    scope_2 = _make_scope(cache)
+    scope_2 = make_scope(cache)
     assert await scope_2.lookup_raw(query) is None
     assert scope_2._layer1_lease is not None and scope_2._layer1_lease.is_leader
 
 
 async def _test_outcome_is_inactive_when_the_scope_never_activates():
-    scope = _make_scope(None)
+    scope = make_scope(None)
     assert scope.outcome == "inactive"
     assert await scope.lookup_raw("q") is None
     assert scope.outcome == "inactive"
@@ -732,7 +740,7 @@ async def _test_outcome_is_inactive_when_the_scope_never_activates():
 
 async def _test_outcome_is_miss_for_a_plain_leader():
     cache = _new_cache()
-    scope = _make_scope(cache)
+    scope = make_scope(cache)
     assert await scope.lookup_raw("q-outcome-miss") is None
     assert scope.outcome == "miss"
     await scope.release()
@@ -741,11 +749,11 @@ async def _test_outcome_is_miss_for_a_plain_leader():
 async def _test_outcome_is_hit_layer1_after_a_layer1_hit(base: ResolveResponse):
     cache = _new_cache()
     query = "q-outcome-layer1"
-    writer = _make_scope(cache)
+    writer = make_scope(cache)
     assert await writer.lookup_raw(query) is None
     await observe_answer(writer, base)
 
-    reader = _make_scope(cache)
+    reader = make_scope(cache)
     assert await reader.lookup_raw(query) is not None
     assert reader.outcome == "hit layer1"
 
@@ -764,13 +772,13 @@ async def _test_outcome_is_hit_layer2_after_a_layer2_hit(base: ResolveResponse):
         "query_text": None,
     }
     query_1 = "total population india"
-    writer = _make_scope(cache)
+    writer = make_scope(cache)
     assert await writer.lookup_raw(query_1) is None
     assert await writer.lookup_parsed(query=query_1, **extraction) is None
     await observe_answer(writer, base)
 
     query_2 = "how many people live in india"
-    reader = _make_scope(cache)
+    reader = make_scope(cache)
     assert await reader.lookup_raw(query_2) is None
     hit = await reader.lookup_parsed(query=query_2, **extraction)
     await reader.release()  # the layer-1 lease reader claimed above is never filled
@@ -848,7 +856,7 @@ def test_an_unstreamed_response_passes_before_its_second_sample_and_publishes_at
     async def run() -> tuple[bool, bool, bool]:
         cache = _new_cache()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         gate = asyncio.Event()
 
@@ -882,7 +890,7 @@ def test_release_cancels_and_awaits_a_second_sample_still_running():
         return Sampled("first", None, None)
 
     async def run() -> list[bool]:
-        scope = _make_scope(_new_cache())
+        scope = make_scope(_new_cache())
         llm = scope.hold_samples(LLM(seed=1))
         served = asyncio.Event()
 
@@ -910,7 +918,7 @@ def test_release_cancels_and_awaits_a_second_sample_still_running():
 
 def _second_sample_lines(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
     """Each second-sample log record as the JSON entry production writes for it
-    (`dfo_platform.cloud_logging.JsonFormatter`)."""
+    (`dfo_data_tools.platform.telemetry.cloud_logging.JsonFormatter`)."""
     formatter = JsonFormatter(project=None)
     return [
         json.loads(formatter.format(record))
@@ -982,7 +990,7 @@ def test_a_second_sample_that_never_finishes_is_cut_at_the_settle_bound_and_stor
     async def run() -> tuple[float, str, list[object], bool | None, bool]:
         cache = _new_cache()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         judged: list[object] = []
         _served, _usage, agreement = await two_samples(
@@ -1048,7 +1056,7 @@ def test_a_held_second_sample_is_cut_at_the_settle_bound_before_done(search_sett
     caplog.set_level(logging.INFO, logger=llm_module.__name__)
 
     async def run() -> tuple[bool, str]:
-        scope = _make_scope(_new_cache())
+        scope = make_scope(_new_cache())
         _served, _usage, agreement = await two_samples(
             _stalling_second(),
             scope.hold_samples(LLM(seed=1)),
@@ -1274,7 +1282,7 @@ def test_a_second_samples_defect_is_logged_once(caplog, ending: str):
     base = _base_response()
 
     async def run() -> None:
-        scope = _make_scope(_new_cache())
+        scope = make_scope(_new_cache())
         assert await scope.lookup_raw("total population india") is None
         speculative = SecondSamples()
         llm = LLM(seed=1)
@@ -1400,7 +1408,7 @@ def test_an_agreed_reading_is_stored_when_the_request_fails_after_extraction():
         return True
 
     async def run() -> None:
-        scope = _make_scope(_new_cache())
+        scope = make_scope(_new_cache())
         try:
             _served, _usage, agreement = await two_samples(
                 _ending_sample("answers"),
@@ -1431,12 +1439,12 @@ def test_a_defective_second_sample_leaves_a_requests_answer_intact(caplog):
         cache = _new_cache()
         extraction = _population_india_extraction()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         assert await scope.lookup_parsed(query=query, **extraction) is None
         scope.note_extraction(_judged(_broken))
         await observe_answer(scope, base)
-        other = _make_scope(cache)
+        other = make_scope(cache)
         layer2 = await other.lookup_parsed(query="another wording", **extraction) is not None
         await other.release()
         await scope.release()
@@ -1489,7 +1497,7 @@ def test_both_layers_share_the_verdict_taken_at_response(
 
     async def run() -> None:
         query = "total population india"
-        scope = _make_scope(_new_cache(), request=request, trailing=bundle)
+        scope = make_scope(_new_cache(), request=request, trailing=bundle)
         assert await scope.lookup_raw(query) is None
         if layer2_lease:
             assert await scope.lookup_parsed(query=query, **_population_india_extraction()) is None
@@ -1529,7 +1537,7 @@ def test_the_verdict_is_taken_where_the_entrys_bytes_are_final(
         cache = _new_cache()
         query = "total population india"
         reads = DegradedReads()
-        scope = _make_scope(cache, request=request, trailing=bundle, request_reads=reads)
+        scope = make_scope(cache, request=request, trailing=bundle, request_reads=reads)
         assert await scope.lookup_raw(query) is None
         if layer2_lease:
             assert await scope.lookup_parsed(query=query, **_population_india_extraction()) is None
@@ -1538,7 +1546,7 @@ def test_the_verdict_is_taken_where_the_entrys_bytes_are_final(
         await scope.observe(response)
         reads.cut.append("place options")
         await scope.observe(done)
-        other = _make_scope(cache, request=request, trailing=bundle)
+        other = make_scope(cache, request=request, trailing=bundle)
         stored = await other.lookup_raw(query) is not None
         await other.release()
         return stored
@@ -1561,7 +1569,7 @@ def test_an_unstreamed_response_is_encoded_once_for_both_layers(monkeypatch):
     async def run() -> tuple[bool, bool]:
         cache = _new_cache()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         assert await scope.lookup_parsed(query=query, **_population_india_extraction()) is None
         await observe_answer(scope, base)
@@ -1583,7 +1591,7 @@ def test_a_bundle_publishes_layer2_at_done_before_its_second_sample_settles():
         cache = _new_cache()
         extraction = _population_india_extraction()
         query = "total population india"
-        scope = _make_scope(cache, request=request, trailing=True)
+        scope = make_scope(cache, request=request, trailing=True)
         assert await scope.lookup_raw(query) is None
         assert await scope.lookup_parsed(query=query, **extraction) is None
         gate = asyncio.Event()
@@ -1597,7 +1605,7 @@ def test_a_bundle_publishes_layer2_at_done_before_its_second_sample_settles():
         await scope.observe(response)
         finishing = asyncio.create_task(scope.observe(done))
         await asyncio.sleep(0.05)
-        other = _make_scope(cache, request=request, trailing=True)
+        other = make_scope(cache, request=request, trailing=True)
         layer2 = await other.lookup_parsed(query="another wording", **extraction) is not None
         await other.release()
         layer1_held = scope._layer1_lease is not None
@@ -1648,7 +1656,7 @@ def test_a_repeat_whose_first_the_memo_serves_gives_its_second_the_live_calls_ti
     query = "total population india"
 
     async def ask(cache: ResponseCache, memo: llm_module.LLMMemo) -> tuple[str, float]:
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         started = time.monotonic()
         _served, _usage, agreement = await two_samples(
@@ -1734,7 +1742,7 @@ def test_a_failed_second_sample_leaves_the_reading_unjudged():
     async def run() -> tuple[str, bool | None, bool]:
         cache = _new_cache()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         _served, _usage, agreement = await two_samples(
             _stalling_second(fail=True),
@@ -1765,7 +1773,7 @@ def test_an_unstreamed_response_publishes_layer2_at_response_and_layer1_at_done(
         cache = _new_cache()
         extraction = _population_india_extraction()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         assert await scope.lookup_parsed(query=query, **extraction) is None
         gate = asyncio.Event()
@@ -1777,7 +1785,7 @@ def test_an_unstreamed_response_publishes_layer2_at_response_and_layer1_at_done(
         scope.note_extraction(_judged(second))
         response, done = _terminal_events(base, start_ms=now_ms(), degraded_leg=False)
         await scope.observe(response)
-        other = _make_scope(cache)
+        other = make_scope(cache)
         layer2 = await other.lookup_parsed(query="another wording", **extraction) is not None
         await other.release()
         layer1_held = scope._layer1_lease is not None
@@ -1801,7 +1809,7 @@ def test_a_request_without_cache_or_extraction_store_settles_nothing_at_done(cac
     base = _base_response()
 
     async def run() -> tuple[bool, bool | None]:
-        scope = _make_scope(_new_cache() if cached else None)
+        scope = make_scope(_new_cache() if cached else None)
         scope.hold_samples(LLM(seed=1))
         second = _judged(_never)
         scope.note_extraction(second)
@@ -1825,7 +1833,7 @@ def test_a_finished_agreeing_sample_is_stored_past_the_soft_deadline():
     async def run() -> tuple[list[object], bool | None, bool]:
         cache = _new_cache()
         query = "total population india"
-        scope = _make_scope(cache, deadline=time.monotonic() - 1)
+        scope = make_scope(cache, deadline=time.monotonic() - 1)
         assert await scope.lookup_raw(query) is None
         judged: list[object] = []
         second = _judged(_agreeing, lambda answer: judged.append(answer) or True)
@@ -1851,15 +1859,15 @@ def test_an_extraction_store_write_that_fails_does_not_fail_the_request(caplog):
         cache = _new_cache()
         extraction = _population_india_extraction()
         query = "total population india"
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
         assert await scope.lookup_raw(query) is None
         assert await scope.lookup_parsed(query=query, **extraction) is None
         scope.note_extraction(_judged(_agreeing, judge))
-        waiter = _make_scope(cache)
+        waiter = make_scope(cache)
         waiting = asyncio.ensure_future(waiter.lookup_raw(query))
         await asyncio.sleep(0)
         await observe_answer(scope, base)
-        other = _make_scope(cache)
+        other = make_scope(cache)
         layer2 = await other.lookup_parsed(query="another wording", **extraction) is not None
         await other.release()
         return (
@@ -1946,12 +1954,12 @@ async def _test_a_new_stamp_does_not_join_a_lease_opened_under_the_old_stamp():
     cache = _new_cache()
     query = "gdp kenya"
 
-    scope_1 = _make_scope(cache, generation=FakeGeneration(token="gen-a"))
+    scope_1 = make_scope(cache, generation=FakeGeneration(token="gen-a"))
     assert await scope_1.lookup_raw(query) is None
     assert scope_1._layer1_lease is not None
     assert scope_1._layer1_lease.is_leader is True
 
-    scope_2 = _make_scope(cache, generation=FakeGeneration(token="gen-b"))
+    scope_2 = make_scope(cache, generation=FakeGeneration(token="gen-b"))
     assert await scope_2.lookup_raw(query) is None
     assert scope_2._layer1_lease is not None
     assert scope_2._layer1_lease.is_leader is True  # its own lease, never a follower
@@ -1967,12 +1975,12 @@ async def _test_unknown_and_known_stamps_never_share_a_lease_either():
     cache = _new_cache()
     query = "gdp kenya"
 
-    unknown_scope = _make_scope(cache)  # generation defaults to UNKNOWN_GENERATION
+    unknown_scope = make_scope(cache)  # generation defaults to UNKNOWN_GENERATION
     assert await unknown_scope.lookup_raw(query) is None
     assert unknown_scope._layer1_lease is not None
     assert unknown_scope._layer1_lease.is_leader is True
 
-    known_scope = _make_scope(cache, generation=FakeGeneration(token="gen-a"))
+    known_scope = make_scope(cache, generation=FakeGeneration(token="gen-a"))
     assert await known_scope.lookup_raw(query) is None
     assert known_scope._layer1_lease is not None
     assert known_scope._layer1_lease.is_leader is True
@@ -1989,7 +1997,7 @@ async def _test_entry_lifetime_equals_the_stamp_max_age_captured_at_construction
     """
     cache = _new_cache()
     generation = FakeGeneration(token="gen-a")
-    scope = _make_scope(cache, generation=generation)
+    scope = make_scope(cache, generation=generation)
     query = "gdp kenya"
     assert await scope.lookup_raw(query) is None
     lease_key = scope._layer1_lease.key
@@ -2034,12 +2042,12 @@ async def _test_an_answer_is_served_only_under_the_catalogue_it_was_computed_fro
     generation = FakeGeneration(token="gen-a")
     query = "gdp kenya"
     with bound_conversion_catalogue(_conversion_catalogue(2024)):
-        scope = _make_scope(cache, generation=generation)
+        scope = make_scope(cache, generation=generation)
     assert await scope.lookup_raw(query) is None
     await observe_answer(scope, base)
 
     with bound_conversion_catalogue(_conversion_catalogue(live_base_year)):
-        return await _make_scope(cache, generation=generation).lookup_raw(query)
+        return await make_scope(cache, generation=generation).lookup_raw(query)
 
 
 @pytest.mark.parametrize(
@@ -2072,12 +2080,12 @@ async def _test_an_answer_is_served_only_under_the_origin_catalogue_it_was_admit
     generation = FakeGeneration(token="gen-a")
     query = "gdp kenya"
     with bound_catalogue(FakeCatalogue()):
-        scope = _make_scope(cache, generation=generation)
+        scope = make_scope(cache, generation=generation)
     assert await scope.lookup_raw(query) is None
     await observe_answer(scope, base)
 
     with bound_catalogue(live):
-        return await _make_scope(cache, generation=generation).lookup_raw(query)
+        return await make_scope(cache, generation=generation).lookup_raw(query)
 
 
 @pytest.mark.parametrize(
@@ -2119,12 +2127,12 @@ async def _test_a_un_refusal_is_stored_only_under_a_build_that_refuses_the_place
     refused = base.model_copy(update={"diagnostics": diagnostics})
     catalogue = FakeCatalogue(un_blocked_places=build_refuses)
     with bound_catalogue(catalogue):
-        scope = _make_scope(cache)
+        scope = make_scope(cache)
     assert await scope.lookup_raw(query) is None
     await observe_answer(scope, refused)
 
     with bound_catalogue(catalogue):
-        return await _make_scope(cache).lookup_raw(query)
+        return await make_scope(cache).lookup_raw(query)
 
 
 @pytest.mark.parametrize(
@@ -2158,16 +2166,16 @@ def test_a_binder_reading_the_query_text_looks_up_nothing_on_layer_two():
 
     async def run() -> tuple[ResolveResponse | None, bool, bool]:
         cache = _new_cache()
-        writer = _make_scope(cache, binder=jev)
+        writer = make_scope(cache, binder=jev)
         assert await writer.lookup_raw("total population india") is None
         assert await writer.lookup_parsed(query="total population india", **_EXTRACTION) is None
         await observe_answer(writer, base)
 
-        reader = _make_scope(cache, binder=jev)
+        reader = make_scope(cache, binder=jev)
         assert await reader.lookup_raw("how many people live in india") is None
         hit = await reader.lookup_parsed(query="how many people live in india", **_EXTRACTION)
         await reader.release()
-        repeat = _make_scope(cache, binder=jev)
+        repeat = make_scope(cache, binder=jev)
         return (
             hit,
             reader._layer2_lease is None,
@@ -2189,12 +2197,12 @@ def test_a_request_whose_binder_fell_back_stores_nothing():
 
     async def run() -> tuple[bool, ResolveResponse | None]:
         cache = _new_cache()
-        scope = _make_scope(cache, fallbacks=Fallbacks(reasons=["timeout"]))
+        scope = make_scope(cache, fallbacks=Fallbacks(reasons=["timeout"]))
         assert await scope.lookup_raw("total population india") is None
         assert await scope.lookup_parsed(query="total population india", **_EXTRACTION) is None
         await observe_answer(scope, base)
 
-        later = _make_scope(cache)
+        later = make_scope(cache)
         layer1 = await later.lookup_raw("total population india") is not None
         layer2 = await later.lookup_parsed(query="how many people live in india", **_EXTRACTION)
         await later.release()
@@ -2222,7 +2230,7 @@ _EXTRACTION = {
 def test_the_default_route_keys_on_the_gemini_binder_and_the_engine_model():
     """Under the default settings the key names the Gemini binder, and both its model and
     the engine model are `engine_model`."""
-    scope = _make_scope(_new_cache(), binder=configured_binder("total population india"))
+    scope = make_scope(_new_cache(), binder=configured_binder("total population india"))
     engine_model = config.settings().engine_model
 
     assert scope._scope is not None
@@ -2246,10 +2254,10 @@ def test_an_answer_that_read_words_its_key_lacks_serves_no_other_wording():
         cache = _new_cache()
         extraction = _population_india_extraction()
         query_1, query_2 = "total population india", "how many people live in india"
-        leader = _make_scope(cache, request_reads=DegradedReads(words=[query_1]))
+        leader = make_scope(cache, request_reads=DegradedReads(words=[query_1]))
         assert await leader.lookup_raw(query_1) is None
         assert await leader.lookup_parsed(query=query_1, **extraction) is None
-        follower = _make_scope(cache)
+        follower = make_scope(cache)
         assert await follower.lookup_raw(query_2) is None
         waiting = asyncio.ensure_future(follower.lookup_parsed(query=query_2, **extraction))
         await asyncio.sleep(0)  # the follower waits on the leader's layer-2 lease
@@ -2259,7 +2267,7 @@ def test_an_answer_that_read_words_its_key_lacks_serves_no_other_wording():
         assert await waiting is None
         assert follower.outcome == "miss"
         await follower.release()
-        later = _make_scope(cache)
+        later = make_scope(cache)
         assert await later.lookup_raw("people living in india") is None
         assert await later.lookup_parsed(query="people living in india", **extraction) is None
         await later.release()
@@ -2353,10 +2361,10 @@ def test_layer_2_keeps_an_answer_that_read_only_words_its_key_holds(
 
     async def run() -> ResolveResponse | None:
         cache = _new_cache()
-        leader = _make_scope(cache, request=request, request_reads=DegradedReads(words=[read]))
+        leader = make_scope(cache, request=request, request_reads=DegradedReads(words=[read]))
         assert await lookup(leader) is None
         await observe_answer(leader, base)
-        repeat = _make_scope(cache, request=request)
+        repeat = make_scope(cache, request=request)
         hit = await lookup(repeat)
         await repeat.release()
         return hit
@@ -2387,7 +2395,7 @@ def test_identical_requests_that_read_their_words_run_the_pipeline_once(door: st
         async def one() -> None:
             nonlocal runs
             read = "gdp of india" if door == "parsed" else query
-            scope = _make_scope(cache, request=request, request_reads=DegradedReads(words=[read]))
+            scope = make_scope(cache, request=request, request_reads=DegradedReads(words=[read]))
             if door == "parsed":
                 hit = await _parsed_lookup(scope)
             else:

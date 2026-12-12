@@ -39,15 +39,15 @@ from datasets_api.doors.snapshot import build_snapshot_door
 from datasets_api.doors.versions import build_versions_door
 from datasets_api.operation_store import classify_operation_store_exception
 from datasets_api.store_errors import classify_store_exception
-from dfo_platform import codes
-from dfo_platform.codes import bound_registry_endpoint, registered_status
-from dfo_platform.doors import (
+from dfo_data_tools.platform.web.doors import (
     DoorContribution,
     combine_classifiers,
     endpoint_exemplars,
     route_keys,
 )
-from dfo_platform.problem import Refusal
+from dfo_data_tools.platform.wire import codes
+from dfo_data_tools.platform.wire.codes import bound_registry_endpoint, registered_status
+from dfo_data_tools.platform.wire.problem import Refusal
 from spec_registry import IdentityQuarantined
 from tests.code_registry import problem_statuses
 
@@ -310,7 +310,7 @@ def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
     """The surface build classifies every door's exemplars with its endpoint bound, so a code
     the registry stops mapping on an endpoint that raises it fails at startup, before a request
     meets it, whatever other endpoints still map it."""
-    real = codes._problem_statuses
+    real = codes.problem_statuses
 
     def dropped(asked: str) -> Mapping[str, frozenset[int]]:
         statuses = real(asked)
@@ -318,7 +318,7 @@ def test_a_registry_that_drops_a_raised_code_fails_the_surface_build(
             return statuses
         return {name: found for name, found in statuses.items() if name != endpoint}
 
-    monkeypatch.setattr(codes, "_problem_statuses", dropped)
+    monkeypatch.setattr(codes, "problem_statuses", dropped)
 
     with pytest.raises(LookupError, match=code):
         datasets_surface()

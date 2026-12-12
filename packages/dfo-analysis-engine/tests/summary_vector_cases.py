@@ -32,7 +32,7 @@ from bounded_summary_cases import (
 )
 from dfo_frame_grammar import Frame
 
-from dfo_analysis_engine.calls import CarriedFacts
+from dfo_analysis_engine.run.calls import CarriedFacts
 
 type Case = Callable[[], tuple[dict[str, Frame], dict[str, Any]]]
 

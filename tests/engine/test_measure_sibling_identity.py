@@ -10,9 +10,14 @@ import hashlib
 import pytest
 import rfc8785
 
-from code_index import CodeIndex, IndexStamp, StatVarRow
-from code_index.shared import get_index, get_measure_index
-from code_index.types import MeasureAxis, MeasurePartitionLabel
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
+    IndexStamp,
+    MeasureAxis,
+    MeasurePartitionLabel,
+    StatVarRow,
+)
 from search.engine.retrieval import bound_values as bound_values_module
 from search.engine.retrieval.bound_values import (
     MeasurePartition,

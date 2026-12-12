@@ -28,18 +28,19 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import TYPE_CHECKING
 
-from code_index.composites import composite_ref
-from code_index.members import (
+from dfo_data_tools.indexes.binding.catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.code_index.model.composites import composite_ref
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.scope_conventions import BILATERAL_SOURCES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.members import (
     SourceNotInFamily,
     canonical_identity,
     identity_family_query,
     index_family,
 )
-from code_index.query import CodeIndex
-from code_index.scope_conventions import BILATERAL_SOURCES
-from code_index.shared import get_index
-from dfo_platform.roles import role_key_axis
-from origin_catalogue import bound_catalogue, current_catalogue
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.platform.vocabulary.roles import role_key_axis
 from search.engine.degraded_reads import note_degraded_read
 from search.engine.errors import EngineInputError
 from search.engine.extract import read_window
@@ -74,11 +75,10 @@ from search.models import (
 from search.scope.provider import Withheld, counted_source
 from search.scope.state import ScopeState
 from search.scope.tables import PartFacts, ScopeFacts
-from series_coverage.shared import CoverageSnapshot
 
 if TYPE_CHECKING:
-    from materialise.roles import RoleAxis
-    from origin_catalogue import Catalogue
+    from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+    from dfo_data_tools.platform.vocabulary.roles import RoleAxis
     from search.engine.bind import SlotBindingDraft
     from search.engine.extract import DateRequest
     from search.engine.region.place_context import PlaceContext
@@ -815,7 +815,7 @@ def _pre_read_identity(
     answer's identity states its slots (`spec_build.build_slot`), the entities `place` binds
     by role key and the axes it leaves open, the read window (`_read_window`), and a
     provenance pin to the dataset the bindings or the shape name. It is in canonical form
-    (`code_index.members.canonical_identity`), so each slot an invariant of that dataset
+    (`dfo_data_tools.indexes.code_index.views.members.canonical_identity`), so each slot an invariant of that dataset
     fixes binds the invariant's value, as in the minted identity.
 
     It is no answer identity: the mint after the read settles the window, which does not

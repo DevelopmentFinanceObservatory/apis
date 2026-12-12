@@ -73,8 +73,8 @@ from datasets_api.versions import (
     link_stamp,
     rendering_stamp,
 )
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from dfo_platform.store_errors import safe_diagnostics
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.wire.store_errors import safe_diagnostics
 
 logger = logging.getLogger(__name__)
 

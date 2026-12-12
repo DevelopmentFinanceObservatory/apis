@@ -7,7 +7,7 @@ Resolvekit owns a separate single-worker executor. The sources door reads
 currency from the bound release's coverage, and keeps the
 source documents it reads in `provenance_docs`. A variable's facet
 profile comes from the process's shared `FacetProfileCache` for its source
-(`materialise.shared_profiles`), whose flights run on an executor no request
+(`dfo_data_tools.materialise.facets.shared_profiles`), whose flights run on an executor no request
 runs on. The national currencies and node facts a
 variable's availability reads beside its profile (`CardReadCaches`) run their
 flights on the DCP-read executor. The node routes keep the envelopes they build in
@@ -36,22 +36,24 @@ from typing import TYPE_CHECKING, Annotated, Any, override
 
 from fastapi import Depends
 
-from dfo_platform.executor import SaturationTrackingExecutor, submit_with_context
-from dfo_platform.single_flight_cache import SingleFlightCache
-from dfo_platform.state import StateSlot
-from entity_resolution import EntityResolver
+from dfo_data_tools.indexes.entity_resolution.resolver import EntityResolver
+from dfo_data_tools.materialise.facets.facet_profile import FacetProfileCache
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.runtime.executor import SaturationTrackingExecutor, submit_with_context
+from dfo_data_tools.platform.single_flight_cache import SingleFlightCache
+from dfo_data_tools.platform.web.state import StateSlot
 from graph_api.config import (
     DCP_QUEUE_WAIT_WARN_SECONDS,
     GRAPH_SCHEMA_CHECK_CONCURRENCY,
 )
 from graph_api.node_cache import NodeEntryCache
 from graph_api.reader import GraphNodeReader
-from graph_generation import GenerationProvider
-from materialise.facet_profile import FacetProfileCache
 
 if TYPE_CHECKING:
     # `card_reads` imports this module's executor refusals.
-    from dfo_platform.static_response import FrozenJSON
+    from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
+    from dfo_data_tools.materialise.reads.provenance_doc import ProvenanceDoc
+    from dfo_data_tools.platform.web.static_response import FrozenJSON
     from graph_api.card_reads import CardReadCaches
     from graph_api.doors.schema import (
         NodeViewEntry,
@@ -66,8 +68,6 @@ if TYPE_CHECKING:
     from graph_api.node_view import NodeViewReader
     from graph_api.origin_usage import OriginUsageKey
     from graph_api.un_terms import UnTermsReader
-    from materialise.provenance_doc import ProvenanceDoc
-    from series_coverage.shared import ServedCoverage
 
 
 logger = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ class NodeViews:
     """The node view route's state: the mixer's client and the caches of the views read from
     it and of its refusals, keyed under the mixer's generation, and the UN deployment's
     client and its two caches, keyed under the UN deployment's
-    (`origin_catalogue.graph.UnGeneration`). `reads` runs the views' reads, apart from the
+    (`dfo_data_tools.indexes.origin_catalogue.serving.graph_reads.UnGeneration`). `reads` runs the views' reads, apart from the
     flights the view caches run on. `un_reader`, `un` and `un_misses` are `None` on a surface
     with no UN reader, which reads no node from the UN deployment."""
 

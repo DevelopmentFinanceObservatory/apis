@@ -13,15 +13,15 @@ import dataclasses
 
 import pytest
 
+from dfo_data_tools.indexes.statvar_members.digest import member_digest
 from search.engine.retrieval.retrieve import MemberPopulation
 from search.engine.same_shape import collapse_same_shape
 from search.models import Spec
-from statvar_members import member_digest
 from tests.engine._builders import conjoin_spec as _spec
-from tests.engine._conjoin_fixtures import _PERSON_SHAPE, _region
+from tests.engine._conjoin_fixtures import PERSON_SHAPE, region_result
 from tests.engine.test_same_shape import (
-    _roster_variant_spec,
-    _where_bound_spec_with_member_count,
+    roster_variant_spec,
+    where_bound_spec_with_member_count,
 )
 
 
@@ -74,13 +74,13 @@ def test_collapse_same_shape_single_slot_merge_counts_the_admitted_union_and_sta
     """The count covers five admitted dcids; only two StatVars are confirmed. The parts'
     walks settled their own values, not the merged set, so the merge states neither."""
     digest = member_digest(["sv_a"])
-    spec_a = _stating(_spec(_PERSON_SHAPE, "ValA", sv_dcid="sv_a"), 1, digest)
-    spec_b = _stating(_spec(_PERSON_SHAPE, "ValB", sv_dcid="sv_b"), 1, digest)
+    spec_a = _stating(_spec(PERSON_SHAPE, "ValA", sv_dcid="sv_a"), 1, digest)
+    spec_b = _stating(_spec(PERSON_SHAPE, "ValB", sv_dcid="sv_b"), 1, digest)
     r_a = _with_population(
-        _region(spec_a, "var A", earliest_index=0), _population(["sv_a", "sv_x", "sv_y"])
+        region_result(spec_a, "var A", earliest_index=0), _population(["sv_a", "sv_x", "sv_y"])
     )
     r_b = _with_population(
-        _region(spec_b, "var B", earliest_index=1), _population(["sv_b", "sv_z"])
+        region_result(spec_b, "var B", earliest_index=1), _population(["sv_b", "sv_z"])
     )
 
     effective, residual = collapse_same_shape([r_a, r_b])
@@ -99,13 +99,15 @@ def test_collapse_same_shape_roster_merge_counts_the_admitted_union():
     admitted populations only partly overlap (sv_a shared, sv_x/sv_y each
     member's own) -- the merged shape publishes the union's own size, not
     either member's alone."""
-    spec_a = _roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=False)
-    spec_b = _roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=True)
+    spec_a = roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=False)
+    spec_b = roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=True)
     r_a = _with_population(
-        _region(spec_a, "population of Kenya", earliest_index=0), _population(["sv_a", "sv_x"])
+        region_result(spec_a, "population of Kenya", earliest_index=0),
+        _population(["sv_a", "sv_x"]),
     )
     r_b = _with_population(
-        _region(spec_b, "population of Kenya", earliest_index=1), _population(["sv_a", "sv_y"])
+        region_result(spec_b, "population of Kenya", earliest_index=1),
+        _population(["sv_a", "sv_y"]),
     )
 
     effective, residual = collapse_same_shape([r_a, r_b])
@@ -119,16 +121,17 @@ def test_collapse_same_shape_no_member_digest_when_a_member_is_inexact():
     """An inexact admitted population withholds the digest and keeps the largest admitted
     population, whatever the parts' shapes count."""
     spec_a = _with_shape_member_count(
-        _roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=False), 3
+        roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=False), 3
     )
     spec_b = _with_shape_member_count(
-        _roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=True), 7
+        roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=True), 7
     )
     r_a = _with_population(
-        _region(spec_a, "population of Kenya", earliest_index=0), _population(["sv_a", "sv_x"])
+        region_result(spec_a, "population of Kenya", earliest_index=0),
+        _population(["sv_a", "sv_x"]),
     )
     r_b = _with_population(
-        _region(spec_b, "population of Kenya", earliest_index=1),
+        region_result(spec_b, "population of Kenya", earliest_index=1),
         _population(["sv_a", "sv_y", "sv_z"], exact=False),
     )
 
@@ -144,15 +147,15 @@ def test_collapse_same_shape_no_member_digest_when_a_member_is_inexact():
 def test_collapse_same_shape_no_member_digest_when_a_member_has_no_population():
     """An unknown admitted population withholds the digest and keeps the maximum count."""
     spec_a = _with_shape_member_count(
-        _roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=False), 2
+        roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=False), 2
     )
     spec_b = _with_shape_member_count(
-        _roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=True), 9
+        roster_variant_spec("country/KEN", "sv_a", member_count=1, carry_open_what_slot=True), 9
     )
     r_a = _with_population(
-        _region(spec_a, "population of Kenya", earliest_index=0), _population(["sv_a"])
+        region_result(spec_a, "population of Kenya", earliest_index=0), _population(["sv_a"])
     )
-    r_b = _region(spec_b, "population of Kenya", earliest_index=1)
+    r_b = region_result(spec_b, "population of Kenya", earliest_index=1)
     assert r_b.member_population is None
 
     effective, residual = collapse_same_shape([r_a, r_b])
@@ -186,23 +189,23 @@ def test_collapse_same_shape_where_axis_merge_keeps_the_walk_its_parts_share(
     kenya_admitted, uganda_admitted = admitted
     spec_kenya = _stating(
         _with_shape_member_count(
-            _where_bound_spec_with_member_count("country/KEN", "sv_kenya", member_count=5), 5
+            where_bound_spec_with_member_count("country/KEN", "sv_kenya", member_count=5), 5
         ),
         2,
         "d",
     )
     spec_uganda = _with_shape_member_count(
-        _where_bound_spec_with_member_count("country/UGA", "sv_uganda", member_count=member_count),
+        where_bound_spec_with_member_count("country/UGA", "sv_uganda", member_count=member_count),
         member_count,
     )
     if digest is not None:
         spec_uganda = _stating(spec_uganda, served_count, digest)
     r_a = _with_population(
-        _region(spec_kenya, "population of Kenya", earliest_index=0),
+        region_result(spec_kenya, "population of Kenya", earliest_index=0),
         _sized_population(kenya_admitted),
     )
     r_b = _with_population(
-        _region(spec_uganda, "population of Uganda", earliest_index=1),
+        region_result(spec_uganda, "population of Uganda", earliest_index=1),
         _sized_population(uganda_admitted),
     )
 
@@ -222,17 +225,18 @@ def test_collapse_same_shape_recomputed_member_count_does_not_move_spec_id():
     """Different merged counts leave `spec_id` unchanged."""
 
     def _merge(second_admitted: list[str]):
-        spec_a = _roster_variant_spec(
+        spec_a = roster_variant_spec(
             "country/KEN", "sv_a", member_count=1, carry_open_what_slot=False
         )
-        spec_b = _roster_variant_spec(
+        spec_b = roster_variant_spec(
             "country/KEN", "sv_a", member_count=1, carry_open_what_slot=True
         )
         r_a = _with_population(
-            _region(spec_a, "population of Kenya", earliest_index=0), _population(["sv_a"])
+            region_result(spec_a, "population of Kenya", earliest_index=0), _population(["sv_a"])
         )
         r_b = _with_population(
-            _region(spec_b, "population of Kenya", earliest_index=1), _population(second_admitted)
+            region_result(spec_b, "population of Kenya", earliest_index=1),
+            _population(second_admitted),
         )
         effective, _residual = collapse_same_shape([r_a, r_b])
         return effective[0].spec

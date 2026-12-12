@@ -13,7 +13,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from code_index.shared import get_index
 from dataset_store.snapshot import SnapshotRevoked, StoredArtifactLocation
 from datasets_api import current as current_module
 from datasets_api import serve as serve_module
@@ -36,11 +35,12 @@ from datasets_api.render import artifact_rendering
 from datasets_api.serve import WorkDeadlinePassed
 from datasets_api.version_store import enriched_rendering_key
 from datasets_api.versions import HeadFence, HeadFenceLost, SubjectHead
-from materialise.errors import VariableBreadthUnreadError
-from materialise.facets import read_variable_breadths
-from materialise.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
-from series_coverage.index import Estimate
-from statvar_members import MemberFamily
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.statvar_members.digest import MemberFamily
+from dfo_data_tools.materialise.facets.candidates import read_variable_breadths
+from dfo_data_tools.materialise.vocabulary.errors import VariableBreadthUnreadError
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY, RecordedFamily, StatedFamily
 
 from ._graph_doubles import FakeMintGraphReader
 from ._operation_store import FakeOperationDatasetStore

@@ -31,7 +31,7 @@ from datasets_api.retention_admission import (
     copy_to_pinned,
 )
 from datasets_api.store_errors import DatasetsStoreUnavailable
-from dfo_platform.caller import Caller
+from dfo_data_tools.platform.wire.caller import Caller
 
 from ._artifact_doubles import FakeArtifactStore
 from ._version_record_store import FakeVersionRecordDatasetStore

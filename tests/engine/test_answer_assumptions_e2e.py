@@ -37,18 +37,18 @@ from search.models import (
 )
 from tests.engine._harness import make_request, offline_resolve
 from tests.engine.test_operations_e2e import (
-    _EMPTY_SDMX,
-    _QUERY,
-    _extraction,
-    _OpenFlowAndSectorBindLLM,
-    _ScriptedLLM,
+    EMPTY_SDMX,
+    QUERY,
+    OpenFlowAndSectorBindLLM,
+    ScriptedLLM,
+    extraction,
 )
 from tests.engine.test_qualifier_suppression_and_provenance import (
-    _E2E_NODES,
-    _E2E_OBS,
-    _E2E_SV_DCID,
-    _e2e_graph_for,
-    _e2e_sv_arcs,
+    E2E_NODES,
+    E2E_OBS,
+    E2E_SV_DCID,
+    e2e_graph_for,
+    e2e_sv_arcs,
 )
 from tests.fixtures import FakeGraph
 
@@ -68,11 +68,11 @@ def _raw_text_answer(query: str, entity: ExtractedEntity) -> ResolveResponse:
     """The raw-text answer to `query`, whose extraction names `entity` beside "aid flows"."""
     return offline_resolve(
         ResolveRequest(input=RawTextInput(query=query), response_options=ResolveOptions()),
-        graph=_e2e_graph_for("aid flows"),
-        llm=_OpenFlowAndSectorBindLLM(
+        graph=e2e_graph_for("aid flows"),
+        llm=OpenFlowAndSectorBindLLM(
             Extraction(kind="resolution", variables=["aid flows"], entities=[entity])
         ),
-        sdmx=_EMPTY_SDMX,
+        sdmx=EMPTY_SDMX,
     )
 
 
@@ -101,18 +101,18 @@ def _graph_with_psi(detect: dict | None = None) -> FakeGraph:
     with ``detect`` as its detect entries."""
     return FakeGraph(
         nodes={
-            **_E2E_NODES,
+            **E2E_NODES,
             _PSI_SV_DCID: {
                 "label": "test private sector instruments flow",
                 "type": "StatisticalVariable",
-                "arcs": _e2e_sv_arcs(_PSI_SV_DCID),
+                "arcs": e2e_sv_arcs(_PSI_SV_DCID),
             },
             "CRSTypeOfFlow60": {"label": "private sector instruments"},
         },
         detect=detect or {},
         resolve={"Kenya": "country/KEN"},
         obs={
-            **_E2E_OBS,
+            **E2E_OBS,
             f"{_PSI_SV_DCID}|country/KEN": [
                 {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
             ],
@@ -145,9 +145,9 @@ def _resubmit(
             ),
             response_options=ResolveOptions(),
         ),
-        graph=graph or _e2e_graph_for("aid flows"),
-        llm=_OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
-        sdmx=_EMPTY_SDMX,
+        graph=graph or e2e_graph_for("aid flows"),
+        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        sdmx=EMPTY_SDMX,
     )
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
@@ -204,7 +204,7 @@ def test_a_resubmit_echoing_a_name_correction_keeps_it():
     assert part.assumptions == first.assumptions
 
 
-class _PsiFlowBindLLM(_OpenFlowAndSectorBindLLM):
+class _PsiFlowBindLLM(OpenFlowAndSectorBindLLM):
     """Bind fixes the flow to private sector instruments for "psi flows" and leaves it open
     for every other phrase."""
 
@@ -226,7 +226,7 @@ class _PsiFlowBindLLM(_OpenFlowAndSectorBindLLM):
 
 
 _MERGED_DETECT = {
-    "aid flows": {"svs": [_E2E_SV_DCID], "cosine_scores": [0.9]},
+    "aid flows": {"svs": [E2E_SV_DCID], "cosine_scores": [0.9]},
     "psi flows": {"svs": [_PSI_SV_DCID], "cosine_scores": [0.9]},
 }
 
@@ -246,7 +246,7 @@ def _merged_answer() -> ResolveResponse:
                 entities=[ExtractedEntity(text="Kenya")],
             )
         ),
-        sdmx=_EMPTY_SDMX,
+        sdmx=EMPTY_SDMX,
     )
 
 
@@ -302,8 +302,8 @@ def test_an_unchanged_repost_of_a_merged_part_keeps_its_default(reposted: int):
             response_options=ResolveOptions(),
         ),
         graph=_graph_with_psi(_MERGED_DETECT),
-        llm=_OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
-        sdmx=_EMPTY_SDMX,
+        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        sdmx=EMPTY_SDMX,
     )
     assert [part.assumptions for part in response.parts] == [[_ASSUMED_ODA], []][:reposted]
     assert response.rendered_sentence is not None
@@ -333,9 +333,9 @@ def test_a_role_an_operation_runs_over_is_asked(over: str | None, expected: list
     )
     response = offline_resolve(
         make_request("top 5 donors for standard grants in Kenya"),
-        graph=_e2e_graph_for(_QUERY),
-        llm=_ScriptedLLM(_extraction(operations=operations)),
-        sdmx=_EMPTY_SDMX,
+        graph=e2e_graph_for(QUERY),
+        llm=ScriptedLLM(extraction(operations=operations)),
+        sdmx=EMPTY_SDMX,
     )
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
@@ -446,12 +446,12 @@ def test_an_edit_that_changes_the_defaulted_slot_drops_its_assumption():
 def _graph_with_ghana() -> FakeGraph:
     """The fixture graph with the fixture's series also held at Ghana."""
     return FakeGraph(
-        nodes={**_E2E_NODES, "country/GHA": {"label": "Ghana", "type": "Country"}},
+        nodes={**E2E_NODES, "country/GHA": {"label": "Ghana", "type": "Country"}},
         detect={},
         resolve={"Kenya": "country/KEN"},
         obs={
-            **_E2E_OBS,
-            **{key.replace("country/KEN", "country/GHA"): value for key, value in _E2E_OBS.items()},
+            **E2E_OBS,
+            **{key.replace("country/KEN", "country/GHA"): value for key, value in E2E_OBS.items()},
         },
     )
 
@@ -479,8 +479,8 @@ def test_a_folded_part_states_only_its_own_assumptions():
             response_options=ResolveOptions(),
         ),
         graph=_graph_with_ghana(),
-        llm=_OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
-        sdmx=_EMPTY_SDMX,
+        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        sdmx=EMPTY_SDMX,
     )
     assert [part.assumptions for part in response.parts] == [echo, []]
     assert "binding_folded" in [warning.code for warning in response.parts[1].warnings]
@@ -504,7 +504,7 @@ def _graph_with_loans() -> FakeGraph:
     """The fixture graph with the loan series beside the aid one, both held at Kenya."""
     return FakeGraph(
         nodes={
-            **_E2E_NODES,
+            **E2E_NODES,
             _LOAN_SV_DCID: {
                 "label": "test loan disbursements",
                 "type": "StatisticalVariable",
@@ -522,7 +522,7 @@ def _graph_with_loans() -> FakeGraph:
         detect={"loans": {"svs": [_LOAN_SV_DCID], "cosine_scores": [0.9]}},
         resolve={"Kenya": "country/KEN"},
         obs={
-            **_E2E_OBS,
+            **E2E_OBS,
             f"{_LOAN_SV_DCID}|country/KEN": [
                 {"earliestDate": "2020", "latestDate": "2020", "obsCount": 3}
             ],
@@ -535,12 +535,12 @@ def _loan_identity() -> BaseIdentity:
     response = offline_resolve(
         make_request("loans to Kenya"),
         graph=_graph_with_loans(),
-        llm=_ScriptedLLM(
+        llm=ScriptedLLM(
             Extraction(
                 kind="resolution", variables=["loans"], entities=[ExtractedEntity(text="Kenya")]
             )
         ),
-        sdmx=_EMPTY_SDMX,
+        sdmx=EMPTY_SDMX,
     )
     part = response.parts[0]
     assert isinstance(part, DefinitePart)
@@ -555,8 +555,8 @@ def _post(entry: ResubmitIdentityEntry | ResubmitCandidatesEntry):
             input=DatasetResubmitInput(entries=[entry]), response_options=ResolveOptions()
         ),
         graph=_graph_with_loans(),
-        llm=_OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
-        sdmx=_EMPTY_SDMX,
+        llm=OpenFlowAndSectorBindLLM(Extraction(kind="resolution", variables=[], entities=[])),
+        sdmx=EMPTY_SDMX,
     )
 
 

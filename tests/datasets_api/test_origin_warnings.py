@@ -11,7 +11,6 @@ from collections.abc import Mapping, Sequence
 import httpx
 import pytest
 
-from code_index.shared import get_index
 from datasets_api.codes_materialise import ExcludedByRegistry, UnSystemUnavailable
 from datasets_api.doors.definition import classify_definition_exception
 from datasets_api.doors.mint_errors import classify_mint_exception
@@ -29,37 +28,53 @@ from datasets_api.origin import (
     withheld_warnings,
 )
 from datasets_api.warnings import DATASETS_WARNING_CATALOGUE
-from dc_graph import (
-    Facet,
+from dfo_data_tools.datacommons.graph.errors import (
     GraphCapExceededError,
     GraphDeadlineExceededError,
     GraphReadError,
 )
-from dc_sdmx import Among, ContainedIn, SdmxCapExceededError, SdmxClient, SdmxTransportError
-from graph_generation import FakeGeneration, GenerationStamp
-from materialise import FacetBinding, MaterialisationRequest
-from materialise.errors import DefaultFacetUndefinedError
-from materialise.facets import ElectedDataset
-from materialise.place_scope import PlaceScopeReadError
-from materialise.window import Coverage, RequestedWindow
-from origin_catalogue import (
-    BASE,
-    DFO,
-    UN_SYSTEM,
+from dfo_data_tools.datacommons.graph.wire.facets import (
+    Facet,
+)
+from dfo_data_tools.datacommons.sdmx.client import (
+    SdmxClient,
+)
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxCapExceededError,
+    SdmxTransportError,
+)
+from dfo_data_tools.datacommons.sdmx.query import (
+    Among,
+    ContainedIn,
+)
+from dfo_data_tools.indexes.binding.catalogue import (
     UnReadFailure,
     note_un_blocked_places,
     recording_un_blocked_places,
+    un_unavailability_record,
 )
-from origin_catalogue.context import un_unavailability_record
-from origin_catalogue.graph import build_graph_client
-from tests.materialise._scope_availability import ScopeAvailability
-from tests.materialise.conftest import FakeGraphReader
-from tests.origin_catalogue.fake_catalogue import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import (
+    BASE,
+    DFO,
+    UN_SYSTEM,
+)
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.reads.place_scope import PlaceScopeReadError
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import DefaultFacetUndefinedError
+from dfo_data_tools.materialise.vocabulary.window import Coverage, RequestedWindow
+from dfo_data_tools.platform.generation.fake import FakeGeneration
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
+from tests.data_tools.materialise._scope_availability import ScopeAvailability
+from tests.data_tools.materialise.conftest import FakeGraphReader
 
 from ._prewrite import prewrite
 
@@ -1084,10 +1099,10 @@ def _both_deployments(request: httpx.Request) -> httpx.Response:
 def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, code: str):
     from spec_registry import LiveSpecRegistry
     from spec_registry.reader import LiveSpecReader
+    from tests.data_tools.indexes.origin_catalogue.fake_catalogue import fake_catalogue_service
     from tests.datasets_api import test_un_doors as doors
     from tests.datasets_api._app_factories import make_client
     from tests.datasets_api.conftest import FakeDatasetStore
-    from tests.origin_catalogue.fake_catalogue import fake_catalogue_service
 
     snapshot = restrictive_catalogue(
         provenances=[
@@ -1117,7 +1132,7 @@ def test_the_mint_door_refuses_a_superseded_or_excluded_variable(variable: str, 
             registry=LiveSpecRegistry(store=store),
             spec_reader=LiveSpecReader(store=store),
             graph=graph,
-            sdmx=doors._sdmx_never_called(),
+            sdmx=doors.sdmx_never_called(),
             artifact_store=doors.FakeArtifactStore(),
             snapshot_reader=doors.FakeSnapshotReader(),
             reference_writer=doors.FakeArtifactReferenceWriter(),

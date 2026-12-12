@@ -8,9 +8,8 @@ from __future__ import annotations
 import pytest
 
 import search.engine.spec_build as spec_build_module
-from code_index.labels import compose_measure_label
-from code_index.shared import get_index, get_measure_index
-from code_index.types import (
+from dfo_data_tools.indexes.code_index.model.shared import get_index, get_measure_index
+from dfo_data_tools.indexes.code_index.model.types import (
     MeasureAxis,
     MeasureIndex,
     MeasurePartitionLabel,
@@ -18,6 +17,7 @@ from code_index.types import (
     PartitionLabelMatch,
     label_for_pairs,
 )
+from dfo_data_tools.indexes.code_index.views.labels import compose_measure_label
 from search.engine.retrieval.bound_values import (
     MeasurePartition,
     measure_axis_value,

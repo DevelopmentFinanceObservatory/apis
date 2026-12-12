@@ -21,13 +21,13 @@ from opentelemetry.sdk.trace import ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from dfo_platform.caller import (
+from dfo_data_tools.platform.telemetry.trace import reset_trace_id, set_trace_id
+from dfo_data_tools.platform.wire.caller import (
     UNRESOLVED_IDENTITY,
     DeliverySurface,
     reset_delivery_identity,
     set_delivery_identity,
 )
-from dfo_platform.trace import reset_trace_id, set_trace_id
 from search.engine import resolve_trace
 from search.engine.app import _event_source, _served_code
 from search.engine.core import ResolveRecord, resolve_line

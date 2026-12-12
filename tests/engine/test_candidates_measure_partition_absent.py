@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import asyncio
 
-from code_index.shared import get_index
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
 from search.engine.bind import SlotBindingDraft
 from search.engine.binders import Binder
 from search.engine.clients.graph import Facet
 from search.engine.quantity_read import QuantityOutput
 from search.engine.region import resolve_variable
 from search.engine.region.codes import ELECTED_SHAPE_NO_DATA
-from series_coverage.schema import RoleNames
 from tests.engine._binders import ReplyBinder, elected_reply
 from tests.engine._fake_coverage import FakeCoverageService, patch_coverage
 from tests.engine._fake_sdmx import FakeSdmxClient
@@ -146,7 +146,7 @@ class _ElectRecalledAlsoPlausibleAltLLM:
         ), None
 
 
-def _run(
+def run(
     monkeypatch,
     obs: dict = _SDMX_OBS,
     coverage_rows: list = _COVERAGE_ROWS,
@@ -178,7 +178,7 @@ def _run(
 
 def test_no_measure_partition_neither_candidate_folds(monkeypatch):
     """Missing qualifier arcs leave both candidates separate with no alternative measures."""
-    result = _run(monkeypatch, binder=ReplyBinder())
+    result = run(monkeypatch, binder=ReplyBinder())
     assert result.status == "candidates"
     assert len(result.specs) == 2
     served_svs = {sv.ref.ref for spec in result.specs for sv in spec.resolved.members}
@@ -189,7 +189,7 @@ def test_no_measure_partition_neither_candidate_folds(monkeypatch):
 
 def test_s8_with_no_measure_partition_refuses_honestly(monkeypatch):
     """A sibling without a measure label cannot replace the data-less elected shape."""
-    result = _run(
+    result = run(
         monkeypatch,
         obs=_SDMX_OBS_ELECTED_HAS_NO_DATA,
         coverage_rows=_COVERAGE_ROWS_ELECTED_HAS_NO_DATA,

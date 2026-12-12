@@ -145,19 +145,24 @@ from datasets_api.render import (
 )
 from datasets_api.version_store import current_rendering_keys, enriched_rendering_key
 from datasets_api.versions import ArtifactRecord, VersionLister
-from materialise.formats import FRAME1_MEDIA_TYPE
-from materialise.trace import stated_five_tuples
-from origin_catalogue import Catalogue, CatalogueNotBound, bound_catalogue, current_catalogue
-from series_coverage.index import Estimate
-from series_coverage.shared import get_coverage_service
+from dfo_data_tools.indexes.binding.catalogue import (
+    CatalogueNotBound,
+    bound_catalogue,
+    current_catalogue,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import Catalogue
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.shared import get_coverage_service
+from dfo_data_tools.materialise.output.formats import FRAME1_MEDIA_TYPE
+from dfo_data_tools.materialise.vocabulary.trace import stated_five_tuples
 
 if TYPE_CHECKING:
-    from code_index.query import CodeIndex
     from dataset_store.snapshot import SnapshotReader, StoredArtifactLocation, StoredVersion
     from datasets_api.current import DefinitionDeps
     from datasets_api.deps import Deps
     from datasets_api.manifest_models import Manifest
-    from materialise.enrichment import EnrichmentLookup
+    from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+    from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
 
 logger = logging.getLogger(__name__)
 

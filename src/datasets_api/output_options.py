@@ -9,7 +9,6 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Collection, Mapping, Sequence
 
-from code_index.types import ANY_DATASET, PartyRow
 from datasets_api.capabilities import Capabilities
 from datasets_api.manifest_models import (
     BundleOptionModel,
@@ -24,19 +23,24 @@ from datasets_api.manifest_models import (
     UnavailableFormatModel,
     VaryingColumnModel,
 )
-from dfo_platform.roles import RoleAxis, role_key_axis
-from materialise.enrichment import PARTY_FIELDS, PARTY_KIND_FIELD
-from materialise.formats import FORMAT_COLUMN_CAPS
-from materialise.profile import EnrichmentCoverage, OutputProfile, PivotFeasibility
-from materialise.projection import (
+from dfo_data_tools.indexes.code_index.model.types import ANY_DATASET, PartyRow
+from dfo_data_tools.materialise.output.formats import FORMAT_COLUMN_CAPS
+from dfo_data_tools.materialise.output.pivot import enrichment_qualifies
+from dfo_data_tools.materialise.output.profile import (
+    EnrichmentCoverage,
+    OutputProfile,
+    PivotFeasibility,
+)
+from dfo_data_tools.materialise.output.projection import (
     long_layout_default_enrichments,
     long_layout_written_tokens,
     totals_axes,
     totals_roles,
 )
-from materialise.reshape import enrichment_qualifies
+from dfo_data_tools.materialise.reads.enrichment import PARTY_FIELDS, PARTY_KIND_FIELD
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis, role_key_axis
 
-# `materialise.formats.FORMAT_COLUMN_CAPS` keys its Excel entry "excel".
+# `dfo_data_tools.materialise.output.formats.FORMAT_COLUMN_CAPS` keys its Excel entry "excel".
 # The wire uses "xlsx".
 _FORMAT_COLUMN_CAP_KEYS: dict[str, str] = {"csv": "csv", "xlsx": "excel", "parquet": "parquet"}
 
@@ -112,7 +116,7 @@ def movable_totals_roles(
     parties: Mapping[str, PartyRow],
     datasets: Collection[str],
 ) -> tuple[str, ...]:
-    """The roles of `materialise.projection.totals_roles` that can have a total, and so the
+    """The roles of `dfo_data_tools.materialise.output.projection.totals_roles` that can have a total, and so the
     roles whose total rows a long CSV or XLSX moves out of its main table. The options
     document's `long_layout_totals` and the render's split (`render._TotalRows`) both read this
     function, so a render drops rows only on a role the options document names.

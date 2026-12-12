@@ -7,18 +7,19 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise import (
+from dfo_data_tools.datacommons.graph.wire.facets import Facet as MaterialiseFacet
+from dfo_data_tools.materialise.vocabulary.errors import (
     DefaultFacetUndefinedError,
     FacetNotAvailableError,
     MaterialisationUsageError,
     UpstreamResponseError,
 )
-from materialise.graph import Facet as MaterialiseFacet
 from search.engine.region.codes import (
     OBSERVATIONS_NO_MATCHING_SOURCE,
     OBSERVATIONS_PROBE_FAILED,
 )
 from search.engine.region.result import FacetAxisFilter
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import empty_coverage_snapshot
 from tests.engine._harness import (
     ObsFacetFixture,
@@ -30,7 +31,6 @@ from tests.engine._harness import (
     stub_preview_result,
 )
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # ---------------------------------------------------------------------------
 # Upstream failures degrade one pair; request-building errors propagate.
@@ -180,7 +180,7 @@ def test_graph_read_error_degrades_pair_and_warns_but_other_pairs_still_contribu
     """A graph transport failure warns for its pair while another pair contributes. The
     preview's graph read is materialise's facet-policy read; the candidates come from the
     plan."""
-    from materialise.graph import GraphReadError
+    from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     observations, warn = _one_failing_policy_read(GraphReadError("simulated transport error"))
 
@@ -214,7 +214,7 @@ def test_sdmx_transport_error_degrades_pair_and_warns_but_other_pairs_still_cont
     The test uses a real `SdmxClient` with `httpx.MockTransport`."""
     import httpx
 
-    from dc_sdmx import SdmxClient as MaterialiseSdmxClient
+    from dfo_data_tools.datacommons.sdmx.client import SdmxClient as MaterialiseSdmxClient
 
     graph = FakeGraphReader(
         facets={
@@ -325,14 +325,14 @@ def _assert_all_fail_names(exc: Exception, expected: str) -> None:
 
 def test_all_pairs_sdmx_client_error_names_the_sdmx_read():
     """When every pair fails with `SdmxClientError`, the message names the SDMX read."""
-    from dc_sdmx import SdmxClientError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 
     _assert_all_fail_names(SdmxClientError("simulated SDMX failure"), _ALL_SDMX_FAILURE)
 
 
 def test_all_pairs_graph_read_error_names_the_graph_read():
     """When every pair fails with `GraphReadError`, the message names the graph read."""
-    from materialise.graph import GraphReadError
+    from dfo_data_tools.datacommons.graph.errors import GraphReadError
 
     _assert_all_fail_names(GraphReadError("simulated transport error"), _ALL_GRAPH_FAILURE)
 
@@ -344,8 +344,8 @@ def test_all_pairs_upstream_response_error_names_the_upstream_response_read():
 
 def test_all_pairs_mixed_failures_name_every_failing_read():
     """Mixed graph and SDMX failures appear in the fixed graph-then-SDMX order."""
-    from dc_sdmx import SdmxClientError
-    from materialise.graph import GraphReadError
+    from dfo_data_tools.datacommons.graph.errors import GraphReadError
+    from dfo_data_tools.datacommons.sdmx.errors import SdmxClientError
 
     spy = _make_raising_spy(
         {

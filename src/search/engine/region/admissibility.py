@@ -54,7 +54,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from code_index.shared import get_measure_index
+from dfo_data_tools.indexes.code_index.model.shared import get_measure_index
 from search.engine.interpretation import Interpretation
 from search.engine.measure_verdict import (
     ReadingEvidence,

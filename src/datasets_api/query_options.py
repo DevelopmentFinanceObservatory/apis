@@ -17,8 +17,8 @@ from typing import cast
 from pydantic import ValidationError
 
 from datasets_api.mint_models import MAX_GROUPBY_LEVEL_DEPTH, MintOptions
-from dfo_platform.problem import Refusal
-from dfo_platform.validation import pointer_segment
+from dfo_data_tools.platform.wire.problem import Refusal
+from dfo_data_tools.platform.wire.validation import pointer_segment
 
 # Each closed-namespace query key's equivalent (top-level field, nested key) in the mint body's
 # `options` object. A top-level scalar field (`format`, `bundle`, `columns`, `layout`,

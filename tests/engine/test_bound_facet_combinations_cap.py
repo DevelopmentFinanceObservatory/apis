@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import search.engine.region.observations.fetch as region_fetch
-from materialise.facets import FacetSelection
+from dfo_data_tools.materialise.facets.selection import FacetSelection
 from search.engine.errors import EngineInputError
 from search.engine.region.convertibility import (
     _BOUND_FACET_COMBINATIONS_MAX,
@@ -22,6 +22,7 @@ from search.engine.region.convertibility import (
     decide_spec_unit,
 )
 from search.models import IdentityUnitRequest
+from tests.data_tools.materialise.conftest import FakeGraphReader
 from tests.engine._fake_coverage import build_coverage_index, empty_coverage_snapshot
 from tests.engine._harness import (
     HARNESS_FACET,
@@ -29,9 +30,8 @@ from tests.engine._harness import (
     sdmx_double,
     stub_preview_result,
 )
-from tests.engine.test_convertibility import _obs_facet, _resubmit
+from tests.engine.test_convertibility import obs_facet, resubmit
 from tests.fixtures import FakeGraph
-from tests.materialise.conftest import FakeGraphReader
 
 # These cases raise before reading coverage, so an empty index suffices.
 _UNUSED_COVERAGE = build_coverage_index([], role_names={})
@@ -198,9 +198,9 @@ def test_promote_door_returns_422_facet_probe_ceiling_over_the_wire():
     """The promote endpoint maps an over-cap binding to `facet_probe_ceiling` with status 422."""
     provenance_refs = [f"prov{i}" for i in range(_BOUND_FACET_COMBINATIONS_MAX + 1)]
     with pytest.raises(EngineInputError) as exc_info:
-        _resubmit(
+        resubmit(
             request=IdentityUnitRequest(currency="USD", prices="current"),
-            obs_facets=[_obs_facet(unit="CurrencyUSD")],
+            obs_facets=[obs_facet(unit="CurrencyUSD")],
             nominal=True,
             provenance_declares_recipe={},
             provenance_refs=provenance_refs,

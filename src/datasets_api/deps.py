@@ -33,8 +33,6 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from artifact_store import ArtifactStore, LiveArtifactInventory, LiveArtifactStore, Tier
-from code_index.query import CodeIndex
-from code_index.shared import get_index
 from dataset_store import LiveDatasetStore, close_shared_pool, shared_pool
 from dataset_store.clock import Clock, utc_now
 from dataset_store.snapshot import (
@@ -71,17 +69,20 @@ from datasets_api.reference_store import LiveArtifactReferenceWriter
 from datasets_api.shutdown import ShutdownBudget
 from datasets_api.version_store import LiveHeadStore, LiveVersionLister, LiveVersionRecordWriter
 from datasets_api.versions import HeadStore, VersionLister, VersionRecordWriter
-from dc_sdmx import DATA_HEDGE_AFTER_SECONDS, SdmxClient
-from dfo_platform.build import build_commit
-from graph_release.context import current_release
-from graph_release.service import Release, ReleaseService
-from materialise import EnrichmentLookup
-from materialise.facets import VariableBreadthReader
-from materialise.graph import GraphReader
-from materialise.rate_tables import RateTableCache
-from origin_catalogue.graph import build_graph_client
-from origin_catalogue.service import CatalogueService
-from series_coverage.shared import ServedCoverage
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.datacommons.sdmx.hedge import DATA_HEDGE_AFTER_SECONDS
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import build_graph_client
+from dfo_data_tools.indexes.origin_catalogue.serving.service import CatalogueService
+from dfo_data_tools.indexes.series_coverage.shared import ServedCoverage
+from dfo_data_tools.materialise.facets.candidates import VariableBreadthReader
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.runtime.build import build_commit
+from dfo_data_tools.release.serving.service import Release, ReleaseService
 from spec_registry import LiveSpecRegistry, SpecRegistry
 from spec_registry.reader import LiveSpecReader, SpecReader
 
@@ -119,7 +120,7 @@ class Deps:
     task_creates: TaskCreates
     coverage: ServedCoverage
     rate_cache: RateTableCache
-    # The code index a request reads (`code_index`): the caller's when it supplied one, else
+    # The code index a request reads (`dfo_data_tools.indexes.code_index`): the caller's when it supplied one, else
     # `get_index()`, which can change between requests.
     code_index_source: Callable[[], CodeIndex]
     # Wraps `graph` and caches country-code and label lookups for the lifespan.
@@ -158,7 +159,7 @@ class Deps:
         bound release. The view is built once per request context and release.
 
         Raises:
-            graph_release.context.ReleaseNotBound: No release is bound.
+            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
         """
         release = current_release()
         code_index = self.code_index
@@ -214,7 +215,7 @@ class DepsCell:
 
         Raises:
             DepsNotStarted: The surface's lifespan has not started.
-            graph_release.context.ReleaseNotBound: No release is bound.
+            dfo_data_tools.indexes.binding.release.ReleaseNotBound: No release is bound.
         """
         return self.bundle().serving()
 
@@ -227,7 +228,7 @@ class DepsOverrides:
     """Dependencies the caller supplies in place of live ones. `None` builds the live one.
 
     `coverage` and `rate_cache` are process-wide services the surface resolves when it is
-    built. A given `code_index` serves every request, and `None` reads `get_index()` per
+    built. A given `dfo_data_tools.indexes.code_index` serves every request, and `None` reads `get_index()` per
     request. `release` is the process's graph release service.
     """
 

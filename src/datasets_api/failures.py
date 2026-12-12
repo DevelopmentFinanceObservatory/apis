@@ -5,7 +5,7 @@ Each `_Failure` row identifies its classes, the code and detail the problem incl
 can clear it, and the line it logs, if any. A failure maps by its most specific class, so a row
 for a subclass outranks its base's whatever the order. The rows read as the mint words them.
 Classifying logs nothing: each problem names its line (`ProblemSpec.log`), which the request
-path logs (`dfo_platform.problem.log_problem`).
+path logs (`dfo_data_tools.platform.wire.problem.log_problem`).
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ from artifact_store import (
     ArtifactSigningError,
     ArtifactWriteError,
 )
-from dc_sdmx import (
+from dfo_data_tools.datacommons.graph.errors import GraphDeadlineExceededError, GraphReadError
+from dfo_data_tools.datacommons.sdmx.errors import (
     SdmxCapExceededError,
     SdmxContainmentFilterError,
     SdmxHttpError,
@@ -35,11 +36,14 @@ from dc_sdmx import (
     SdmxTransportError,
     SdmxUnsupportedFilterError,
 )
-from dfo_platform import ProblemSpec
-from dfo_platform.codes import registered_status
-from materialise.errors import MixedGrainError, UpstreamResponseError, VariableBreadthUnreadError
-from materialise.graph import GraphDeadlineExceededError, GraphReadError
-from statvar_members import MemberReadDeadline
+from dfo_data_tools.indexes.statvar_members.member_groups import MemberReadDeadline
+from dfo_data_tools.materialise.vocabulary.errors import (
+    MixedGrainError,
+    UpstreamResponseError,
+    VariableBreadthUnreadError,
+)
+from dfo_data_tools.platform.wire.codes import registered_status
+from dfo_data_tools.platform.wire.problem import ProblemSpec
 
 _WRITE_FAILED = "writing an artifact to storage failed; retry"
 _LOOKUP_FAILED = "reading the artifact inventory failed; retry"

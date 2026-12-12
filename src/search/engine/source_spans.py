@@ -23,7 +23,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 
-from code_index.tokens import word_tokens
+from dfo_data_tools.indexes.code_index.tokens import word_tokens
 from search.engine.function_words import FUNCTION_WORDS
 from search.engine.qualifier_match import COMPARISON_CONNECTIVES, governing_connectives, joins
 

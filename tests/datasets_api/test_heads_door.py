@@ -20,8 +20,6 @@ from typing import Any, cast
 import pytest
 
 import datasets_api.doors.heads as heads_door
-from code_index.composites import COMPOSITES
-from code_index.shared import get_index
 from dataset_store.snapshot import StoredVersion, VersionState
 from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import stored_head_servable, stored_head_version
@@ -34,13 +32,15 @@ from datasets_api.operations.task_client import FakeTaskClient
 from datasets_api.operations.task_create_pool import InlineTaskCreates
 from datasets_api.version_store import LiveHeadStore
 from datasets_api.versions import StoredHeadRead
-from dfo_platform.timings import count
-from graph_release.context import current_release
-from materialise.dependencies import DONOR_MEMBERSHIP
-from materialise.trace import UNKNOWN_FAMILY
+from dfo_data_tools.indexes.binding.release import current_release
+from dfo_data_tools.indexes.code_index.model.declarations import COMPOSITES
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.materialise.run.dependencies import DONOR_MEMBERSHIP
+from dfo_data_tools.materialise.vocabulary.trace import UNKNOWN_FAMILY
+from dfo_data_tools.platform.telemetry.timings import count
 from spec_registry import LiveSpecRegistry, recompute_identity
 from spec_registry.reader import LiveSpecReader, StoredDefinition
-from tests.code_index.aid_identity import CRS_PROVENANCE
+from tests.data_tools.indexes.code_index.aid_identity import CRS_PROVENANCE
 from tests.spec_registry.conftest import shape_for
 
 from ._app_factories import make_client
@@ -442,7 +442,7 @@ def test_a_query_naming_another_parameter_refuses_request_invalid_with_no_store(
 
 def _unresolvable_identity() -> dict:
     """An identity whose provenance set names a composite, which canonicalisation refuses
-    (`code_index.composites.CompositeNotServable`), as a stored read of it does."""
+    (`dfo_data_tools.indexes.code_index.model.composites.CompositeNotServable`), as a stored read of it does."""
     return minimal_identity(
         shape=shape_for("heads_unresolvable"),
         facets={"provenance": {"state": "set", "refs": [COMPOSITES[0].provenance, CRS_PROVENANCE]}},

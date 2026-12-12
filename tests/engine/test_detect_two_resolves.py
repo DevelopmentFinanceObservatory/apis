@@ -14,27 +14,29 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-import dc_graph
-import dc_graph.client as dc_graph_client
-from code_index.query import CodeIndex
-from code_index.types import IndexStamp, StatVarRow
-from origin_catalogue import BASE, DFO, UN_SYSTEM, note_un_blocked_places
+import dfo_data_tools.datacommons.graph.client as dc_graph_client
+import dfo_data_tools.datacommons.graph.reads.node_arcs as dc_graph_node_arcs
+from dfo_data_tools.datacommons.graph import transport
+from dfo_data_tools.indexes.binding.catalogue import note_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import IndexStamp, StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import BASE, DFO, UN_SYSTEM
 from search.engine.clients import graph_client
 from search.engine.clients.graph import DetectedSV, DetectLegs, admit_legs
 from search.engine.clients.graph_client import _UN_RESOLVE_WORKERS, LiveGraphClient
 from search.engine.errors import GraphDeadlineFailure, GraphInfraError
 from search.engine.response_cache_keys import is_storable
 from search.models import DefinitePart
-from tests.engine._harness import make_request, member_walk_reader, offline_resolve
-from tests.fixtures import _FIXTURES_DIR, FakeGraph
-from tests.fixtures.record import _RecordingGraph
-from tests.origin_catalogue.fake_catalogue import (
+from tests.data_tools.indexes.origin_catalogue.fake_catalogue import (
     FakeCatalogue,
     provenance_row,
     restrictive_catalogue,
     un_mirror,
     un_variable,
 )
+from tests.engine._harness import make_request, member_walk_reader, offline_resolve
+from tests.fixtures import _FIXTURES_DIR, FakeGraph
+from tests.fixtures.record import _RecordingGraph
 
 _OURS_HOST = "ours.example.org"
 _UN_HOST = "un.example.org"
@@ -225,7 +227,7 @@ def test_the_cut_gains_the_family_holding_the_totals_of_its_hits(
 
 
 class _Resolves:
-    """Answers `/v2/resolve` per deployment through a patched `dc_graph.GraphClient.post`."""
+    """Answers `/v2/resolve` per deployment through a patched `dfo_data_tools.datacommons.graph.client.GraphClient.post`."""
 
     def __init__(
         self,
@@ -239,7 +241,14 @@ class _Resolves:
         self.on_post = on_post
         self.calls: list[tuple[str, dict, float | None]] = []
 
-    def post(self, client: dc_graph.GraphClient, path: str, payload: dict, *, deadline=None):
+    def post(
+        self,
+        client: transport.GraphTransport,
+        path: str,
+        payload: dict,
+        *,
+        deadline=None,
+    ):
         host = client._client.base_url.host
         if self.on_post is not None:
             self.on_post(host)
@@ -256,7 +265,7 @@ class _Resolves:
 
 def _live(monkeypatch, resolves: _Resolves, **kwargs) -> LiveGraphClient:
     monkeypatch.setattr(
-        dc_graph.GraphClient,
+        transport.GraphTransport,
         "post",
         lambda self, path, payload, *, deadline=None: resolves.post(
             self, path, payload, deadline=deadline
@@ -467,7 +476,7 @@ class _FrozenMonotonic:
 def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
     monkeypatch, bind_catalogue
 ) -> None:
-    """Patched at the HTTP client, below `dc_graph`'s pre-send deadline check."""
+    """Patched at the HTTP client, below `dfo_data_tools.datacommons.graph`'s pre-send deadline check."""
     bind_catalogue(_catalogue())
     release = threading.Event()
     un_started = threading.Semaphore(0)
@@ -486,7 +495,12 @@ def test_a_un_resolve_that_expires_in_the_queue_sends_no_request(
     # Both read a clock that moves only when the test moves it, so the running resolves cannot
     # expire before they send, however slowly their workers start.
     clock = _FrozenMonotonic()
-    for module in (graph_client, dc_graph_client):
+    for module in (
+        graph_client,
+        dc_graph_client,
+        dc_graph_node_arcs,
+        transport,
+    ):
         monkeypatch.setattr(module, "time", clock.time_module())
     client = LiveGraphClient(
         base=f"https://{_OURS_HOST}",

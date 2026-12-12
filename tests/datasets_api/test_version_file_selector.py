@@ -19,8 +19,6 @@ import pyarrow.parquet as pq
 import pytest
 
 from artifact_store import LiveArtifactInventory, Tier
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
-from code_index.types import WholeMarker
 from dataset_store.snapshot import EVERY_FACTS_ROW, LiveSnapshotReader, Revocation
 from datasets_api import current
 from datasets_api.config import DatasetsBuildSettings
@@ -31,13 +29,19 @@ from datasets_api.render import FrameMode, artifact_rendering
 from datasets_api.retention import version_retention
 from datasets_api.version_store import LiveVersionRecordWriter
 from datasets_api.versions import ArtifactRecord
-from materialise.formats import (
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import (
+    CodeRow,
+    CodeSystemDeclaration,
+    WholeMarker,
+)
+from dfo_data_tools.indexes.series_coverage.schema import FacetMetadata, RoleNames
+from dfo_data_tools.materialise.output.formats import (
     EXCEL_MAX_ROWS,
     FRAME1_MEDIA_TYPE,
     read_canonical_frame,
     write_frame1,
 )
-from series_coverage.schema import FacetMetadata, RoleNames
 from spec_registry import IdentityQuarantined
 from spec_registry.identity import recompute_identity
 from tests.engine._fake_coverage import FakeCoverageService, build_coverage_index

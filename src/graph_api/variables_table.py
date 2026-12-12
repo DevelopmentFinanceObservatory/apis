@@ -10,8 +10,8 @@ Columns, in order (`TABLE_SCHEMA`):
 The schema's key-value metadata includes:
 
 - `built_from`: a JSON object naming the build of each table the rows read, by
-  `VariablesBuiltFrom`: `origin_catalogue`, `coverage_index` and `code_index` as
-  `/capabilities` names their builds, and `graph_release`, the id of the graph release whose
+  `VariablesBuiltFrom`: `dfo_data_tools.indexes.origin_catalogue`, `coverage_index` and `dfo_data_tools.indexes.code_index` as
+  `/capabilities` names their builds, and `dfo_data_tools.release`, the id of the graph release whose
   arcs gave the labels.
 - `gaps`: a JSON array of the unfiltered list's gap codes, those `GET /api/graph/variables`
   answers with no filter.
@@ -43,7 +43,7 @@ from typing import Final, Literal
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from series_coverage.served_variables import OriginGroup, VariableRow
+from dfo_data_tools.indexes.series_coverage.served_variables import OriginGroup, VariableRow
 
 TABLE_MEDIA_TYPE: Final = "application/vnd.apache.parquet"
 
@@ -124,7 +124,7 @@ def encode_table(
 
 def _list_column(values: list[tuple[str, ...]]) -> pa.Array:
     """`values` as a list column. The rows share one tuple per distinct value
-    (`series_coverage.served_variables`), so each tuple object is converted once and the column
+    (`dfo_data_tools.indexes.series_coverage.served_variables`), so each tuple object is converted once and the column
     takes it by position."""
     first_seen = {id(value): value for value in values}
     position = {key: at for at, key in enumerate(first_seen)}

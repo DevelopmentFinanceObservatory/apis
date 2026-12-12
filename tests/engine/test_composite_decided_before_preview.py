@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
-from code_index.composites import CompositeNotServable
-from materialise.rate_tables import RateTableCache
+from dfo_data_tools.indexes.code_index.model.composites import CompositeNotServable
+from dfo_data_tools.materialise.rates.rate_tables import RateTableCache
 from search.engine import spec_build
 from search.engine.concurrency import scoped_concurrency
 from search.engine.errors import GraphInfraError
@@ -46,14 +46,14 @@ from search.models import (
 )
 from tests.engine._harness import offline_events, offline_resolve
 from tests.engine.test_composite_answer import (
-    _BOTH,
-    _QUESTION,
-    _answered,
-    _clients,
-    _components,
-    _dates,
-    _observed,
-    _stream,
+    BOTH,
+    QUESTION,
+    answered,
+    composite_clients,
+    dates,
+    observed,
+    stream_events,
+    streamed_composite,
 )
 from tests.engine.test_dac2a_candidate_readings import (
     india_clients,
@@ -61,8 +61,8 @@ from tests.engine.test_dac2a_candidate_readings import (
     patch_india_coverage,
     refuse_the_recipient_reading_s_mint,
 )
-from tests.engine.test_dac2a_destination_populations import _BILATERAL as _DAC2A_BILATERAL
-from tests.engine.test_observations_rate_cache_dispatch import _resolve_candidates_in_pass
+from tests.engine.test_dac2a_destination_populations import BILATERAL as _DAC2A_BILATERAL
+from tests.engine.test_observations_rate_cache_dispatch import resolve_candidates_in_pass
 
 # The provider rule settles this total as CRS's bilateral flows, a single-table answer.
 _BILATERAL = "total bilateral health aid from the United States to Kenya, 2015 to 2020"
@@ -88,7 +88,7 @@ def _fresh(question: str) -> ResolveRequest:
 
 
 def _buffered(question: str) -> Spec:
-    response = offline_resolve(_fresh(question), **_clients())
+    response = offline_resolve(_fresh(question), **composite_clients())
     assert isinstance(response, Resolution)
     (part,) = response.parts
     assert isinstance(part, DefinitePart)
@@ -167,20 +167,20 @@ def _table_reads(monkeypatch: pytest.MonkeyPatch, *, refuse: bool) -> list[str]:
 def test_a_composite_answer_reads_no_preview_of_its_table_identity(monkeypatch, stream):
     """The scope is decided once, before the preview launches, and the composite previews
     its components alone."""
-    first, _ = _components(monkeypatch)
+    first, _ = streamed_composite(monkeypatch)
     decided = _decisions(monkeypatch)
     _table_reads(monkeypatch, refuse=True)
 
     if stream:
-        events = _stream(_fresh(_QUESTION))
-        spec = _answered(events)
-        observations = _observed(events).observations
+        events = stream_events(_fresh(QUESTION))
+        spec = answered(events)
+        observations = observed(events).observations
     else:
-        spec = _buffered(_QUESTION)
+        spec = _buffered(QUESTION)
         observations = spec.resolved.observations
 
     assert spec.spec_id == first.spec_id
-    assert _dates(observations) == _BOTH
+    assert dates(observations) == BOTH
     assert [(d.spec_id, d.composite) for d in decided] == [(decided[0].spec_id, True)]
     assert decided[0].scope is not None
     assert decided[0].scope.compiled.spec_id == first.spec_id
@@ -195,12 +195,12 @@ def test_a_single_table_answer_reads_its_preview_as_before(monkeypatch, stream, 
     """A scope that settles no composite leaves the answer's preview reads as they were,
     and is decided once, for the answer it states, over the one identity the Spec is minted
     from."""
-    _components(monkeypatch)
+    streamed_composite(monkeypatch)
     decided = _decisions(monkeypatch)
     minted = _identities(monkeypatch)
     reads = _table_reads(monkeypatch, refuse=False)
 
-    spec = _answered(_stream(_fresh(_BILATERAL))) if stream else _buffered(_BILATERAL)
+    spec = answered(stream_events(_fresh(_BILATERAL))) if stream else _buffered(_BILATERAL)
 
     assert reads == expected
     assert minted == [spec.spec_id]
@@ -211,7 +211,7 @@ def test_a_single_table_answer_reads_its_preview_as_before(monkeypatch, stream, 
 @pytest.mark.parametrize("stream", [False, True], ids=["buffered", "streamed"])
 @pytest.mark.parametrize(
     ("question", "early_composite", "table_reads"),
-    [(_BILATERAL, True, 1), (_QUESTION, False, None)],
+    [(_BILATERAL, True, 1), (QUESTION, False, None)],
     ids=["early-composite", "early-single-table"],
 )
 def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
@@ -220,7 +220,7 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
     """An early decision made for another `spec_id`, calling the answer the opposite of what
     it is, is decided again from the finished answer, and the preview follows that one: a
     single-table answer reads its table once, a composite its components."""
-    _components(monkeypatch)
+    streamed_composite(monkeypatch)
     reads = _table_reads(monkeypatch, refuse=False)
     real = phase_answer._decide_answer_scope
 
@@ -233,9 +233,9 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
     monkeypatch.setattr(phase_answer, "_decide_answer_scope", mismatched)
 
     if stream:
-        events = _stream(_fresh(question))
-        spec = _answered(events)
-        observations = _observed(events).observations
+        events = stream_events(_fresh(question))
+        spec = answered(events)
+        observations = observed(events).observations
     else:
         spec = _buffered(question)
         observations = spec.resolved.observations
@@ -243,7 +243,7 @@ def test_the_preview_follows_the_scope_decided_for_the_finished_answer(
     assert observations is not None
     assert spec.resolved.scope_choices is not None
     if table_reads is None:
-        assert _dates(observations) == _BOTH
+        assert dates(observations) == BOTH
     else:
         assert len(reads) == table_reads
 
@@ -255,7 +255,7 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(
     """An early decision made for another `spec_id` is decided again from the finished
     answer, guarded as the early one is: a decision that raises there leaves the answer as
     one table that states no scope, and the error is logged."""
-    _components(monkeypatch)
+    streamed_composite(monkeypatch)
     real = phase_answer._decide_answer_scope
 
     def mismatched(*args: Any) -> ReadScope:
@@ -271,7 +271,7 @@ def test_a_raising_decision_for_the_finished_answer_keeps_it_as_a_single_table(
     monkeypatch.setattr(scope_decision, "decide_spec_scope", raises)
 
     with caplog.at_level(logging.WARNING, logger=scope_decision.logger.name):
-        spec = _answered(_stream(_fresh(_BILATERAL))) if stream else _buffered(_BILATERAL)
+        spec = answered(stream_events(_fresh(_BILATERAL))) if stream else _buffered(_BILATERAL)
 
     assert spec.resolved.scope_choices is None
     _assert_decision_error_logged(caplog)
@@ -281,7 +281,7 @@ def test_a_raising_decision_for_an_undecided_answer_keeps_it_as_a_single_table(m
     """An answer judged with no decision (`phase_answer.finished_scope`) is decided there,
     guarded as every decision is: a decision that raises leaves the answer as one table that
     states no scope, and the error is logged."""
-    _components(monkeypatch)
+    streamed_composite(monkeypatch)
     real = phase_answer.finished_scope
 
     async def undecided(state: ResolveState, spec: Spec, **kwargs: Any) -> ScopeDecision | None:
@@ -355,18 +355,18 @@ def test_a_raising_scope_decision_keeps_the_answer_as_a_single_table(
     scope, and reads its preview as a single-table answer does. A composite its components
     cannot serve or a lost read leaves the answer storable; any other error is a fault,
     noted as a degraded read, so the answer is served and no cache stores it."""
-    _components(monkeypatch)
+    streamed_composite(monkeypatch)
     asked = _raising_decisions(monkeypatch, error)
     reads = _table_reads(monkeypatch, refuse=False)
 
     with caplog.at_level(logging.WARNING, logger=scope_decision.logger.name):
         events = (
-            _stream(_fresh(_QUESTION))
+            stream_events(_fresh(QUESTION))
             if stream
-            else offline_events(_fresh(_QUESTION), **_clients())
+            else offline_events(_fresh(QUESTION), **composite_clients())
         )
 
-    spec = _answered(events)
+    spec = answered(events)
     assert spec.resolved.scope_choices is None
     assert stream or spec.resolved.observations is not None
     assert reads == (["observations", "relaunch"] if stream else ["observations"])
@@ -401,7 +401,7 @@ def test_a_raising_scope_decision_keeps_a_candidates_survivor_as_a_single_table(
         outcome.append((result, None if result is None else result.scope_decision))
 
     with caplog.at_level(logging.WARNING, logger=scope_decision.logger.name):
-        _resolve_candidates_in_pass(monkeypatch, body)
+        resolve_candidates_in_pass(monkeypatch, body)
 
     ((result, decision),) = outcome
     assert result is not None
@@ -423,16 +423,16 @@ def test_a_raising_scope_decision_keeps_a_candidates_survivor_as_a_single_table(
 def test_a_raising_scope_decision_leaves_a_carve_out_refusal_standing(monkeypatch, stream):
     """The decision runs before the carve-outs, and an answer they refuse is refused whether
     or not it raised."""
-    _components(monkeypatch)
+    streamed_composite(monkeypatch)
     asked = _raising_decisions(monkeypatch)
     unbound = ResolvedQualifier(text="grants", named=[], slot=None, disposition="unbound")
     monkeypatch.setattr(phase_answer, "settle_answer", lambda *args, **kwargs: (unbound,))
 
     if stream:
-        (response,) = [e for e in _stream(_fresh(_QUESTION)) if isinstance(e, ResponseEvent)]
+        (response,) = [e for e in stream_events(_fresh(QUESTION)) if isinstance(e, ResponseEvent)]
         resolution = response.response
     else:
-        resolution = offline_resolve(_fresh(_QUESTION), **_clients())
+        resolution = offline_resolve(_fresh(QUESTION), **composite_clients())
 
     assert isinstance(resolution, Resolution)
     (part,) = resolution.parts
@@ -481,7 +481,7 @@ def test_a_candidates_survivor_minted_as_a_composite_reads_no_table_preview(monk
 
     events = offline_events(request, stream_slot_options=stream, **india_clients())
 
-    spec = _answered(events)
+    spec = answered(events)
     (result,) = survivors
     assert result.status == "definite"
     assert result.spec.spec_id == spec.spec_id
@@ -512,9 +512,9 @@ def test_a_composite_answer_probes_its_slot_options_on_every_door(monkeypatch, d
         monkeypatch.setattr(module, "_maybe_enrich_slot_options", recording)
     coverage = ResolveOptions(include_option_coverage=True)
     if door == "definite":
-        _components(monkeypatch)
-        request = _fresh(_QUESTION).model_copy(update={"response_options": coverage})
-        clients = _clients()
+        streamed_composite(monkeypatch)
+        request = _fresh(QUESTION).model_copy(update={"response_options": coverage})
+        clients = composite_clients()
         provider = None
     else:
         patch_india_coverage(monkeypatch)
@@ -527,7 +527,7 @@ def test_a_composite_answer_probes_its_slot_options_on_every_door(monkeypatch, d
 
     events = offline_events(request, stream_slot_options=stream, **clients)
 
-    spec = _answered(events)
+    spec = answered(events)
     assert spec.resolved.scope_choices is not None
     assert spec.resolved.scope_choices.compiled.spec_id == spec.spec_id
     if provider is not None:

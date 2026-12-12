@@ -14,9 +14,14 @@ import httpx
 import pytest
 
 import search.engine.clients.graph_client as graph_client_module
-from dc_sdmx import SdmxClient
-from materialise.graph import GraphReader
-from origin_catalogue.graph import OriginGraphClient, build_graph_client
+from dfo_data_tools.datacommons.sdmx.client import SdmxClient
+from dfo_data_tools.indexes.origin_catalogue.serving.graph import (
+    OriginGraphClient,
+)
+from dfo_data_tools.indexes.origin_catalogue.serving.graph_options import (
+    build_graph_client,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
 from search.engine.clients.graph_client import LiveGraphClient
 from search.engine.clients.materialise_bridge import build_materialise_sdmx_client
 from search.engine.concurrency import scoped_concurrency
@@ -25,12 +30,7 @@ from search.engine.region.codes import _ObsProbeResult
 from search.engine.region.pipeline import resolve_variable
 from search.engine.region.result import RegionResult
 from search.engine.region.state import EngineOptions
-from tests.engine._fake_coverage import empty_coverage_snapshot
-from tests.engine._fake_sdmx import FakeSdmxClient
-from tests.engine._harness import build_observations_planned
-from tests.engine.test_pool_election import _ElectLLM
-from tests.fixtures import FakeGraph, make_resolver
-from tests.materialise.un_deployment import (
+from tests.data_tools.materialise.un_deployment import (
     OURS_API,
     UN_API,
     UN_FACET_ID,
@@ -40,6 +40,11 @@ from tests.materialise.un_deployment import (
     UN_VARIABLE,
     UnDeployments,
 )
+from tests.engine._fake_coverage import empty_coverage_snapshot
+from tests.engine._fake_sdmx import FakeSdmxClient
+from tests.engine._harness import build_observations_planned
+from tests.engine.test_pool_election import ElectLLM
+from tests.fixtures import FakeGraph, make_resolver
 
 _KEN = "country/KEN"
 _OURS_VARIABLE = "Count_Death_Upto5Years_AsFractionOf_Count_BirthEvent_LiveBirth"
@@ -169,7 +174,7 @@ async def _un_answer(options: EngineOptions) -> RegionResult:
         graph=graph,
         resolver=make_resolver(graph),
         sdmx=FakeSdmxClient(observations={}, availability={}),
-        llm=_ElectLLM(UN_VARIABLE),
+        llm=ElectLLM(UN_VARIABLE),
         base_timing={},
         coverage=empty_coverage_snapshot(),
         options=options,

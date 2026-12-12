@@ -9,7 +9,6 @@ from typing import cast
 
 import pytest
 
-from code_index.types import PartyRow
 from datasets_api.admission import (
     UNCOVERED_MEMBER_CAP,
     elected_provenances,
@@ -25,14 +24,15 @@ from datasets_api.config import DatasetsBuildSettings
 from datasets_api.current import DefinitionDeps, plan_stored_render
 from datasets_api.manifest_models import Manifest
 from datasets_api.mint_models import MintOptions
-from dc_sdmx import Among, ContainedIn
-from materialise.errors import MaterialisationError, OverCeilingError
-from materialise.facets import ElectedDataset, FacetBinding
-from materialise.formats import EXCEL_MAX_ROWS
-from materialise.pipeline import MaterialisationRequest
-from materialise.window import RequestedWindow
-from series_coverage.index import Estimate
-from series_coverage.schema import RoleNames
+from dfo_data_tools.datacommons.sdmx.query import Among, ContainedIn
+from dfo_data_tools.indexes.code_index.model.types import PartyRow
+from dfo_data_tools.indexes.series_coverage.coverage_types import Estimate
+from dfo_data_tools.indexes.series_coverage.schema import RoleNames
+from dfo_data_tools.materialise.facets.candidates import ElectedDataset, FacetBinding
+from dfo_data_tools.materialise.output.formats import EXCEL_MAX_ROWS
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationError, OverCeilingError
+from dfo_data_tools.materialise.vocabulary.window import RequestedWindow
 from tests.engine._fake_coverage import build_coverage_index
 
 _CRS_ROLES = RoleNames(donor="financingProvider", recipient="financingRecipient")

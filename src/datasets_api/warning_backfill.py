@@ -45,7 +45,7 @@ it stores: a copy that cannot be read, no definition or trace, a named member th
 observations, fewer zero-count members after the last named one than K counts, a composite, an identity
 the adapter refuses,
 a probe over its pair ceiling or refusing its requests, a graph or SDMX read a later read would
-repeat (`_clears_on_resend`: a 4xx outside `dc_sdmx.client.TRANSIENT_CLIENT_ERRORS`, an SDMX
+repeat (`_clears_on_resend`: a 4xx outside `dfo_data_tools.datacommons.sdmx.hedge.TRANSIENT_CLIENT_ERRORS`, an SDMX
 request refused before it was sent, as `SdmxUnsupportedFilterError`, a repeated `nextToken`, a
 read still reporting one at its page cap, or dcids the graph omits again when asked for them
 alone), a dataset the code index disagrees with, or a continuation the trace cannot state. The
@@ -55,7 +55,7 @@ the selection cannot be rebuilt. A permanent refusal follows from the stored row
 answer and this image, so every run refuses it again, and its failed line includes a `reason`
 code an operator filters by. Any other graph or SDMX read failure, in transport, by timeout or
 with a 5xx, a 3xx, an unreadable 2xx or a status among `TRANSIENT_CLIENT_ERRORS`, a UN read
-recorded as failed beside ours (`origin_catalogue.UnBlockedPlaces.failures`), or a member whose
+recorded as failed beside ours (`dfo_data_tools.indexes.binding.catalogue.UnBlockedPlaces.failures`), or a member whose
 default place scope is not settled leaves the row for the next run (`transient`). The places
 the UN front door refuses do not: it refused them at the mint too. An update the store fails as
 an outage does (`clears_on_retry`) stops the run, and the rows not yet tried count as
@@ -109,9 +109,6 @@ from typing import Literal, cast
 from dfo_spec_kit.identity import IdentityError
 from pydantic import ValidationError
 
-from artifact_publication.jobs import emit
-from code_index.members import absent_reads_zero_in
-from code_index.query import CodeIndex
 from dataset_store import DatasetStore
 from dataset_store.warning_formats import (
     MEMBER_SENTENCE,
@@ -129,50 +126,67 @@ from datasets_api.manifest import warning_model
 from datasets_api.manifest_models import WarningModel
 from datasets_api.operation_store import Clock
 from datasets_api.shape import StatVarShape
-from dc_graph import GraphNotAdvancingError, GraphOmittedDcidsError
-from dc_sdmx import SdmxClientError, SdmxHttpError, SdmxResponseError, SdmxTransportError
-from dc_sdmx.client import TRANSIENT_CLIENT_ERRORS
-from materialise.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
-from materialise.continued_series import continued_series_of_trace
-from materialise.errors import (
-    CollectionProbeCeilingExceededError,
-    DatasetDisagreementError,
-    DestinationUnclassifiedError,
-    FacetNotAvailableError,
-    MaterialisationUsageError,
+from dfo_data_tools.datacommons.graph.errors import (
+    GraphNotAdvancingError,
+    GraphOmittedDcidsError,
+    GraphReadError,
 )
-from materialise.facets import (
+from dfo_data_tools.datacommons.graph.wire.facets import Facet
+from dfo_data_tools.datacommons.sdmx.errors import (
+    SdmxClientError,
+    SdmxHttpError,
+    SdmxResponseError,
+    SdmxTransportError,
+)
+from dfo_data_tools.datacommons.sdmx.hedge import TRANSIENT_CLIENT_ERRORS
+from dfo_data_tools.indexes.binding.catalogue import recording_un_blocked_places
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.views.members import absent_reads_zero_in
+from dfo_data_tools.indexes.series_coverage.index import CoverageIndex
+from dfo_data_tools.materialise.facets.candidates import (
     ElectedDataset,
-    FacetElection,
-    FacetSelection,
     MemberProbe,
-    continues_selection,
-    continuing_candidates,
     dataset_candidates,
-    facet_axis_value,
-    probe_collection_candidates,
     read_as_datasets,
 )
-from materialise.finish import (
+from dfo_data_tools.materialise.facets.facets import (
+    continuing_candidates,
+    facet_axis_value,
+    probe_collection_candidates,
+)
+from dfo_data_tools.materialise.facets.group_facets import (
+    UncountedKind,
+    classify_uncounted,
+    group_breadth,
+    group_election,
+)
+from dfo_data_tools.materialise.facets.selection import (
+    FacetElection,
+    FacetSelection,
+    continues_selection,
+)
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.reads.place_scope import AvailabilityReader, PlaceScopeReadError
+from dfo_data_tools.materialise.run.finish import (
     COUNTRIES_FALLBACK_SENTENCE,
     MAX_COUNTED_REFS,
     member_fields,
     member_sentences,
     writes_coverage_below_scope,
 )
-from materialise.generation import absent_zero_members, dispatched_provenances
-from materialise.graph import Facet, GraphReader, GraphReadError
-from materialise.group_facets import (
-    UncountedKind,
-    classify_uncounted,
-    group_breadth,
-    group_election,
+from dfo_data_tools.materialise.run.generation import absent_zero_members, dispatched_provenances
+from dfo_data_tools.materialise.run.request import MaterialisationRequest
+from dfo_data_tools.materialise.vocabulary.codes import MATERIALISE_CODE_CATALOGUE, MemberFields
+from dfo_data_tools.materialise.vocabulary.continued_series import continued_series_of_trace
+from dfo_data_tools.materialise.vocabulary.errors import (
+    CollectionProbeCeilingExceededError,
+    DatasetDisagreementError,
+    DestinationUnclassifiedError,
+    FacetNotAvailableError,
+    MaterialisationUsageError,
 )
-from materialise.pipeline import MaterialisationRequest
-from materialise.place_scope import AvailabilityReader, PlaceScopeReadError
-from materialise.window import AppliedWindow, RequestedWindow
-from origin_catalogue import recording_un_blocked_places
-from series_coverage.index import CoverageIndex
+from dfo_data_tools.materialise.vocabulary.window import AppliedWindow, RequestedWindow
+from dfo_data_tools.platform.publication.jobs import emit
 
 # The most seconds one row's probe may read for.
 PROBE_DEADLINE_SECONDS = 300.0
@@ -1211,7 +1225,7 @@ def _probe(
 def _clears_on_resend(exc: GraphReadError | SdmxClientError) -> bool:
     """Whether a later read can get past `exc`, as the SDMX client judges a resend: a graph
     read no response answered, an SDMX transport failure or unparsable 2xx, or any status
-    but a 4xx outside `dc_sdmx.client.TRANSIENT_CLIENT_ERRORS`, so a 5xx, a 3xx and a 2xx
+    but a 4xx outside `dfo_data_tools.datacommons.sdmx.hedge.TRANSIENT_CLIENT_ERRORS`, so a 5xx, a 3xx and a 2xx
     body the client could not read are retried. A 4xx outside that set, an SDMX request the
     client refuses before sending it (no status, as `SdmxUnsupportedFilterError`, or
     `SdmxQueryError` and `SdmxCapExceededError`), a paged read whose `nextToken` repeats or

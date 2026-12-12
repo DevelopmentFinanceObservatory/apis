@@ -12,7 +12,11 @@ import time
 import httpx
 import pytest
 
-from dfo_platform.cloud_run_auth import REFRESH_MARGIN_S, CloudRunAuthError, IdTokenMinter
+from dfo_data_tools.platform.cloud_run_auth import (
+    REFRESH_MARGIN_S,
+    CloudRunAuthError,
+    IdTokenMinter,
+)
 from search.eval import apis_auth as module
 from search.eval.apis_auth import TOKEN_HEADER, ApisAuth, ApisAuthError
 

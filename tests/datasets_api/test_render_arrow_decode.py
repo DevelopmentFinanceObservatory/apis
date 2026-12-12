@@ -1,5 +1,5 @@
 """The Arrow decode of a frame slice (`render._decode_in_arrow`) against the row decode it
-stands in for (`materialise.reshape.decode_columns`): the same rows, warnings, refusals and
+stands in for (`dfo_data_tools.materialise.output.pivot.decode_columns`): the same rows, warnings, refusals and
 written files, over seeded frames and through a whole frame-layout render."""
 
 from __future__ import annotations
@@ -13,14 +13,15 @@ import pytest
 from dfo_frame_grammar import Frame
 from dfo_frame_grammar.grammar import UnitRequest
 
-from code_index import CodeIndex, CodeRow, CodeSystemDeclaration
 from datasets_api import render
 from datasets_api.move_facts import serving_facts_stamp
-from materialise.enrichment import EnrichmentLookup
-from materialise.errors import MaterialisationUsageError
-from materialise.formats import ArrowRows, Rendering, write_csv, write_parquet
-from materialise.graph import GraphReader
-from materialise.reshape import decode_columns
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
+from dfo_data_tools.indexes.code_index.model.types import CodeRow, CodeSystemDeclaration
+from dfo_data_tools.materialise.output.formats import ArrowRows, Rendering, write_csv, write_parquet
+from dfo_data_tools.materialise.output.pivot import decode_columns
+from dfo_data_tools.materialise.reads.enrichment import EnrichmentLookup
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.materialise.vocabulary.errors import MaterialisationUsageError
 
 from ._artifact_doubles import FakeArtifactStore
 from ._frame_chunks import frame_chunks_of, frame_of_rows

@@ -65,7 +65,7 @@ lock until a grant wakes it, so no give-back waits on a timer to reach it.
 (`door_executor.DoorExecutor.run_seated`, which `run` calls), a background mint binds the
 background class, and a verification the outside class. With none bound, a request is
 `studio` when its delivery identity's caller is a vouched `conversation:` caller
-(`dfo_platform.caller.CONVERSATION_KEY_PREFIX`), and `outside` otherwise. A vouched `ip:` or
+(`dfo_data_tools.platform.wire.caller.CONVERSATION_KEY_PREFIX`), and `outside` otherwise. A vouched `ip:` or
 `user:` caller that names the Studio surface in `x-dfo-surface` is `outside`.
 
 `rss_bytes` reads the process's resident set for the grant log, which records reserved and resident bytes separately. If resident bytes exceed
@@ -91,9 +91,9 @@ from types import TracebackType
 from typing import Self
 
 from datasets_api.doors.mint_errors import MintBackpressure
-from dfo_platform.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
-from dfo_platform.cloud_logging import JSON_FIELDS_ATTR
-from materialise.errors import OverCeilingError
+from dfo_data_tools.materialise.vocabulary.errors import OverCeilingError
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
+from dfo_data_tools.platform.wire.caller import CONVERSATION_KEY_PREFIX, current_delivery_identity
 
 logger = logging.getLogger(__name__)
 

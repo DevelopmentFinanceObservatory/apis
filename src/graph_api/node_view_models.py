@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from dfo_platform.wire import ResponseModel
+from dfo_data_tools.platform.wire.response_model import ResponseModel
 from graph_api.schema_models import SchemaNode
 
 

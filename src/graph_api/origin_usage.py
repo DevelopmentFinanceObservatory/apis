@@ -16,8 +16,8 @@ Admission follows the catalogue's rules:
 
 A base variable's arcs are `Catalogue.held_arcs`: the bound graph release's for a variable the
 release lists as DFO, else the arc tables', less the build's DFO rows, which give way to the
-release (`origin_catalogue.catalogue.release_held_arcs`). A UN variable's are
-`UnVariable.arcs`. A `StatVar` row reads them through `origin_catalogue.families.VariableArcs`, as
+release (`dfo_data_tools.indexes.origin_catalogue.serving.catalogue.release_held_arcs`). A UN variable's are
+`UnVariable.arcs`. A `StatVar` row reads them through `dfo_data_tools.indexes.origin_catalogue.tables.families.VariableArcs`, as
 a family key does. A property reads as its first literal, else its first node. A
 `measurementQualifier` whose every target is a `ProvisionalNode` reads as none, and a missing
 `measuredProperty` as the empty string. A `measurementDenominator` with targets but no value,
@@ -34,7 +34,7 @@ source-index entry (`entry_ref`), null where the entry's graph states none.
 
 `terms` lists every node the patterns and constraint values name, with the types the
 variables' arcs to it include and the label `GET /api/graph/node/{dcid}` gives it, the
-`dc_graph.display_name` of its names (`_term_label`): a node in the catalogue uses its
+`dfo_data_tools.datacommons.graph.wire.arcs.display_name` of its names (`_term_label`): a node in the catalogue uses its
 `name` arcs, a node an arc of the arc tables names reads `Catalogue.arc_label`, and any other
 node, such as a UN observation group, uses the names the variables' arcs include. A name equal to the dcid
 is no label.
@@ -50,16 +50,17 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal, NamedTuple
 
-from code_index import StatVarRow
-from dc_graph import display_name
+from dfo_data_tools.datacommons.graph.wire.arcs import display_name
+from dfo_data_tools.indexes.binding.catalogue import current_catalogue
+from dfo_data_tools.indexes.code_index.model.types import StatVarRow
+from dfo_data_tools.indexes.origin_catalogue.serving.catalogue import CatalogueSnapshot, entry_ref
+from dfo_data_tools.indexes.origin_catalogue.tables.families import VariableArcs
+from dfo_data_tools.indexes.origin_catalogue.tables.origins import UN_ID_PREFIX
+from dfo_data_tools.indexes.origin_catalogue.tables.un_mirror import UnArc
+from dfo_data_tools.platform.generation.registry import CacheRegistry, RegistrationHandle
+from dfo_data_tools.platform.generation.stamp import GenerationStamp
 from graph_api.dataset_usage import count_constraint_values, empty_facets, group_patterns
 from graph_api.schema_models import DatasetUsage, ProvenanceUsage, UsageTerm
-from graph_generation import GenerationStamp, RegistrationHandle
-from graph_generation.registry import CacheRegistry
-from origin_catalogue import CatalogueSnapshot, current_catalogue, entry_ref
-from origin_catalogue.families import VariableArcs
-from origin_catalogue.origins import UN_ID_PREFIX
-from origin_catalogue.un_mirror import UnArc
 
 type UsageOrigin = Literal["base", "un_system"]
 """An origin with its own usage document."""
@@ -67,7 +68,7 @@ type UsageOrigin = Literal["base", "un_system"]
 
 class OriginUsageKey(NamedTuple):
     """The origin of a usage body and the content key of the graph release it read
-    (`graph_release.context.served_content_key`). The cache stamps it with the catalogue
+    (`dfo_data_tools.indexes.binding.release.served_content_key`). The cache stamps it with the catalogue
     build."""
 
     origin: UsageOrigin
@@ -254,7 +255,7 @@ def _terms(
 def build_origin_usage(catalogue: CatalogueSnapshot, origin: UsageOrigin) -> DatasetUsage:
     """How each admitted provenance of `origin` in `catalogue` uses the model, one entry per
     provenance with at least one admitted variable, sorted by ref, and the terms they name.
-    Reads the bound graph release, and raises `graph_release.context.ReleaseNotBound` with none
+    Reads the bound graph release, and raises `dfo_data_tools.indexes.binding.release.ReleaseNotBound` with none
     bound."""
     grouped = _group_base(catalogue) if origin == "base" else _group_un(catalogue)
     provenances: list[ProvenanceUsage] = []

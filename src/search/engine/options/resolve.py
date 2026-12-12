@@ -25,12 +25,12 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **The `StatVar` population**: `options.population.options_population`, the
   server-side derivation seam -- either the release's code index's full
   population for a shape it includes (CRS today), or the mint's graph walk
-  through the shared enumerator (`statvar_members.shared_enumerator`,
+  through the shared enumerator (`dfo_data_tools.indexes.statvar_members.cache.shared_enumerator`,
   SDG-shaped asks). See that module's docstring for the two-source split
   and its refusals (`population_empty`, `scope_too_broad`,
   `role_signature_incompatible`), which propagate uncaught from here.
   `options_population` reads its `graph` parameter as a
-  `materialise.GraphReader` (`node_subjects`/`node_arcs_many`) -- NOT
+  `dfo_data_tools.materialise.reads.graph.GraphReader` (`node_subjects`/`node_arcs_many`) -- NOT
   Search's `EngineGraphClient`, which does not implement that
   Protocol (see `MemberArcReader`'s module docstring) -- so this module
   calls it with `materialise_graph`, the same materialise-package client
@@ -59,9 +59,9 @@ itself, since this door builds no `ShapeDraft` to hand that function.
 - **Role names by axis**: `_declared_axis_roles`, computed straight off
   `population.declared_roles` -- `options_population` has already settled
   the population's single agreed role signature (both sources elect one
-  role class through `statvar_members.elect_role_class`: an index-sourced
-  population through `code_index.members.index_family`, a graph-sourced one
-  inside `statvar_members.enumerate_members`), so this
+  role class through `dfo_data_tools.indexes.statvar_members.role_elections.elect_role_class`: an index-sourced
+  population through `dfo_data_tools.indexes.code_index.views.members.index_family`, a graph-sourced one
+  inside `dfo_data_tools.indexes.statvar_members.enumerate.enumerate_members`), so this
   reads that signature rather than issuing a fresh `graph.node_arcs_batch`
   fetch.
 
@@ -92,13 +92,15 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import cast
 
-from code_index.flow_family import flow_family
-from code_index.scope_conventions import RolePopulation
-from code_index.shared import get_index
-from dfo_platform import Alternative
-from dfo_platform.named import cut, named_capped
-from materialise import GraphReader
-from materialise.roles import RoleAxis, roles_by_axis
+from dfo_data_tools.indexes.code_index.model.scope_conventions import RolePopulation
+from dfo_data_tools.indexes.code_index.model.shared import get_index
+from dfo_data_tools.indexes.code_index.views.flow_family import flow_family
+from dfo_data_tools.indexes.series_coverage.shared import CoverageSnapshot
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.vocabulary.declared_roles import roles_by_axis
+from dfo_data_tools.platform.vocabulary.roles import RoleAxis
+from dfo_data_tools.platform.wire.named import cut, named_capped
+from dfo_data_tools.platform.wire.problem import Alternative
 from search.engine.clients.graph import EngineGraphClient
 from search.engine.errors import EngineInputError
 from search.engine.identity_edit import (
@@ -127,7 +129,6 @@ from search.models import (
     ResolvedEntity,
 )
 from search.role_kinds import graph_types
-from series_coverage.shared import CoverageSnapshot
 
 
 def _typed_anchors(

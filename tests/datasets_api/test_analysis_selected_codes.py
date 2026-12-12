@@ -12,10 +12,10 @@ from typing import Any
 import httpx
 import pytest
 
-from code_index import CodeIndex
 from datasets_api import analysis_roots
 from datasets_api.config import DatasetsBuildSettings
-from dfo_analysis_engine.engine import filter as engine_filter
+from dfo_analysis_engine.verbs import filter as engine_filter
+from dfo_data_tools.indexes.code_index.model.query import CodeIndex
 
 from ._deps_doubles import settings_with
 from ._description_doubles import read_record
@@ -250,13 +250,13 @@ def test_a_filter_keeping_only_codes_the_version_lacks_reads_no_selection(
     column holds, as over a root stating the groupby. The aggregate over the empty filter
     refuses either way, so the filter's report is read where the engine makes it."""
     reports: list[tuple[Any, ...]] = []
-    unmatched = engine_filter._unmatched_breakdown_values
+    unmatched = engine_filter.unmatched_breakdown_values
 
     def recorded(*args: Any) -> tuple[Any, ...]:
         reports.append(unmatched(*args))
         return reports[-1]
 
-    monkeypatch.setattr(engine_filter, "_unmatched_breakdown_values", recorded)
+    monkeypatch.setattr(engine_filter, "unmatched_breakdown_values", recorded)
     client, _, root = _rig(two_axes=True, code_index=_with_unheld_code())
 
     def tree(data: dict) -> dict:

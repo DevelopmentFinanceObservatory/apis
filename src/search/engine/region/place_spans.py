@@ -19,7 +19,7 @@ from collections.abc import Collection, Iterable, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, NamedTuple
 
-from code_index.tokens import tokenize
+from dfo_data_tools.indexes.code_index.tokens import tokenize
 from search.engine.qualifier_match import (
     QualifierMatch,
     QualifierReadings,

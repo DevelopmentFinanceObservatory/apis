@@ -5,7 +5,7 @@ The key has the role keys the identity binds entities under, which elect the rol
 class, and excludes the entities, because anchors do not change a `StatVar` population.
 Each entry includes the graph-generation stamp and expires at its `max_age_s`.
 a generation change clears the memo. The key also has the read identity of the
-caller's reader (`origin_catalogue.read_identity.ReadIdentity`): its backends, its
+caller's reader (`dfo_data_tools.indexes.binding.read_identity.ReadIdentity`): its backends, its
 generation stamp key, the bound catalogue build, and whether that build's walk table
 answers for the bound release, which a release serving the same views from another
 import can change. This bounds possible staleness while avoiding repeated graph
@@ -21,7 +21,7 @@ runs in `asyncio.to_thread`, so a waiting caller occupies a worker thread unless
 The derivation always completes and publishes, even after every caller times out.
 
 One memo is built per `search_surface` lifespan because populations use the
-caller's `materialise.GraphReader`. With no memo, derivation runs directly,
+caller's `dfo_data_tools.materialise.reads.graph.GraphReader`. With no memo, derivation runs directly,
 without lookup or single-flight bookkeeping.
 """
 
@@ -37,12 +37,13 @@ import rfc8785
 from pydantic import JsonValue
 
 import search.engine.config as config  # module-attribute access for runtime-resolved values
-from code_index.members import family_query_digest
-from dfo_platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
-from graph_generation import UNKNOWN_GENERATION, GenerationProvider
-from graph_release.context import served_content_key
-from materialise import GraphReader
-from origin_catalogue.read_identity import ReadIdentity, reader_identity
+from dfo_data_tools.indexes.binding.read_identity import ReadIdentity, reader_identity
+from dfo_data_tools.indexes.binding.release import served_content_key
+from dfo_data_tools.indexes.code_index.views.members import family_query_digest
+from dfo_data_tools.materialise.reads.graph import GraphReader
+from dfo_data_tools.platform.generation.protocol import GenerationProvider
+from dfo_data_tools.platform.generation.provider import UNKNOWN_GENERATION
+from dfo_data_tools.platform.single_flight_cache import AlreadyInFlight, SingleFlightCache
 from search.engine.options.population import OptionsPopulation, options_population
 from search.engine.retrieval.bound_values import identity_query
 from search.models import BaseIdentity
@@ -163,11 +164,11 @@ class OptionsPopulationMemo:
 
     def stats(self) -> Mapping[str, int]:
         """Hit/miss/eviction counters plus the current entry count, for the
-        `graph_generation` provider to read on registration (elsewhere)."""
+        `dfo_data_tools.platform.generation` provider to read on registration (elsewhere)."""
         return self._cache.stats()
 
     def clear(self) -> None:
         """Drops every stored entry and the bookkeeping for every in-flight slot (never the owner's derivation itself, which always runs
-        to completion). Called by the `graph_generation` provider on a token
+        to completion). Called by the `dfo_data_tools.platform.generation` provider on a token
         change once this memo is registered (elsewhere)."""
         self._cache.clear()
