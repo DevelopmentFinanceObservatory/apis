@@ -1,0 +1,5 @@
+FakeLLM: files=95 tests=1846 by level={'internals': 46, 'wire': 28, 'public': 19, 'meta': 2}
+FakeGraph: files=365 tests=5544 by level={'meta': 2, 'internals': 141, 'public': 188, 'wire': 34}
+FakeSdmxClient: files=292 tests=4511 by level={'internals': 113, 'public': 150, 'wire': 28, 'meta': 1}
+search_app/set_search_deps: files=40 tests=769 by level={'wire': 25, 'internals': 14, 'public': 1}
+recorded fixtures (tests/fixtures json): files=89 tests=2029 by level={'golden': 18, 'internals': 31, 'public': 29, 'wire': 6, 'meta': 5}

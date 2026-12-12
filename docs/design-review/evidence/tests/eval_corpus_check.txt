@@ -1,0 +1,27 @@
+ineligible dq-dac-002: unconfirmed value at expect.definite.measure.forms[0].shape.measurement_denominator; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-003: unconfirmed value at expect.definite.measure.forms[0].shape.measurement_denominator; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset; unconfirmed value at expect.definite.entities[0].dcid
+ineligible dq-dac-005: unconfirmed value at expect.definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-008: unconfirmed value at expect.definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-009: unconfirmed value at expect.definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-010: unconfirmed value at expect.definite.measure.forms[0].provenance.dataset; unconfirmed value at expect.candidates.include_families.dac1.private_mobilised.provenance.dataset
+ineligible dq-dac-011: unconfirmed value at expect.parts[0].definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.parts[0].definite.measure.forms[0].provenance.dataset; unconfirmed value at expect.parts[1].definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.parts[1].definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-012: unconfirmed value at expect.definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-015: unconfirmed value at expect.definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-017: unconfirmed value at expect.definite.measure.forms[0].shape.measurement_denominator; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible dq-dac-021: activation pending_data:dac2a
+ineligible dq-dac-022: activation pending_data:dac2a; unconfirmed value at expect.definite.entities[0].dcid
+ineligible iati-default-after-crs-nutrition-kenya-2026: activation pending_data:iati
+ineligible sdg-02: slice holdout
+ineligible sdg-07: slice holdout
+ineligible skills-refugee-costs-donor-countries: unconfirmed value at expect.definite.measure.forms[0].unconfirmed[0]; unconfirmed value at expect.definite.measure.forms[0].provenance.dataset
+ineligible std-07: slice holdout
+ineligible conj-01: slice holdout
+ineligible conj-02: slice holdout
+ineligible conj-03: slice holdout
+ineligible conj-04: slice holdout
+ineligible conj-05: slice holdout
+ineligible ent-01: slice holdout
+ineligible ent-02: slice holdout
+ineligible ent-03: slice holdout
+ineligible ent-04: slice holdout
+CORPUS CHECK PASSED: 671 cases, 645 eligible, 26 ineligible

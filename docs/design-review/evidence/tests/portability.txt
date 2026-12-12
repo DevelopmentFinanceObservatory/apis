@@ -1,0 +1,52 @@
+(a) LOW adapter (wire fns + wire goldens + eval + conformance route tests): tests=21369 lines=760333 -> (tests%,lines%) {'unchanged': (82.9, 81.3), 'adapter': (11.7, 12.0), 'die': (5.4, 6.8)}
+(a) MID adapter (+ non-wire tests importing response/envelope models): tests=21369 lines=760333 -> (tests%,lines%) {'unchanged': (63.0, 58.1), 'adapter': (31.6, 35.1), 'die': (5.4, 6.8)}
+(a) HIGH adapter (+ non-wire tests importing any wire model or error/schema module): tests=21369 lines=760333 -> (tests%,lines%) {'unchanged': (40.7, 34.4), 'adapter': (53.9, 58.8), 'die': (5.4, 6.8)}
+
+(a) by surface [MID]: surface tests | unchanged% adapter% die%
+search 8599 | unchanged=65 adapter=32 die=3
+datasets 3660 | unchanged=25 adapter=61 die=14
+materialise 1547 | unchanged=91 adapter=9 die=0
+graph 622 | unchanged=14 adapter=70 die=15
+assembler 598 | unchanged=83 adapter=9 die=7
+dfo_analysis_engine 584 | unchanged=100 adapter=0 die=0
+code_index 535 | unchanged=100 adapter=0 die=0
+platform 520 | unchanged=35 adapter=58 die=8
+origin_catalogue 437 | unchanged=100 adapter=0 die=0
+dc_graph 415 | unchanged=100 adapter=0 die=0
+repo-meta 412 | unchanged=92 adapter=4 die=4
+presentation 353 | unchanged=15 adapter=71 die=14
+search-eval 337 | unchanged=0 adapter=100 die=0
+presentation_store 311 | unchanged=48 adapter=52 die=0
+statvar_members 290 | unchanged=100 adapter=0 die=0
+dc_sdmx 260 | unchanged=98 adapter=2 die=0
+promptlab 250 | unchanged=100 adapter=0 die=0
+dataset_store 238 | unchanged=55 adapter=0 die=45
+graph_release 238 | unchanged=83 adapter=1 die=16
+entity_resolution 209 | unchanged=100 adapter=0 die=0
+skills_index 188 | unchanged=100 adapter=0 die=0
+series_coverage 167 | unchanged=96 adapter=0 die=4
+description 141 | unchanged=100 adapter=0 die=0
+skills 97 | unchanged=33 adapter=55 die=12
+artifact_store 96 | unchanged=95 adapter=3 die=2
+test-infra 83 | unchanged=100 adapter=0 die=0
+graph_generation 62 | unchanged=100 adapter=0 die=0
+spec_registry 37 | unchanged=100 adapter=0 die=0
+artifact_publication 34 | unchanged=100 adapter=0 die=0
+dfo_platform 30 | unchanged=97 adapter=3 die=0
+cross-surface 14 | unchanged=14 adapter=86 die=0
+unit_words 5 | unchanged=100 adapter=0 die=0
+
+(b) rewrite of one surface orchestration; DI seams kept=True: scope tests | unchanged% adapter% die%  (scope = test files in surface or importing its orchestration modules)
+search: files=649 tests=9558 (44.7% of estate) | tests% unchanged=6 adapter=39 die=56 | lines% unchanged=4 adapter=36 die=60 | tests that die=5314
+search_pipeline_only: files=624 tests=8994 (42.1% of estate) | tests% unchanged=23 adapter=28 die=49 | lines% unchanged=14 adapter=29 die=57 | tests that die=4401
+datasets: files=304 tests=5010 (23.4% of estate) | tests% unchanged=5 adapter=51 die=44 | lines% unchanged=6 adapter=48 die=46 | tests that die=2214
+graph: files=45 tests=703 (3.3% of estate) | tests% unchanged=4 adapter=72 die=24 | lines% unchanged=4 adapter=72 die=24 | tests that die=167
+presentation: files=38 tests=736 (3.4% of estate) | tests% unchanged=9 adapter=59 die=32 | lines% unchanged=8 adapter=53 die=39 | tests that die=232
+skills: files=13 tests=110 (0.5% of estate) | tests% unchanged=0 adapter=79 die=21 | lines% unchanged=0 adapter=78 die=22 | tests that die=23
+(b) rewrite of one surface orchestration; DI seams kept=False: scope tests | unchanged% adapter% die%  (scope = test files in surface or importing its orchestration modules)
+search: files=649 tests=9558 (44.7% of estate) | tests% unchanged=5 adapter=39 die=56 | lines% unchanged=4 adapter=36 die=60 | tests that die=5314
+search_pipeline_only: files=624 tests=8994 (42.1% of estate) | tests% unchanged=22 adapter=29 die=49 | lines% unchanged=14 adapter=30 die=57 | tests that die=4401
+datasets: files=304 tests=5010 (23.4% of estate) | tests% unchanged=2 adapter=54 die=44 | lines% unchanged=2 adapter=52 die=46 | tests that die=2214
+graph: files=45 tests=703 (3.3% of estate) | tests% unchanged=0 adapter=76 die=24 | lines% unchanged=0 adapter=76 die=24 | tests that die=167
+presentation: files=38 tests=736 (3.4% of estate) | tests% unchanged=3 adapter=66 die=32 | lines% unchanged=1 adapter=60 die=39 | tests that die=232
+skills: files=13 tests=110 (0.5% of estate) | tests% unchanged=0 adapter=79 die=21 | lines% unchanged=0 adapter=78 die=22 | tests that die=23

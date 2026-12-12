@@ -1,0 +1,23 @@
+tests/engine/test_choice_options.py:785:# What a placeholder restates as a stub (C138): the outcome's own payload and the sentence
+tests/engine/test_resubmit_alternative_measure_axis_gap.py:3:out (conformance-search C184, conformance-datasets C157), and a measure axis bound to a set
+tests/engine/test_dataset_resubmit.py:259:    """C134: a posted group naming no graph node drops from the rebuilt part's Spec, since
+tests/graph_api/test_availability.py:252:# C000 uses US dollars, C001-C025 the euro, C026-C195 139 other currencies (some shared), and
+tests/graph_api/test_availability.py:366:    # The euro's 25 countries, and the 164 of C026-C192 whose currency is among QAA-QFF.
+tests/graph_api/test_accept_members.py:140:        pytest.param({"relation": "children"}, id="C8-relation"),
+tests/graph_api/test_accept_members.py:141:        pytest.param({"order": "dcid"}, id="C10-order"),
+tests/render/test_compose_envelope.py:557:    """Different slot keys keep identical place text inline (C130)."""
+tests/render/test_compose_envelope.py:585:    """Different empty-slot references remain separate and editable (C130)."""
+tests/render/test_compose_envelope.py:789:    inside the join; each part keeps its own sentence (C131)."""
+tests/render/test_compose_envelope.py:908:    """A bound where slot stays in its part when a sibling has no data (C130)."""
+tests/render/test_compose_envelope.py:1418:    """C129: the spec sentence, then each departure as a departure-segment token under the
+tests/render/test_render_sentence_plan.py:105:    """A varying open axis stays empty while retaining its binding reference (C89)."""
+tests/eval/test_gate.py:1:"""The paired regression rule (C3) as a table: one row per rule line, then the edge rows."""
+tests/datasets_api/test_definition_door.py:333:    # C79: the response lists the requested artifact and series statistics. Frame1 stays on
+tests/datasets_api/test_mint_statvar_set.py:162:        # C79: mint responses include data and statistics artifacts.
+tests/presentation_store/test_frame_store_composition.py:242:        # C79: the canonical frame is internal, so read its row from `version_artifact`.
+src/search/models/vocab.py:21:# Before GA, approved breaking migrations may update v1 (conformance C3/C124).
+src/datasets_api/analysis_roots.py:372:    summable axis away, and `stat_var` with them (conformance C120).
+src/datasets_api/schema.py:96:    clauses C150/C151, `docs/conformance-datasets-api-v1.md`), the
+src/datasets_api/schema.py:98:    `series_coverage_stamp` is lineage only (C156): the
+src/datasets_api/groupby.py:1204:    and still reads the frame keyed by them (conformance C118)."""
+src/datasets_api/analysis.py:385:# A groupby keeps a summable axis as `stat_var_<axis>` (conformance C115).

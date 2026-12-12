@@ -42,7 +42,7 @@ The order is fixed: evidence, then problem definition, then design. No design wo
 - [x] A17 Infra topology (Sonnet), added after the owner approved reading the `infra` repo at the B5 checkpoint: deployed Cloud Run settings, stores, identity, telemetry. Corrects A18 C13 (the prod worker keeps one warm instance).
 - [x] A18 Performance anatomy (Opus): latency budget of the hot journeys end to end across gateway, service, worker, LLM and graph, the structural causes of slowness, ranked opportunities and a measurement plan. Added after the owner reported the system can be slow.
 
-- [ ] A19 Test portability (Sonnet), added after the owner asked rewrite or refactor: classify the test estate by what it is coupled to (wire, public function, internals, golden data), how conformance clauses and the eval gate bind to tests, and what share survives a new contract or a rewritten surface. Feeds `07-migration.md` and the options appraisal.
+- [x] A19 Test portability (Sonnet), added after the owner asked rewrite or refactor: classify the test estate by what it is coupled to (wire, public function, internals, golden data), how conformance clauses and the eval gate bind to tests, and what share survives a new contract or a rewritten surface. Feeds `07-migration.md` and the options appraisal.
 
 ### Stage B: problem definition (coordinator, from the evidence files)
 
@@ -58,7 +58,7 @@ The order is fixed: evidence, then problem definition, then design. No design wo
   - Mandate A, resource model, standards-led: one uniform resource model with resource-oriented conventions (standard methods, long-running operations, HTTP caching, cursor pagination).
   - Mandate B, job-first, consumer-led: designed backwards from the top consumer journeys, agent and website flows first, fewest round trips, task-shaped endpoints.
   - Mandate C, subtraction: the smallest surface that meets every high-ranked need, under a concept and route budget of half the current count, deleting before adding.
-- [ ] C2 Synthesis (coordinator): score the three proposals and the current system on one rubric against the scenarios (high, medium, low; no decimal weights). Pick one as the spine, graft named decisions from the others with reasons. Write `05-target-contract.md` (with the target glossary), `06-target-architecture.md`, `07-migration.md`.
+- [x] C2 Synthesis (coordinator; record in `synthesis.md`): score the three proposals and the current system on one rubric against the scenarios (high, medium, low; no decimal weights). Pick one as the spine, graft named decisions from the others with reasons. Write `05-target-contract.md` (with the target glossary), `06-target-architecture.md`, `07-migration.md`.
 - [ ] C3 Checks that can fail: a disposition (kept, merged, replaced, dropped with reason) for every current route in the OpenAPI dump, every conformance clause in A16 and every problem code family. A walkthrough of each high-ranked scenario through the target design, pass or fail against its measure.
 - [ ] C4 Adversarial review by the consultant, who attacks the synthesis from the problem register and the scenarios. One fix pass.
 
