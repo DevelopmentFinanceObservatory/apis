@@ -1,271 +1,280 @@
 # 07 Migration from `/api/v1` to `/v2`
 
-This document orders the work that takes the service from `/api/v1` to the target in `05-target-contract.md` and `06-target-architecture.md`. It is sequenced by capability and outcome. File paths are cited as of commit `5ec3231f` and will move when the code reorganisation now in flight lands. No step depends on today's file layout. The target module boundaries in `06-target-architecture.md` (adapters `http` and `mcp` over `interpret`, `datasets`, `build`, `compute`, `cards` and `access`, over `graph`, over `platform`) can inform that reorganisation, so that code is moved once.
+This document orders the work that takes the Development Finance Observatory API from today's `/api/v1` to the target in `05-target-contract.md` and `06-target-architecture.md`. It is the current plan. Needs (N-, F-) and scenarios (Q-) are defined in `02-needs.md`, problems (P-, G-) in `03-problems.md`, invariants (I-) and constraints (K-) in `evidence/A16-rationale-invariants.md`. File paths are as of today's working tree and will move as the code reorganisation lands.
 
-Labels: [M] measured, [E] estimated from the structure of the code or from a stated basis, [A] assumed.
+Labels: [M] measured, with the source; [E] estimated, with what it is built from; [A] assumed. One engineer-week is one person for one week. The team on this work is one to two engineers [A]. Every effort figure is an estimate, and a total is never more certain than its least certain part.
 
-## 1. The route in one page
+## 1. The approach in one page
 
-1. Step 0, weeks 0 to 4: latency fixes and measurements that ship to today's callers with no contract change.
-2. Platform conventions and the agent data path on `/v2`: datasets, versions, jobs, rows and the MCP adapter inside the API. Agents move first.
-3. Identity version 2 and the old-to-new id map, so that every stored thing is mapped once and to its final id.
-4. Answers, the edit path, nodes and releases on `/v2`, proved through both contracts by the eval gate.
-5. Access (keys, issuer tokens, owners, one limiter) and the public host `api.developmentfinance.org`.
-6. Cards and pages, with stored components and shares migrated and given owners.
-7. SDK 1.0 on generated types, released early so installed SDKs have the longest window to upgrade.
-8. Website cut-over: the browser calls `/v2` directly.
-9. `/v2` declared stable. `/api/v1`, the gateway, old packages, retired jobs and spec-kit are deleted.
-10. Afterwards, the interpretation pipeline's orchestration is refactored behind its facade.
+The outside is written new. The inside is kept.
 
-Rewrite or refactor. Rewrite the contract, the edge and public policy, the answer projection and the thin consumer layers (MCP adapter, SDK core, website data client). Keep and refactor the domain core: the interpretation rules and pipeline, the dataset build core, the analysis engine, the graph release builder and card validation. The test estate decides this. A new contract over the kept core leaves about 63% of the 21,369 test functions unchanged and kills about 5% [E, `evidence/A19-test-portability.md` §6]. A rewrite of the Search pipeline's orchestration alone would kill about 49% of the tests in its scope, 4,401 functions, and would lose the recorded model-response bank, because its keys hash the prompt text [E, same]. The eval gate's 671 cases state expectations in domain terms and reach the response through 42 field paths in one layer, so they can prove a new contract over the old engine. Nothing can prove a new engine as cheaply. Because there are no known outside callers, no compatibility adapter is built. `/api/v1` routes stay on the same service, calling the same refactored modules, until each first-party consumer has moved, and are then deleted.
+- **Written new, under `/v2` on the running `api` service:** the contract and its routes, the OpenAPI document, the service document `GET /v2`, problems with `action`, access (website-issued tokens, tiers, the per-instance rate, the daily allowances and the spend breaker), the card routes, the answer projection and its five-event stream, the MCP adapter, and the data clients in `ai`, the website and the SDK.
+- **Kept and reached through seams:** the Search engine (interpretation rules and pipeline), the build core (`materialise`, facet election, units, content versions), the analysis engine (`dfo_analysis_engine`), the graph release builder, and card validation and assembly.
 
-## 2. Rewrite or refactor, by component
+The test estate decides this [E, `evidence/A19-test-portability.md` §6]. Under a new contract over the kept core, about 63% of the 21,369 test functions carry over unchanged (range 41% to 83%), about 32% need a reader swapped, and about 5% die. The shared packages are 91% to 100% unchanged. A rewrite of the Search pipeline alone would kill about 49% of the 8,994 tests in its scope (4,401 functions). The eval corpus (671 cases, 645 eligible to gate) states its expectations in domain terms and reaches the response through 42 literal field paths in one layer, so it can prove a new contract over the old engine. Nothing proves a new engine as cheaply.
 
-| Component                                                                 | Position                                                                | Evidence                                                                                                                                                                                                                           | What would change the answer                                                                                                                  |
-| ------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Contract and routes                                                       | Rewrite as `/v2`, 27 routes plus `/v2/mcp`                              | The answer has 788 fields in 12 levels against about 72 in 5 (P-04). 87 public routes plus 57 outside OpenAPI (P-02). The only machine-checked route shape, the route metadata fixture, regenerates by one command [V, A19 §4]     | An outside consumer with heavy `/api/v1` use found in the website's key table before v1 removal                                               |
-| Edge and public policy                                                    | Rewrite inside the API, small                                           | Keys, limits, cache rules and CORS are 6,131 lines in the website gateway (P-07, A12 §3) and three uncoordinated limiters exist (Q-09)                                                                                             | A need for a vendor API gateway                                                                                                               |
-| Answer projection and stream                                              | Rewrite                                                                 | 14 stream event kinds against 5, streamed and buffered answers differ in five ways (A2). The eval reads the body through 42 literal paths in `src/search/eval/checks/` [M, A19 §5], so one mapper carries the gate across          | The eval gate cannot reach parity through the new projection on the same release                                                              |
-| Interpretation rules                                                      | Keep, edit only for identity version 2                                  | Rule modules hold most of I-23 to I-35 and their tests survive both scenarios in A19. `status_rule.py` is pure (G-05)                                                                                                              | A rule found to depend on orchestration state                                                                                                 |
-| Interpretation orchestration                                              | Refactor in place behind a facade, last                                 | Rewriting the pipeline modules kills 49% of 8,994 tests in scope [E, A19 §6b]. 1,846 test functions depend on a model bank keyed by `sha1(system+prompt)` [M, A19 §5]. P-12 is real but medium                                     | The facade lands and the 207-field state object does not shrink within two months. Then rewrite one phase at a time, after re-keying the bank |
-| Dataset build core (materialise, facet election, units, content versions) | Keep, refactor in place                                                 | Shared packages are 91% to 100% unchanged under a new contract [E, A19 §6a]. The rules (I-15 to I-22, I-36 to I-55) are right (G-01, G-07)                                                                                         | The eight version-store mutation sites prove entangled with build code (A5 P4)                                                                |
-| Dataset routes and pending protocols                                      | Delete, rewrite as two handlers and one job protocol                    | 33 doors, three pending protocols, seven read routes that write (P-01, Q-04). A Datasets orchestration rewrite kills about 44% of its in-scope tests [E, A19 §6b], mostly tests of pins, tiers and exports that the target deletes | Storage growth past the flip point in section 8 (adds an archive class, keeps the deletion)                                                   |
-| Analysis engine                                                           | Keep the engine, rewrite its binding                                    | Pure, 584 tests, 196 of them golden differential cases [M, A19 §3] (G-11)                                                                                                                                                          | None expected                                                                                                                                 |
-| Graph release and reads                                                   | Refactor, routes rewritten                                              | The release builder is sound (G-06). 21 routes become routes 14 to 19. Under a new contract, Graph tests are 14% unchanged, 70% adapter, 15% die [E, A19 §6a]                                                                          | None expected                                                                                                                                 |
-| Cards                                                                     | Rewrite the resource layer, keep validation and assembly                | Owners, `If-Match` and the `page` kind change the store. Assembler tests are 74% public-function level (441 of 598) [M, A19 §3]                                                                                                    | Pages needing permissions or history unlike cards                                                                                             |
-| Shared platform code                                                      | Refactor into one `platform` module                                     | Three ETag recipes, five timeout mechanisms, three recheck loops (P-11). Platform tests 35% unchanged, 58% adapter [E, A19 §6a]                                                                                                    | None expected                                                                                                                                 |
-| MCP services in ai                                                        | Delete, rewrite as an in-process adapter (small)                        | About 5,000 lines of refusal grammar, 4,500 lines of digests, a second frame store, a definition store and a 288-line mint ledger exist to compensate for the API (A11 §5, §12.4)                                                  | MCP hosts needing a tool shape the routes cannot express                                                                                      |
-| SDK                                                                       | Rewrite transport and core on generated types, keep the ergonomic layer | Four repos, five generators and two hand ports per wire change (A10 §5). Recorded scenarios replay through both SDKs (A13 §9)                                                                                                      | None expected                                                                                                                                 |
-| Website gateway and data client                                           | Delete the gateway, rewrite the data client                             | 6,131-line gateway, 2,897-line view mapper, hand-written stream union (A12)                                                                                                                                                        | None expected                                                                                                                                 |
-| spec-kit                                                                  | Fold into apis, then archive                                            | A wire change costs 3 to 4 pull requests over 3 repos and about 20 pins (A13 W1). Vectors, unit registry and code registry are true standards and move whole                                                                       | A third party implementing identity hashing needs a separate package                                                                          |
+Three seams must hold so that those tests survive: the graph client fake (`FakeGraph`, 365 files, 5,544 functions), the SDMX client fake (`FakeSdmxClient`, 292 files, 4,511 functions) and the model fake (`FakeLLM`, 95 files, 1,846 functions) [M, A19 §3]. New behaviour such as bounded and hedged reads sits behind today's client method signatures. `Spec` and the request models stay internal types and the adapter translates. Changing them would move the estate to the 41% band, because 414 test files import `search.models` [M, A19 §6].
 
-What the tests say. By test function, 47% of the estate is coupled to internals, 37% calls public functions, 13% drives HTTP [M, A19 §3]. Under a new contract over the kept core, tests that touch no contract module carry over unchanged (about 63%, range 41% to 83%). Tests that assert on response shapes, status codes or response models need a reader swapped (about 32%). These are the 2,148 functions that drive a client and assert on the body, the 337 eval-harness tests and tests that import response models. Tests of route, door and app modules die (about 5%). The internals share is probably overstated by up to 40% of itself, so the die figures are upper bounds [E, A19 §2]. The swing that matters most is whether the internal `Spec` and request models change. 414 test files import `search.models`, and changing them moves the estate from the middle band to the high band (41% unchanged) [M, A19 §6]. So the migration keeps `Spec` and the request models as internal types and translates at the adapter.
+How the change moves:
 
-Three seams must hold steady so tests survive: the graph client fake (`FakeGraph`, 365 files, 5,544 functions), the SDMX client fake (`FakeSdmxClient`, 292 files, 4,511 functions) and the model fake (`FakeLLM`, 95 files, 1,846 functions) [M, A19 §3]. They implement internal client interfaces. If the platform consolidation changes those interfaces, wire tests in scope fall from unchanged to adapter, and Search's unchanged share drops to 5% [E, A19 §6]. The `graph` and `platform` ports in the target therefore keep today's client method signatures, and new behaviour (bounded reads, hedging, the shared read cache) sits behind them. The recorded model-response bank (`tests/fixtures/llm_responses.json`, 1,631 responses) is keyed by schema fingerprint and a hash of the system and user prompt. Any change to an extraction or bind prompt moves the key and the bank misses. That is why the orchestration refactor comes last and starts by re-keying the bank by stage name and a contract version.
+1. New resources are added to the running service one route group at a time. `/v1` and `/v2` share one process and one core. There is no compatibility adapter and no second service.
+2. Each capability moves in one coordinated set of pull requests across `apis`, `ai`, the website and the SDK, merged and deployed together. The v1 route group that capability used is deleted in the same set. Revert is `git revert` of the set, until that step's point of no return.
+3. Each step names one check that can fail, its size, its point of no return and how to back out before it.
 
-## 3. Principles
+This is fixing in place. Where a resource is new (a version with stored facts, a job, a card with an owner) it gets a new route, and the `/v2` prefix keeps old and new shapes apart while both exist. Whether the prefix reads `/v2` is a naming choice, not a programme.
 
-1. One consumer moves at a time. `/api/v1` and `/v2` run in the same `api` service and call the same refactored modules. A v1 route is deleted when its last first-party caller has moved.
-2. Every step ships alone and can be reverted. A consumer's switch to `/v2` is a configuration change it can undo until its v1 route is deleted.
-3. Behaviour is proved before a v1 route is deleted: the eval gate through both contracts, the identity vectors and the old-to-new id map, and the invariant grids.
-4. Stored forms are migrated by an explicit mapping, rehearsed on a production snapshot, with readers deployed before writers. Each stored thing is mapped once, to its final id (lessons 3 and 4, `evidence/A16-rationale-invariants.md` §6).
-5. Measure before deciding a flagged choice. Each has a measurement, a threshold and a fallback in section 8.
-6. Sequence by capability and outcome, never by today's files.
+## 2. Before anything else: deletions that pay whatever happens
 
-## 4. Step 0, weeks 0 to 4, no contract change
+These ship first, one pull request or small set each, independent of `/v2`. Order is lowest risk first. Sizes in lines are source lines; test lines removed are roughly one to two times as many [E].
 
-Everything here ships to today's callers on `/api/v1`. Infrastructure changes are Terraform in the infra repo, applied per stack with a production approval, producer stacks before consumers (A17 §6). The concurrency input is missing from the Cloud Run module and has to be added there (A17 §8).
+| # | What goes | Where | Lines removed | Check before merge | Size [E] |
+| - | --------- | ----- | ------------- | ------------------ | -------- |
+| D1 | The publish door, which has no caller | `src/datasets_api/doors/publish.py` 1,948, `publish_body.py` 761, `publish_models.py` 861, `codes_publish.py` 21. Move `MAX_ROWS` to a constant. Lift `fastapi<0.166` at `pyproject.toml:50` | 3,591 [M, wc] | A search of `ai`, `sdk` and `website` for `frames/publish` finds generated types only; the suite passes on the newest FastAPI minor | 0.5 |
+| D2 | One-off maintenance tasks that have run: `backfill-*`, `remint-card-descriptions`, `normalise-recipes`, `restore-recipes`, `diff-recipes`, `record-recipe-golden` and their helpers (`warning_backfill.py` 1,299, `recipe_golden.py` 286, `dataset_store/warning_formats.py` 200). Then `settle` and `rewrite-warnings`, then the frame1 read path | `src/datasets_api/maintenance.py` (7,930 lines, 22 subcommands) | 4,000 to 5,500 [E]; frame1 path 800 to 1,500 [E] | Each task's `*_verified` or `*_backfilled` line is found in production logs before its deletion. `settle` and `rewrite-warnings` go only when no older image can serve. Frame1 goes only after `backfill-frame1 --verify` passes in production. `sweep`, `age-operations` and `take-down-share` stay | 1 to 2 |
+| D3 | One-off routes: `PUT /api/presentation/shares/{id}/import` and `GET /api/presentation/share-sample`, with their `share_import` and `verify` principals | `src/presentation_api/doors/shares.py` | 400 to 800 [E] | The website's share migration (`website/db/share-migrate.ts`) has finished in production; the replay probe reads shares by SQL | 0.25 to 0.5 |
+| D4 | Dead discovery plumbing: the Datasets and Graph `json-schema` routes, `SCHEMA_ROUTE_LIVE` (`src/datasets_api/doors/meta.py:230`), and four of the five `version.py` copies (`datasets_api` 163, `graph_api` 126, `presentation_api` 131, `skills_api` 105) folded into `dfo_platform/version.py` | as named | 500 to 800 [E] | Search's `GET /api/search/json-schema` stays: the eval harness scores field paths against it (`src/search/eval/checks/base.py`). Per-surface `healthz` and capabilities stay until `ai` stops probing them | 0.5 |
+| D5 | The 156 of 279 settings that nothing sets, turned into module constants | `datasets_api/config.py` 1,048, `search/engine/config.py` 1,126 and the other settings classes | 1,200 to 2,000 [E] | A set difference of setting names against the deploy workflows, `justfile`, `.env.example` and the infra repo is empty for every name converted. About 100 of these are set by tests, which patch the constant instead | 1 to 2 |
+| D6 | `graph_generation`, which polls the Cloud Run Admin API every 60 s; caches key on the bound release id instead | `packages/dfo-data-tools/src/graph_generation` | 838 [M, wc], and an Admin API grant | No cache depends on the code revision rather than the data. Removing the import in `dfo_platform/single_flight_cache.py:61` breaks the 12-package cycle | 1 |
+| D7 | Three pointer-recheck loops merged into one `PointerFollower` | `graph_release/service.py:650-672`, `origin_catalogue/service.py:150-185`, `src/search/catalogue/service.py:98-125` | 200 to 300 [E] | Release, catalogue and origin swaps pass their existing tests | 0.5 |
+| D8 | The Skills surface: guides served as files in the image | `src/skills_api` and `skills_index`, 3,996 lines [M, wc] | 3,000 to 3,500 [E] | Guide authors agree to edit files rather than `AgentSkill` graph nodes. `ai`'s skills client reads the files' route. The 22.5 s skills wait on a new instance is gone | 1 to 1.5 |
 
-### Latency work
+Total about 6 to 9 engineer-weeks [E, the sum of the rows]. With two engineers that is about three to five calendar weeks.
 
-| Change                                                                                                                                                        | Scenario           | Expected gain and basis                                                                                                                                                                             | How to verify                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Bound every graph read at about 2.5 s, hedge once at 0.5 s, fail open through the degraded-read path (O1)                                                     | Q-01 tail, Q-16    | Engine p99 from about 21 s towards 8 to 10 s [E]. Two recorded cold questions spent 30 s in one graph read and would answer in 2 to 5 s [M fixtures, E gain] (A18 §0, O1)                           | Daily count of graph reads over 2 s and over 25 s. p99 of `shape_probe` and `recall`. Degraded-answer rate on the nightly eval unchanged |
-| Shared memo in Postgres for the extraction store, answer caches and model memo, keyed on release and engine build, created in the schema the target uses (O2) | Q-01 repeats, Q-14 | Repeat wording from 2.7 s engine p50 to 0.1 to 0.2 s on every instance [E from M per-hit cost of 1 to 4 ms]. About half of sourced website searches repeat a known wording [M, A15, an upper bound] | Hit and miss counts per layer across instances. Memo lookup p95. Memo writes as a share of database CPU                                  |
-| Emit an `accepted` stream event before any upstream call (O16)                                                                                                | Q-01 first event   | First event from 1.0 to 1.4 s to under 0.3 s [E]                                                                                                                                                    | Server-recorded time to first event. Before release, check that the website's stream parser and the SDK ignore an unknown event kind     |
-| Two warm instances, CPU always allocated, 2 vCPU, HTTP readiness probe (O18)                                                                                  | Q-01 cold, Q-12    | Removes throttled background work and cold scale-out. Cost about $180 to $200 a month more [E at list prices, A]                                                                                    | Cold-instance flag on request logs. Share of requests served by an instance under 60 s old                                               |
-| Build the skills index, Graph schema, usage documents and UN terms before ready (O5)                                                                          | Q-01 cold, Q-16    | Removes waits up to 22.5 s (skills) and 20 s or more (schema) on a new instance [V mechanism, frequency unmeasured]                                                                                 | Count of `skills_index.ready` waits over 100 ms and of 503 `schema_building` answers, both zero                                          |
+Left until the contract change that touches them, so that nothing is done twice: the resubmit and promote assemblers (step 5), the shared-secret principals, admission classes and response-cache layers (step 6), and the job table (step 4).
 
-Not in step 0: O3 and O4 wait for pass counts per part. O6 to O8 belong to phase 1's platform work. O10 to O12 improve routes that are deleted.
+## 3. Day one evidence
 
-### Measurements to switch on
+Nobody outside the team is known to call the API. That is a belief until two queries confirm it. The key table cannot see anonymous v1 callers, who need no key, so the request logs are the evidence.
 
-| Measurement                                                                                    | Why                                                                      | Where it lands                                                  |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| Per upstream call: stage, model, sample, latency, memo hit, hedged, timed out                  | Q-01 and Q-14 have no production per-step data (A18 §7). Open risk 7     | Request log lines to the existing BigQuery log link (A17 §5)    |
-| Cache hit and miss counts per layer                                                            | Settles the memo decision and O2's hit rate                              | Same                                                            |
-| Cold-instance flag and instance age on every request line                                      | Cold start frequency is unknown                                          | Same                                                            |
-| Version count and stored bytes per bucket and per month, file size distribution of first reads | Keeping every version and streaming files are unmeasured (open risk 1)   | Bucket metrics and the registry                                 |
-| API keys issued outside the team, and calls per key over 30 days                               | Confirms there are no outside callers before v1 removal                  | Query on the website's `apikey` table and its key-call log line |
-| Worker dispatch latency and queue wait by build size                                           | Small builds behind one queue (open risk 2)                              | Job lifecycle timings                                           |
-| Mixer CPU and latency, graph reads per minute                                                  | Hedges and background builds add load on one or two mixers (open risk 6) | Mixer service metrics                                           |
+| Query | Source | If it shows | Then |
+| ----- | ------ | ----------- | ---- |
+| Keys by account, and calls per key over 30 days | Website `apikey` table; `api key call` log lines (`keyId`, `outcome`) | A key held by an account outside the team and used in 30 days | That caller's route groups get `Deprecation` and `Sunset` headers and stay on frozen code for a notice period the owner sets; the `later` key routes in 05 meet their trigger if the caller needs a higher rate or unattended writes |
+| Requests by route and caller over 30 days | Website request log (`caller`, `path`, `kind`, `agent`, `agent_name`, `tier`); `dfo-apis` Cloud Run request logs; `/mcp` lines | Only the website, `ai`, the SDK journeys and team scripts | No compatibility work at all. v1 route groups go as their first-party callers move (section 7) |
+| The same, for non-browser agents on `/api/v1` and `/mcp` | Same | An outside script or MCP host | Its route group is kept as above; for `/mcp`, the edge forwards to the new address for the notice period instead of answering `410` |
+| PyPI and npm downloads of the SDK | Package statistics | Downloads beyond the team and CI | Installed SDKs get the same notice period on the routes they call; SDK generation (section 9) meets its trigger |
+| Graph reads over 2 s and over 25 s | Cloud Run logs | Whether 30 s graph reads happen in production or only in dev | Sizes step 0's bound and hedge; the change ships either way because it is cheap |
+| Verify lines of the one-off tasks; share migration finished | Production logs; website `share` tables | Which D2 and D3 deletions can go now | Unconfirmed tasks wait until their verify line is seen |
+| Revisions of cards made through MCP or the API in 30 days | Presentation request logs | How many people would lose edit rights if ownerless cards become read-only (step 6) | Above a handful, the claim route moves into step 6 |
 
-Start the benchmark protocol of A18 §6 nightly on dev, with the Q targets of `02-needs.md` §3 as the reference.
+Size: under one engineer-week [E].
 
-### Ratchet tests and test seams
+## 4. Step 0, about two weeks
 
-- "GET changes nothing mutable": one test over every GET route that fails on any write, with today's seven offending read routes listed as known exceptions. The list can only shrink.
-- Clause markers: `@pytest.mark.clause("search:C73")`, with CI failing when a clause row names no test. Today 67 of 488 rows name a test and at most 19 reach a wire-level test [M, A19 §4 and correction]. The existing links convert mechanically.
-- An answer view for the eval checks. The 42 literal paths read a neutral view built from the response, so a new contract changes one mapper (A19 §7.3).
-- A wire-assertion helper for status, problem and body checks, so an envelope change is a one-place edit (A19 §7.1).
-- The recorder pattern of `tests/live_refresh/wire_pairs.py` applied to resolve, mint and Graph routes, so wire tests compare to recorded bodies (A19 §7.5).
+Four items and the eval gate. Everything here ships to today's callers on `/api/v1` with no contract change. Terraform changes go to the infra repo, producer stacks before consumers.
 
-### Quick wins that survive the redesign
+1. **Per-call logging, first.** One structured log line per request with per-upstream timings (stage, model, latency, hedged, cut, memo hit, instance age) into the existing BigQuery sink, `Server-Timing` and a trace id header. A weekly saved query reads it. Without it the next item cannot be tuned and every later target stays provisional.
+2. **Bound and hedge graph reads.** Each Data Commons graph read is bounded at about 2.5 s and hedged once at that endpoint's logged p90, through the degraded-read path. Engine p99 should fall from about 21 s towards 8 to 10 s [E, from two recorded 30 s reads that answer in 2 to 5 s once bounded, `evidence/A18-performance.md` §0]. Check: the daily count of graph reads over 2 s and over 25 s, and an unchanged degraded-answer rate on the nightly eval.
+3. **Warm before ready.** One warm `api` instance with CPU always allocated and an HTTP startup probe on `/readyz`. The Graph schema, usage documents and UN terms are built before ready. A short sweep sets vCPU and memory from measured RSS (8 GiB if two releases are resident during a swap). Check: zero `503 schema_building`; the share of requests served by an instance under 60 s old, which is also the trigger for a second warm instance (above 1%).
+4. **The `accepted` event** before any upstream call, so the first event moves from 1.0 to 1.4 s to under 0.3 s [E]. Check before release that the website's stream parser and both SDKs ignore an unknown event kind.
+5. **Eval-gate stabilisation.** The gate is live Gemini plus live SDMX and passed 10 of 30 recent runs [M, A19 §5]. It cannot tell a regression from sampling, data movement or a flaky shard. So:
+   - Record a full-corpus bank: every model response and every SDMX and graph read for the 645 eligible cases, keyed by stage name, a hand-assigned contract version and the request digest, not by prompt text.
+   - Replay it offline on every pull request. Replay is deterministic, so its output can be compared exactly.
+   - A CI test fails when a prompt or output schema changes without a contract-version bump. A bump re-records the bank.
+   - The live gate runs nightly as a trend: pass rate per case over a rolling 14 nights, pushed to Langfuse.
 
-From `03-problems.md` §5: add the missing loggers to the log configuration (1), correct `ARTIFACT_STORE_BUCKET` (3), send the trace id on cacheable responses (5), remove unraised codes and unemitted warnings (10), generate the route tables from the OpenAPI document (14), and correct the model default and the 596 and 599 constants (15). Wins 2, 6, 7, 8, 9, 11, 12 and 13 fix v1 shapes that are deleted. Do them only where a first-party consumer is hurt before it moves.
+"Equivalent", for every later step, means two things. Offline replay is identical: the same parts, statuses, dataset ids (compared under the id map after step 3), sentences, assumptions and warning codes, read through one neutral answer view. The live trend stays within thresholds: the nightly pass count no more than 2 percentage points below its trailing 14-night median, and no case that passed on 12 of the last 14 nights failing three nights running [A, thresholds set from the first month of trend data]. The 128 known failures are reported, not gated.
 
-## 5. Phases after step 0
+Size: 3 to 5 engineer-weeks [E: logging 0.5 to 1, bound and hedge 0.5 to 1, warm instance and Terraform input 0.5 to 1, `accepted` 0.25, bank and replay 1.5 to 2]. With two engineers, about two to three weeks.
 
-The order differs from a plain capability order in two places. Identity version 2 moves from late to second, because cards, pages, the website and the SDK must store final ids, and a stored form should be mapped once. The SDK moves ahead of the website, because installed SDK versions call `/api/v1` through the gateway, and an early SDK 1.0 gives them the longest window before v1 is removed. The gateway is therefore deleted with v1 in phase 8.
+## 5. The core programme
 
-### Phase 1. Platform conventions and the agent data path
+Seven steps, in order. A step starts when the one before it has passed its check; design work for the next step may overlap. The sizes sum to 21 to 36 engineer-weeks [E], about 20 to 35 in round figures. Identity version 2 carries most of the spread.
 
-- Ships: the `platform` module (one request budget, problems with `action` on every failure, cache classes, `Prefer: wait`, idempotent job creation, readiness), routes 1, 2, 5 (store and derive), 6, 8 to 13, and `POST /v2/mcp` with the seven tools in process. The brief view and its `text/markdown` form ship here for MCP. The worker gains the job protocol and cancel. Builds move to the worker for `/v2` only after the dispatch gate in section 8 passes. The Cloud Tasks queue cap rises from 4 to 16 dispatches. O6 (one graph client and read cache per process) and O8 (CPU-heavy work off the event loop) land with the platform.
-- Ids: `ds_` ids issued in this phase are preview ids, marked as such in the service document. Nothing outside a conversation stores them. Phase 2 maps them with the rest.
-- Consumer that moves: MCP clients and the Studio harness. The `/mcp` route forwards to `/v2/mcp`. The harness calls `/v2/mcp` with its existing service identity until phase 4.
-- Deleted at the end: ai `data-mcp`, `analysis-mcp` and `presentation-mcp` services, their four HTTP clients, the frame store, definition store, mint ledger and early-mint settle. The ai buckets become read-only for 90 days, then go.
-- Exit test: agent `get_data` on a stored version in one tool call, p50 0.6 s and p95 1.5 s on the nightly benchmark (Q-15, Q-02). The ai planner evals and digest baselines pass against the new tools. API calls per MCP tool call are counted in CI on the eval corpus.
-- Parallel: phase 2 runs beside it. Step 0's memo and measurement work continues.
+| Step | Ships | Size [E] | Built from |
+| ---- | ----- | -------- | ---------- |
+| 1 | Durable memo | 2 to 3 | One table and adapter over canonical keys that already exist |
+| 2 | spec-kit folded in, OpenAPI committed | 1 to 2 | Mostly file moves and re-pointing three repos |
+| 3 | Identity version 2 spike | 4 to 8 | Rules not yet written; low confidence |
+| 4 | Data path with retention | 5 to 8 | Two handlers and one job protocol over the kept build core; about 5,000 lines of retention code deleted |
+| 5 | Answer projection and stream | 4 to 7 | A mapper over the kept engine; Search tests 65% unchanged, 32% adapter [E, A19 §6] |
+| 6 | Route-by-route clean-up, cards, nodes | 3 to 5 | Card routes over today's store, token checks, remaining v1 groups |
+| 7 | Go or no-go: public host and MCP adapter | 2 to 3 | A small infra change and seven thin tools |
 
-### Phase 2. Identity version 2 and the id map
+With deletions (6 to 9), day one (under 1) and step 0 (3 to 5), the whole programme is about 30 to 50 engineer-weeks [E]. That is about 4 to 7 months with two engineers and 7 to 12 months with one [A, at about 80% of time on this work].
 
-- Ships: the identity rule whose id does not change on a graph release (I-02 gap, issue #177), new vectors in the apis repo beside the 137 existing ones, and the map table from every earlier id form (`spec_`, preview `ds_`, derived `ops_`) to the final `ds_`. Map on read first, then a bulk backfill. `GET /v2/datasets/{old id}` answers 308 to the new id.
-- Consumer that moves: none. The MCP adapter starts issuing final ids.
-- Deleted at the end: the preview id rule.
-- Exit test: every v1 vector maps to exactly one v2 id. A rehearsal on a production snapshot maps every stored definition or lists it as a successor with a stated reason. Zero `ds_` changes across two graph releases over the eval corpus (Q-05).
-- Parallel: with phase 1.
+**v1 freeze.** `/api/v1` is frozen on its existing code once step 1 has shipped, on a date the owner sets after the day-one evidence. From then v1 takes bug fixes only, and nothing beneath it changes except code deleted in the same set that removes the v1 route using it. Retention (step 4) is the one exception, stated there.
 
-### Phase 3. Answers, the edit path, nodes and releases
+### Step 1. Durable memo
 
-- Ships: routes 3, 4, 5 with `base` and `text`, 7, and 14 to 19. Answers register the datasets they name. The stream has five event kinds and the buffered body equals the stream's result. The cache-header matrix test.
-- Consumer that moves: the eval gate runs through both contracts. The Studio harness's refine path. The SDK preview branch starts against these routes.
-- Deleted at the end: the v1 resubmit and promote assemblers, once the 10 resubmit eval cases and the grid pass on the edit path.
-- Exit test: the eval gate reaches parity through `/api/v1` and `/v2` on one release, with ids compared under the map. Stream equals buffer over the corpus. Refine p50 0.6 s, p95 2 s.
-- Parallel: nodes and releases (routes 14 to 19) with answers. Phase 4 alongside.
+- **Ships:** one table in the existing Datasets database for complete answers whose two samples agree, and for extraction readings. The key is the release content the interpreter read, a hand-assigned answer version and the resolved model names; a relative-date answer is stored under a dated key. A Postgres fault skips the lookup. It serves v1 resolves at once.
+- **Consumers:** none change.
+- **Deleted:** nothing yet; the L2 and part-memo layers are measured for a week and go in step 6 if they add little.
+- **Check that can fail:** offline replay identical with the memo on and off; memo hit and miss counts across instances; memo lookup p95 under 20 ms [A]; release flips per day, read from the log line. If flips empty the memo several times a day, the key is narrowed to what the interpreter read before the step closes.
+- **Point of no return:** none. **Back out:** a setting turns the lookup off; the table is dropped.
 
-### Phase 4. Access and the public host
+### Step 2. spec-kit folded in, OpenAPI committed
 
-- Ships: routes 25 to 27, `Authorization: Bearer` with an API key or a short-lived token from a trusted issuer (the website for signed-in and guest visitors, the harness for its sessions), owners on every writable thing, `If-Match`, one limiter with published limits. The host `api.developmentfinance.org` on the existing load balancer and Cloudflare, with the edge cache rule and Logpush extended to `/v2`. Key hashes copied from the website's `apikey` table into `access`.
-- Consumer that moves: the Studio harness switches to issuer tokens.
-- Deleted at the end: the six shared-secret principals for `/v2` callers (v1 keeps them until phase 8).
-- Exit test: a security review of the host and token checks. Guest and signed-in tokens verified locally. 429 and 503 always carry `Retry-After` (Q-09). The key-check and limit statements together under 20 ms at p95.
-- Parallel: with phase 3.
+- **Ships:** the identity vectors (137), unit vectors (50), unit registry, code registry and SDK client scenarios move into `apis/contract/`. The OpenAPI document, with the error responses each route raises, is committed and tagged with apis releases.
+- **Consumers:** the SDK reads `contract/` from a tagged apis release; the website reads its codes from the same tag instead of a copied `proxy-codes.json`.
+- **Deleted:** ten spec-kit pins and the 207-line changelog comment (`pyproject.toml:208-415`), the SDK's `scripts/sync_contract.py` (288 lines) and its pin gate.
+- **Check that can fail:** all vectors and the SDK scenario replay pass from the new location; a trial additive field reaches the SDK in one apis pull request and one SDK pull request.
+- **Point of no return:** archiving the spec-kit repository. **Back out:** restore the pins.
 
-### Phase 5. Cards and pages with stored shares migrated
+### Step 3. Identity version 2, a gating spike
 
-- Ships: routes 20 to 24 and the `page` kind. Components become cards and shares become pages, with owners taken from the website's `share_token` table and the rest assigned to the website's own owner. The Library lists published pages.
-- Consumer that moves: the MCP `chart` tool writes cards. The harness stores card ids.
-- Deleted at the end: write tokens for `/v2`, the share import route.
-- Exit test: every stored component and share maps to one card and renders the same values on the same frame (I-42, I-67). Rehearsed on a snapshot first.
-- Parallel: with phase 6.
+- **Ships:** frozen identity rules (slots keyed by property from an append-only taxonomy, no graph state in the hash, a node-alias table for renamed Data Commons ids), published vectors beside the 137 existing ones, and a rehearsal on a production snapshot of the Datasets registry. The rehearsal recomputes every stored definition, maps it or lists it with a reason, and writes a collision report: every new id with more than one old id must show byte-equal frames on one fixed release, or be listed for a named successor. The owner decides the name (`ds_` or `spec_` with a version) before the rules freeze.
+- **Consumers:** none. No id is issued, so no preview ids exist.
+- **Deleted:** nothing.
+- **Check that can fail:** an empty collision report or a reasoned list the owner accepts; every old vector maps to exactly one new id; zero id changes across two recorded releases in offline replay of the corpus (Q-05).
+- **Point of no return:** the first new id served to a consumer that stores it, in step 4. **Back out:** if the report is not clean after one revision of the rules, the owner decides between more spike time and shipping step 4 on today's ids with Q-05 open.
 
-### Phase 6. SDK 1.0 on generated types
+### Step 4. The data path, with retention as one rule
 
-- Ships: Python and TypeScript types generated from the released OpenAPI document, the thin hand-written layer (`ask`, `edit`, `data`, `compute`, `cards`, one job wait helper, exception classes by `action`). A last 0.x release that warns on the `Deprecation` header.
-- Consumer that moves: SDK users.
-- Deleted at the end: `strict-fields.json`, the version walk and recovery ladder, redirect handling, identity prediction, code-to-action tables (A10 §9.4), and the SDK's pin on spec-kit.
-- Exit test: recorded scenarios replayed against `/v2`, comparing `cv_` and bytes. The daily end-to-end journey passes against dev in both languages.
-- Parallel: with phase 5.
+- **Ships:** routes 1, 2, 5, 6, 8, 9, 10, 11 and 12 of 05: one version request with stored facts and frozen labels, `Prefer: wait` on the version request and the job read, problems with `action`, reads that write nothing. Facts are computed in the pass that writes the Parquet. Builds under the synchronous estimate run in `api` in a thread with `pyarrow.csv`, at most one per vCPU; larger builds go to the worker through Cloud Tasks with the job row, the `dispatched_at` recovery, a lease renewed by the progress write and quarantine after two out-of-memory attempts. Container concurrency is set to about 250 with per-class caps in the application. The id map table, `308` from old dataset ids, and retention (section 6).
+- **Consumers, same set:** `ai`'s data MCP server calls the one-call path for `get_data` and `run_steps`; the Studio harness's early builds use `priority=background`. The website's share downloads and snapshot shares use the version and rows routes. The SDK's fetch moves in both languages. Stored `ops_` and `ocv_` references in the consumer databases are rewritten once.
+- **Deleted:** v1 mint, operations, files, exports, register and analysis routes; `ai`'s frame store, definition store, mint ledger (288 lines), early-mint settle and most of its `get_data` code (about 5,000 lines with digests); the SDK's recovery ladder, version walk and `strict-fields.json`; move-facts refill and sweep (1,500 to 2,000 lines [E]); the retention code in section 6.
+- **Check that can fail:** an agent `get_data` on a stored version is one tool call and two API calls, counted once with a counting fake; the GET ratchet holds for the new routes; the frame back-fill leaves zero cited frames without a kept version; the 20-question, 5-dataset benchmark meets the provisional Q-02 targets; the daily SDK journey passes in both languages.
+- **Point of no return:** deletion of `ai`'s buckets, and the first new id stored by a consumer. **Back out:** revert the set; `ai`'s buckets are read-only, not deleted, until the back-fill check passes.
 
-### Phase 7. Website cut-over
+### Step 5. The answer projection and the five-event stream
 
-- Ships: the website calls `/v2` from the browser with its own tokens, draws cards, serves pages, downloads from the rows URL and reads the Graph Explorer from routes 17 and 18. Its view mapper shrinks to the new answer. Share and embed pages (`/s/{id}`, `/embed/{id}`) resolve old share ids through the map.
-- Consumer that moves: the website.
-- Deleted at the end: the website's data client for v1, the share and Library copy tables, the share clean-up job, rate-limit counters for website traffic. The gateway's `/api/v1` forwarding stays until phase 8.
-- Exit test: Q-01 and Q-04 targets met at the website client on the nightly benchmark. Edge hit ratio on version-addressed files measured towards 90%.
-- Parallel: none, it needs phases 4 and 5.
+- **Ships:** routes 3, 4 and 7: the answer of about 70 fields, `text` edits on `POST /v2/answers` with `base`, options for refine, five events, a buffered body drained from the same generator, the memo written before the final `result`, a run that completes after a disconnect. The daily allowance row and the global model-spend breaker ship here, because the `answer` class writes already. The first pull request makes the eval checks read a neutral answer view, so the 42 paths become one mapper.
+- **Consumers, same set:** the website's search client and view mapper; the Studio harness's refine path; `ai`'s `search` and `refine` tools; the SDK's `ask` in both languages.
+- **Deleted:** the v1 resolve and resubmit routes; the resubmit and promote assemblers once edits read stored definitions and the 10 resubmit cases pass (about 4,800 to 6,900 lines [E]; `engine/entry/dataset_resubmit.py` 1,243, `region/promote_*.py` 3,414, `region/resubmit*.py` 1,370); the website's hand-written stream union and most of `view.ts` (2,897 lines); most of `ai`'s search digest (973 lines) and refusal mapping (about 5,000 lines across `ai`).
+- **Check that can fail:** offline replay identical through v1 and v2 for the days both exist; stream equals buffer on recorded responses; the 15 s answer deadline is adopted only after the corpus has run under it, the share of changed answers is known and partial answers stay under 2%.
+- **Point of no return:** deletion of the assemblers and the v1 resolve route. **Back out:** revert the set; the website returns to v1 resolve.
 
-### Phase 8. `/v2` stable and deletion
+### Step 6. Route-by-route clean-up
 
-- Ships: `/v2` declared stable, with the change policy and its six months' notice for any later removal.
-- Deleted: `/api/v1` routes, the website gateway (6,131 lines), the Presentation and Datasets surface packages, surface flags, `datasets-maintenance` and its schedules, `datasets-reference-gate`, `presentation-migrate`, `origin-catalogue` jobs folded into `release`, spec-kit (archived after its vectors and registries live in apis), and the tests that die with them.
-- Kept permanently: a small redirect table for old dataset ids, file links, share and embed links.
-- Preconditions: the key-table query shows no outside key used in the last 30 days, per-route counts show only known clients, and the stated SDK end date has passed.
-- Exit test: the route budget in CI matches the 27 routes. import-linter contracts pass with no exceptions.
+- **Ships:** routes 13 to 15 (nodes) and 16 to 20 (cards) of 05. Cards and pages are served from today's Presentation tables: components as cards, shares as pages, each given a `card_` id with a map row, an owner column, the revision as the `If-Match` value, and the 24-hour create de-duplication. Card writes take a website-issued token (ES256, 10 minutes); the Studio harness obtains one per relayed turn. Owners come from the website's `share_token` table; cards with no known owner become read-only. A one-page threat model, account deletion and takedown authority are written first. The remaining writing GETs are fixed. Principals become the IAM-verified service account mapped to grants. Admission collapses to one bounded executor per class. The duplicate rules of section 10 are deleted one per pull request.
+- **Consumers, same set:** `ai`'s `chart` and `describe` tools; the Studio harness's card writes; the website's shares, Library, share and embed pages and pickers; the SDK's `keep()` (a `source` card) and cards.
+- **Deleted:** v1 Presentation component and share routes, the v1 pin route, v1 Graph routes other than the Explorer's, write tokens for new cards, the website's `share_token` writes, L2 and part-memo cache layers if their measured hit rate is low, and settings whose surface died.
+- **Check that can fail:** zero first-party calls to each removed route group in the week after its set ships, read from the log line; `PATCH` without `If-Match` answers `428`; the invariant register lists a test id for every new or changed invariant row.
+- **Point of no return:** the first card created with a `card_` id and an owner. **Back out:** revert per route group before that.
 
-### Phase 9. Refactor the interpretation orchestration
+### Step 7. Go or no-go: the public host and the MCP adapter
 
-- Ships: the `interpret` facade with the pipeline split along its phases, one phase at a time, each behind the eval gate with paired base and head runs.
-- First step: re-key the model-response bank by stage name and a hand-assigned contract version (A19 §7.4).
-- Exit test: the eval gate and grids unchanged on each step. The state object and the 56-parameter functions shrink (P-12).
-- Parallel: none needed. It runs once one contract remains, so the eval gate proves one thing at a time.
+- **The owner decides** once steps 4 to 6 are in use through today's IAM-only path.
+- **Ships on go:** `api.developmentfinance.org` in light form: the anonymous tier, website-issued tokens for writes, the per-instance token bucket behind the Cloudflare rule already deployed, the spend breaker, the anonymous build cap of 100,000 rows, no keys. Internal callers use the public host. The flood guard is merged into one of Cloudflare Pro's two existing rate-limit rules and answers with a problem body. No response computes before its first byte, so the 100 s origin timeout holds. The edge header is rotated. `X-Robots-Tag: noindex` and a disallowing `robots.txt` ship with it. Dev stays IAM-only. The MCP adapter moves into `api` as `/v2/mcp` with seven tools, the 2,000-character text cap and 50 tokenless cards a day per address.
+- **Consumers, same set:** MCP clients and the website gateway, which shrinks to page concerns.
+- **Deleted:** `ai`'s three MCP services (about 20,000 lines [E]), the website gateway's key, limit and cache code for API traffic.
+- **Check that can fail:** 429 and 503 carry `Retry-After` and a problem body, the edge's included; the text cap test on the largest corpus answer and a 44-series version; `ai`'s planner evals pass against the in-process tools.
+- **Point of no return:** publishing the host address to outside callers. **Back out:** route first-party traffic back to the internal path.
+- **On no-go:** the internal path stays, `ai` keeps a thin MCP client over `/v2`, the website gateway keeps keys and edge rules, and P-07 stays open.
 
-## 6. Stored state and identifiers
+## 6. Retention migration
 
-| Stored thing                                              | Where today                                                               | Mapping                                                                                                                                                                       | Rehearsal                                                        | What old links and installed clients see                                                                        |
-| --------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Dataset definitions and `spec_` ids                       | Datasets registry in the `datasets` database                              | Recompute under identity version 2, write the `ds_` row and a map row. A definition the frozen rules cannot express gets a successor with a stated reason                     | Production snapshot, every row mapped or listed, counts reported | `spec_` ids answer 308 to the `ds_` id, permanently. Citations keep working                                     |
-| Versions (`cv_`) and the working and pinned buckets       | `datasets-working` (deleted at 30 days) and `datasets-pinned`             | Ids unchanged. Bytes copied into `frames` by an `admin backfill`. The working bucket's 30-day delete rule is removed before the copy starts, or versions expire mid-migration | Copy on a snapshot, re-hash every object, compare `cv_`          | `cv_` ids resolve unchanged. Old file links answer 308 to route 11                                              |
-| Recipes (`ops_`) and derived frames (`ocv_`)              | Datasets registry and derived-frame store                                 | Recipes become derived datasets with `ds_` ids. Derived frames get `cv_` ids over their frame bytes. Both old ids go in the map                                               | Replay every stored recipe, compare frame bytes                  | 308 to the new ids                                                                                              |
-| Components (`cmp_`) and shares, with write tokens         | `presentation` database                                                   | Cards and pages with `card_` ids. Owners from the website's `share_token` table, else the website's own owner. Write tokens retired                                           | Snapshot render of every card against its frame                  | Share and embed pages resolve old ids through the map, permanently                                              |
-| Website keys                                              | `apikey` table in the website database                                    | Hashes copied into `access` if the hash scheme matches, else the few holders are reissued keys                                                                                | Count holders first (step 0)                                     | Keys keep working on `/v2`                                                                                      |
-| Website share and Library tables                          | `share`, `share_ref`, `share_token`, `share_cleanup`, `library_artifact*` | Folded into pages with `published` set. Copies of card data are dropped                                                                                                       | With the card rehearsal                                          | Library pages keep their URLs                                                                                   |
-| ai frame store, definition store, mint and anchor records | ai GCS buckets                                                            | Not migrated. They are copies of apis state. Frames held under option-derived pairs that apis never stored are rebuilt on demand from their definition                        | None needed                                                      | Studio conversations older than the switch may show a stale card until rebuilt                                  |
-| Installed SDK versions and saved files                    | Users' machines, PyPI and npm 0.x releases                                | Saved `spec_` ids and `cv_` ids follow the redirects                                                                                                                          | Recorded scenarios                                               | 0.x clients see `Deprecation` then, after removal, `/api/v1/*` answers 410 with `action: upgrade` for 12 months |
-| MCP client configurations                                 | Users' MCP hosts, pointing at `/mcp`                                      | `/mcp` stays an edge route to `/v2/mcp`                                                                                                                                       | Agent fixtures                                                   | Existing configurations keep working                                                                            |
+Data are temporary by default and kept by a card (05, Retention). A version expires 30 days after it was built; a definition expires 12 months after its last version request or creation. The migration runs in step 4, after identity version 2, so each kept object is mapped once to its final id.
 
-## 7. What proves equivalence
+1. **Today's pins become kept versions.** Every object in `datasets-pinned` gets a version row with `kept_at` set and a map row from its old version id; old ids answer `308` to the kept `cv_`. The bytes do not move.
+2. **Frames cards cite in `ai`'s stores are back-filled first.** For each card or Studio conversation that cites a frame pair in `ai`'s bucket, the bytes are written to the pinned bucket as a kept version, with a map row from the old pair. Only then are `ai`'s stores deleted. A rebuild would serve today's data, not the cited data (I-16).
+3. **The working bucket's 30-day lifecycle rule stays.** It is the expiry. No sweep, renewal or reconciliation code runs.
+4. **Keeping is one function.** It copies a version's objects to the pinned bucket with `if_generation_match=0` and sets `kept_at`. In step 4 today's share and component creates call it in place of the pin door; this is the one change beneath frozen v1 code, because those routes keep their callers until step 6. The v1 pin route becomes a call to it until step 6 deletes it.
+5. **What is deleted** [E, from the files and call sites]:
 
-The gates run in this order. Each later gate costs more and runs less often.
+| Today | Lines today | After |
+| ----- | ----------: | ----: |
+| `doors/pin.py` (promotion walk, three budgets, repair paths) | 465 | about 60 |
+| `retention_admission.py` (copy claims, leases, refunds) | 556 | 0 |
+| Pin kinds and claim code in `allowance.py` | about 400 of 737 | 0 |
+| `retention.py` (serving-frame walk) | 152 | about 10 |
+| `operations/renewal.py` and renewal call sites | about 550 | 0 |
+| `reference_store.py`, `reference-gate`, `list-frame-references` | about 775 | 0 (a `kept_at` column) |
+| `reconciliation.py`, `sweep-export-claims` | about 250 | 0 |
+| Exports (`exports.py`, `doors/exports.py`, `export_store.py`, `codes_exports.py`) | 1,675 | about 150 (the bundle as a stored file) |
+| Tier branches in `artifact_store/store.py`, pin paths in `presentation_store/frame_store.py` | about 600 | about 100 |
+| **Total** | **about 5,400** | **about 320** |
 
-| Gate                                                                                 | What it shows                                                                          | What it cannot show                                                                                   |
-| ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| The unchanged test estate (about 63% of functions) on every pull request             | Domain rules, build core and analysis behave as before                                 | Anything about the new wire                                                                           |
-| Identity vectors (137 today, plus version 2) and the map test                        | Every old id maps to exactly one new id. Content-addressing rules hold byte for byte   | Whether the graph-derived meaning survived the frozen rules (the eval gate covers that)               |
-| Invariant grids, 1,073 cells per pull request and every cell nightly                 | The 11 relational invariants hold in process                                           | Wire shape. They test the engine's assembled part                                                     |
-| Eval gate through both contracts, paired base and head, ids compared under the map   | Same interpretation for 645 eligible cases on one release, through `/api/v1` and `/v2` | Cases outside the corpus. 128 known failures stay unmeasured. The gate is live and costs Gemini calls |
-| Stream equals buffer over the corpus                                                 | The SSE result equals the JSON body (Q-17)                                             | Event timing                                                                                          |
-| Recorded SDK scenarios and ai recordings replayed                                    | Client-visible behaviour of the main journeys                                          | Journeys no recording covers                                                                          |
-| Content-version equality after the bucket merge                                      | Every stored version's bytes are intact                                                | Whether a reader of the old layout still works                                                        |
-| Shadow comparison for two weeks: v1 resolves mirrored to `/v2`, dataset ids compared | Agreement on real traffic                                                              | Rare questions in two weeks of a young platform                                                       |
-| Nightly latency benchmark against the Q targets                                      | Each phase meets or does not regress the budgets                                       | Production tails. Those come from the step 0 measurements                                             |
+With them go 10,000 to 15,000 test lines [E], the copy-claim table, `artifact_reference` and Presentation's write to it, two scheduled tasks, three budget settings, the `x-dfo-artifact-tier` header logic in the website and the SDK's held-until warnings.
 
-## 8. Decision points with measurements
+## 7. v1
 
-| Open choice                           | Measurement                                                                                          | When                                                                    | Fallback                                                                                                                                                                                     |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Small builds behind the worker queue  | Dispatch p95 and queue wait of builds under the sync estimate, with and without a bulk build running | Phase 1, before `/v2` builds leave the API                              | Dispatch p95 above 1 s, or small builds waiting behind bulk ones. The API then calls the worker directly over HTTP for small builds and keeps Cloud Tasks for retries                             |
-| Keeping every version                 | Stored bytes and version count per month, from step 0                                                | Monthly from step 0. Assumed 600 GB after a year, about $12 a month [A] | Above 2 TB of growth a year, add an Archive class after 180 days unread. Nothing is deleted                                                                                                          |
-| Streaming large files through the API | First-read size distribution, `api` memory during streams                                            | Phase 1 and after the website cut-over                                  | Files over 100 MB above 5% of first reads, or memory alerts. Then a 307 to a signed URL above a size threshold                                                                                      |
-| Postgres memo load                    | Memo lookup p95, memo writes as a share of database CPU                                              | From step 0                                                             | Lookup p95 above 20 ms, or writes above 30% of CPU: a Redis memo. It needs network rights the infrastructure applier lacks (A17 §8), so the owner of the infra project must grant them first |
-| Mixer headroom for background builds  | Mixer CPU and latency against background build rate                                                  | Phase 1, before background builds are admitted                          | Admit background builds only below a CPU threshold, cap per release, or raise the production mixer from two instances in the dcp stack                                                       |
-| The name "dataset"                    | None. It is an owner decision                                                                        | Before the phase 1 preview is announced, since paths and ids carry it   | Change the name on paper now                                                                                                                                                                 |
+- **Frozen** on its existing code after step 1, on the owner's date (section 5).
+- **Coordinated cuts.** Each capability moves in one set of pull requests across `apis`, `ai`, the website and the SDK. Its v1 route group is deleted in that set. Groups go in steps 4 (datasets), 5 (search), 6 (presentation, pin, graph except the Explorer) and 7 (`/mcp`).
+- **Removed routes** answer `410 route_removed`, action `stop`, with `next` naming the v2 request.
+- **Permanent redirects** stay for share and embed links (`/s/{id}`, `/embed/{id}`, resolved through the card map) and for old dataset ids (`spec_` to the new id). Nothing else redirects.
+- **No shadow traffic, no long `410` window, no `Deprecation` or `Sunset` headers**, unless day-one evidence shows an outside caller. Then that caller's route groups get those headers and stay on frozen code for the notice period the owner sets, and the matching `later` items in section 9 meet their triggers.
 
-## 9. Size and sequencing
+## 8. The in-flight reorganisation
 
-Size units [A]: small is up to 3 engineer-weeks, medium 3 to 8, large 8 to 16. The basis is the code the phase touches and the tests that need a new reader or die (A19), and the consumer code each phase deletes (A10 to A13). All sizes are [E].
+It keeps moving code the programme keeps unchanged: `materialise`, `dfo_analysis_engine`, `graph_release`, `code_index`, `statvar_members`, `series_coverage`, `dc_graph` and `dc_sdmx` (with the method signatures the fakes implement), and the Search rule modules. One move it should make first, as a standalone pull request with a shim: the Data Commons client into `graph`, and election, projection and held-back predicates into a `rules` layer below it, because `graph_api` imports `materialise` in 25 places.
 
-| Phase                                  | Size              | Basis                                                                                                                                      |
-| -------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Step 0                                 | Small to medium   | Each latency change is local. The memo is the largest, a store adapter over canonical keys that already exist (O2)                         |
-| 1. Platform and agent data path        | Large             | New platform module, two handlers over the kept build core, job protocol, MCP adapter. ai deletes about 10,000 lines                       |
-| 2. Identity version 2                  | Medium to large   | A change to the identity projection in the engine, new vectors, a map and a backfill. Confidence is low because the frozen rules are not yet written |
-| 3. Answers, edit path, nodes, releases | Medium to large   | New projection and stream over the kept engine. Search tests are 65% unchanged, 32% adapter under a new contract [E, A19 §6a]              |
-| 4. Access and public host              | Medium            | A few hundred lines on Postgres, token checks, an infra change to the load balancer                                                        |
-| 5. Cards and pages                     | Medium            | Resource layer rewrite. Presentation tests 15% unchanged, 71% adapter [E, A19 §6a]. One rehearsed migration                                |
-| 6. SDK 1.0                             | Medium            | Generated types replace hand-written ones in two languages                                                                                 |
-| 7. Website cut-over                    | Medium to large   | A new data client, view mapper and token flow                                                                                              |
-| 8. Deletion                            | Small to medium   | Mostly removal. The redirect table is small                                                                                                |
-| 9. Orchestration refactor              | Large, open-ended | 8,994 tests in scope (42% of the estate) [E, A19 §6b]                                                                                      |
+It leaves alone code the programme deletes or re-cuts: `datasets_api` doors, `maintenance.py`, the pin, retention, renewal, reference, export and move-facts modules, `presentation_api` doors, `skills_api` and `skills_index`, `graph_generation`, the per-surface `version.py` modules, `artifact_publication`'s recheck loops, Search's `engine/entry` and `region/resubmit*` and `region/promote_*`, the response-cache modules, the admission modules, principals and the settings classes.
 
-Independent pairs: phases 1 and 2, phases 3 and 4, phases 5 and 6. Phase 7 needs 4 and 5. Phase 8 needs 6 and 7.
+During step 0 it also pauses on the graph clients and the startup path, which step 0 edits. No import-linter contract is written against an intermediate layout; one forbidden-import contract serves as a ratchet.
 
-Calendar sketch. Phases 0 to 8 sum to roughly 40 to 90 engineer-weeks [E]. With two streams of work in parallel [A], that is about 5 to 10 months: step 0 in weeks 0 to 4, phases 1 and 2 in months 1 to 3, phases 3 and 4 in months 3 to 5, phases 5 and 6 in months 5 to 7, the website in months 6 to 8, stable and deletion one to two months after. With one stream, roughly double. Phase 9 follows and is not on this calendar. The range assumes the code reorganisation lands early in phase 1 and that the eval gate runs green enough to gate (today 10 of 30 recent runs succeeded [M, A19 §5]).
+## 9. Later, on a trigger
 
-## 10. Risks
+| Item | What it is | Trigger | Size [E] | Left open until then |
+| ---- | ---------- | ------- | -------- | -------------------- |
+| API keys | `/v2/keys` routes, no usage counter | The first outside developer who needs a higher rate or unattended writes | 2 to 3 | Scripts read anonymously at the anonymous rate and cannot write |
+| OAuth for hosted MCP clients | User identity for hosted agents | A hosted client needs user identity | 2 to 4 | MCP cards are tokenless, 50 a day per address, unowned |
+| Cards and pages store | One cards table, shares moved into pages with owners, Library tables folded, a claim route for write tokens, the Presentation database merged | A card feature cannot land on today's tables, or users ask to claim cards made before owners | 3 to 6 | Ownerless cards are read-only; the website keeps its share tables; P-13 in part |
+| SDK generation | Python and TypeScript types generated from OpenAPI | PyPI or npm downloads show users outside the team | 3 to 6 | Each wire change needs hand edits in two languages (part of P-09) |
+| Job consolidation | Release and admin jobs folded into one each | An incident traced to the separate jobs, or a ninth schedule is proposed | 3 to 5 | Eight jobs and six schedules (P-15, P-16 in part) |
+| Edge-cached answers | Answers cached at the edge by release | About 1,000 answers a day | 1 to 2 | Repeats answered by the memo at the origin, 0.1 to 0.2 s [E] |
+| Tracing and SLOs | Spans to Cloud Trace, burn-rate alerts, a nightly benchmark | A latency question the log line cannot answer, or volume enough for alerts | 2 to 3 | No per-request waterfall; the weekly query is the view |
+| Every build on the worker | Small builds leave `api` | Interactive answer p95 more than 2 s worse while a build runs in the same instance | 2 to 4 | Small builds share the answer process |
+| Job cancel | `DELETE /v2/jobs/{id}` | Abandoned builds measurably hold worker slots | 1 | Abandoned builds run to the end |
+| Model and checks | `GET /v2/model`, `POST /v2/checks` | The owner rules them public, or an outside data engineer asks | 2 to 3 | The Graph Explorer uses today's Graph routes |
+| Interpretation refactor | A frozen interpretation context, `ResolveState` (207 fields) split into per-phase results, starting by re-keying the 1,631-response test bank by stage and contract version | Search fix-to-feature ratio above 3 for a quarter, or a feature that cannot land without adding to `ResolveState`. Review date: six months after step 0 closes | 8 to 16, open-ended | P-12 stays open: the 56-parameter functions and the 207-field state remain |
 
-| Risk                                                                                                                   | Mitigation                                                                                                                                               |
-| ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Identity version 2 cannot express some stored definitions under frozen rules                                           | Rehearse on a snapshot before any switch. Unexpressible ones get a named successor and a redirect with an explanation                                    |
-| The API becomes a public, authenticating service for the first time. About half of Studio sessions are guests [M, A15] | Keep Cloud Armor's edge header check. Verify issuer tokens locally against published keys. A security review is phase 4's exit test                      |
-| A shared memo serves a wrong answer on every instance                                                                  | Store only complete answers whose two samples agree. Key on release and engine build. Purge by engine build. Run the nightly eval against stored answers |
-| Two contracts on one service drift apart                                                                               | Both call the same modules. The eval gate runs through both. v1 receives no new features                                                                 |
-| v1 lingers because nobody forces the last move                                                                         | Set the removal date when `/v2` is declared stable. Track per-route counts weekly                                                                        |
-| The working bucket's 30-day rule deletes versions during the merge                                                     | Remove the rule before the copy. Verify every `cv_` after                                                                                                |
-| The code reorganisation and this migration touch the same modules at once                                              | Sequence by capability. Land the reorganisation's move of a module before the phase that changes its behaviour                                           |
-| Hedged reads and background builds overload one or two mixers                                                          | Cap hedges as SDMX does. Admit background builds only with headroom                                                                                      |
-| The eval gate is slow (8 to 18 minutes a shard) and often fails for reasons other than behaviour                       | Make it blocking for migration pull requests. Pin the release. Fix flaky shards in step 0                                                                |
-| Test adaptation is larger than estimated because response models leak into tests                                       | Keep `Spec` and request models internal. Use the wire helper and answer view from step 0                                                                 |
-| Unknown outside callers exist after all                                                                                | Key-table query and per-route counts before removal. 410 with `action: upgrade`. Permanent redirects for ids and links                                   |
+## 10. Duplicate-rule inventory
 
-## 11. Three options compared
+Each rule below has more than one implementation. One function owns it and every reader calls it. A CI test lists the remaining copies, and the list can only shrink. Each deletion is one pull request behind offline replay and the invariant grids.
 
-| Option                                                      | Fixes                                                                                                                                                       | Leaves                                                                                                              | Relative cost                                                                 | Risk                                                                                                                         |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Do nothing                                                  | None                                                                                                                                                        | P-01 to P-16                                                                                                        | None now. Every wire change keeps costing four repos and about 20 pins (P-09) | Latency tail stays at about 21 s p99. Each consumer keeps compensating                                                       |
-| Fix in place: step 0 and the conventions on the v1 contract | P-03 mostly, P-15, P-08 partly (`action` on problems), P-11 and P-13 partly (one platform module, import-linter), P-14 partly (clause markers), P-16 partly | P-01, P-02, P-04, P-05, P-06, P-07, P-09, P-10 and P-12. Consumers keep their stores, polling loops and the gateway | Small to medium [E], step 0 plus 10 to 20 engineer-weeks for the platform module and conventions                      | Low per step. Every later fix still lands on 788 fields and 87 routes                                                        |
-| Move to the target                                          | All sixteen, P-06 through one owner per rule, P-12 only in phase 9                                                                                          | Search accuracy (out of scope), Q-14 cost ceiling unset                                                             | Large [E], 40 to 90 engineer-weeks before phase 9 (section 9)                             | Medium. Identity version 2 and the new public authentication are the hard parts, each with a rehearsal or review as its gate |
+| Rule | Copies | Owner | Deleted in |
+| ---- | ------ | ----- | ---------- |
+| Absent readings | `search/engine/options/population.py:93`, `search/engine/retrieval/read_plan.py:287`, `datasets_api/adapter.py:179` | One function over the code index in `rules` | Step 6 |
+| Year window | `materialise/window.py` mirrors `search/models/grammar.py:129` | `rules` | Step 6 |
+| Rolling period | `materialise/window.py`, `materialise/recipes.py`, `dfo_analysis_engine/rolling.py`, a copy in `ai` | `dfo_analysis_engine/rolling.py` | `ai` copy step 4; the rest step 6 |
+| Five-tuple type | `search/engine/retrieval/facts.py:28`, `statvar_members/types.py:34`, `code_index/members.py:135`, `code_index/export.py:1744` | `statvar_members/types.py` | Step 6 |
+| Facet election | Search per-pair plan and bulk plan (`search/engine/retrieval/facet_policy.py`, `elected_dataset.py`), the build (`materialise/facet_profile.py`) | One election function in `rules` | Step 6 |
+| Held-back years | `search/engine/retrieval/held_back.py`, `datasets_api/manifest.py:592`, `materialise/held_runs.py` | The shared predicate in `rules`; the two readers keep their different inputs | Step 6 |
+| Preview reader | `search/engine/region/phase_answer.py:895`, `region/promote_finalize.py:92` | `phase_answer.py` | Step 5 |
+| Result assembly | Fresh path, resubmit and promote assemblers | The fresh path | Step 5 |
+| Content hashes and replay keys | `ai` recomputes them in process | `apis` | Step 4 |
+| Problem to action | `ai`'s refusal mapping, the SDK's action tables | The code registry with `action` | Steps 4 and 5 |
+| ETag recipes (3), timeouts (5) | Per surface | `dfo_platform` | New routes use the owner from step 4; v1 copies go with their routes |
+| Caller class (4 copies) | Admission modules | One executor per class | Step 6 |
+| Pointer recheck (3), `version.py` (5) | Section 2 | `artifact_publication`, `dfo_platform` | D4, D7 |
 
-Recommendation. Ship step 0 now, because it pays to today's callers whatever follows. Then move to the target, starting with the agent data path. The kept core carries most of the test estate across, the eval gate can prove the new contract over the old engine, and the absence of outside callers removes the cost that usually makes a new version expensive, a long compatibility adapter. Fixing in place costs less up front but leaves the causes that produce most of the work (P-01, P-04, P-07, P-09, P-10), so it would be paid again on each change.
+## 11. Options appraisal
 
-## Points for the coordinator
+| Option | Closes | Partly closes | Leaves | Effort [E] | Running cost | Risk |
+| ------ | ------ | ------------- | ------ | ---------- | ------------ | ---- |
+| Do nothing | None | None | P-01 to P-16; Q-01 to Q-17 | 0 | Unchanged | Engine p99 stays near 21 s; each wire change costs four repos and about 20 pins; consumers keep compensating |
+| Deletions and step 0 only | P-16; Q-16 | P-03 (tail, cold start, first event), P-11, P-15; Q-01, Q-12 | P-01, P-02, P-04 to P-10, P-12 to P-14; Q-02 to Q-11, Q-13 to Q-15, Q-17 | 10 to 15 | One warm instance with CPU always allocated, about +$95 to +$115 a month [E] | Low. Every later fix still lands on 788 answer fields and 87 routes |
+| Core programme | P-01, P-02, P-03, P-04, P-05, P-08, P-10, P-16; Q-01, Q-02, Q-05, Q-07, Q-08, Q-15, Q-16, Q-17 | P-06, P-09, P-11, P-14, P-15; Q-03 (no cancel), Q-04 (no edge file hits without the host), Q-06, Q-09, Q-10, Q-11, Q-12, Q-13, Q-14 | P-07, P-12, P-13 | 30 to 50 | As above, plus memo rows and job columns in the existing database and a CSV stored per version for 30 days | Medium. Identity version 2 and the eval gate are the hard parts, each with a check that can fail |
+| Core programme, public host and later items | Adds P-07, P-09, P-12 (after the refactor); Q-04, Q-06, Q-09, Q-13 | Adds P-13; Q-12, Q-14 | Search accuracy, which is out of scope | 30 to 50, plus 30 to 55 for the later items | Adds anonymous model spend under the owner's ceiling, Cloud SQL HA if chosen (about double the instance), a Cloudflare plan change if a third rule is needed | Medium to high. The API becomes a public trust boundary for the first time |
 
-1. Identity version 2 moved from fifth to second. Cards, pages, the website and the SDK must store final ids, and a stored form should be mapped once. `ds_` ids issued in phase 1 are marked preview and enter the same map.
-2. The SDK moved ahead of the website, and the gateway is deleted with v1 in phase 8. Installed 0.x SDKs reach `/api/v1` through the gateway, so deleting it at the website cut-over would end v1 for them early.
-3. Derived data. The fixed names give versions as `cv_`, but derived frames today carry `ocv_` and recipes `ops_`. In this document, derived versions get `cv_` ids over their frame bytes, recipes become `ds_` datasets, and both old forms go in the map with 308s. `06-target-architecture.md` should state the same.
-4. Installed MCP configurations point at `/mcp` on the website host. This document keeps `/mcp` as an edge route to `/v2/mcp` permanently, since MCP hosts may not follow a redirect on POST.
-5. Today's MCP server has an `export_data` tool that is not among the seven. Here `get_data` returns the rows URL. `05-target-contract.md` should say whether `export_data` stays as an alias for a stated period.
-6. The `api.` host. A load balancer serverless NEG calls Cloud Run without an identity token (A17 §8), so the API must accept unauthenticated ingress behind Cloud Armor and rely on its own bearer checks. That is a change of security posture for the owner to approve.
-7. The end dates for installed SDKs and v1 are suggestions. v1 is removed no earlier than eight weeks after SDK 1.0 [A], then 410 with `action: upgrade` for 12 months, with permanent redirects for ids, file links and share links. The owner should confirm both periods.
-8. The clause count used here is 488, the corrected figure in A19. Section 4 of A19 still states 397.
-9. The ai frames held under option-derived pairs have no apis equivalent. Old Studio conversations that cite them rebuild on demand. Confirm the ai buckets may be deleted 90 days after phase 1.
+A fair reading of "fix in place": the core programme is fixing in place. It changes the running service route group by route group over the kept core, and adds a route only where the resource is new. A narrower fix in place that forbids new routes would leave P-01, P-04 and P-05, because a version with stored facts, a job and an agent-sized answer are new resources. The recommendation is deletions, step 0 and the core programme, with step 7 at the owner's call and each later item on its trigger.
+
+## 12. The first four weeks
+
+Two engineers, A and B [A].
+
+- **Week 1.** A runs the day-one queries and reports them to the owner with a proposed v1 freeze date. B deletes the publish door (D1) and lifts the FastAPI cap, then starts D2 with the tasks whose verify lines A has found. The owner is asked for the name decision so step 3 can start on time.
+- **Week 2.** B continues D2 task by task. A deletes the one-off routes (D3) and the dead discovery plumbing (D4), then starts turning unset settings into constants (D5).
+- **Week 3.** A finishes D5. B keys caches on the release id and deletes `graph_generation` (D6), then merges the recheck loops (D7). The guide authors confirm the move to files.
+- **Week 4.** B moves guides to files (D8). A starts step 0 with the per-call log line, then begins recording the full-corpus bank. Step 0 closes in weeks 5 to 7.
+
+## 13. Risks
+
+| Risk | Measurement that shows it | What to do |
+| ---- | ------------------------- | ---------- |
+| The eval gate stays unusable | Two offline replays of the same head differ; the nightly pass rate moves more than its threshold with no code change | Quarantine the cases that move; no step that deletes a v1 path merges until replay is stable |
+| Identity version 2 collapses or splits stored definitions | Collision report entries; old ids with no new id | Named successors; or the owner's back-out in step 3 |
+| An outside caller exists after all | Day-one logs; weekly count of `410 route_removed` by caller | Restore the group on frozen code with `Deprecation` and `Sunset` for a notice period |
+| Temporary versions break citations | Weekly count of `410 version_expired`; rebuilds that return a different `cv_` | Owner lengthens the period or requires keeping on citation |
+| A cited `ai` frame is lost | Cited pairs without a kept version after back-fill | Buckets stay read-only until the count is zero |
+| Inline builds slow answers | Answer p95 with and without a build in the same instance, from the log line | Above 2 s, move every build to the worker (section 9) |
+| One warm instance runs out of memory | RSS from the sweep; out-of-memory restarts | 8 GiB; then the second-instance trigger |
+| Postgres becomes a single point of failure | Memo and allowance lookups skipped on fault; Cloud SQL incidents | Fail open as designed; the owner decides on HA |
+| The 15 s deadline changes answers | Share of corpus answers that change under it; partial share in production | Do not adopt it above 2% partial |
+| The reorganisation collides with the programme | Merge conflicts and reverted pull requests per week | Pause moves in the modules the current step edits |
+| A small team is overtaken by product work | Engineer-weeks spent against each step's estimate | At each step end, re-size the rest and tell the owner |
+| Ownerless cards lose edit rights | Revisions of ownerless cards in the last 30 days (day one) | Above a handful, the claim route moves into step 6 |
+| Hedged reads overload the mixer | Mixer CPU and latency; hedge rate | Lower the hedge cap per endpoint |
+
+## 14. Open decisions for the owner
+
+1. **The public host:** go or no-go as step 7, or defer it until an outside caller appears.
+2. **The name:** `dataset` and `ds_`, or keep `spec_` with an identity version. Needed before step 3 freezes its rules. Recommendation: `ds_`, because every id changes anyway and a new prefix keeps old and new apart.
+3. **Retention:** the expiry period (30 days for versions, 12 months for definitions, as starting values) and whether keeping needs a credential. Needed before step 4. Recommendation: keeping needs a credential.
+4. **The daily model-spend ceiling** and the behaviour on breach. Needed before step 5.
+5. **MCP authentication for hosted clients.** Needed before step 7.
+6. **Postgres high availability** and the durability targets. Needed before step 1 puts the memo on the answer path.
+7. **The v1 freeze date**, once the day-one evidence is in.
+8. **Whether the Graph Explorer's model and checks are ever public.** This is the trigger for two `later` routes.
+9. **Takedown authority and account deletion.** Needed before step 6, when cards gain owners.
