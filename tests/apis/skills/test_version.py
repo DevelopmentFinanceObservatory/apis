@@ -6,8 +6,8 @@ import os
 import subprocess
 import sys
 
-from skills_api import version
-from skills_api.codes import SKILLS_CODE_CATALOGUE, SKILLS_WARNING_CATALOGUE
+from dfo_apis.skills import version
+from dfo_apis.skills.codes import SKILLS_CODE_CATALOGUE, SKILLS_WARNING_CATALOGUE
 
 
 def _baseline_wire_schemas() -> dict[str, dict]:
@@ -146,7 +146,7 @@ def test_skills_capability_version_is_stable_across_process_runs():
     in two fresh subprocesses with different hash seeds, so a reintroduced
     unpinned-per-render value would make this flap rather than pass.
     """
-    code = "from skills_api.version import SKILLS_CAPABILITY_VERSION as v\nprint(v)\n"
+    code = "from dfo_apis.skills.version import SKILLS_CAPABILITY_VERSION as v\nprint(v)\n"
     first = subprocess.run(
         [sys.executable, "-c", code],
         capture_output=True,

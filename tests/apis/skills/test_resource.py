@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.skills.routing import SKILL_ID_MAX_LENGTH
 from dfo_data_tools.indexes.skills_index.config import RESOURCE_PATH_MAX_LENGTH
 from dfo_data_tools.indexes.skills_index.manifest import skill_file
 from dfo_data_tools.platform.wire.problem import ProblemDetails
-from skills_api.routing import SKILL_ID_MAX_LENGTH
-from tests.skills_api.conftest import (
+from tests.apis.skills.conftest import (
     NoGraphSharedIndex,
     client_for,
     index_of,
@@ -208,7 +208,7 @@ def test_body_encoded_once_across_repeated_requests_within_a_generation(monkeypa
     `(generation, skill_id, path)`, so two requests against one generation
     encode the payload once.
     """
-    import skills_api.doors._response_cache as response_cache
+    import dfo_apis.skills.response_cache as response_cache
 
     calls: list[object] = []
     original_encode_json_body = response_cache.encode_json_body

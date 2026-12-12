@@ -9,9 +9,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from skills_api.deps import (
+from dfo_apis.skills.deps import (
     CACHE_CONTROL,
     SkillIdTooLong,
     SkillNotFound,
@@ -20,9 +18,11 @@ from skills_api.deps import (
     built_index,
     classify_skill_lookup_exception,
 )
-from skills_api.models import SkillBody, skill_body, split_skill_warnings
-from skills_api.openapi_examples import SkillIdPath
-from skills_api.routing import SKILL_ID_MAX_LENGTH
+from dfo_apis.skills.models import SkillBody, skill_body, split_skill_warnings
+from dfo_apis.skills.openapi_examples import SkillIdPath
+from dfo_apis.skills.routing import SKILL_ID_MAX_LENGTH
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
 
 
 def _build_response(index: SkillsIndex, skill_id: str) -> SkillBody:

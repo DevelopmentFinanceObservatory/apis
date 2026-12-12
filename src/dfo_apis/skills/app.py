@@ -15,6 +15,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from dfo_apis.skills.codes import SKILLS_CODE_CATALOGUE
+from dfo_apis.skills.deps import SKILLS_DEPS_SLOT, SkillsDeps
+from dfo_apis.skills.doors.fetch import build_fetch_door
+from dfo_apis.skills.doors.health import build_health_door
+from dfo_apis.skills.doors.list import build_list_door
+from dfo_apis.skills.doors.resource import build_resource_door
+from dfo_apis.skills.response_cache import GenerationBodyCache
+from dfo_apis.skills.version import SKILLS_CAPABILITY_VERSION
 from dfo_data_tools.indexes.skills_index.shared import (
     SharedSkillsIndex,
     acquire_shared_index,
@@ -28,14 +36,6 @@ from dfo_data_tools.platform.web.doors import (
     endpoint_exemplars,
     flatten,
 )
-from skills_api.codes import SKILLS_CODE_CATALOGUE
-from skills_api.deps import SKILLS_DEPS_SLOT, SkillsDeps
-from skills_api.doors._response_cache import GenerationBodyCache
-from skills_api.doors.fetch import build_fetch_door
-from skills_api.doors.health import build_health_door
-from skills_api.doors.list import build_list_door
-from skills_api.doors.resource import build_resource_door
-from skills_api.version import SKILLS_CAPABILITY_VERSION
 
 
 def skills_surface(
@@ -64,7 +64,7 @@ def skills_surface(
         shared_index = skills_index
         if shared_index is None:
             # Startup does not wait for the first build. The doors wait for it
-            # (`skills_api.deps.built_index`).
+            # (`dfo_apis.skills.deps.built_index`).
             shared_index = await acquire_shared_index(graph=None, wait_for_first_build=False)
 
         SKILLS_DEPS_SLOT.set(

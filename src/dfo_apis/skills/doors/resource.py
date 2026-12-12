@@ -11,11 +11,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from dfo_data_tools.indexes.skills_index.config import RESOURCE_PATH_MAX_LENGTH
-from dfo_data_tools.indexes.skills_index.types import SkillsIndex
-from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
-from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
-from skills_api.deps import (
+from dfo_apis.skills.deps import (
     CACHE_CONTROL,
     SkillIdTooLong,
     SkillNotFound,
@@ -24,9 +20,13 @@ from skills_api.deps import (
     built_index,
     classify_skill_lookup_exception,
 )
-from skills_api.models import SkillResourceContent, media_type
-from skills_api.openapi_examples import ResourcePath, SkillIdPath
-from skills_api.routing import SKILL_ID_MAX_LENGTH
+from dfo_apis.skills.models import SkillResourceContent, media_type
+from dfo_apis.skills.openapi_examples import ResourcePath, SkillIdPath
+from dfo_apis.skills.routing import SKILL_ID_MAX_LENGTH
+from dfo_data_tools.indexes.skills_index.config import RESOURCE_PATH_MAX_LENGTH
+from dfo_data_tools.indexes.skills_index.types import SkillsIndex
+from dfo_data_tools.platform.web.doors import DoorContribution, route_registry_endpoints
+from dfo_data_tools.platform.wire.problem import ProblemSpec, refused
 
 
 class ResourcePathTooLong(Exception):

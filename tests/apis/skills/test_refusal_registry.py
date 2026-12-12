@@ -6,12 +6,12 @@ from __future__ import annotations
 
 import pytest
 
+from dfo_apis.skills.app import skills_surface
+from dfo_apis.skills.doors.fetch import build_fetch_door
+from dfo_apis.skills.doors.list import build_list_door
+from dfo_apis.skills.doors.resource import build_resource_door
 from dfo_data_tools.platform.wire import codes
 from dfo_data_tools.platform.wire.codes import bound_registry_endpoint
-from skills_api.app import skills_surface
-from skills_api.doors.fetch import build_fetch_door
-from skills_api.doors.list import build_list_door
-from skills_api.doors.resource import build_resource_door
 from tests.code_registry import problem_statuses, registered_endpoints, unbound_routes
 
 # Routes that serve no registry endpoint: they refuse only with platform codes.
