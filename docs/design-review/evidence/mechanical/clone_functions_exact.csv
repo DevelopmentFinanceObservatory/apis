@@ -1,0 +1,17 @@
+copies,lines_each,redundant_lines,names,locations
+2,35,35,_render_body_exemplars,src/datasets_api/version.py:84;src/graph_api/version.py:56
+2,24,24,close_shared_pool,src/dataset_store/provider.py:51;src/presentation_store/provider.py:51
+3,10,20,claim|complete|fail,src/datasets_api/operation_store.py:678;src/datasets_api/operation_store.py:695;src/datasets_api/operation_store.py:708
+2,17,17,_flatten_bound_entities,packages/dfo-data-tools/src/materialise/generation.py:4400;packages/dfo-data-tools/src/materialise/facets.py:1703
+2,17,17,node_subjects,packages/dfo-data-tools/src/statvar_members/enumerate.py:1341;packages/dfo-data-tools/src/statvar_members/enumerate.py:2197
+3,8,16,register,src/graph_api/origin_usage.py:101;packages/dfo-data-tools/src/graph_generation/fake.py:26;packages/dfo-data-tools/src/origin_catalogue/graph.py:567
+3,8,16,observation_facets,src/search/engine/clients/graph_client.py:568;packages/dfo-data-tools/src/dc_graph/client.py:2566;packages/dfo-data-tools/src/origin_catalogue/graph.py:1037
+2,12,12,_preview_reader,src/search/engine/region/promote_finalize.py:92;src/search/engine/region/phase_answer.py:895
+2,11,11,_absent_readings,src/search/engine/options/population.py:93;src/search/engine/retrieval/read_plan.py:287
+2,10,10,_dataset|_elected_dataset,src/search/engine/region/reading.py:873;src/search/scope/provider.py:1289
+2,10,10,__init__,packages/dfo-analysis-engine/src/dfo_analysis_engine/engine/two_sided.py:104;packages/dfo-analysis-engine/src/dfo_analysis_engine/engine/share_of.py:253
+2,10,10,get,packages/dfo-data-tools/src/entity_resolution/groups.py:59;packages/dfo-data-tools/src/entity_resolution/membership.py:368
+2,9,9,get_catalogue_service|get_release_service,packages/dfo-data-tools/src/graph_release/service.py:836;packages/dfo-data-tools/src/origin_catalogue/service.py:269
+2,9,9,__getattr__,packages/dfo-data-tools/src/origin_catalogue/__init__.py:84;packages/dfo-data-tools/src/series_coverage/__init__.py:38
+2,8,8,__init__,packages/dfo-analysis-engine/src/dfo_analysis_engine/engine/compare.py:156;packages/dfo-analysis-engine/src/dfo_analysis_engine/engine/share_of.py:209
+2,8,8,default_facet_policies,packages/dfo-data-tools/src/dc_graph/client.py:2889;packages/dfo-data-tools/src/origin_catalogue/graph.py:1025

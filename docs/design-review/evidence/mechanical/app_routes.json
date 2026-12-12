@@ -1,0 +1,1510 @@
+[
+ {
+  "kind": "Route",
+  "path": "/openapi.json",
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "name": "openapi",
+  "include_in_schema": false,
+  "operation_id": null,
+  "deprecated": null,
+  "tags": [],
+  "endpoint": "fastapi.applications.FastAPI.setup.<locals>.openapi"
+ },
+ {
+  "kind": "Route",
+  "path": "/docs",
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "name": "swagger_ui_html",
+  "include_in_schema": false,
+  "operation_id": null,
+  "deprecated": null,
+  "tags": [],
+  "endpoint": "fastapi.applications.FastAPI.setup.<locals>.swagger_ui_html"
+ },
+ {
+  "kind": "Route",
+  "path": "/docs/oauth2-redirect",
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "name": "swagger_ui_redirect",
+  "include_in_schema": false,
+  "operation_id": null,
+  "deprecated": null,
+  "tags": [],
+  "endpoint": "fastapi.applications.FastAPI.setup.<locals>.swagger_ui_redirect"
+ },
+ {
+  "kind": "Route",
+  "path": "/redoc",
+  "methods": [
+   "GET",
+   "HEAD"
+  ],
+  "name": "redoc_html",
+  "include_in_schema": false,
+  "operation_id": null,
+  "deprecated": null,
+  "tags": [],
+  "endpoint": "fastapi.applications.FastAPI.setup.<locals>.redoc_html"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/resolve",
+  "methods": [
+   "POST"
+  ],
+  "name": "resolve",
+  "include_in_schema": true,
+  "operation_id": "search_resolve",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.resolve"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/options",
+  "methods": [
+   "POST"
+  ],
+  "name": "list_options",
+  "include_in_schema": true,
+  "operation_id": "search_list_options",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.list_options"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/stated-scope",
+  "methods": [
+   "POST"
+  ],
+  "name": "read_stated_scopes",
+  "include_in_schema": true,
+  "operation_id": "search_read_stated_scopes",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.read_stated_scopes"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/healthz",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_health",
+  "include_in_schema": true,
+  "operation_id": "search_get_health",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.get_health"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/json-schema",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_json_schema",
+  "include_in_schema": true,
+  "operation_id": "search_get_json_schema",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.get_json_schema"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/capabilities",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_capabilities",
+  "include_in_schema": true,
+  "operation_id": "search_get_capabilities",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.get_capabilities"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/search/catalogue",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_catalogue",
+  "include_in_schema": true,
+  "operation_id": "search_get_catalogue",
+  "deprecated": null,
+  "tags": [
+   "Search"
+  ],
+  "endpoint": "search.engine.app.get_catalogue"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/healthz",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_health",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_health",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.meta.build_meta_door.<locals>.get_health"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/json-schema",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_json_schema",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_json_schema",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.meta.build_meta_door.<locals>.get_json_schema"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/capabilities",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_capabilities",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_capabilities",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.meta.build_meta_door.<locals>.get_capabilities"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/operations/{operation_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_operation",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_operation",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.meta.build_meta_door.<locals>.get_operation"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/register",
+  "methods": [
+   "POST"
+  ],
+  "name": "register",
+  "include_in_schema": true,
+  "operation_id": "datasets_register",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.register.build_register_door.<locals>.register"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets",
+  "methods": [
+   "POST"
+  ],
+  "name": "mint",
+  "include_in_schema": true,
+  "operation_id": "datasets_mint",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.mint.build_mint_door.<locals>.mint"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/heads",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_heads",
+  "include_in_schema": true,
+  "operation_id": "datasets_read_heads",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.heads.build_heads_door.<locals>.read_heads"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_definition",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_definition",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.definition.build_definition_door.<locals>.get_definition"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/options",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_definition_options",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_definition_options",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.definition.build_definition_door.<locals>.get_definition_options"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/options",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_definition_options",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_definition_options",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.definition.build_definition_door.<locals>.post_definition_options"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/members",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_definition_members",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_definition_members",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.definition.build_definition_door.<locals>.post_definition_members"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/datasets/frames/refresh",
+  "methods": [
+   "POST"
+  ],
+  "name": "refresh_frame",
+  "include_in_schema": true,
+  "operation_id": "datasets_refresh_frame",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.refresh.build_refresh_door.<locals>.refresh_frame"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/analysis",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_analysis",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_analysis",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.analysis._AnalysisRoutes.post_analysis"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/analysis/anchor",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_analysis_anchor",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_analysis_anchor",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.analysis._AnalysisRoutes.post_anchor"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/derived/{id:dfo_derived_id}/{content_version}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_derived",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_derived",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.derived._DerivedRoutes.get_derived"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/derived/{id:dfo_derived_id}/{content_version}/files/{digest}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_derived_link",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_derived_link",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.derived._DerivedRoutes.get_derived_link"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/derived/{id:dfo_derived_id}/{content_version}/file",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_derived_file",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_derived_file",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.derived._DerivedRoutes.get_derived_file"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/datasets/frames/{spec_id}/{content_version}/recipe",
+  "methods": [
+   "PUT"
+  ],
+  "name": "put_recipe",
+  "include_in_schema": true,
+  "operation_id": "datasets_put_recipe",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.recipe.build_recipe_door.<locals>.put_recipe"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/datasets/frames/{spec_id}/{content_version}/recipe",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_recipe",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_recipe",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.recipe.build_recipe_door.<locals>.get_recipe"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/datasets/recipes/replays/{replay_key}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_replay",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_replay",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.recipe.build_recipe_door.<locals>.get_replay"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/versions",
+  "methods": [
+   "GET"
+  ],
+  "name": "list_versions",
+  "include_in_schema": true,
+  "operation_id": "datasets_list_versions",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.versions.build_versions_door.<locals>.list_versions"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/renderings/{content_version}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_rendering_name",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_rendering_name",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.versions.build_versions_door.<locals>.get_rendering_name"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/{content_version}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_snapshot",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_snapshot",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.snapshot.build_snapshot_door.<locals>.get_snapshot"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/{content_version}/definition",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_version_definition",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_version_definition",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.snapshot.build_snapshot_door.<locals>.get_version_definition"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_version_subject_id}/{content_version}/description",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_description",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_description",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.description.build_description_door.<locals>.get_description"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_version_subject_id}/{content_version}/description/values",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_description_values",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_description_values",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.description.build_description_door.<locals>.get_description_values"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/{content_version}/files/{digest}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_file",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_file",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.files.build_files_door.<locals>.get_file"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/{content_version}/file",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_version_file",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_version_file",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.files.build_files_door.<locals>.get_version_file"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/{content_version}/observations",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_observations",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_observations",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.observations.build_observations_door.<locals>.get_observations"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/datasets/{id:dfo_spec_id}/{content_version}/pin",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_pin",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_pin",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.pin.build_pin_door.<locals>.post_pin"
+ },
+ {
+  "kind": "_PublishRoute",
+  "path": "/api/datasets/frames/publish",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_publish",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_publish",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.publish.build_publish_door.<locals>.post_publish"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/datasets/exports",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_export",
+  "include_in_schema": true,
+  "operation_id": "datasets_post_export",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.exports.build_exports_door.<locals>.post_export"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/exports/{export_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_export",
+  "include_in_schema": true,
+  "operation_id": "datasets_get_export",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.doors.exports.build_export_link_door.<locals>.get_export"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id_excluding_meta_literals}",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id_excluding_two_segment_literals}/options",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id_excluding_two_segment_literals}/{content_version}",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/pin",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/observations",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/file",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/datasets/{id:dfo_malformed_subject_id}/{content_version}/definition",
+  "methods": [
+   "DELETE",
+   "GET",
+   "HEAD",
+   "OPTIONS",
+   "PATCH",
+   "POST",
+   "PUT"
+  ],
+  "name": "refuse_malformed_id",
+  "include_in_schema": false,
+  "operation_id": "datasets_refuse_malformed_id",
+  "deprecated": null,
+  "tags": [
+   "Datasets"
+  ],
+  "endpoint": "datasets_api.routing.build_id_grammar_refusal_router.<locals>.refuse_malformed_id"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/healthz",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_health",
+  "include_in_schema": true,
+  "operation_id": "graph_get_health",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.health.get_health"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/capabilities",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_capabilities",
+  "include_in_schema": true,
+  "operation_id": "graph_get_capabilities",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.health.get_capabilities"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/json-schema",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_json_schema",
+  "include_in_schema": true,
+  "operation_id": "graph_get_json_schema",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.json_schema.get_json_schema"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/resolve",
+  "methods": [
+   "POST"
+  ],
+  "name": "resolve",
+  "include_in_schema": true,
+  "operation_id": "graph_resolve",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.resolve.resolve"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/documentation/{dcid:dcid}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_documentation",
+  "include_in_schema": true,
+  "operation_id": "graph_get_documentation",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.sources.get_documentation"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/sources",
+  "methods": [
+   "GET"
+  ],
+  "name": "list_sources",
+  "include_in_schema": true,
+  "operation_id": "graph_list_sources",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.sources.list_sources"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_schema"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/terms",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema_terms",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema_terms",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_schema_terms"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/terms/un_system",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_un_schema_terms",
+  "include_in_schema": true,
+  "operation_id": "graph_get_un_schema_terms",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_un_schema_terms"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/usage",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema_usage",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema_usage",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_schema_usage"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/usage/base",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema_usage_base",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema_usage_base",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_schema_usage_base"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/usage/un_system",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema_usage_un_system",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema_usage_un_system",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_schema_usage_un_system"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/node/{dcid:dcid}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema_node",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema_node",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.get_schema_node"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/check",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_schema_check",
+  "include_in_schema": true,
+  "operation_id": "graph_post_schema_check",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema.post_schema_check"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/schema/search",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_schema_search",
+  "include_in_schema": true,
+  "operation_id": "graph_get_schema_search",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.schema_search.get_schema_search"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/node/{dcid:dcid}/members",
+  "methods": [
+   "GET"
+  ],
+  "name": "list_members",
+  "include_in_schema": true,
+  "operation_id": "graph_list_members",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.members.list_members"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/roots",
+  "methods": [
+   "GET"
+  ],
+  "name": "list_roots",
+  "include_in_schema": true,
+  "operation_id": "graph_list_roots",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.members.list_roots"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/variables",
+  "methods": [
+   "GET"
+  ],
+  "name": "list_variables",
+  "include_in_schema": true,
+  "operation_id": "graph_list_variables",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.variables.list_variables"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/variables/table",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_variables_table",
+  "include_in_schema": true,
+  "operation_id": "graph_get_variables_table",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.variables.get_variables_table"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/node/{dcid:dcid}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_node",
+  "include_in_schema": true,
+  "operation_id": "graph_get_node",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.node.get_node"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/graph/nodes",
+  "methods": [
+   "POST"
+  ],
+  "name": "get_nodes",
+  "include_in_schema": true,
+  "operation_id": "graph_get_nodes",
+  "deprecated": null,
+  "tags": [
+   "Graph"
+  ],
+  "endpoint": "graph_api.doors.node.get_nodes"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/healthz",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_health",
+  "include_in_schema": true,
+  "operation_id": "presentation_get_health",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.meta.build_meta_door.<locals>.get_health"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/capabilities",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_capabilities",
+  "include_in_schema": true,
+  "operation_id": "presentation_get_capabilities",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.meta.build_meta_door.<locals>.get_capabilities"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/components",
+  "methods": [
+   "POST"
+  ],
+  "name": "create_component",
+  "include_in_schema": true,
+  "operation_id": "presentation_create_component",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.components.build_components_door.<locals>.create_component"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/components/{component_id}",
+  "methods": [
+   "PATCH"
+  ],
+  "name": "revise_component",
+  "include_in_schema": true,
+  "operation_id": "presentation_revise_component",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.components.build_components_door.<locals>.revise_component"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/components/{component_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_component",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_component",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.components.build_components_door.<locals>.read_component"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/components/{component_id}/revisions/{revision}/data",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_component_data",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_component_data",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.component_data.add_component_data_route.<locals>.read_component_data"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/presentation/components/{component_id}/revisions/{revision}/render",
+  "methods": [
+   "POST"
+  ],
+  "name": "render_component_revision",
+  "include_in_schema": true,
+  "operation_id": "presentation_render_component_revision",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.render.build_render_router.<locals>.render_component_revision"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/presentation/components/{component_id}/revisions/{revision}/render/data",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_rendered_component_data",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_rendered_component_data",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.render.build_render_router.<locals>.read_rendered_component_data"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/frames/{spec_id}/{content_version}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_frame",
+  "include_in_schema": true,
+  "operation_id": "presentation_get_frame",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.frames.build_frames_door.<locals>.get_frame"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/frames/{spec_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_newest_frame",
+  "include_in_schema": true,
+  "operation_id": "presentation_get_newest_frame",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.frames.build_frames_door.<locals>.get_newest_frame"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/release",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_release",
+  "include_in_schema": true,
+  "operation_id": "presentation_get_release",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.release.build_release_door.<locals>.get_release"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares",
+  "methods": [
+   "POST"
+  ],
+  "name": "create_share",
+  "include_in_schema": true,
+  "operation_id": "presentation_create_share",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.create_share"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_share",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_share",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.read_share"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}",
+  "methods": [
+   "PUT"
+  ],
+  "name": "replace_share",
+  "include_in_schema": true,
+  "operation_id": "presentation_replace_share",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.replace_share"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}",
+  "methods": [
+   "DELETE"
+  ],
+  "name": "delete_share",
+  "include_in_schema": true,
+  "operation_id": "presentation_delete_share",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.delete_share"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}/snapshot",
+  "methods": [
+   "POST"
+  ],
+  "name": "post_share_snapshot",
+  "include_in_schema": true,
+  "operation_id": "presentation_post_share_snapshot",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.post_share_snapshot"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/presentation/shares/{share_id}/import",
+  "methods": [
+   "PUT"
+  ],
+  "name": "put_share_import",
+  "include_in_schema": true,
+  "operation_id": "presentation_put_share_import",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.put_share_import"
+ },
+ {
+  "kind": "_GrantedRoute",
+  "path": "/api/presentation/share-sample",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_share_sample",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_share_sample",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.read_share_sample"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}/history",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_share_history",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_share_history",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.read_share_history"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}/slots/{slot}",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_share_slot_card",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_share_slot_card",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.read_share_slot_card"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/presentation/shares/{share_id}/slots/{slot}/data",
+  "methods": [
+   "GET"
+  ],
+  "name": "read_share_slot_data",
+  "include_in_schema": true,
+  "operation_id": "presentation_read_share_slot_data",
+  "deprecated": null,
+  "tags": [
+   "Presentation"
+  ],
+  "endpoint": "presentation_api.doors.shares.read_share_slot_data"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/skills/healthz",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_health",
+  "include_in_schema": true,
+  "operation_id": "skills_get_health",
+  "deprecated": null,
+  "tags": [
+   "Skills"
+  ],
+  "endpoint": "skills_api.doors.health.get_health"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/skills",
+  "methods": [
+   "GET"
+  ],
+  "name": "list_skills",
+  "include_in_schema": true,
+  "operation_id": "skills_list_skills",
+  "deprecated": null,
+  "tags": [
+   "Skills"
+  ],
+  "endpoint": "skills_api.doors.list.list_skills"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/skills/{skill_id:dfo_skill_id}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_skill",
+  "include_in_schema": true,
+  "operation_id": "skills_get_skill",
+  "deprecated": null,
+  "tags": [
+   "Skills"
+  ],
+  "endpoint": "skills_api.doors.fetch.get_skill"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/api/skills/{skill_id:dfo_skill_id}/resources/{path:path}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_resource",
+  "include_in_schema": true,
+  "operation_id": "skills_get_resource",
+  "deprecated": null,
+  "tags": [
+   "Skills"
+  ],
+  "endpoint": "skills_api.doors.resource.get_resource"
+ },
+ {
+  "kind": "APIRoute",
+  "path": "/codes/{code}",
+  "methods": [
+   "GET"
+  ],
+  "name": "get_code",
+  "include_in_schema": true,
+  "operation_id": "codes_get_code",
+  "deprecated": null,
+  "tags": [
+   "Codes"
+  ],
+  "endpoint": "dfo_platform.app._code_registry_route.<locals>.get_code"
+ }
+]

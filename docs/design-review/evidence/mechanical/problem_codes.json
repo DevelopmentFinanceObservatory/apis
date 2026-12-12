@@ -1,0 +1,574 @@
+{
+ "search": {
+  "query_too_long": [
+   "Query Too Long",
+   "The query text exceeds this deployment's maximum length."
+  ],
+  "open_role_unavailable": [
+   "Open Role Unavailable",
+   "The resubmitted identity names an open role, and the StatVars it elects declare no role on that axis."
+  ],
+  "shape_mismatch": [
+   "Shape Mismatch",
+   "The posted shape does not match the shape this request resolves to."
+  ],
+  "option_target_invalid": [
+   "Option Target Invalid",
+   "The posted option target does not match any slot or entity this spec exposes."
+  ],
+  "door_not_implemented": [
+   "Door Not Implemented",
+   "This deployment does not serve this input door; consult GET /api/search/capabilities for per-door liveness."
+  ],
+  "unit_request_unsupported": [
+   "Unit Request Unsupported",
+   "The requested unit phrase was understood but cannot be represented in the currency/prices/base_year request form."
+  ],
+  "scope_too_broad": [
+   "Scope Too Broad",
+   "The scope this query's open axis would discover exceeds this deployment's read caps; name an entity on this axis, narrow the requested time window, or bind a source/unit/method facet to narrow the scope."
+  ],
+  "facet_probe_ceiling": [
+   "Facet Probe Ceiling",
+   "The bound provenance/measurementMethod combination would exceed this deployment's cap on facet probes; bind fewer refs on one axis, or bind a single ref instead of a Set on one axis."
+  ],
+  "unsupported_peers_anchor_type": [
+   "Unsupported Peers Anchor Type",
+   "The anchor's type has no peers-scope mapping in this deployment."
+  ],
+  "unsupported_children_anchor_type": [
+   "Unsupported Children Anchor Type",
+   "The anchor's type has no children-scope mapping in this deployment."
+  ],
+  "children_anchor_required": [
+   "Children Anchor Required",
+   "The children scope requires a bound observationAbout entity to descend from; bind one, or request peers scope instead."
+  ],
+  "mixed_peers_anchor_types": [
+   "Mixed Peers Anchor Types",
+   "The bound observationAbout anchors do not all resolve to the same entity type; peers scope requires one shared type."
+  ],
+  "children_anchor_ambiguous": [
+   "Children Anchor Ambiguous",
+   "More than one distinct observationAbout anchor is bound; children scope requires exactly one to descend from."
+  ],
+  "provider_ambiguous": [
+   "Provider Ambiguous",
+   "The origin-axis bindings cannot be represented unambiguously by this operation."
+  ],
+  "only_alternate_has_data": [
+   "Only Alternate Has Data",
+   "The model's own elected shape returned no data; a distinct alternate shape with data is surfaced as a flagged match instead."
+  ],
+  "no_member_has_data_at_place": [
+   "No Member Has Data At Place",
+   "No member of the matched variable's family has observations at the resolved place."
+  ],
+  "no_member_asserts_bound_properties": [
+   "No Member Asserts Bound Properties",
+   "No member of the matched variable's family asserts every bound constraint property."
+  ],
+  "population_empty": [
+   "Population Empty",
+   "The identity's own shape resolves to no StatVar population at all, from either the packaged code index or a graph enumeration."
+  ],
+  "exact_binding_unsupported": [
+   "Exact Binding Unsupported",
+   "A posted slot binding carries state='exact', which no Search door serves; only the datasets doors read it."
+  ],
+  "directional_children_unsupported": [
+   "Directional Children Unsupported",
+   "A flow role's options were requested with a children scope, but a flow axis has no containment hierarchy to expand and serves its members from one availability read."
+  ],
+  "requested_option_unavailable": [
+   "Requested Option Unavailable",
+   "A posted scope entry asks for an option this part cannot serve: its axis is not settled on this part, the axis offers no such option, or the option is unavailable."
+  ],
+  "conflicting_requested_options": [
+   "Conflicting Requested Options",
+   "Two posted scope entries cannot hold together: they ask for different options on one axis, or for options of two axes that exclude each other."
+  ]
+ },
+ "datasets": {
+  "spec_id_mismatch": [
+   "Spec Id Mismatch",
+   "The supplied definition does not hash to the id beside it."
+  ],
+  "identity_collision": [
+   "Identity Collision",
+   "The registry write found byte-different content already held at this id."
+  ],
+  "identity_quarantined": [
+   "Identity Quarantined",
+   "This id already has byte-different content collision-quarantined under it; registration is refused until the quarantine is resolved."
+  ],
+  "spec_not_found": [
+   "Spec Not Found",
+   "No definition is registered at this id, and none was supplied beside it."
+  ],
+  "operation_not_found": [
+   "Operation Not Found",
+   "No operation exists with this id, or it is done and this caller is not its authorized principal."
+  ],
+  "operation_failed": [
+   "Operation Failed",
+   "The operation ran and did not complete successfully."
+  ],
+  "excluded_by_registry": [
+   "Excluded By Registry",
+   "The requested variable has data at the requested places only under provenances the origin registry does not admit; the refusal names those provenances."
+  ],
+  "member_not_resolvable": [
+   "Member Not Resolvable",
+   "A StatVar did not resolve to exactly one registered shape."
+  ],
+  "definition_not_reproducible": [
+   "Definition Not Reproducible",
+   "This registered definition no longer reproduces its own id against the graph's current account of its StatVar."
+  ],
+  "spec_not_exportable": [
+   "Spec Not Exportable",
+   "This spec resolves to a breadth-only coverage region with no enumerable member series."
+  ],
+  "rollup_not_summable": [
+   "Rollup Not Summable",
+   "The requested groupby roll-up fails summability or one of its preconditions."
+  ],
+  "pivot_not_unique": [
+   "Pivot Not Unique",
+   "The requested pivot produces duplicate cells under its index and column keys."
+  ],
+  "column_not_droppable": [
+   "Column Not Droppable",
+   "The requested column selection drops a grain, unit, or provenance column."
+  ],
+  "column_unknown": [
+   "Column Unknown",
+   "The requested columns/pivot/enrichment reference a column the frame does not hold at this reshape point."
+  ],
+  "pivot_over_column_cap": [
+   "Pivot Over Column Cap",
+   "The requested pivot's output width exceeds the target format's column cap."
+  ],
+  "pivot_over_cell_cap": [
+   "Pivot Over Cell Cap",
+   "The requested pivot's dense output would exceed this deployment's output-cell cap."
+  ],
+  "pivot_not_homogeneous": [
+   "Pivot Not Homogeneous",
+   "The requested pivot would merge rows that differ on a grain, unit, or provenance column it drops."
+  ],
+  "excel_limit": [
+   "Excel Limit Exceeded",
+   "The table exceeds one of Excel's row, column, or cell-character limits."
+  ],
+  "excel_illegal_character": [
+   "Excel Illegal Character",
+   "A cell contains a character that is illegal in Excel's XML file format."
+  ],
+  "parquet_size_bound": [
+   "Parquet Size Bound Exceeded",
+   "The written Parquet artifact would exceed its configured size bound."
+  ],
+  "default_facet_undefined": [
+   "Default Facet Undefined",
+   "An unbound facet axis has no probed candidate to draw a default from."
+  ],
+  "over_ceiling": [
+   "Over Ceiling",
+   "This request exceeds the sync materialisation size ceiling."
+  ],
+  "collection_probe_ceiling": [
+   "Collection Probe Ceiling",
+   "The collection's facet probe would exceed the cap on StatVar and entity pairs it may ask the graph for, so no probe is issued and the request is refused."
+  ],
+  "members_not_held": [
+   "Members Not Held",
+   "One or more StatVars a definition names have no node in the knowledge graph, so its frame cannot be retrieved. The refusal lists those in the rejected fetch. Others in the same definition may also be absent."
+  ],
+  "snapshot_not_found": [
+   "Snapshot Not Found",
+   "This id is known, but no version was ever materialised at the given content_version."
+  ],
+  "artifact_expired": [
+   "Artifact Expired",
+   "This version has no servable artifact left; the working-tier copy aged out unpinned."
+  ],
+  "snapshot_revoked": [
+   "Snapshot Revoked",
+   "This snapshot was taken down and stays revoked."
+  ],
+  "observations_unavailable": [
+   "Observations Unavailable",
+   "The observations read cannot build from this version: it holds no stored frame, a converted series lacks its per-series conversion record, the version does not store its default place scope, or it is a collapsed version."
+  ],
+  "artifact_not_found": [
+   "Artifact Not Found",
+   "The named artifact_digest is not among this version's artifacts."
+  ],
+  "publish_conflict": [
+   "Publish Conflict",
+   "A publish call names an identity pair already held, and what is held differs from what the call carries, either in the frame's bytes or in its recorded derivation."
+  ],
+  "publish_not_permitted": [
+   "Publish Not Permitted",
+   "The authenticated caller lacks the publish permission, or programmatic publishing is not live on this deployment."
+  ],
+  "recipe_not_found": [
+   "Recipe Not Found",
+   "The named frame holds no recipe, or no frame is stored under the named replay key."
+  ],
+  "frame_not_refreshable": [
+   "Frame Not Refreshable",
+   "The named frame is a derived frame. Only a dataset frame has a current rendering to refresh to."
+  ],
+  "rendering_not_recorded": [
+   "Rendering Not Recorded",
+   "The stored records do not say which rendering the named frame is. It is a groupby collapse and no file linked under its version records the groupby, or its version links both a groupby sum and a plain file and the two renderings of the current data differ. It is also refused when its version is recorded under several renderings, raw or derived, and the current data renders them as different frames, and when a rebuilt dataset cannot render one of them or renders them as one frame other than the one it served."
+  ],
+  "op_spec_invalid": [
+   "Op Spec Invalid",
+   "An analysis step's arguments do not form a valid operation."
+  ],
+  "stat_var_unresolved": [
+   "Stat Var Unresolved",
+   "A step needs one variable and its input holds several."
+  ],
+  "role_ambiguous": [
+   "Role Ambiguous",
+   "A step names a column its input has no grain for, or a role several of its columns fill."
+  ],
+  "operation_uncovered": [
+   "Operation Uncovered",
+   "A step names an aggregation outside the supported set."
+  ],
+  "frame_too_large": [
+   "Frame Too Large",
+   "A step would write more rows than a frame may hold."
+  ],
+  "unit_heterogeneous": [
+   "Unit Heterogeneous",
+   "A step's input holds several units and the step pins none."
+  ],
+  "facet_heterogeneous": [
+   "Facet Heterogeneous",
+   "A step's input holds several facet selections of one variable."
+  ],
+  "coverage_insufficient": [
+   "Coverage Insufficient",
+   "A step's result covers less of its expected grid than the coverage floor."
+  ],
+  "non_finite_result": [
+   "Non Finite Result",
+   "A step's arithmetic overflows to a non-finite value."
+  ],
+  "mixed_time_grain": [
+   "Mixed Time Grain",
+   "A step's input mixes periods of different grains or spans."
+  ],
+  "comparison_periods_disjoint": [
+   "Comparison Periods Disjoint",
+   "A comparison's two sides share no period."
+  ],
+  "growth_gap_year": [
+   "Growth Gap Year",
+   "A growth window's endpoint has no value."
+  ],
+  "cross_frame_unit_mismatch": [
+   "Cross Frame Unit Mismatch",
+   "A two-sided step's sides hold different units."
+  ],
+  "cross_frame_unit_unbound": [
+   "Cross Frame Unit Unbound",
+   "One side of a two-sided step declares no unit."
+  ],
+  "cross_frame_facet_mismatch": [
+   "Cross Frame Facet Mismatch",
+   "A two-sided step's sides read one variable under different facet selections."
+  ],
+  "share_of_grain_mismatch": [
+   "Share Of Grain Mismatch",
+   "A share's numerator and denominator hold different grains."
+  ],
+  "filter_predicate_type_mismatch": [
+   "Filter Predicate Type Mismatch",
+   "A filter predicate tests a column of another type."
+  ],
+  "filter_unit_conversion_unsupported": [
+   "Filter Unit Conversion Unsupported",
+   "A filter threshold needs a unit conversion the engine does not make."
+  ],
+  "share_of_zero_denominator": [
+   "Share Of Zero Denominator",
+   "A share's denominator is zero in a period."
+  ],
+  "share_of_key_unknown": [
+   "Share Of Key Unknown",
+   "A share pairs a column one side does not hold."
+  ],
+  "share_of_key_unmatched": [
+   "Share Of Key Unmatched",
+   "A share's numerator keys match no denominator key."
+  ],
+  "quotient_of_zero_denominator": [
+   "Quotient Of Zero Denominator",
+   "Every matched denominator of a quotient is zero."
+  ],
+  "quotient_of_no_key_matched": [
+   "Quotient Of No Key Matched",
+   "A quotient's numerator keys match no denominator key."
+  ],
+  "compare_no_key_matched": [
+   "Compare No Key Matched",
+   "A comparison's paired members match no key."
+  ],
+  "sum_of_no_key_matched": [
+   "Sum Of No Key Matched",
+   "A sum's paired members match no key."
+  ],
+  "quotient_of_side_unit_unsupported": [
+   "Quotient Of Side Unit Unsupported",
+   "A quotient side holds a unit that is a ratio already."
+  ],
+  "composed_unit_sum_unsupported": [
+   "Composed Unit Sum Unsupported",
+   "A step would add values in a composed unit."
+  ],
+  "join_output_collision": [
+   "Join Output Collision",
+   "A join's two sides hold the same variable, so its rows cannot be told apart."
+  ],
+  "join_no_common_key_columns": [
+   "Join No Common Key Columns",
+   "A join's sides share no key column."
+  ],
+  "derived_input_unusable": [
+   "Derived Input Unusable",
+   "A step reads an input whose periods are one span."
+  ],
+  "derived_input_ordinal": [
+   "Derived Input Ordinal",
+   "A step reads rank positions or a ratio as amounts."
+  ],
+  "place_levels_mixed": [
+   "Place Levels Mixed",
+   "A step would pool places or parties that hold one another's figures."
+  ],
+  "rolling_anchor_unresolved": [
+   "Rolling Anchor Unresolved",
+   "No latest period could be established for a rolling step, or a rolling literal is not the latest period at its offset."
+  ],
+  "rolling_grain_unsupported": [
+   "Rolling Grain Unsupported",
+   "A rolling step's roots hold periods other than calendar years."
+  ],
+  "rolling_populations_differ": [
+   "Rolling Populations Differ",
+   "The rolling steps of one analysis recipe count the latest period over different populations of series."
+  ],
+  "breakdown_label_ambiguous": [
+   "Breakdown Label Ambiguous",
+   "A filter value on a breakdown column is a label that names several codes of its axis."
+  ],
+  "several_members": [
+   "Several Members",
+   "An analysis step takes one reading for each input, and an input names a dataset that holds several."
+  ],
+  "caller_over_share": [
+   "Caller Over Share",
+   "The caller already has its share of analysis requests in flight on this instance; Retry-After names when to retry."
+  ],
+  "recipe_not_migrated": [
+   "Recipe Not Migrated",
+   "The stored recipe the request computes again states a schema_version other than 2, the canonical form; an operator's normalise-recipes run settles it, after which a retry replays it or answers recipe_frozen."
+  ],
+  "recipe_frozen": [
+   "Recipe Frozen",
+   "The stored recipe the request computes again is never computed again: its owner accepted it as frozen, or its body is no recipe the runner reads. No retry clears it."
+  ],
+  "provenance_unavailable": [
+   "Provenance Unavailable",
+   "The sources of this derived frame and their licences cannot be named, so it cannot be exported."
+  ],
+  "licence_not_redistributable": [
+   "Licence Not Redistributable",
+   "A source of this frame is listed as one whose licence does not allow redistribution, so the frame cannot be exported and its export link is withdrawn."
+  ]
+ },
+ "graph": {
+  "node_not_held": [
+   "Node Not Held",
+   "This deployment's graph does not hold the requested node."
+  ]
+ },
+ "presentation": {
+  "schema_invalid": [
+   "Schema Invalid",
+   "The submitted intent does not satisfy the catalogue's schema for its type."
+  ],
+  "binding_invalid": [
+   "Binding Invalid",
+   "A selector could not be resolved against the frame."
+  ],
+  "constraint_violation": [
+   "Constraint Violation",
+   "The resolved component fails one of the catalogue's blocking constraints."
+  ],
+  "edit_conflict": [
+   "Edit Conflict",
+   "The component or composition moved between this call's own read and its write."
+  ],
+  "write_refused": [
+   "Write Refused",
+   "The x-dfo-write-token sent does not grant writing this component or composition."
+  ],
+  "frame_unavailable": [
+   "Frame Unavailable",
+   "The referenced frame is not held in a state Presentation can load."
+  ],
+  "resource_exhausted": [
+   "Resource Exhausted",
+   "The request exceeds one of this deployment's resource maximums."
+  ],
+  "release_mismatch": [
+   "Release Mismatch",
+   "This component's head was minted under a newer catalog_version than this deployment writes, or its stored payload carries a shape the release's schema does not recognise, a row a migration has not yet rewritten."
+  ],
+  "render_target_mismatch": [
+   "Render Target Mismatch",
+   "The target frame may not stand in for the frame this revision is stored on: it is another dataset or rendering, or a derived frame of another recipe."
+  ],
+  "write_token_required": [
+   "Write Token Required",
+   "A replace or delete of a share carries no x-dfo-write-token."
+  ],
+  "write_token_invalid": [
+   "Write Token Invalid",
+   "The x-dfo-write-token sent is not the share's, or the share was made without one, which no token can change."
+  ],
+  "share_not_replaceable": [
+   "Share Not Replaceable",
+   "The share is a snapshot, whose cards are fixed for good. Only a live share takes new cards."
+  ],
+  "payload_too_large": [
+   "Payload Too Large",
+   "A share's request body is larger than the share routes accept."
+  ],
+  "share_id_taken": [
+   "Share Id Taken",
+   "A share import names an id that holds another share, or holds this share under another write token digest."
+  ],
+  "share_import_not_permitted": [
+   "Share Import Not Permitted",
+   "The share import is restricted to its first-party principal."
+  ],
+  "frame_not_served": [
+   "Frame Not Served",
+   "A share slot read names a frame the slot's history never recorded for the card the slot holds now, its component id and revision, which includes a frame recorded for a card a replace took out of the slot, or names a card the slot no longer holds."
+  ],
+  "frame_expired": [
+   "Frame Expired",
+   "A share slot read names a frame the slot's card served that is past the share route's retention, so the share route refuses it. When only its held_until has passed, a dataset file read can renew the frame's rows while their stored bytes exist. Read the slot without a frame for the newest version it serves."
+  ]
+ },
+ "skills": {
+  "skill_not_found": [
+   "Skill Not Found",
+   "The requested skill is not published on this deployment."
+  ],
+  "skill_resource_not_found": [
+   "Skill Resource Not Found",
+   "The named skill publishes no resource at the requested bundle-relative path."
+  ]
+ },
+ "_platform": {
+  "request_invalid": [
+   "Bad Request",
+   "Bad request"
+  ],
+  "unsupported_schema_version": [
+   "Unsupported Schema Version",
+   "This deployment does not support the requested schema_version."
+  ],
+  "upstream_error": [
+   "Bad Gateway",
+   "Bad gateway: upstream returned an error"
+  ],
+  "service_unavailable": [
+   "Service Unavailable",
+   "Service temporarily unavailable"
+  ],
+  "timeout": [
+   "Request Timeout",
+   "Request timed out"
+  ],
+  "internal_error": [
+   "Internal Server Error",
+   "Internal error"
+  ],
+  "code_not_found": [
+   "Code Not Found",
+   "This registry has no entry for the requested code."
+  ],
+  "not_found": [
+   "Not Found",
+   "No route exists for the requested path."
+  ],
+  "method_not_allowed": [
+   "Method Not Allowed",
+   "The requested method is not allowed for this path; the Allow header lists the methods that are."
+  ],
+  "facet_not_available": [
+   "Facet Not Available",
+   "The requested facet does not resolve to any observations."
+  ],
+  "resolution_ambiguous": [
+   "Resolution Ambiguous",
+   "Several native facet tuples satisfy this definition, and none is a declared discriminator."
+  ],
+  "facet_binding_unsupported": [
+   "Facet Binding Unsupported",
+   "This facet axis is recognised, but this deployment cannot honour it yet."
+  ],
+  "invalid_role_ref": [
+   "Invalid Role Reference",
+   "A posted entity role cannot be bound: the matched StatVar declares no such role, its origin or destination alias names more than one declared role, or an entity posted under it is absent from the graph or of a kind the role does not take."
+  ],
+  "role_incompatible": [
+   "Role Incompatible",
+   "The posted role cannot be bound on the matched StatVar(s): it is a graph property they do not declare, a flow axis or observationAbout their role shape does not take, or a role they pin to a fixed value."
+  ],
+  "role_signature_incompatible": [
+   "Role Signature Incompatible",
+   "The matched StatVars disagree on (or this shape cannot host) the requested directional role signature."
+  ],
+  "recipe_not_declared": [
+   "Recipe Not Declared",
+   "No declared conversion recipe satisfies the requested unit natively."
+  ],
+  "rate_coverage_gap": [
+   "Rate Coverage Gap",
+   "The declared conversion recipe is missing rate or deflator inputs for part of this slice."
+  ],
+  "capability_unavailable": [
+   "Capability Unavailable",
+   "This format, enrichment, or conversion class is not enabled on this deployment."
+  ],
+  "upstream_version_changed": [
+   "Upstream Version Changed",
+   "The upstream source refreshed mid-materialisation and the retry did not converge."
+  ],
+  "refresh_not_permitted": [
+   "Refresh Not Permitted",
+   "The authenticated caller is not the live-refresh principal, or live refresh is not configured on this deployment."
+  ],
+  "verify_not_permitted": [
+   "Verify Not Permitted",
+   "The caller did not send the verify principal, or no verify principal is set on this deployment."
+  ],
+  "allowance_exhausted": [
+   "Allowance Exhausted",
+   "The caller has spent today's allowance for this kind of write; Retry-After names the next UTC midnight, when it resets."
+  ]
+ }
+}

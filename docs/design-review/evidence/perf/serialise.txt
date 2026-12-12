@@ -1,0 +1,11 @@
+validated 136 of 143
+body bytes p50 57550 p90 133841 max 409626
+dump ms p50 1.3 p90 4.0 max 26.1
+gzip1 ms p50 0.3 p90 0.78 max 1.77
+gzip bytes p50 10359 p90 21858 max 44141
+('share-togo-education-health-of-total-aid#0', 214513, 6.2, 5.2, 1.3, 33746, 'ok')
+('share-nigeria-education-health-of-total-aid#0', 218530, 5.0, 5.7, 1.14, 36040, 'ok')
+('share-nigeria-world-population#0', 224144, 5.2, 26.1, 1.17, 35250, 'ok')
+('quotient-oda-per-person-every-recipient-2021#0', 398703, 8.4, 6.4, 1.24, 43358, 'ok')
+('quotient-gdp-per-person-every-country-2022#0', 409626, 103.3, 8.4, 1.77, 44141, 'ok')
+compression ratio median 5.8

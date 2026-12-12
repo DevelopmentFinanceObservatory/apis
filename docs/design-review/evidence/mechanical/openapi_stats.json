@@ -1,0 +1,264 @@
+{
+ "paths": 82,
+ "operations": 87,
+ "ops_per_surface": {
+  "search": 7,
+  "datasets": 33,
+  "graph": 21,
+  "presentation": 21,
+  "skills": 4,
+  "platform": 1
+ },
+ "excluded_routes_per_surface": {
+  "platform": 8,
+  "datasets": 49
+ },
+ "schemas_total": 526,
+ "schemas_reachable_per_surface": {
+  "search": 197,
+  "datasets": 169,
+  "graph": 120,
+  "presentation": 55,
+  "skills": 12,
+  "platform": 6
+ },
+ "schemas_by_owner": {
+  "graph": 115,
+  "search": 178,
+  "datasets": 148,
+  "presentation": 48,
+  "shared": 21,
+  "platform": 2,
+  "skills": 7,
+  "unreachable": 7
+ },
+ "deprecated_ops": 0,
+ "top20_schemas_by_props": [
+  [
+   "ResolvedSpec",
+   39,
+   7
+  ],
+  [
+   "search__engine__capabilities__CapabilityCaps",
+   23,
+   0
+  ],
+  [
+   "Step",
+   19,
+   2
+  ],
+  [
+   "datasets_api__capabilities__Capabilities",
+   19,
+   1
+  ],
+  [
+   "ProblemDetails",
+   19,
+   2
+  ],
+  [
+   "AnalysisReady",
+   18,
+   6
+  ],
+  [
+   "DefinitePart",
+   18,
+   9
+  ],
+  [
+   "SourceBlock",
+   18,
+   1
+  ],
+  [
+   "WarningModel",
+   18,
+   2
+  ],
+  [
+   "CandidatesPart",
+   17,
+   10
+  ],
+  [
+   "CreateReplyResponse",
+   17,
+   3
+  ],
+  [
+   "NoData",
+   17,
+   9
+  ],
+  [
+   "NoDataPart",
+   16,
+   10
+  ],
+  [
+   "ShareSlotCardResponse",
+   16,
+   3
+  ],
+  [
+   "Manifest",
+   15,
+   5
+  ],
+  [
+   "MoveFactsModel",
+   15,
+   1
+  ],
+  [
+   "ResubmitPlaceholderEntry",
+   15,
+   6
+  ],
+  [
+   "SchemaNode",
+   15,
+   1
+  ],
+  [
+   "UnsupportedPart",
+   15,
+   7
+  ],
+  [
+   "AnalysisVerified",
+   14,
+   2
+  ]
+ ],
+ "top10_depth": [
+  [
+   "Resolution",
+   10,
+   11
+  ],
+  [
+   "CandidatesPart",
+   17,
+   10
+  ],
+  [
+   "NoDataPart",
+   16,
+   10
+  ],
+  [
+   "CandidateSet",
+   4,
+   9
+  ],
+  [
+   "DefinitePart",
+   18,
+   9
+  ],
+  [
+   "NoData",
+   17,
+   9
+  ],
+  [
+   "AnalysisRequest",
+   6,
+   8
+  ],
+  [
+   "NearestRealSpec",
+   4,
+   8
+  ],
+  [
+   "PartSource",
+   12,
+   8
+  ],
+  [
+   "Spec",
+   3,
+   8
+  ]
+ ],
+ "deepest_response_roots": [
+  [
+   11,
+   "search",
+   "post",
+   "/api/search/resolve"
+  ],
+  [
+   7,
+   "graph",
+   "post",
+   "/api/graph/nodes"
+  ],
+  [
+   6,
+   "graph",
+   "get",
+   "/api/graph/node/{dcid}"
+  ],
+  [
+   6,
+   "datasets",
+   "post",
+   "/api/datasets/analysis"
+  ],
+  [
+   5,
+   "search",
+   "post",
+   "/api/search/options"
+  ],
+  [
+   5,
+   "datasets",
+   "post",
+   "/api/datasets"
+  ],
+  [
+   5,
+   "datasets",
+   "get",
+   "/api/datasets/{id}/{content_version}"
+  ],
+  [
+   5,
+   "datasets",
+   "get",
+   "/api/datasets/{id}"
+  ],
+  [
+   5,
+   "datasets",
+   "get",
+   "/api/datasets/derived/{id}/{content_version}"
+  ],
+  [
+   4,
+   "datasets",
+   "post",
+   "/api/datasets/{id}/options"
+  ],
+  [
+   4,
+   "datasets",
+   "get",
+   "/api/datasets/{id}/{content_version}/observations"
+  ],
+  [
+   4,
+   "datasets",
+   "get",
+   "/api/datasets/{id}/options"
+  ]
+ ]
+}

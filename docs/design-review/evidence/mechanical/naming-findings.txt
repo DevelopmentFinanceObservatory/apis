@@ -1,0 +1,273 @@
+## property name casing (across all component schemas)
+{'single': 1478, 'snake': 894, 'camel': 1, 'UPPER': 4}
+camel examples: ['Binding.measurementMethod']
+kebab examples: []
+UPPER examples: ['ReleaseLimits.MAX_LINE_CHART_SERIES', 'ReleaseLimits.MAX_SERIES_PER_COMPONENT', 'ReleaseLimits.MAX_TABLE_ROWS', 'ReleaseLimits.MAX_POINTS_PER_SERIES']
+special examples: []
+other examples: []
+Pascal examples: []
+
+## schemas mixing casings: 0
+
+## schema names
+{'Pascal': 496, 'other': 12, 'module-qualified(__)': 18}
+module-qualified: ['datasets_api__capabilities__Capabilities', 'datasets_api__capabilities__CapabilityCaps', 'datasets_api__capabilities__CodeIndexStamp', 'datasets_api__manifest_models__HeldBack', 'datasets_api__manifest_models__ReportedShare', 'graph_api__capabilities__Capabilities', 'graph_api__capabilities__CapabilityCaps', 'graph_api__capabilities__CapabilityDoor', 'graph_api__origin_models__DataCommonsRef', 'graph_api__resolve_models__ResolveRequest', 'search__engine__capabilities__Capabilities', 'search__engine__capabilities__CapabilityCaps', 'search__engine__capabilities__CapabilityDoor', 'search__engine__capabilities__CodeIndexStamp', 'search__models__coverage__HeldBack', 'search__models__coverage__ReportedShare', 'search__models__grammar__DataCommonsRef', 'search__models__request__ResolveRequest']
+non-Pascal: ['Scope-Input', 'Scope-Output', '_ContentVersion', '_ExportFrame', '_ExportSlot', '_OptionalText', '_Ref', '_RefArtifact', '_RefMember', '_RefRendering', '_RefSpec', '_Text']
+same-stem different module (name collisions disambiguated by FastAPI): {'Capabilities': ['datasets_api__capabilities__Capabilities', 'graph_api__capabilities__Capabilities', 'search__engine__capabilities__Capabilities'], 'CapabilityCaps': ['datasets_api__capabilities__CapabilityCaps', 'graph_api__capabilities__CapabilityCaps', 'search__engine__capabilities__CapabilityCaps'], 'CodeIndexStamp': ['datasets_api__capabilities__CodeIndexStamp', 'search__engine__capabilities__CodeIndexStamp'], 'HeldBack': ['datasets_api__manifest_models__HeldBack', 'search__models__coverage__HeldBack'], 'ReportedShare': ['datasets_api__manifest_models__ReportedShare', 'search__models__coverage__ReportedShare'], 'CapabilityDoor': ['graph_api__capabilities__CapabilityDoor', 'search__engine__capabilities__CapabilityDoor'], 'DataCommonsRef': ['graph_api__origin_models__DataCommonsRef', 'search__models__grammar__DataCommonsRef'], 'ResolveRequest': ['graph_api__resolve_models__ResolveRequest', 'search__models__request__ResolveRequest']}
+
+## parameters by (in,name): count
+  header  x-dfo-write-token            kebab   x5  e.g. POST /api/presentation/components
+  header  if-none-match                kebab   x2  e.g. GET /api/presentation/shares/{share_id}/slots/{slot}
+  path    id                           single  x17  e.g. GET /api/datasets/{id}
+  path    content_version              snake   x15  e.g. GET /api/datasets/derived/{id}/{content_version}
+  path    share_id                     snake   x8  e.g. GET /api/presentation/shares/{share_id}
+  path    component_id                 snake   x5  e.g. PATCH /api/presentation/components/{component_id}
+  path    spec_id                      snake   x4  e.g. PUT /api/datasets/frames/{spec_id}/{content_version}/recipe
+  path    dcid                         single  x4  e.g. GET /api/graph/documentation/{dcid}
+  path    revision                     single  x3  e.g. GET /api/presentation/components/{component_id}/revisions/{revision}/data
+  path    digest                       single  x2  e.g. GET /api/datasets/derived/{id}/{content_version}/files/{digest}
+  path    slot                         single  x2  e.g. GET /api/presentation/shares/{share_id}/slots/{slot}
+  path    skill_id                     snake   x2  e.g. GET /api/skills/{skill_id}
+  path    operation_id                 snake   x1  e.g. GET /api/datasets/operations/{operation_id}
+  path    replay_key                   snake   x1  e.g. GET /api/datasets/recipes/replays/{replay_key}
+  path    export_id                    snake   x1  e.g. GET /api/datasets/exports/{export_id}
+  path    path                         single  x1  e.g. GET /api/skills/{skill_id}/resources/{path}
+  path    code                         single  x1  e.g. GET /codes/{code}
+  query   limit                        single  x6  e.g. GET /api/datasets/{id}/versions
+  query   format                       single  x5  e.g. GET /api/datasets/derived/{id}/{content_version}/file
+  query   bundle                       single  x5  e.g. GET /api/datasets/derived/{id}/{content_version}/file
+  query   spec_id                      snake   x4  e.g. GET /api/datasets/heads
+  query   cursor                       single  x4  e.g. GET /api/datasets/{id}/versions
+  query   revision                     single  x3  e.g. GET /api/presentation/components/{component_id}
+  query   content_version              snake   x3  e.g. GET /api/presentation/components/{component_id}/revisions/{revision}/render/data
+  query   layout                       single  x2  e.g. GET /api/datasets/derived/{id}/{content_version}/file
+  query   as_of                        snake   x2  e.g. GET /api/graph/node/{dcid}/members
+  query   source                       single  x2  e.g. GET /api/graph/node/{dcid}/members
+  query   dimension                    single  x2  e.g. GET /api/presentation/frames/{spec_id}/{content_version}
+  query   query                        single  x2  e.g. GET /api/presentation/frames/{spec_id}/{content_version}
+  query   component_id                 snake   x2  e.g. GET /api/presentation/shares/{share_id}/slots/{slot}
+  query   place                        single  x1  e.g. GET /api/search/catalogue
+  query   property                     single  x1  e.g. GET /api/datasets/{id}/{content_version}/description/values
+  query   q                            single  x1  e.g. GET /api/graph/schema/search
+  query   base                         single  x1  e.g. GET /api/graph/schema/search
+  query   un                           single  x1  e.g. GET /api/graph/schema/search
+  query   relation                     single  x1  e.g. GET /api/graph/node/{dcid}/members
+  query   projection                   single  x1  e.g. GET /api/graph/node/{dcid}/members
+  query   unit                         single  x1  e.g. GET /api/graph/node/{dcid}/members
+  query   measurement_method           snake   x1  e.g. GET /api/graph/node/{dcid}/members
+  query   origin                       single  x1  e.g. GET /api/graph/variables
+  query   dataset                      single  x1  e.g. GET /api/graph/variables
+  query   created_after                snake   x1  e.g. GET /api/presentation/share-sample
+  query   created_before               snake   x1  e.g. GET /api/presentation/share-sample
+  query   before                       single  x1  e.g. GET /api/presentation/shares/{share_id}/history
+
+## path literal segments
+  api x81 [single]
+  datasets x31 [single]
+  graph x21 [single]
+  presentation x18 [single]
+  schema x9 [single]
+  search x8 [single]
+  shares x7 [single]
+  healthz x5 [single]
+  frames x5 [single]
+  components x5 [single]
+  capabilities x4 [single]
+  skills x4 [single]
+  json-schema x3 [kebab]
+  derived x3 [single]
+  usage x3 [single]
+  node x3 [single]
+  revisions x3 [single]
+  data x3 [single]
+  resolve x2 [single]
+  options x2 [single]
+  members x2 [single]
+  analysis x2 [single]
+  files x2 [single]
+  file x2 [single]
+  description x2 [single]
+  exports x2 [single]
+  terms x2 [single]
+  un_system x2 [snake]
+  variables x2 [single]
+  render x2 [single]
+  slots x2 [single]
+  stated-scope x1 [kebab]
+  catalogue x1 [single]
+  operations x1 [single]
+  register x1 [single]
+  heads x1 [single]
+  refresh x1 [single]
+  anchor x1 [single]
+  recipe x1 [single]
+  recipes x1 [single]
+  replays x1 [single]
+  versions x1 [single]
+  renderings x1 [single]
+  definition x1 [single]
+  values x1 [single]
+  observations x1 [single]
+  pin x1 [single]
+  publish x1 [single]
+  documentation x1 [single]
+  sources x1 [single]
+  base x1 [single]
+  check x1 [single]
+  roots x1 [single]
+  table x1 [single]
+  nodes x1 [single]
+  release x1 [single]
+  snapshot x1 [single]
+  import x1 [single]
+  share-sample x1 [kebab]
+  history x1 [single]
+  resources x1 [single]
+  codes x1 [single]
+path variable names: {'operation_id': 1, 'id': 16, 'content_version': 14, 'digest': 2, 'spec_id': 3, 'replay_key': 1, 'export_id': 1, 'dcid': 4, 'component_id': 4, 'revision': 3, 'share_id': 6, 'slot': 2, 'skill_id': 2, 'path': 1, 'code': 1}
+
+## operationId second token (verb) counts: {'get': 48, 'read': 10, 'post': 9, 'list': 7, 'resolve': 2, 'put': 2, 'create': 2, 'register': 1, 'mint': 1, 'refresh': 1, 'revise': 1, 'render': 1, 'replace': 1, 'delete': 1}
+operationIds: all unique? True
+operationId verb vs method mismatches: [('search_list_options', 'post', '/api/search/options'), ('search_read_stated_scopes', 'post', '/api/search/stated-scope'), ('graph_get_nodes', 'post', '/api/graph/nodes')]
+
+## action-like (verb/RPC) path segments: ['anchor', 'check', 'import', 'members', 'options', 'pin', 'publish', 'recipe', 'refresh', 'register', 'render', 'resolve', 'search', 'snapshot', 'stated-scope', 'table']
+POST non-resource endpoints: ['POST /api/search/resolve', 'POST /api/search/options', 'POST /api/search/stated-scope', 'POST /api/datasets/register', 'POST /api/datasets', 'POST /api/datasets/{id}/options', 'POST /api/datasets/{id}/members', 'POST /api/datasets/frames/refresh', 'POST /api/datasets/analysis', 'POST /api/datasets/analysis/anchor', 'POST /api/datasets/{id}/{content_version}/pin', 'POST /api/datasets/frames/publish', 'POST /api/datasets/exports', 'POST /api/graph/resolve', 'POST /api/graph/schema/check', 'POST /api/graph/nodes', 'POST /api/presentation/components', 'POST /api/presentation/components/{component_id}/revisions/{revision}/render', 'POST /api/presentation/shares', 'POST /api/presentation/shares/{share_id}/snapshot']
+
+## plural vs singular top-level resource segments per surface
+  search: ['capabilities', 'catalogue', 'healthz', 'json-schema', 'options', 'resolve', 'stated-scope']
+  datasets: ['analysis', 'capabilities', 'derived', 'exports', 'frames', 'heads', 'healthz', 'json-schema', 'operations', 'recipes', 'register', '{id}']
+  graph: ['capabilities', 'documentation', 'healthz', 'json-schema', 'node', 'nodes', 'resolve', 'roots', 'schema', 'sources', 'variables']
+  presentation: ['capabilities', 'components', 'frames', 'healthz', 'release', 'share-sample', 'shares']
+  skills: ['healthz', '{skill_id}']
+
+## identifier-like property names (count of schemas)
+  spec_id: 38 schemas e.g. ['BareExportFrame', 'CanonicalDefinition', 'CompiledScope']
+  content_version: 34 schemas e.g. ['Component', 'DatasetHead', 'DatasetRoot']
+  schema_version: 27 schemas e.g. ['CanonicalDefinition', 'CatalogueAnswer', 'DatasetVersionsPage']
+  id: 18 schemas e.g. ['CitedDataCommons', 'FactSummarySeriesEntry', 'IdentityShapePin']
+  revision: 13 schemas e.g. ['ComponentReadResponse', 'CreateReplyResponse', 'LedgerStep']
+  component_id: 9 schemas e.g. ['ComponentReadResponse', 'CreateReplyResponse', 'ShareCardBody']
+  capability_version: 8 schemas e.g. ['CapabilitiesResponse', 'HealthResponse', 'OutputOptionsModel']
+  artifact_digest: 7 schemas e.g. ['ArtifactEntryModel', 'DatasetRoot', 'PinRequest']
+  catalog_version: 6 schemas e.g. ['CapabilitiesResponse', 'ComponentReadResponse', 'CreateReplyResponse']
+  composition_id: 6 schemas e.g. ['ComponentBody', 'ComponentReadResponse', 'CreateComponentBody']
+  replay_key: 5 schemas e.g. ['DerivedRecipe', 'PostedRecipe', 'PublishedRecipeHashes']
+  option_id: 5 schemas e.g. ['DerivedSide', 'Entry', 'Option']
+  composition_revision: 4 schemas e.g. ['ComponentReadResponse', 'CreateReplyResponse', 'ShareSlotCardResponse']
+  key: 4 schemas e.g. ['PartSource', 'ResolvedFilter', 'Slot']
+  version: 3 schemas e.g. ['Authority', 'DeploymentFacetPolicy', 'MoveFactsModel']
+  frame_content_version: 2 schemas e.g. ['AnalysisReady', 'AnalysisVerified']
+  output_digest: 2 schemas e.g. ['AnalysisReady', 'AnalysisVerified']
+  group_id: 2 schemas e.g. ['AskedReading', 'EntityGroup']
+  base_content_version: 2 schemas e.g. ['DatasetVersion', 'RootVersion']
+  trace_id: 2 schemas e.g. ['Diagnostics', 'ProblemDetails']
+  operation_id: 2 schemas e.g. ['FramePending', 'OperationEnvelope']
+  dcid: 2 schemas e.g. ['ParsedEntity', 'SchemaCheckRow']
+  property_dcid: 2 schemas e.g. ['Relaxation', 'SentenceToken']
+  share_id: 2 schemas e.g. ['ShareSampleModel', 'ShareSlotDataResponse']
+  digest: 2 schemas e.g. ['SkillFileListing', 'SkillResourceContent']
+  skill_id: 2 schemas e.g. ['SkillResourceContent', 'SkillWarning']
+  stored_frame_content_version: 1 schemas e.g. ['AnalysisVerified']
+  stored_output_digest: 1 schemas e.g. ['AnalysisVerified']
+  identity_version: 1 schemas e.g. ['BaseIdentity']
+  catalogue_version: 1 schemas e.g. ['CatalogueResponse']
+  choice_id: 1 schemas e.g. ['ChoiceOrigin']
+  export_id: 1 schemas e.g. ['ExportResponse']
+  family_member_digest: 1 schemas e.g. ['MembersEnvelope']
+  recipe_id: 1 schemas e.g. ['ObservationSeriesConversion']
+  exchange_rate_table_version: 1 schemas e.g. ['ObservationSeriesConversion']
+  deflator_table_version: 1 schemas e.g. ['ObservationSeriesConversion']
+  rule_version: 1 schemas e.g. ['PartScope']
+  constraint_ids: 1 schemas e.g. ['ReleaseDocumentResponse']
+  frame_version: 1 schemas e.g. ['RenderingNameModel']
+  shape_id: 1 schemas e.g. ['Shape']
+  member_digest: 1 schemas e.g. ['Shape']
+  format_version: 1 schemas e.g. ['_Ref']
+  constraint_id: 1 schemas e.g. ['ProblemDetails']
+
+## pagination-like parameters/properties
+  param header x-dfo-write-token x5: ['POST /api/presentation/components', 'PATCH /api/presentation/components/{component_id}', 'PUT /api/presentation/shares/{share_id}', 'DELETE /api/presentation/shares/{share_id}']
+  param query before x1: ['GET /api/presentation/shares/{share_id}/history']
+  param query created_after x1: ['GET /api/presentation/share-sample']
+  param query created_before x1: ['GET /api/presentation/share-sample']
+  param query cursor x4: ['GET /api/datasets/{id}/versions', 'GET /api/datasets/{id}/{content_version}/description/values', 'GET /api/graph/node/{dcid}/members', 'GET /api/graph/variables']
+  param query limit x6: ['GET /api/datasets/{id}/versions', 'GET /api/datasets/{id}/{content_version}/description/values', 'GET /api/graph/node/{dcid}/members', 'GET /api/graph/variables']
+  prop count: 14 schemas e.g. ['BreadthDim', 'CountedEntityYearsModel', 'CountedRefsModel', 'CoverageDimension']
+  prop member_count: 6 schemas e.g. ['ResolveResult', 'ResolvedStatVars', 'RoleAxisFact', 'Shape']
+  prop stat_var_count: 4 schemas e.g. ['AnalysisReady', 'ProvenanceUsage', 'SchemaPattern', 'SchemaValueCount']
+  prop write_token: 4 schemas e.g. ['CreateComponentBody', 'CreateReplyResponse', 'CreateShareBody', 'SharedResponse']
+  prop next_cursor: 4 schemas e.g. ['DatasetVersionsPage', 'DescriptionValuesPage', 'MembersPage', 'VariablesPage']
+  prop total_count: 3 schemas e.g. ['FrameDimensionSummary', 'FrameDimensionValuesResponse', 'NewestFrameDimensionValuesResponse']
+  prop series_count: 3 schemas e.g. ['FrameStructuralViewResponse', 'Manifest', 'NewestFrameStructuralViewResponse']
+  prop role_counts: 3 schemas e.g. ['Headline', 'HeadlineYear', 'YearCoverage']
+  prop retry_after_s: 2 schemas e.g. ['AnalysisPendingBody', 'FramePending']
+  prop residual_count: 2 schemas e.g. ['BreadthDim', 'RoleAxisFact']
+  prop max_candidates: 2 schemas e.g. ['CandidateSet', 'search__engine__capabilities__CapabilityCaps']
+  prop countries: 2 schemas e.g. ['Counts', 'ScopeAndUnits']
+  prop selects_per_period: 2 schemas e.g. ['FrameStructuralViewResponse', 'NewestFrameStructuralViewResponse']
+  prop served_count: 2 schemas e.g. ['MembersEnvelope', 'ResolvedStatVars']
+  prop statvar_count: 2 schemas e.g. ['SkillBody', 'SkillSummary']
+  prop statvar_count_truncated: 2 schemas e.g. ['SkillBody', 'SkillSummary']
+  prop size: 2 schemas e.g. ['SkillFileListing', 'SkillResourceContent']
+  prop code_counts: 2 schemas e.g. ['datasets_api__capabilities__CodeIndexStamp', 'search__engine__capabilities__CodeIndexStamp']
+  prop exclusion_counts: 1 schemas e.g. ['AnalysisReady']
+  prop counts: 1 schemas e.g. ['CatalogueResponse']
+  prop code_count: 1 schemas e.g. ['CodeSystemBlock']
+  prop observation_count: 1 schemas e.g. ['CoverageExact']
+  prop composition_write_token: 1 schemas e.g. ['CreateReplyResponse']
+  prop token: 1 schemas e.g. ['EnrichmentOptionModel']
+  prop point_count: 1 schemas e.g. ['FactSummarySeriesEntry']
+  prop matched_count: 1 schemas e.g. ['FrameDimensionMatch']
+  prop family_member_count: 1 schemas e.g. ['MembersEnvelope']
+  prop elected_count: 1 schemas e.g. ['NoData']
+  prop fallback_count: 1 schemas e.g. ['ObservationSeriesConversion']
+  prop projected_count: 1 schemas e.g. ['ObservationSeriesConversion']
+  prop distinct_count: 1 schemas e.g. ['OpenConstraintAxisFact']
+  prop undeclared_count: 1 schemas e.g. ['OpenConstraintAxisFact']
+  prop retry_after_ms: 1 schemas e.g. ['OperationEnvelope']
+  prop extract_skipped: 1 schemas e.g. ['QueryEcho']
+  prop limits: 1 schemas e.g. ['ReleaseDocumentResponse']
+  prop MAX_LINE_CHART_SERIES: 1 schemas e.g. ['ReleaseLimits']
+  prop MAX_SERIES_PER_COMPONENT: 1 schemas e.g. ['ReleaseLimits']
+  prop MAX_TABLE_ROWS: 1 schemas e.g. ['ReleaseLimits']
+  prop MAX_POINTS_PER_SERIES: 1 schemas e.g. ['ReleaseLimits']
+  prop skip_cache: 1 schemas e.g. ['ResolveOptions']
+  prop member_count_exact: 1 schemas e.g. ['ResolvedStatVars']
+  prop next: 1 schemas e.g. ['ShareHistoryResponse']
+  prop write_token_sha256: 1 schemas e.g. ['ShareImport']
+  prop next_data_refresh_date: 1 schemas e.g. ['SourceBlock']
+  prop next_expected_update: 1 schemas e.g. ['SourceLicense']
+  prop contributing_member_count: 1 schemas e.g. ['WarningModel']
+  prop reporting_organisation_count: 1 schemas e.g. ['WarningModel']
+  prop async_max_rows: 1 schemas e.g. ['datasets_api__capabilities__CapabilityCaps']
+  prop async_max_requests: 1 schemas e.g. ['datasets_api__capabilities__CapabilityCaps']
+  prop pivot_max_output_cells: 1 schemas e.g. ['datasets_api__capabilities__CapabilityCaps']
+  prop groupby_fold_max_rows: 1 schemas e.g. ['datasets_api__capabilities__CapabilityCaps']
+  prop node_pool_size: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_dcid_chars: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_node_batch_dcids: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_check_rows: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_check_constraint_properties: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_check_observation_properties: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_search_query_chars: 1 schemas e.g. ['graph_api__capabilities__CapabilityCaps']
+  prop max_query_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_variables: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop obs_preview_points: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop role_bulk_rank_max_rows: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_options: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_parts: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_code_parts: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_entities: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_part_entities: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_variable_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_entry_variable_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_entity_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_role_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_time_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_unit_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_source_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_stated_scope_texts: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop max_stated_scope_text_chars: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop region_max_members: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop scope_max_window_years: 1 schemas e.g. ['search__engine__capabilities__CapabilityCaps']
+  prop limit_name: 1 schemas e.g. ['ProblemDetails']

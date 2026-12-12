@@ -1,0 +1,2756 @@
+[
+ {
+  "number": 797,
+  "title": "eval gate reports MissingBaseParties only in the step log",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 796,
+  "title": "eval-gate fails on every Dependabot pull request at the auth step",
+  "labels": [
+   "P3",
+   "github_actions"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 795,
+  "title": "search eval: noise family has no place-name, ISO-code, alias or keyword perturbations",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 794,
+  "title": "search eval: answerability ignores the candidate-set rule and CONTENT_CHECKS omits total",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 793,
+  "title": "search eval: mis-tagged cases put the wrong cases in the coverage-defined core",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 792,
+  "title": "search eval: known_failure markers cite the wrong issue or the wrong checks",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 791,
+  "title": "search eval: corpus golds reject answers the corpus rules accept",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 790,
+  "title": "search eval: corpus check does not enforce the three-cases-per-open-issue cap the corpus exceeds",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 789,
+  "title": "search eval: intent_delta carries scope changes and nothing clusters on intent",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 788,
+  "title": "search eval: the paired change's Wald interval contradicts McNemar's exact verdict at small discordant counts",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 787,
+  "title": "search: resolve offers candidates over series that hold one concept (DTP3, female researchers, air-pollution deaths)",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 784,
+  "title": "search: \"are fewer children dying in Nigeria than before\" offers a ten-year Nigeria Statistics ratio ahead of WDI under-five mortality",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 783,
+  "title": "search: \"is Ghana at high risk of debt distress?\" refuses variable_not_resolved where its siblings decline as requires_analysis",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 782,
+  "title": "search: \"Chinese lending to African governments\" reads CRS ODA for action relating to debt and refuses no_observations",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 781,
+  "title": "search: \"debt service as a share of exports\" refuses denominator_not_available though WDI holds the ready-made ratio",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 780,
+  "title": "search: the WDI code \"DT.TDS.DECT.EX.ZS\" refuses source_code_not_held though base Data Commons holds the series",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 779,
+  "title": "search: \"rich countries\" and \"poorest countries\" refuse entity_not_resolved where DAC donors and the LDCs answer",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 778,
+  "title": "search: \"ODA GE\" drops the GE abbreviation with no warning and serves DAC2a net disbursements",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 777,
+  "title": "search: a misspelt \"grant equivelant\" serves gross CRS grant disbursements though extraction corrects the spelling",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 775,
+  "title": "Read a filtered join's dimensionless fact from the kept series, not the OR of the join's markers",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 773,
+  "title": "Stop a recurring name-read failure in `_read_names` blocking a file's move facts for good",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 771,
+  "title": "Measure how many stored roots mix measure kinds, and state a filtered root's kept StatVar's facts if it matters",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-12-09",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 762,
+  "title": "search: an open subgroup slot on a UN series serves subgroup series with no total for internet users, children out of school and child mortality",
+  "labels": [],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 2,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 761,
+  "title": "search: \"debt service of the African Development Bank\" refuses no_observations in place of entity_role_not_admitted",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 760,
+  "title": "search: \"the primary completion rate\" as a second part refuses denominator_not_available",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 759,
+  "title": "search: \"budget support from EU institutions\" answers DAC1 budget support from each of the 27 member states",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 758,
+  "title": "search: \"debt service and interest payments of Zambia and Ghana\" refuses role_not_resolved though both are debtors",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 757,
+  "title": "search: a qualifier a held series records (rural, wealth quintile, fuel combustion) is dropped and the broader series served",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 755,
+  "title": "Search refuses an opened side beside an entity naming that side's whole set",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 754,
+  "title": "search: the WEO code \"GGXWDG_NGDP\" resolves to nominal GDP as the closest measure",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 752,
+  "title": "search: \"World Bank GNI of Denmark\" refuses no_observations as if no GNI were held, though DAC1 holds it",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 751,
+  "title": "search: \"food aid\" to a recipient binds a CRS purpose and never reaches DAC2a food aid",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 750,
+  "title": "search: \"aid to Kenya in today's money\" serves current prices with no unit bound",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 749,
+  "title": "search: \"private grants from Gates Foundation\" refuses no_observations with no recipient named",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 748,
+  "title": "search: the parsed door refuses an exclusion or a comparison as qualifier_not_bound that raw text handles",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 747,
+  "title": "search: UN System Data Commons refuses reads for Greece and Slovenia and the answer reads as no data",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 746,
+  "title": "search: labour force participation serves the WDI series but leaves employmentStatus unbound in the identity",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 745,
+  "title": "search: the out_of_scope decline for \"capital of Burkina Faso\" intermittently drops the scope place",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 744,
+  "title": "search: \"what data do you have on X\" returns a data answer in place of a catalogue",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 743,
+  "title": "search: a same-variable match with no data at the place ends the search before the ILO teachers series for Nauru",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 742,
+  "title": "search: \"what share of Kenya's debt is owed to China\" refuses instead of answering the two debt stocks the share needs",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 741,
+  "title": "search: plain names of IDS arrears, undisbursed debt, catastrophic health spending and years of schooling refuse variable_not_resolved",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 740,
+  "title": "search: a bare \"debt\" binds the census Amount Of Debt series in place of IDS and drops the direction",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 739,
+  "title": "search: a raw-text projection year reads as a forecast and serves history, though IDS and WEO projections are held",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 736,
+  "title": "Fail a hung test in CI with its stack so `test-shard (8)` stops stalling to the job timeout",
+  "labels": [],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "CI, tests, build"
+ },
+ {
+  "number": 734,
+  "title": "search: the parsed door refuses a unit the measure cannot carry, where raw text answers and notes the unit",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 733,
+  "title": "search: a latest window over several places serves one common year and drops places without it",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 732,
+  "title": "Search's flagged-match fallback does not always say which qualifier it drops",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 731,
+  "title": "Name the entity and role in the `no_member_has_data_at_place` no-data message",
+  "labels": [],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 730,
+  "title": "State each ranked party's kind in a `rank` result that mixes countries and agencies",
+  "labels": [],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 729,
+  "title": "State the distinct count of entities an `Exclusion` leaves out when its list is capped",
+  "labels": [],
+  "created": "2026-12-08",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 725,
+  "title": "Refresh the caveat of `ops_` description records written before #712",
+  "labels": [],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 724,
+  "title": "Let a trace's `statType` decide additivity when the index row states none",
+  "labels": [],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 723,
+  "title": "Backfill `measurementDenominator` into stored description records",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 722,
+  "title": "Resolve a variable's `statType` for a stated unit in one place",
+  "labels": [
+   "origin catalogue"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 721,
+  "title": "Give the dropped-keys warning of `engine.join` a code",
+  "labels": [],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 720,
+  "title": "Match labels in `describe_frame`'s `query`, beside value ids",
+  "labels": [
+   "assembler"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 717,
+  "title": "Judge release pull requests against graph inputs that hold every node",
+  "labels": [],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 711,
+  "title": "search: \"loans \u2026 for transport\" broadens to economic infrastructure or drops \"loans\", though the CRS holds standard loans by transport purpose",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 710,
+  "title": "search: \"national income per person\" answers with GDP per capita and no note",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 709,
+  "title": "search: \"Gaza\", \"West Bank and Gaza\" and \"Sahel\" do not resolve, and \"California\" matches five identical nodes",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 708,
+  "title": "search: \"global GDP\" is answered as 215 separate places when WDI holds the World aggregate",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 707,
+  "title": "search: imputed multilateral requests miss DAC2a line 106 and ONE's imputed datasets, refusing or serving bilateral flows",
+  "labels": [
+   "P1",
+   "search"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 706,
+  "title": "search: words from the indicator's own name are refused as qualifiers when recall elects a broader series",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-07",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 5,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 702,
+  "title": "Give each `measure_basis` scope option its basis words as a field beside its label",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-12-06",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 699,
+  "title": "Fix the gaps stack #698 leaves open in search, analysis and card descriptions",
+  "labels": [],
+  "created": "2026-12-06",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 678,
+  "title": "Stop `_schema_invalid_spec` offering minted-component field names as `alternatives`",
+  "labels": [
+   "P3",
+   "assembler"
+  ],
+  "created": "2026-12-05",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 677,
+  "title": "Re-compose stored cards' descriptions that name summed members by dcid",
+  "labels": [
+   "P3",
+   "assembler"
+  ],
+  "created": "2026-12-05",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 676,
+  "title": "Collapse a run of unlabelled member gaps in a description to one `gaps` entry",
+  "labels": [],
+  "created": "2026-12-05",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 665,
+  "title": "Report the stated multilateral entry `without_unoffered_multilateral` removes",
+  "labels": [],
+  "created": "2026-12-05",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 655,
+  "title": "Search refuses environment questions the CRS sectors answer",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 653,
+  "title": "Carry member kinds through analysis ops onto derived frames",
+  "labels": [],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 652,
+  "title": "search: since #482 Global Fund disbursements answer DAC2a net, and the net part of \"gross and net disbursements\" moves to the CRS",
+  "labels": [
+   "P1",
+   "search"
+  ],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 651,
+  "title": "Return the amounts with a departure when a question asks for aid or another flow per capita",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 650,
+  "title": "search: humanitarian aid to a recipient binds CRS bilateral purpose codes and never DAC2a humanitarian aid",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 649,
+  "title": "search: a question with no breakdown gets only sliced series, and an asked breakdown is served as the total with no departure",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 642,
+  "title": "Extraction leaves an entity's role empty on 38% of entities",
+  "labels": [],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 637,
+  "title": "Search restates client-posted entry members without checking apis minted them",
+  "labels": [],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 635,
+  "title": "Rebuilt Search parts drop departures whose inputs the asked record does not hold",
+  "labels": [],
+  "created": "2026-12-04",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 631,
+  "title": "Judge stored-head freshness on the database's clock",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 622,
+  "title": "Expose the builds behind the Search `indicators` count",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 620,
+  "title": "Settle the member walk's remaining unknowns on the read that decides them",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 619,
+  "title": "Keep `GET /api/graph/variables` listing every StatVar `members?relation=variables` lists",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 618,
+  "title": "Pin a held dataset with no StatVars in `test_variables_door.py`",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "CI, tests, build"
+ },
+ {
+  "number": 612,
+  "title": "Stop periods.complete_through naming a final year that few series reach",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 606,
+  "title": "Bind \"world\" in a search question to the world place",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 604,
+  "title": "Refuse an analysis root whose columns leave out value, instead of answering 500",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 601,
+  "title": "Shorten the graph release fetch a new apis instance runs at startup",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 600,
+  "title": "Refuse a mixed-year summed derived version on the snapshot and operations doors",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 599,
+  "title": "Narrow a card's `reporters_combined` count to the reporters its drawn rows were read beside",
+  "labels": [],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 598,
+  "title": "Refuse `sum` over `RelativeChange` values in `aggregate`, `rank` and `sum_of`",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-12-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 578,
+  "title": "search: groundedness fails 31 nightly cases on scope members Earth, SubSaharanAfrica and country/SMR since the 2 Dec run",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-12-02",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 566,
+  "title": "Answer place and indicator questions that search refuses with no data",
+  "labels": [],
+  "created": "2026-12-01",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 564,
+  "title": "Move recipe normalisation out of maintenance.py",
+  "labels": [],
+  "created": "2026-12-01",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 559,
+  "title": "Support residual values on constraint properties",
+  "labels": [],
+  "created": "2026-12-01",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 523,
+  "title": "Stop `frame_from_frame_layout` refusing an empty `recipient_iso3` cell as a role value",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 522,
+  "title": "Stop a null provenance and a declared provenance resolving as one facet under a sum",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 518,
+  "title": "Stop test_waiters_past_the_read_pool_all_answer_the_record failing at -n 4",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "CI, tests, build"
+ },
+ {
+  "number": 517,
+  "title": "Hash the output digest's sorted rows from the Arrow buffer",
+  "labels": [],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 514,
+  "title": "Stop the bind prompt's member samples carrying constraint codes a reply can copy",
+  "labels": [],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 506,
+  "title": "analysis-engine: state paired side entities over the kept cells",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 505,
+  "title": "analysis: constant-price pins cannot read versions converted before deflation bases were recorded",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-30",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 501,
+  "title": "Serve the replay verdict on the recipe GET and the derived manifest",
+  "labels": [],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 500,
+  "title": "Split datasets_api maintenance by task and give the runbook one home",
+  "labels": [],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 499,
+  "title": "Retire the one-off recipe migration tasks once production has migrated",
+  "labels": [],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 498,
+  "title": "Log the problem code on request lines and alert on the recipe migration refusals",
+  "labels": [],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 497,
+  "title": "Read a frozen derived frame as a fixed input to new analyses",
+  "labels": [],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 489,
+  "title": "Hold row-scale verb state in columns so peak memory stays flat",
+  "labels": [],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 486,
+  "title": "Refuse a rolling walk over on under a verb without pairing",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 484,
+  "title": "Store one recipe per pair when stated and derived anchors agree",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-11-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 475,
+  "title": "Search compares a publisher scope with the datasets a family lists, not its members",
+  "labels": [],
+  "created": "2026-11-28",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 456,
+  "title": "Score failed nightly runs and repeat cases as the gate does",
+  "labels": [],
+  "created": "2026-11-26",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 454,
+  "title": "Stop `_rival_held_qualifiers` refusing \"bilateral ODA\" on a DAC2a answer that already reads the bilateral side",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-26",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 453,
+  "title": "State the held-back runs of a derived frame to a public reader",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-26",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 452,
+  "title": "Resolve the base of a donor share of GNI to a GNI series that holds donors",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-26",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 448,
+  "title": "Advance a membership's effective date only when its members change",
+  "labels": [],
+  "created": "2026-11-26",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 441,
+  "title": "Give UN System source entries a description, licence and update cadence",
+  "labels": [],
+  "created": "2026-11-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 436,
+  "title": "The bind model reads an operation's own words as the measure",
+  "labels": [],
+  "created": "2026-11-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 435,
+  "title": "A bound party's name inside another place's name can read as that party",
+  "labels": [],
+  "created": "2026-11-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 430,
+  "title": "The DAC countries total sums Romania, which Search's DAC membership leaves out",
+  "labels": [],
+  "created": "2026-11-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 429,
+  "title": "Quantity read drops a measure's \"to\" before a party written as a modifier",
+  "labels": [],
+  "created": "2026-11-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 422,
+  "title": "Show the bind model what a series measures when its graph name reads like a five-tuple",
+  "labels": [],
+  "created": "2026-11-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 2,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 421,
+  "title": "Remove the old-format warning scans once prod holds no old format",
+  "labels": [],
+  "created": "2026-11-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 412,
+  "title": "Raw text lists developing countries where it should bind the total",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 406,
+  "title": "A switch off the bilateral composite loses the named recipients",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 402,
+  "title": "Bound negation to its clause when reading a user's stated scope",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 398,
+  "title": "Elect the aggregate share for a ratio code whose by-creditor twin divides by another stock",
+  "labels": [],
+  "created": "2026-11-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 383,
+  "title": "Resolve a dataset root under `latest: \"stored\"` to its stored head when its posted version is unstored",
+  "labels": [],
+  "created": "2026-11-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 379,
+  "title": "List the derived frames a revocation reaches so their edge copies can be purged",
+  "labels": [],
+  "created": "2026-11-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 375,
+  "title": "Composite preview counts include gap years inside the served span",
+  "labels": [],
+  "created": "2026-11-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 372,
+  "title": "Composite sums serve one component's line under the combined label without saying so",
+  "labels": [],
+  "created": "2026-11-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 369,
+  "title": "Remove DATASETS_ANALYSIS_SUM_SELECTED_CODES once production reads groupby.codes",
+  "labels": [],
+  "created": "2026-11-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 366,
+  "title": "Read party coverage and markers over the datasets a composite row cites",
+  "labels": [],
+  "created": "2026-11-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 363,
+  "title": "Answer one analysis call over a chunked dataset ref as one root",
+  "labels": [],
+  "created": "2026-11-21",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 2,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 362,
+  "title": "Hold code dcids in breakdown cells and accept a code or a unique label as a filter value",
+  "labels": [],
+  "created": "2026-11-21",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 361,
+  "title": "Close four edge cases in the partial-year record",
+  "labels": [
+   "origin catalogue"
+  ],
+  "created": "2026-11-21",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 359,
+  "title": "Mask an origin organisation's words on the raw-text door",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-11-21",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 346,
+  "title": "Refresh refuses for good when a head frame's bytes are gone",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 336,
+  "title": "Detect a code-index change at an unchanged head for cut frames and kind cells",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-11-19",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 334,
+  "title": "Mint a dataset from a definition that carries no `spec_id`",
+  "labels": [],
+  "created": "2026-11-19",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 324,
+  "title": "Stop `/search/resolve` returning 500 for a current-price unit request whose window runs past the currency's `current_years`",
+  "labels": [],
+  "created": "2026-11-18",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 316,
+  "title": "Stop `_served_parties` decoding year bitmaps it discards",
+  "labels": [],
+  "created": "2026-11-16",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 315,
+  "title": "Build the reading election's identity through the mint's projection",
+  "labels": [],
+  "created": "2026-11-15",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 313,
+  "title": "Cancel the related read a part's final result does not state",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-11-15",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 312,
+  "title": "Keep the latest window on a provider composite's identity",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-11-15",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 308,
+  "title": "Serve the Graph schema document from the graph release",
+  "labels": [],
+  "created": "2026-11-14",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 297,
+  "title": "Say how a Spec's three member counts relate, and count composites consistently",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-11-12",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 296,
+  "title": "Search gives no signal when a multi-period operation gets a one-year window",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-11-12",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 295,
+  "title": "Answer \"disaster risk mitigation\" questions from CRS purpose 43060",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-12",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 290,
+  "title": "Hold member stubs in the origin catalogue so Search and the members read share one family",
+  "labels": [
+   "P3",
+   "origin catalogue"
+  ],
+  "created": "2026-11-12",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 288,
+  "title": "One facet election for search previews and the download",
+  "labels": [
+   "P3",
+   "search"
+  ],
+  "created": "2026-11-12",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": null,
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 282,
+  "title": "Keep the statistics artifact listed on every stored version that carries a `series_count`",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-11",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 281,
+  "title": "State in a departure what a resolved parsed part drops or swaps",
+  "labels": [
+   "P1",
+   "search"
+  ],
+  "created": "2026-11-11",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 280,
+  "title": "Resolve a parsed part without an unresolvable `unit_text` and depart the unit",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-11-11",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 278,
+  "title": "Clear the climate adaptation eval case's known failure after the dev release rebuilds",
+  "labels": [],
+  "created": "2026-11-11",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Search eval and corpus gate"
+ },
+ {
+  "number": 275,
+  "title": "Let the graph declare a StatVar's default facet",
+  "labels": [],
+  "created": "2026-11-10",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": null,
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 270,
+  "title": "Name the reduction the user asked for in the `operation_not_applied` departure",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-05",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 268,
+  "title": "Return a frame's prepared_at in share answers",
+  "labels": [],
+  "created": "2026-11-05",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 262,
+  "title": "Raw-text extraction misreads 11 corpus queries under the per-part entity schema",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-11-03",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 4,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 258,
+  "title": "A fallback-dataset answer records a different measure-basis rule on resubmit",
+  "labels": [
+   "P3"
+  ],
+  "created": "2026-11-02",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 237,
+  "title": "Stop `_version_title` serving a spec id as a card's title",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-01",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 236,
+  "title": "Stop `_dataset_title` writing a narrowed set as a full member list",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-11-01",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 234,
+  "title": "Count the credited sources `computed_sources` leaves out past `MAX_SOURCES`",
+  "labels": [],
+  "created": "2026-11-01",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 213,
+  "title": "Show the same entities on both sides of a spliced composite's preview",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-31",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 212,
+  "title": "Decide whether parts differing on a measure axis merge in `same_shape._collapse_group`",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-10-31",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 183,
+  "title": "Reclaim pinned copies that no share or pin still references",
+  "labels": [],
+  "created": "2026-10-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Maintenance, migration and cleanup of one-off tasks"
+ },
+ {
+  "number": 177,
+  "title": "Let a card series name every source a value was computed from",
+  "labels": [
+   "assembler"
+  ],
+  "created": "2026-10-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 176,
+  "title": "State a derived frame's row count in its manifest",
+  "labels": [],
+  "created": "2026-10-29",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 158,
+  "title": "Read each StatVar's facets once on the options door when a unit is bound",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-10-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 153,
+  "title": "Make \"total health aid\" resolve as \"health aid\" does",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-25",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 139,
+  "title": "Key place mentions by a typed text-and-axis key in place of door names",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-10-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 138,
+  "title": "Read a lender possessive such as \"China's lending\" as the creditor",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 137,
+  "title": "Stop the extraction reading \"by <role noun>\" as a rank",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 117,
+  "title": "Fill the `error` member of a 202 that reads `failed`",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-10-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 115,
+  "title": "Keep dcids with no arcs out of the indicator resolver index",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-24",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 105,
+  "title": "Flag a DAC1 share-of-GNI series that ends before the asked years",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 104,
+  "title": "Drop dataset file columns that no row fills",
+  "labels": [],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 103,
+  "title": "Make Search give one reading of a question across wordings, runs and cached answers",
+  "labels": [
+   "P1",
+   "search"
+  ],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 90,
+  "title": "Serve a public OpenAPI document that leaves out principal-gated doors",
+  "labels": [],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "API contract and response shape"
+ },
+ {
+  "number": 87,
+  "title": "Refuse a part whose ambiguous source wordings empty its scope under every reading",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 86,
+  "title": "Record admission, executor and cache metrics for the Datasets and Search services",
+  "labels": [],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Other / uncategorised"
+ },
+ {
+  "number": 85,
+  "title": "Replay the client-contract scenarios through the composed app and define the record an aliased version reads",
+  "labels": [],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 82,
+  "title": "Extract a named lender such as the IMF or IDA as an entity without moving other readings",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-23",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 81,
+  "title": "Correct the skills index refresh in `docs/reference.md` and the door tree in `src/datasets_api/README.md`",
+  "labels": [
+   "documentation"
+  ],
+  "created": "2026-10-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 80,
+  "title": "Make component `title.authorship` separate a server-composed title from a posted one",
+  "labels": [
+   "P3",
+   "assembler"
+  ],
+  "created": "2026-10-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 79,
+  "title": "Make graph resolve give the \"(DAC)\" region aliases the kind and members link the node route serves",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-10-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 78,
+  "title": "Stop `_dropped_phrase_fact` reporting \"by sector\" as not applied when the answer leaves `crsPurpose` open",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-22",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 62,
+  "title": "Fix four misreadings dev and the resolve engine share",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 61,
+  "title": "Pair each named value one to one in Jev's policy pool",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 60,
+  "title": "Keep real second readings that the 0.9 nomination rule drops",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 59,
+  "title": "A pick with no data loses to nothing when its near-best nominee on another denominator has data",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 58,
+  "title": "Answer a query whose only lost qualifier no code expresses with the unqualified series and the gap stated",
+  "labels": [
+   "search"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 49,
+  "title": "assembled tables keep a constant \"Variable\" column and bar charts label every bar with the full indicator name",
+  "labels": [
+   "P2",
+   "assembler"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 48,
+  "title": "origin catalogue passes Data Commons source text through unedited, so /data/sources shows \"SouthAfrica Census\" and an OECD URL cut at REGION_EDUCAT",
+  "labels": [
+   "P2",
+   "origin catalogue"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 46,
+  "title": "assembler: a line_chart whose dimension is left unlisted draws up to 24 series, past the 8 its schema allows",
+  "labels": [
+   "P1",
+   "assembler"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Assembler, cards, presentation, descriptions"
+ },
+ {
+  "number": 44,
+  "title": "search answers a different measure than the one asked for, with no note, when the question names a unit, a total, a vaccination, a share or a sender and recipient",
+  "labels": [
+   "P2",
+   "search"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 1,
+  "type": "Bug",
+  "theme": "Search wrong or silent answer (resolve, bind, extract)"
+ },
+ {
+  "number": 43,
+  "title": "\"constant 2024 NGN\" means two different conversions for DAC2a and IDS series",
+  "labels": [
+   "P1",
+   "conversion"
+  ],
+  "created": "2026-10-20",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "Analysis, recipes, derived frames, versions"
+ },
+ {
+  "number": 24,
+  "title": "Build a per-import graph release and serve coverage, the code index, DFO arcs, members and skills from it",
+  "labels": [],
+  "created": "2026-10-18",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Feature",
+  "theme": "Graph, origin catalogue, members, code index"
+ },
+ {
+  "number": 18,
+  "title": "ci: pull_request filter omits api/** so a PR stacked on an api/ branch gets no CI run",
+  "labels": [
+   "P2"
+  ],
+  "created": "2026-10-15",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Bug",
+  "theme": "CI, tests, build"
+ },
+ {
+  "number": 17,
+  "title": "justfile: SEARCH_GRAPH_BASE comment names datacommons.one.org as prod, which is an outdated server",
+  "labels": [
+   "documentation"
+  ],
+  "created": "2026-10-15",
+  "closed": "",
+  "state": "open",
+  "state_reason": null,
+  "comments": 0,
+  "type": "Task",
+  "theme": "CI, tests, build"
+ }
+]

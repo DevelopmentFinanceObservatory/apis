@@ -1,0 +1,931 @@
+{
+ "commits_nonmerge": 1146,
+ "bulk_import_commits_excluded": 14,
+ "bulk": [
+  [
+   "2026-10-14",
+   "Seed dev from ONEcampaign/dfo-apis@1d29a70e59f70570c5ed8d610",
+   0
+  ],
+  [
+   "2026-10-14",
+   "Sync ONEcampaign/dfo-apis@1d29a70e59f70570c5ed8d610ec83291c8",
+   2636
+  ],
+  [
+   "2026-10-14",
+   "Sync ONEcampaign/dfo-apis@2be821c000236b43095b1df30ffe6f7729",
+   13948
+  ],
+  [
+   "2026-10-14",
+   "Sync ONEcampaign/dfo-apis@a62a64f77084c6c47eb5296147a9d6e281",
+   115219
+  ],
+  [
+   "2026-10-13",
+   "Sync ONEcampaign/dfo-apis@f7d1f721ef27386f3c4e5dfc8d548c36ce",
+   116714
+  ],
+  [
+   "2026-10-12",
+   "Sync ONEcampaign/dfo-apis@4fc3d37c9c45f8787b5bff709d38fee217",
+   82311
+  ],
+  [
+   "2026-10-09",
+   "Sync ONEcampaign/dfo-apis@698425f8925b087e07d255a01abcdd3885",
+   256
+  ],
+  [
+   "2026-10-08",
+   "Sync ONEcampaign/dfo-apis@b01c8a5884b1db19e90d8fd7a79a2b5bfa",
+   75240
+  ],
+  [
+   "2026-10-06",
+   "Sync ONEcampaign/dfo-apis@fe90183b3964c0716e94ff0c40fa7b5b9c",
+   755
+  ],
+  [
+   "2026-10-06",
+   "Sync ONEcampaign/dfo-apis@6d37fc99821b9d4ff4fbdbd09d6d649ec1",
+   1028
+  ],
+  [
+   "2026-10-06",
+   "Sync ONEcampaign/dfo-apis@e523174644320e66175038b0b01d2c835a",
+   92320
+  ],
+  [
+   "2026-10-05",
+   "Sync ONEcampaign/dfo-apis@9a5ec12e1ff797bf96612f03397b2e54c9",
+   1215
+  ],
+  [
+   "2026-10-05",
+   "Sync ONEcampaign/dfo-apis@c9b3a0771c81ccb9c855125a635306878e",
+   18211
+  ],
+  [
+   "2026-10-05",
+   "Snapshot of ONEcampaign/dfo-apis@140213abbb92bc250a5d30b0f87",
+   1019901
+  ]
+ ],
+ "commits_per_week_nonmerge_nonbulk": {
+  "2026-10-12": 9,
+  "2026-10-19": 226,
+  "2026-10-26": 73,
+  "2026-11-02": 7,
+  "2026-11-09": 24,
+  "2026-11-16": 106,
+  "2026-11-23": 235,
+  "2026-11-30": 440,
+  "2026-12-07": 12
+ },
+ "commits_per_week_all_incl_merges": {
+  "2026-10-05": 15,
+  "2026-10-12": 24,
+  "2026-10-19": 275,
+  "2026-10-26": 73,
+  "2026-11-02": 7,
+  "2026-11-09": 27,
+  "2026-11-16": 148,
+  "2026-11-23": 279,
+  "2026-11-30": 632,
+  "2026-12-07": 12
+ },
+ "types_nonmerge_nonbulk": {
+  "test": 120,
+  "chore": 28,
+  "fix": 623,
+  "feat": 177,
+  "refactor": 39,
+  "docs": 57,
+  "ci": 9,
+  "perf": 58,
+  "revert": 3,
+  "build": 16,
+  "eval": 2
+ },
+ "top40_files_by_commits": [
+  [
+   "src/datasets_api/analysis.py",
+   139,
+   5797,
+   94
+  ],
+  [
+   "src/datasets_api/maintenance.py",
+   124,
+   7930,
+   88
+  ],
+  [
+   "src/datasets_api/current.py",
+   99,
+   3186,
+   57
+  ],
+  [
+   "src/search/engine/region/phase_rank_bind.py",
+   97,
+   8043,
+   70
+  ],
+  [
+   "src/datasets_api/render.py",
+   95,
+   4869,
+   58
+  ],
+  [
+   "src/datasets_api/analysis_roots.py",
+   88,
+   3287,
+   55
+  ],
+  [
+   "src/datasets_api/doors/analysis.py",
+   75,
+   1725,
+   46
+  ],
+  [
+   "src/datasets_api/config.py",
+   68,
+   1048,
+   43
+  ],
+  [
+   "src/datasets_api/version_store.py",
+   67,
+   2311,
+   48
+  ],
+  [
+   "src/search/engine/region/pipeline.py",
+   65,
+   1953,
+   37
+  ],
+  [
+   "src/search/engine/region/state.py",
+   65,
+   2322,
+   43
+  ],
+  [
+   "src/datasets_api/versions.py",
+   59,
+   950,
+   38
+  ],
+  [
+   "src/search/engine/region/phase_election.py",
+   59,
+   2535,
+   41
+  ],
+  [
+   "src/datasets_api/serve.py",
+   57,
+   1588,
+   34
+  ],
+  [
+   "src/search/engine/retrieval/bound_values.py",
+   49,
+   4849,
+   32
+  ],
+  [
+   "src/search/engine/region/phase_place_materialise.py",
+   48,
+   3732,
+   33
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/declarations.py",
+   47,
+   2494,
+   25
+  ],
+  [
+   "src/datasets_api/doors/derived.py",
+   47,
+   1050,
+   32
+  ],
+  [
+   "src/datasets_api/recipe_store.py",
+   46,
+   1669,
+   37
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/export.py",
+   45,
+   3258,
+   25
+  ],
+  [
+   "src/datasets_api/doors/publish.py",
+   43,
+   1948,
+   28
+  ],
+  [
+   "src/datasets_api/manifest_models.py",
+   43,
+   1441,
+   26
+  ],
+  [
+   "src/search/engine/entry/raw_text.py",
+   41,
+   2868,
+   28
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/types.py",
+   41,
+   1487,
+   20
+  ],
+  [
+   "src/search/engine/app.py",
+   39,
+   1554,
+   12
+  ],
+  [
+   "src/search/engine/region/place_roles.py",
+   38,
+   2255,
+   23
+  ],
+  [
+   "src/datasets_api/groupby.py",
+   38,
+   1742,
+   21
+  ],
+  [
+   "src/datasets_api/derived.py",
+   37,
+   843,
+   25
+  ],
+  [
+   "src/datasets_api/recipe_replay.py",
+   36,
+   683,
+   25
+  ],
+  [
+   "src/search/engine/region/result.py",
+   35,
+   941,
+   18
+  ],
+  [
+   "src/datasets_api/operations/worker.py",
+   34,
+   1299,
+   19
+  ],
+  [
+   "src/search/engine/spec_build.py",
+   34,
+   1921,
+   19
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/loader.py",
+   34,
+   1564,
+   16
+  ],
+  [
+   "src/search/engine/conjoin.py",
+   33,
+   1148,
+   15
+  ],
+  [
+   "src/datasets_api/doors/definition.py",
+   33,
+   1304,
+   17
+  ],
+  [
+   "src/search/engine/bind.py",
+   33,
+   1573,
+   20
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/query.py",
+   32,
+   1621,
+   14
+  ],
+  [
+   "src/datasets_api/doors/refresh.py",
+   32,
+   819,
+   21
+  ],
+  [
+   "src/datasets_api/manifest.py",
+   32,
+   1868,
+   14
+  ],
+  [
+   "src/datasets_api/operations/worker_app.py",
+   31,
+   810,
+   15
+  ]
+ ],
+ "top20_hotspots": [
+  [
+   "src/datasets_api/maintenance.py",
+   124,
+   7930,
+   983320
+  ],
+  [
+   "src/datasets_api/analysis.py",
+   139,
+   5797,
+   805783
+  ],
+  [
+   "src/search/engine/region/phase_rank_bind.py",
+   97,
+   8043,
+   780171
+  ],
+  [
+   "src/datasets_api/render.py",
+   95,
+   4869,
+   462555
+  ],
+  [
+   "src/datasets_api/current.py",
+   99,
+   3186,
+   315414
+  ],
+  [
+   "src/datasets_api/analysis_roots.py",
+   88,
+   3287,
+   289256
+  ],
+  [
+   "src/search/engine/retrieval/bound_values.py",
+   49,
+   4849,
+   237601
+  ],
+  [
+   "src/search/engine/region/phase_place_materialise.py",
+   48,
+   3732,
+   179136
+  ],
+  [
+   "src/datasets_api/version_store.py",
+   67,
+   2311,
+   154837
+  ],
+  [
+   "src/search/engine/region/state.py",
+   65,
+   2322,
+   150930
+  ],
+  [
+   "src/search/engine/region/phase_election.py",
+   59,
+   2535,
+   149565
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/export.py",
+   45,
+   3258,
+   146610
+  ],
+  [
+   "src/datasets_api/doors/analysis.py",
+   75,
+   1725,
+   129375
+  ],
+  [
+   "src/search/engine/region/pipeline.py",
+   65,
+   1953,
+   126945
+  ],
+  [
+   "packages/dfo-data-tools/src/materialise/generation.py",
+   27,
+   4416,
+   119232
+  ],
+  [
+   "src/search/engine/entry/raw_text.py",
+   41,
+   2868,
+   117588
+  ],
+  [
+   "packages/dfo-data-tools/src/code_index/declarations.py",
+   47,
+   2494,
+   117218
+  ],
+  [
+   "packages/dfo-data-tools/src/materialise/facets.py",
+   27,
+   3422,
+   92394
+  ],
+  [
+   "src/datasets_api/serve.py",
+   57,
+   1588,
+   90516
+  ],
+  [
+   "packages/dfo-data-tools/src/series_coverage/index.py",
+   26,
+   3452,
+   89752
+  ]
+ ],
+ "per_package": {
+  "other:tests": {
+   "commits": 1009,
+   "test": 110,
+   "fix": 606,
+   "feat": 171,
+   "chore": 6,
+   "ci": 8,
+   "refactor": 37,
+   "perf": 50,
+   "revert": 3,
+   "docs": 16,
+   "build": 1,
+   "eval": 1,
+   "lines_changed": 659733
+  },
+  "datasets_api": {
+   "commits": 488,
+   "fix": 323,
+   "feat": 82,
+   "chore": 3,
+   "docs": 21,
+   "perf": 33,
+   "refactor": 21,
+   "revert": 1,
+   "test": 3,
+   "ci": 1,
+   "lines_changed": 129511
+  },
+  "search": {
+   "commits": 386,
+   "feat": 70,
+   "chore": 2,
+   "docs": 18,
+   "refactor": 20,
+   "fix": 251,
+   "perf": 17,
+   "revert": 2,
+   "test": 3,
+   "build": 1,
+   "eval": 1,
+   "ci": 1,
+   "lines_changed": 143374
+  },
+  "other:docs": {
+   "commits": 282,
+   "feat": 76,
+   "fix": 152,
+   "chore": 3,
+   "docs": 15,
+   "ci": 3,
+   "refactor": 8,
+   "perf": 18,
+   "revert": 2,
+   "test": 5,
+   "lines_changed": 5028
+  },
+  "other:root": {
+   "commits": 187,
+   "chore": 24,
+   "fix": 65,
+   "feat": 51,
+   "refactor": 9,
+   "docs": 7,
+   "ci": 2,
+   "test": 4,
+   "perf": 9,
+   "build": 16,
+   "lines_changed": 33212
+  },
+  "other:deploy": {
+   "commits": 155,
+   "docs": 16,
+   "fix": 92,
+   "feat": 36,
+   "perf": 5,
+   "refactor": 3,
+   "test": 1,
+   "ci": 1,
+   "chore": 1,
+   "lines_changed": 2046
+  },
+  "materialise": {
+   "commits": 128,
+   "feat": 27,
+   "chore": 3,
+   "docs": 3,
+   "fix": 69,
+   "perf": 16,
+   "refactor": 7,
+   "test": 3,
+   "lines_changed": 26105
+  },
+  "code_index": {
+   "commits": 105,
+   "feat": 32,
+   "docs": 9,
+   "fix": 55,
+   "perf": 4,
+   "refactor": 5,
+   "lines_changed": 16163
+  },
+  "graph_release": {
+   "commits": 83,
+   "feat": 27,
+   "chore": 1,
+   "docs": 6,
+   "fix": 40,
+   "perf": 6,
+   "refactor": 3,
+   "lines_changed": 14457
+  },
+  "other:scripts": {
+   "commits": 79,
+   "ci": 4,
+   "perf": 3,
+   "fix": 37,
+   "feat": 26,
+   "test": 2,
+   "refactor": 4,
+   "docs": 2,
+   "chore": 1,
+   "lines_changed": 16287
+  },
+  "dataset_store": {
+   "commits": 71,
+   "feat": 17,
+   "docs": 1,
+   "fix": 43,
+   "refactor": 2,
+   "chore": 3,
+   "perf": 4,
+   "test": 1,
+   "lines_changed": 4033
+  },
+  "dfo_analysis_engine": {
+   "commits": 67,
+   "fix": 36,
+   "feat": 16,
+   "refactor": 3,
+   "chore": 1,
+   "docs": 4,
+   "perf": 6,
+   "test": 1,
+   "lines_changed": 30631
+  },
+  "other:.github": {
+   "commits": 65,
+   "chore": 4,
+   "feat": 13,
+   "docs": 3,
+   "ci": 9,
+   "fix": 28,
+   "refactor": 5,
+   "test": 2,
+   "build": 1,
+   "lines_changed": 4997
+  },
+  "presentation_api": {
+   "commits": 57,
+   "feat": 22,
+   "fix": 27,
+   "chore": 2,
+   "docs": 2,
+   "refactor": 3,
+   "perf": 1,
+   "lines_changed": 7963
+  },
+  "graph_api": {
+   "commits": 55,
+   "chore": 2,
+   "docs": 4,
+   "feat": 19,
+   "fix": 23,
+   "perf": 3,
+   "refactor": 4,
+   "lines_changed": 11852
+  },
+  "other:corpus": {
+   "commits": 53,
+   "fix": 33,
+   "feat": 7,
+   "test": 9,
+   "perf": 1,
+   "revert": 1,
+   "eval": 2,
+   "lines_changed": 2439
+  },
+  "dfo_platform": {
+   "commits": 43,
+   "feat": 20,
+   "chore": 1,
+   "docs": 1,
+   "perf": 5,
+   "fix": 15,
+   "refactor": 1,
+   "lines_changed": 3448
+  },
+  "presentation_store": {
+   "commits": 43,
+   "chore": 1,
+   "docs": 3,
+   "fix": 25,
+   "feat": 12,
+   "perf": 1,
+   "refactor": 1,
+   "lines_changed": 5246
+  },
+  "assembler": {
+   "commits": 40,
+   "feat": 16,
+   "fix": 19,
+   "chore": 1,
+   "docs": 2,
+   "test": 1,
+   "perf": 1,
+   "lines_changed": 5788
+  },
+  "origin_catalogue": {
+   "commits": 39,
+   "feat": 12,
+   "chore": 1,
+   "docs": 3,
+   "fix": 17,
+   "perf": 5,
+   "refactor": 1,
+   "lines_changed": 5138
+  },
+  "series_coverage": {
+   "commits": 39,
+   "feat": 12,
+   "docs": 4,
+   "perf": 8,
+   "fix": 13,
+   "refactor": 1,
+   "chore": 1,
+   "lines_changed": 6966
+  },
+  "description": {
+   "commits": 27,
+   "feat": 10,
+   "chore": 2,
+   "docs": 2,
+   "fix": 13,
+   "lines_changed": 3184
+  },
+  "entity_resolution": {
+   "commits": 27,
+   "feat": 5,
+   "docs": 1,
+   "fix": 19,
+   "revert": 1,
+   "refactor": 1,
+   "lines_changed": 6428
+  },
+  "dc_graph": {
+   "commits": 24,
+   "chore": 1,
+   "docs": 1,
+   "fix": 10,
+   "perf": 1,
+   "refactor": 1,
+   "feat": 10,
+   "lines_changed": 2498
+  },
+  "statvar_members": {
+   "commits": 17,
+   "chore": 1,
+   "docs": 1,
+   "fix": 8,
+   "perf": 4,
+   "refactor": 1,
+   "feat": 2,
+   "lines_changed": 2920
+  },
+  "dc_sdmx": {
+   "commits": 12,
+   "chore": 1,
+   "docs": 2,
+   "fix": 2,
+   "feat": 4,
+   "perf": 2,
+   "refactor": 1,
+   "lines_changed": 1013
+  },
+  "skills_index": {
+   "commits": 11,
+   "feat": 5,
+   "docs": 1,
+   "perf": 2,
+   "fix": 3,
+   "lines_changed": 942
+  },
+  "other:promptlab": {
+   "commits": 11,
+   "fix": 8,
+   "feat": 3,
+   "lines_changed": 381
+  },
+  "skills_api": {
+   "commits": 10,
+   "docs": 2,
+   "feat": 4,
+   "perf": 1,
+   "fix": 2,
+   "chore": 1,
+   "lines_changed": 293
+  },
+  "artifact_store": {
+   "commits": 9,
+   "docs": 2,
+   "fix": 2,
+   "perf": 2,
+   "feat": 3,
+   "lines_changed": 721
+  },
+  "unit_words": {
+   "commits": 7,
+   "feat": 3,
+   "docs": 1,
+   "fix": 3,
+   "lines_changed": 476
+  },
+  "dfo_apis": {
+   "commits": 6,
+   "docs": 1,
+   "perf": 1,
+   "feat": 3,
+   "chore": 1,
+   "lines_changed": 198
+  },
+  "artifact_publication": {
+   "commits": 6,
+   "docs": 2,
+   "fix": 1,
+   "refactor": 1,
+   "feat": 2,
+   "lines_changed": 386
+  },
+  "spec_registry": {
+   "commits": 3,
+   "chore": 2,
+   "docs": 1,
+   "lines_changed": 54
+  },
+  "graph_generation": {
+   "commits": 3,
+   "docs": 1,
+   "perf": 1,
+   "feat": 1,
+   "lines_changed": 157
+  }
+ },
+ "top_scopes": [
+  [
+   "search",
+   290
+  ],
+  [
+   "datasets-api",
+   154
+  ],
+  [
+   "datasets",
+   153
+  ],
+  [
+   "eval",
+   57
+  ],
+  [
+   "analysis",
+   54
+  ],
+  [
+   "deps",
+   30
+  ],
+  [
+   "maintenance",
+   29
+  ],
+  [
+   "graph_release",
+   28
+  ],
+  [
+   "materialise",
+   27
+  ],
+  [
+   "code-index",
+   20
+  ],
+  [
+   "deploy",
+   20
+  ],
+  [
+   "recipes",
+   19
+  ],
+  [
+   "analysis-engine",
+   16
+  ],
+  [
+   "graph",
+   13
+  ],
+  [
+   "presentation",
+   12
+  ],
+  [
+   "graph-release",
+   12
+  ],
+  [
+   "platform",
+   9
+  ],
+  [
+   "assembler",
+   8
+  ],
+  [
+   "description",
+   7
+  ],
+  [
+   "engine",
+   5
+  ],
+  [
+   "dataset-store",
+   5
+  ],
+  [
+   "analysis-engine,datasets-api",
+   5
+  ],
+  [
+   "corpus",
+   5
+  ],
+  [
+   "scripts",
+   4
+  ],
+  [
+   "datasets-maintenance",
+   4
+  ]
+ ]
+}

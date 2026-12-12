@@ -1,0 +1,258 @@
+{
+ "packages": {
+  "artifact_publication": "packages/dfo-data-tools",
+  "artifact_store": "src",
+  "assembler": "packages/dfo-data-tools",
+  "code_index": "packages/dfo-data-tools",
+  "dataset_store": "src",
+  "datasets_api": "src",
+  "dc_graph": "packages/dfo-data-tools",
+  "dc_sdmx": "packages/dfo-data-tools",
+  "description": "packages/dfo-data-tools",
+  "dfo_analysis_engine": "packages/dfo-analysis-engine",
+  "dfo_apis": "src",
+  "dfo_platform": "packages/dfo-data-tools",
+  "entity_resolution": "packages/dfo-data-tools",
+  "graph_api": "src",
+  "graph_generation": "packages/dfo-data-tools",
+  "graph_release": "packages/dfo-data-tools",
+  "materialise": "packages/dfo-data-tools",
+  "origin_catalogue": "packages/dfo-data-tools",
+  "presentation_api": "src",
+  "presentation_store": "src",
+  "search": "src",
+  "series_coverage": "packages/dfo-data-tools",
+  "skills_api": "src",
+  "skills_index": "packages/dfo-data-tools",
+  "spec_registry": "src",
+  "statvar_members": "packages/dfo-data-tools",
+  "unit_words": "packages/dfo-data-tools"
+ },
+ "sccs_all_imports": [
+  [
+   "code_index",
+   "dc_graph",
+   "dc_sdmx",
+   "dfo_platform",
+   "entity_resolution",
+   "graph_generation",
+   "graph_release",
+   "materialise",
+   "origin_catalogue",
+   "series_coverage",
+   "statvar_members",
+   "unit_words"
+  ],
+  [
+   "datasets_api",
+   "presentation_api",
+   "presentation_store"
+  ]
+ ],
+ "sccs_top_level_only": [
+  [
+   "code_index",
+   "dc_graph",
+   "dc_sdmx",
+   "dfo_platform",
+   "entity_resolution",
+   "graph_generation",
+   "graph_release",
+   "materialise",
+   "origin_catalogue",
+   "series_coverage",
+   "statvar_members",
+   "unit_words"
+  ]
+ ],
+ "sccs_excluding_type_checking": [
+  [
+   "code_index",
+   "dc_graph",
+   "dc_sdmx",
+   "dfo_platform",
+   "entity_resolution",
+   "graph_generation",
+   "graph_release",
+   "materialise",
+   "origin_catalogue",
+   "series_coverage",
+   "statvar_members",
+   "unit_words"
+  ],
+  [
+   "datasets_api",
+   "presentation_api",
+   "presentation_store"
+  ]
+ ],
+ "surface_to_surface": [
+  [
+   "datasets_api",
+   "search",
+   {
+    "top": 11
+   }
+  ],
+  [
+   "datasets_api",
+   "presentation_api",
+   {
+    "lazy": 3
+   }
+  ],
+  [
+   "presentation_api",
+   "datasets_api",
+   {
+    "top": 56
+   }
+  ]
+ ],
+ "packages_importing_src": [],
+ "importers_of_each_src_pkg": {
+  "datasets_api": {
+   "dfo_apis": {
+    "type_checking": 3,
+    "lazy": 7
+   },
+   "presentation_api": {
+    "top": 56
+   },
+   "presentation_store": {
+    "top": 14
+   }
+  },
+  "dataset_store": {
+   "artifact_store": {
+    "top": 3
+   },
+   "datasets_api": {
+    "top": 86,
+    "type_checking": 2
+   },
+   "presentation_api": {
+    "top": 11
+   },
+   "presentation_store": {
+    "top": 14
+   },
+   "spec_registry": {
+    "top": 2
+   }
+  },
+  "dfo_apis": {},
+  "presentation_store": {
+   "datasets_api": {
+    "type_checking": 3,
+    "lazy": 6
+   },
+   "presentation_api": {
+    "top": 10
+   }
+  },
+  "spec_registry": {
+   "datasets_api": {
+    "top": 47
+   },
+   "presentation_api": {
+    "top": 4
+   },
+   "presentation_store": {
+    "top": 2
+   }
+  },
+  "search": {
+   "datasets_api": {
+    "top": 11
+   },
+   "dfo_apis": {
+    "top": 1
+   }
+  },
+  "artifact_store": {
+   "datasets_api": {
+    "top": 50
+   },
+   "presentation_api": {
+    "top": 2
+   },
+   "presentation_store": {
+    "top": 2
+   }
+  },
+  "graph_api": {
+   "dfo_apis": {
+    "lazy": 1
+   }
+  },
+  "skills_api": {
+   "dfo_apis": {
+    "lazy": 1
+   }
+  },
+  "presentation_api": {
+   "datasets_api": {
+    "lazy": 3
+   },
+   "dfo_apis": {
+    "lazy": 3
+   }
+  }
+ },
+ "pkg_fan_in": {
+  "dfo_platform": 23,
+  "graph_release": 12,
+  "code_index": 11,
+  "dc_graph": 11,
+  "materialise": 10,
+  "origin_catalogue": 10,
+  "graph_generation": 10,
+  "statvar_members": 7,
+  "description": 6,
+  "dc_sdmx": 6,
+  "series_coverage": 6,
+  "dataset_store": 5,
+  "artifact_publication": 5,
+  "unit_words": 5,
+  "entity_resolution": 4,
+  "dfo_analysis_engine": 3,
+  "artifact_store": 3,
+  "spec_registry": 3,
+  "assembler": 3,
+  "datasets_api": 3,
+  "presentation_store": 2,
+  "presentation_api": 2,
+  "search": 2,
+  "skills_index": 2,
+  "graph_api": 1,
+  "skills_api": 1
+ },
+ "pkg_fan_out": {
+  "datasets_api": 22,
+  "search": 15,
+  "graph_api": 13,
+  "presentation_api": 12,
+  "presentation_store": 12,
+  "graph_release": 10,
+  "materialise": 10,
+  "series_coverage": 8,
+  "dfo_apis": 7,
+  "code_index": 6,
+  "origin_catalogue": 6,
+  "assembler": 5,
+  "skills_index": 5,
+  "entity_resolution": 4,
+  "statvar_members": 4,
+  "description": 3,
+  "artifact_store": 2,
+  "skills_api": 2,
+  "spec_registry": 2,
+  "dc_graph": 2,
+  "graph_generation": 2,
+  "dataset_store": 1,
+  "dc_sdmx": 1,
+  "dfo_platform": 1,
+  "unit_words": 1
+ }
+}

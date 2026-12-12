@@ -1,0 +1,15 @@
+copies,lines,redundant_lines,locations(module:start-end)
+4,19,57,datasets_api.version:96-115;dfo_platform.version:54-73;graph_api.version:68-87;skills_api.version:41-60
+2,53,53,datasets_api.version:80-133;graph_api.version:52-104
+2,29,29,dataset_store.provider:45-74;presentation_store.provider:45-71
+2,29,29,search.heading.words:7-36;search.render.what:77-104
+2,28,28,datasets_api.operations.move_facts_refill:804-832;datasets_api.operations.renewal:158-185
+2,24,24,presentation_api.doors.components:380-404;presentation_api.doors.frames:105-123
+2,21,21,search.engine.entry.parsed:875-896;search.engine.entry.raw_text:2564-2591
+2,20,20,datasets_api.schema:418-438;search.engine.app:399-427
+2,18,18,search.engine.region.observations.dispatch:104-122;search.engine.region.observations.fetch:1992-2009
+2,16,16,search.engine.entry.parsed:792-808;search.engine.entry.raw_text:2410-2457
+2,16,16,origin_catalogue.service:155-171;search.catalogue.service:95-111
+2,15,15,dfo_analysis_engine.engine.quotient_of:375-390;dfo_analysis_engine.engine.share_of:484-504
+2,14,14,search.engine.entry.dataset_entries:489-503;search.engine.entry.parsed:845-859
+2,14,14,search.engine.region.observations.dispatch:165-179;search.engine.region.observations.fetch:1993-2007

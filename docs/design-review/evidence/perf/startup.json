@@ -1,0 +1,35 @@
+{
+ "import_search_engine_app": {
+  "s": 1.88,
+  "maxrss_mib": 196,
+  "gc_objects": 186375
+ },
+ "import_other_surfaces": {
+  "s": 1.399,
+  "maxrss_mib": 268,
+  "gc_objects": 288055
+ },
+ "fixture_release_bind (test fixture, not production)": {
+  "s": 1.373,
+  "maxrss_mib": 484,
+  "gc_objects": 353101
+ },
+ "all_surfaces": {
+  "s": 0.671,
+  "maxrss_mib": 484,
+  "gc_objects": 371112
+ },
+ "create_app": {
+  "s": 0.002,
+  "maxrss_mib": 484,
+  "gc_objects": 371498
+ },
+ "openapi_build": {
+  "s": 1.145,
+  "maxrss_mib": 484,
+  "gc_objects": 391629
+ },
+ "openapi_bytes": 911364,
+ "openapi_gzip1_bytes": 258826,
+ "total_s": 6.651
+}

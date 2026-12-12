@@ -1,0 +1,404 @@
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+Downloading isort (1.6MiB)
+ Downloaded isort
+Installed 8 packages in 5ms
+************* Module unit_words.unit_class
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==datasets_api.version:[80:133]
+==graph_api.version:[52:104]
+    return pinned
+
+
+def _render_body_exemplars(catalogue: CodeCatalogue) -> dict[str, dict[str, object]]:
+    """Render one refusal body per code in sorted order. The first fills every optional
+    field so omitted fields affect the hash. Run in a fresh context with the fixed trace id
+    to keep the output deterministic.
+    """
+    set_trace_id(_EXEMPLAR_TRACE_ID)
+    envelope = Envelope(catalogue=catalogue, capability_version=_EXEMPLAR_CAPABILITY_VERSION)
+    sorted_codes = sorted(catalogue)
+    exemplars: dict[str, dict[str, object]] = {}
+    for index, code in enumerate(sorted_codes):
+        if index == 0:
+            problem = envelope.details(
+                status=422,
+                code=code,
+                detail="exemplar detail",
+                pointer="/exemplar/pointer",
+                alternatives=[Alternative(ref="exemplar-ref", label="exemplar-label")],
+                truncated=True,
+                issues=[
+                    ProblemIssue(
+                        pointer="/exemplar/issue-pointer",
+                        member="exemplar-member",
+                        axis="exemplar-axis",
+                        alternatives=[Alternative(ref="issue-ref", label="issue-label")],
+                        truncated=False,
+                        code=code,
+                        detail="exemplar issue detail",
+                    )
+                ],
+                retryable=True,
+            )
+        else:
+            problem = envelope.details(status=422, code=code, retryable=False)
+        exemplars[code] = problem.to_json()
+    return exemplars
+
+
+def _compute_datasets_capability_version(
+    *,
+    capability_document: Mapping[str, object] | None = None,
+    code_catalogue: CodeCatalogue = DATASETS_CODE_CATALOGUE,
+    schema_document: Mapping[str, object] | None = None,
+    warning_catalogue: Mapping[str, tuple[str, str, str]] = DATASETS_WARNING_CATALOGUE,
+) -> str:
+    """Deterministic `capability_version` token for this surface
+    responses: a short content hash over every input named in this module's
+    docstring.
+    """
+    if capability_document is None:
+        capability_document = build_capabilities( (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==datasets_api.operations.move_facts_refill:[804:832]
+==datasets_api.operations.renewal:[158:185]
+        build_id = catalogue_build_id()
+        operation, wrote = operation_store.create_or_join(
+            request_identity=identity,
+            options=options,
+            coverage_stamp="",
+            origin_catalogue_build_id=build_id,
+            estimate=_ZERO_ESTIMATE,
+            headroom=deps.settings.operation_backlog_max // HEAD_CHECK_HEADROOM_SHARE,
+            reset_done=False,
+        )
+        # A new row, or a reset under a new submission, is this read's to create a task for;
+        # a row a concurrent read wrote is that read's, until its create has waited out the
+        # recovery interval.
+        if wrote:
+            dispatch_if_due(
+                operation,
+                operation_store=operation_store,
+                task_client=deps.task_client,
+                timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
+            )
+        else:
+            claim_and_dispatch(
+                operation,
+                operation_store=operation_store,
+                task_client=deps.task_client,
+                timeout=HEAD_CHECK_ENQUEUE_TIMEOUT_SECONDS,
+            ) (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==dataset_store.provider:[45:74]
+==presentation_store.provider:[45:71]
+            )
+        _borrowers += 1
+        return _pool
+
+
+def close_shared_pool() -> None:
+    """Release one borrow. Close idle connections and Connector at zero.
+
+    The final release clears shared state for the next `shared_pool()` call.
+    Connections in use remain with their callers. A release without an
+    outstanding borrow logs a warning.
+    """
+    global _pool, _connector, _borrowers
+    with _lock:
+        if _borrowers > 0:
+            _borrowers -= 1
+        else:
+            logger.warning(
+                "close_shared_pool() called with zero outstanding borrowers -- some "
+                "caller's shared_pool()/close_shared_pool() accounting is unbalanced"
+            )
+        if _borrowers > 0:
+            return
+        if _pool is not None:
+            _pool.close_all()
+            _pool = None
+        if _connector is not None:
+            _connector.close()
+            _connector = None (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==datasets_api.schema:[418:438]
+==search.engine.app:[399:427]
+    properties: dict[str, object] = {}
+    for key, value in document.items():
+        if isinstance(value, dict):
+            properties[key] = {"type": "object", "description": f"JSON Schema for {key}"}
+        elif isinstance(value, bool):
+            properties[key] = {"type": "boolean", "const": value}
+        elif isinstance(value, int):
+            properties[key] = {"type": "integer", "const": value}
+        elif isinstance(value, str):
+            properties[key] = {"type": "string"}
+        else:
+            raise TypeError(
+                f"schema document key {key!r} holds an unsupported value kind for the "
+                f"OpenAPI response schema: {type(value)!r}"
+            )
+    return {
+        "type": "object",
+        "required": list(document),
+        "properties": properties,
+    } (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==search.engine.entry.parsed:[875:896]
+==search.engine.entry.raw_text:[2564:2591]
+            timed_out=out.timed_out,
+            graph=graph,
+            start_ms=start_ms,
+            params=params,
+            # Built once every part's source scope has exited, so the reads run
+            # through the request's catalogue.
+            preview_reads=ComponentReads(
+                graph=graph,
+                sdmx=sdmx,
+                coverage=params.coverage,
+                materialise_graph=materialise_graph,
+                materialise_sdmx=materialise_sdmx,
+                rate_cache=rate_cache,
+                deadline=params.deadline,
+                catalogue=current_catalogue(),
+            ),
+            scope=scope,
+        )
+    ) as events:
+        async for event in events:
+            yield event
+
+
+def _with_route(event: Event, *, route: StudioRoute | None, routed: bool) -> Event:
+    """A response event of a routed request including `route`, None included, so a layer-2
+    entry stored for another wording never replays that wording's route. Any other event,
+    and every event of a request that is not routed, passes through unchanged.""" (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==search.heading.words:[7:36]
+==search.render.what:[77:104]
+    {
+        "a",
+        "an",
+        "the",
+        "of",
+        "in",
+        "on",
+        "for",
+        "to",
+        "and",
+        "or",
+        "per",
+        "by",
+        "with",
+        "as",
+        "at",
+        "from",
+    }
+)
+"""The closed list of connectives that carry no meaning of their own. Compared
+case-folded."""
+
+
+def content_words(text: str) -> frozenset[str]:
+    """The case-folded words of `text`, edge punctuation stripped, without function words.
+
+    Words split on whitespace only, so "Core/general" stays one word and "(ODA)" reads
+    as "oda".
+    """ (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 4 files
+==datasets_api.version:[96:115]
+==dfo_platform.version:[54:73]
+==graph_api.version:[68:87]
+==skills_api.version:[41:60]
+                code=code,
+                detail="exemplar detail",
+                pointer="/exemplar/pointer",
+                alternatives=[Alternative(ref="exemplar-ref", label="exemplar-label")],
+                truncated=True,
+                issues=[
+                    ProblemIssue(
+                        pointer="/exemplar/issue-pointer",
+                        member="exemplar-member",
+                        axis="exemplar-axis",
+                        alternatives=[Alternative(ref="issue-ref", label="issue-label")],
+                        truncated=False,
+                        code=code,
+                        detail="exemplar issue detail",
+                    )
+                ],
+                retryable=True,
+            )
+        else: (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==search.engine.region.observations.dispatch:[104:122]
+==search.engine.region.observations.fetch:[1992:2009]
+            plan,
+            sv_dcids,
+            obs_entities,
+            graph=graph,
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            facet_filter=facet_filter,
+            scope=scope,
+            sdmx=sdmx,
+            deadline=deadline,
+            member_facts=member_facts,
+            rate_cache=rate_cache,
+            unit_request=unit_request,
+            elected=elected,
+            coverage=coverage,
+            years=years,
+        )
+    # Empty previews include an omission reason in the payload. The event fires. (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==presentation_api.doors.components:[380:404]
+==presentation_api.doors.frames:[105:123]
+        )
+    if isinstance(exc, DatasetsStoreUnavailable):
+        if store_failure_is_permanent(exc.sqlstate):
+            return refused(
+                "internal_error",
+                log=f"Datasets store call underlying a frame load failed with a permanent cause: {exc}",
+                detail="a frame store call failed with a non-retryable cause",
+                retryable=retryable_for("internal_error"),
+            )
+        return refused(
+            "service_unavailable",
+            log=f"Datasets store call underlying a frame load failed: {exc}",
+            detail="a frame store call failed; retry",
+            retryable=retryable_for("service_unavailable"),
+        )
+    return None
+
+ (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==search.engine.entry.parsed:[792:808]
+==search.engine.entry.raw_text:[2410:2457]
+            coverage=params.coverage,
+        )
+    ) as events:
+        async for ev in events:
+            yield ev
+    if scope is not None:
+        scope.note_health(trailing_incomplete=bool(incomplete))
+    yield DoneEvent(
+        elapsed_ms=now_ms() - start_ms,
+        timed_out=out.timed_out,
+        degraded_leg=any_degraded(out.regions),
+        trace_id=get_trace_id(),
+        telemetry=DoneTelemetry(llm_usage=total_usage),
+        warnings=slot_options_warnings,
+        late_departures=late_departures,
+    )
+
+
+async def _handle_multi_variable(
+    prep: _ExtractionPrep,
+    *,
+    query: str,
+    timing: dict[str, int],
+    extract_usage: dict | None,
+    graph: EngineGraphClient,
+    resolver: EntityResolver,
+    admission: Admission,
+    llm: SupportsLLM,
+    sdmx: EngineSdmxClient,
+    materialise_graph: GraphReader | None,
+    materialise_sdmx: MaterialiseSdmxClient | None,
+    rate_cache: RateTableCache | None,
+    population_memo: OptionsPopulationMemo | None,
+    place_options_pool: PlaceOptionsPool | None,
+    params: EntryParams,
+    start_ms: int,
+    scope: CacheScope | None,
+) -> AsyncGenerator[Event]:
+    """Resolve shared entities once, fan out variables concurrently, then combine.
+
+    Non-infrastructure leg errors become no-data parts. Infrastructure failures
+    fail the request. The shared resolver call runs only when some leg runs its pipeline
+    (`leg_runs`), so a request whose every leg a source settles calls no resolver. On a
+    text naming sources alone the buffered events behind the legs' `frame` and `shape`
+    events follow the fan-out, and a catalogue answer sends their `step` events alone
+    (`_FanOutResult.withheld`).
+    """ (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==dfo_analysis_engine.engine.quotient_of:[375:390]
+==dfo_analysis_engine.engine.share_of:[484:504]
+            denominator_frame,
+            side="denominator",
+            entity=denominator_entity,
+            by=denominator_columns,
+            pinned_unit=denominator_pinned_unit,
+            numerator_by=numerator_by,
+        )
+    refuse_untyped_key_matches(
+        numerator_frame,
+        denominator_frame,
+        numerator=numerator,
+        denominator=denominator,
+        numerator_by=numerator_by,
+        denominator_columns=denominator_columns,
+    )
+    # An un-keyed call (`by=()`) has exactly one implicit key, `()`,
+    # whatever it summed to, including nothing. `two_sided.sum_side`
+    # records only a key some row produced: when an entity binding matches
+    # no row, `()` has no entry in `cells.keys`. Adding it here has the
+    # pairing below run its grain-mismatch check once for the un-keyed case. (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==origin_catalogue.service:[155:171]
+==search.catalogue.service:[95:111]
+        with self._refresh_lock:
+            future = self._in_flight
+        if future is not None:
+            future.result()
+
+    def _maybe_start_refresh(self) -> None:
+        if self._recheck_seconds <= 0:
+            return
+        if self._clock() - self._loaded.checked_at < self._recheck_seconds:
+            return
+        with self._refresh_lock:
+            if self._in_flight is not None:
+                return
+            future: concurrent.futures.Future[None] = concurrent.futures.Future()
+            self._in_flight = future
+        threading.Thread( (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==search.engine.entry.dataset_entries:[489:503]
+==search.engine.entry.parsed:[845:859]
+            per_variable_entities=interpretation.entities,
+            per_variable_date_requests=interpretation.date_requests,
+            per_variable_role_queries=interpretation.role_queries,
+            per_variable_entity_roles=interpretation.entity_roles,
+            per_variable_member_entities=interpretation.member_entities,
+            per_variable_entity_surfaces=interpretation.entity_surfaces,
+            per_variable_entity_words=interpretation.entity_words,
+            per_variable_unit_texts=interpretation.unit_texts,
+            per_variable_source_scopes=interpretation.source_scopes,
+            per_variable_source_codes=interpretation.source_codes,
+            per_variable_pre_resolved=per_variable_pre_resolved,
+            per_variable_operations=interpretation.operations,
+            per_variable_open_axes=interpretation.open_axes,
+            per_variable_separate=interpretation.separate, (duplicate-code)
+/home/user/apis/packages/dfo-data-tools/src/unit_words/unit_class.py:1:0: R0801: Similar lines in 2 files
+==search.engine.region.observations.dispatch:[165:179]
+==search.engine.region.observations.fetch:[1993:2007]
+            sv_dcids,
+            obs_entities,
+            graph=graph,
+            materialise_graph=materialise_graph,
+            materialise_sdmx=materialise_sdmx,
+            facet_filter=facet_filter,
+            scope=scope,
+            sdmx=sdmx,
+            deadline=deadline,
+            member_facts=member_facts,
+            rate_cache=rate_cache,
+            unit_request=unit_request,
+            elected=elected,
+            coverage=coverage, (duplicate-code)
+
+-----------------------------------------------------------------------
+Your code has been rated at 10.00/10 -- below fail-under threshold (10)
+

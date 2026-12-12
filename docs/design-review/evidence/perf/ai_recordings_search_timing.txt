@@ -1,0 +1,41 @@
+urls {'http://localhost:8083': 78, 'http://127.0.0.1:8084': 19}
+recorded_at range 2026-10-24T09:33:15+00:00 2026-12-08T12:49:41+00:00
+envelope bytes n=131 p50=64406 p90=151351 max=444108
+parts per search n=131 p50=1 p90=2 max=4
+timing total ms n=131 p50=1719 p90=8390 max=45403
+request step sources n=23 p50=100 p90=734 max=878
+request step resolve_entities n=7 p50=98 p90=429 max=429
+request step response_cache_layer2 n=33 p50=1 p90=2 max=4
+request step coverage n=131 p50=0 p90=0 max=1
+request step confirm_pins n=28 p50=0 p90=0 max=0
+request step interpret_parts n=28 p50=0 p90=1 max=20
+part step shape n=176 p50=469 p90=1741 max=6683
+part step composite_plans n=26 p50=180 p90=447 max=781
+part step phase_outcome n=171 p50=155 p90=831 max=3701
+part step bind n=176 p50=138 p90=517 max=2095
+part step jev_bind n=57 p50=134 p90=788 max=2259
+part step shape_rank n=67 p50=110 p90=587 max=1180
+part step phase_bind n=176 p50=102 p90=689 max=7362
+part step materialise n=171 p50=98 p90=1020 max=8038
+part step recall n=176 p50=100 p90=869 max=3308
+part step shape_probe n=176 p50=96 p90=198 max=1287
+part step dataset_offers n=9 p50=78 p90=594 max=594
+part step shape_groups n=176 p50=73 p90=320 max=1272
+part step phase_place_bindings n=175 p50=67 p90=687 max=7680
+part step answer n=171 p50=58 p90=583 max=4674
+part step options n=171 p50=49 p90=1313 max=6190
+part step phase_settle n=175 p50=21 p90=410 max=1633
+part step shape_availability n=18 p50=11 p90=220 max=291
+part step shape_probe_coverage n=130 p50=8 p90=62 max=462
+part step shape_arcs n=176 p50=2 p90=4 max=705
+part step shape_admission n=176 p50=1 p90=59 max=4124
+part step shape_labels n=176 p50=1 p90=14 max=177
+part step shape_denominators n=67 p50=1 p90=27 max=2181
+part step shape_quantity n=67 p50=1 p90=196 max=1816
+part step phase_check_entities n=176 p50=0 p90=0 max=0
+part step phase_derive_shapes n=176 p50=0 p90=1 max=1
+part step phase_facet_requests n=173 p50=0 p90=0 max=25
+part step phase_materialise n=173 p50=0 p90=110 max=7124
+part step phase_prune_and_rank n=176 p50=0 p90=0 max=0
+part step phase_resolve_places n=176 p50=0 p90=1 max=105
+part step phase_unit_hold_shape n=65 p50=0 p90=0 max=0
