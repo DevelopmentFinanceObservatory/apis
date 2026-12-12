@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 from dfo_frame_grammar import Frame, frame_sha256
 
 from dfo_apis.datasets.admission import pricing
-from dfo_apis.datasets.analysis.roots.plans import frame_stat_vars, stat_vars_frame
+from dfo_apis.datasets.analysis.roots.version_facts import frame_stat_vars, stat_vars_frame
 from dfo_apis.datasets.render.render_and_store import (
     render_and_store_canonical_frame,
 )

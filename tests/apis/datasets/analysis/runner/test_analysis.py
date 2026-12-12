@@ -38,7 +38,8 @@ from dfo_apis.datasets.analysis.recipes.forms import RecipeFormRefused
 from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.recipes.store import ReplayedFrame
-from dfo_apis.datasets.analysis.roots import frame_refs, plans
+from dfo_apis.datasets.analysis.roots import frame_refs
+from dfo_apis.datasets.analysis.roots import rendering as roots_rendering
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import answers, computing, planning, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
@@ -838,7 +839,7 @@ class _NamedRootSource(FakeRootSource):
             move_facts_stamp=None if self.move_facts is None else _STAMP,
             move_facts_judged=_STAMP,
         )
-        named = plans._root(
+        named = roots_rendering._root(
             spec_id=resolved.dataset.spec_id,
             content_version=resolved.dataset.content_version,
             options=resolved.record["options"],

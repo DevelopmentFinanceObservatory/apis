@@ -32,7 +32,7 @@ import dfo_apis.datasets.wire.models.manifest as manifest_models
 from dfo_analysis_engine.run import checked_calls
 from dfo_analysis_engine.run.calls import CarriedFacts
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.analysis.roots import plans
+from dfo_apis.datasets.analysis.roots import version_facts
 from dfo_apis.datasets.analysis.runner import computing
 from dfo_apis.datasets.doors.computed import analysis_routes
 from dfo_apis.datasets.frames.move_facts import serving_facts_stamp
@@ -611,7 +611,7 @@ def test_a_stored_root_whose_trace_counts_no_observations_reads_no_frame_while_k
     request's key and answer."""
     rig = _Rig(monkeypatch)
     monkeypatch.setattr(contributors, "_counts_recorded", lambda trace: False)
-    monkeypatch.setattr(plans, "_counts_recorded", lambda trace: False)
+    monkeypatch.setattr(version_facts, "_counts_recorded", lambda trace: False)
     threads: list[str] = []
     read = analysis_roots.LiveRootSource._stored_stat_vars
 

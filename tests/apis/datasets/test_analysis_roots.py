@@ -36,7 +36,9 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import ledger, pricing
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.analysis.roots import frame_refs, plans
+from dfo_apis.datasets.analysis.roots import frame_refs, heads, plans, version_facts
+from dfo_apis.datasets.analysis.roots import recorded as roots_recorded
+from dfo_apis.datasets.analysis.roots import rendering as roots_rendering
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
 from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_for,
@@ -45,6 +47,8 @@ from dfo_apis.datasets.analysis.roots.frame_refs import (
 )
 from dfo_apis.datasets.analysis.roots.plans import (
     Needs,
+)
+from dfo_apis.datasets.analysis.roots.rendering import (
     summed_count,
 )
 from dfo_apis.datasets.analysis.roots.source import (
@@ -236,6 +240,11 @@ def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
         "served_spec",
         lambda *, spec_id, **_: SimpleNamespace(spec_id=served.get(spec_id, spec_id), identity={}),
     )
+    monkeypatch.setattr(
+        heads,
+        "served_spec",
+        lambda *, spec_id, **_: SimpleNamespace(spec_id=served.get(spec_id, spec_id), identity={}),
+    )
 
 
 def _plans_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -275,7 +284,7 @@ def test_a_dataset_s_newest_roots_settle_its_head_once_and_read_it_as_pinned_roo
         return ResolvedRoot(frame=pair, dataset=pair, record={}, rendering={})
 
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
-    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    monkeypatch.setattr(heads, "settle_head", settle)
     monkeypatch.setattr(LiveRootSource, "_at_version", at_version)
     _plans_as_resolved(monkeypatch)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
@@ -309,7 +318,7 @@ def test_a_source_given_settled_versions_names_every_unsettled_head_and_reads_no
     )
     _plans_as_resolved(monkeypatch)
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
-    monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
+    monkeypatch.setattr(heads, "settle_head", Unwired("settle_head"))
     roots = LiveRootSource(
         deps=Unwired("deps"),  # ty: ignore[invalid-argument-type]
         recipes=Unwired("recipes"),  # ty: ignore[invalid-argument-type]
@@ -329,7 +338,7 @@ def test_a_verification_source_settles_no_head(monkeypatch: pytest.MonkeyPatch) 
     `settle_head`."""
     _served(monkeypatch)
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
-    monkeypatch.setattr(analysis_roots, "settle_head", Unwired("settle_head"))
+    monkeypatch.setattr(heads, "settle_head", Unwired("settle_head"))
     monkeypatch.setattr(analysis_door, "analysis_bounds", lambda current: None)
     monkeypatch.setattr(analysis_routes, "analysis_bounds", lambda current: None)
     monkeypatch.setattr(analysis_door, "analysis_stores", lambda current, **_: None)
@@ -411,10 +420,10 @@ def test_settling_files_each_version_under_the_definition_its_posted_id_serves_n
         judged.append(stored.spec_id)
         return _judged_cold(**kwargs)
 
-    monkeypatch.setattr(analysis_roots, "settle_head", settle)
-    monkeypatch.setattr(analysis_roots, "judge_head", judge)
+    monkeypatch.setattr(heads, "settle_head", settle)
+    monkeypatch.setattr(heads, "judge_head", judge)
 
-    settled = analysis_roots.settle_heads(
+    settled = heads.settle_heads(
         {_SPEC: _SPEC, moved: moved},
         # `settle_heads` reads the inline rebuilds setting before it settles any head.
         deps=SimpleNamespace(  # ty: ignore[invalid-argument-type]
@@ -477,14 +486,14 @@ def test_settling_judges_every_head_then_submits_the_others_before_the_inline_re
         events.append(("settle", stored.spec_id, inline))
         return _CV
 
-    monkeypatch.setattr(analysis_roots, "judge_head", judge)
-    monkeypatch.setattr(analysis_roots, "settle_head", settle)
+    monkeypatch.setattr(heads, "judge_head", judge)
+    monkeypatch.setattr(heads, "settle_head", settle)
     settings = settings_with(
         DatasetsBuildSettings.from_env(),
         update={"analysis_settle_inline_rebuilds": inline_rebuilds},
     )
 
-    settled = analysis_roots.settle_heads(
+    settled = heads.settle_heads(
         {spec_id: spec_id for spec_id in ("spec_a", "spec_b", "spec_c")},
         deps=SimpleNamespace(settings=settings),  # ty: ignore[invalid-argument-type]
         trace_id=None,
@@ -521,6 +530,11 @@ def test_a_spec_root_records_the_default_enrichment_of_the_version_it_reads(
     resolved against the roles of the version its head names, as the record keeps them."""
     monkeypatch.setattr(
         analysis_roots,
+        "served_spec",
+        lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
+    )
+    monkeypatch.setattr(
+        heads,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity=identity),
     )
@@ -604,7 +618,7 @@ def test_a_root_s_groups_count_the_trace_s_stat_vars_only_where_the_frame_holds_
         ),
     )
 
-    recorded = plans._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
+    recorded = roots_rendering._recorded_groups(manifest, profile=profile)  # ty: ignore[invalid-argument-type]
 
     assert recorded == groups
     roots = [pricing.RootRead(rows=1, held=0, groups=recorded)]
@@ -985,7 +999,7 @@ def test_a_frame_summed_under_another_sum_rule_is_another_frame(
     groupby = {"by": ["time_period"], "op": "sum"}
     old_summed = frame_ref_for(columns=columns, groupby=groupby, **named)
     old_plain = frame_ref_for(columns=columns, **named)
-    monkeypatch.setattr(plans, "SUM_RULE", "another_rule")
+    monkeypatch.setattr(roots_recorded, "SUM_RULE", "another_rule")
     monkeypatch.setattr(frame_refs, "SUM_RULE", "another_rule")
 
     assert frame_ref_for(columns=columns, groupby=groupby, **named) != old_summed
@@ -1161,6 +1175,11 @@ def test_a_spec_root_that_selects_columns_is_one_read_of_the_posted_list(
     `reporting_organisation` is read once and recorded as the posted list, sorted."""
     monkeypatch.setattr(
         analysis_roots,
+        "served_spec",
+        lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
+    )
+    monkeypatch.setattr(
+        heads,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
     )
@@ -1753,9 +1772,9 @@ def test_a_frame_stored_before_its_root_pair_named_the_cut_answers_a_run_of_its_
             enrichment_stamp=enrichment_stamp,
         )
 
-    monkeypatch.setattr(plans, "frame_ref_for", unnamed_cut)
+    monkeypatch.setattr(roots_rendering, "frame_ref_for", unnamed_cut)
     stored = _summed_stat_vars(client, data)
-    monkeypatch.setattr(plans, "frame_ref_for", named)
+    monkeypatch.setattr(roots_rendering, "frame_ref_for", named)
 
     again = _summed_stat_vars(client, data)
 
@@ -1988,7 +2007,7 @@ def test_a_root_whose_rebuild_was_queued_waits_unless_the_rebuild_failed(
 
     _served(monkeypatch)
     monkeypatch.setattr(analysis_roots, "fresh_head_version", lambda *_, **__: None)
-    monkeypatch.setattr(analysis_roots, "settle_head", submitted)
+    monkeypatch.setattr(heads, "settle_head", submitted)
     roots = LiveRootSource(deps=Unwired("deps"), recipes=Unwired("recipes"))  # ty: ignore[invalid-argument-type]
 
     with pytest.raises(refused):
@@ -2004,6 +2023,11 @@ def test_a_stored_head_revoked_under_one_posted_id_refuses_that_id_alone(
     alias = "spec_" + "b" * 32
     monkeypatch.setattr(
         analysis_roots,
+        "served_spec",
+        lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
+    )
+    monkeypatch.setattr(
+        heads,
         "served_spec",
         lambda **_: SimpleNamespace(spec_id=_SPEC, identity={"entities": {}}),
     )
@@ -2055,7 +2079,9 @@ def test_a_frame_file_linked_under_a_current_key_is_not_an_earlier_format() -> N
     )
 
     held = [
-        plans._holds_earlier_format([_frame_file(key, rendering)], enrichment_digest=_DIGEST)
+        roots_recorded._holds_earlier_format(
+            [_frame_file(key, rendering)], enrichment_digest=_DIGEST
+        )
         for key in (*keys, stale, earlier)
     ]
 
@@ -2106,7 +2132,7 @@ def test_a_failed_record_of_the_stat_vars_returns_the_ones_counted(
     )
     location = SimpleNamespace(media_type="application/vnd.apache.parquet", size_bytes=1)
     monkeypatch.setattr(source, "_stat_vars_frame", lambda *_: location)
-    monkeypatch.setattr(plans, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
+    monkeypatch.setattr(version_facts, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
     monkeypatch.setattr(analysis_roots, "_distinct_stat_vars", lambda *_, **__: ["A", "B"])
 
     assert source._stored_stat_vars(_SPEC, _CV, {}, rows=2) == ["A", "B"]

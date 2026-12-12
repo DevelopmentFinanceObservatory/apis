@@ -122,45 +122,52 @@ from dfo_apis.datasets.analysis.roots.frame_refs import (
     _reads_file,
     record_options,
 )
+from dfo_apis.datasets.analysis.roots.heads import _pending, _settled
+from dfo_apis.datasets.analysis.roots.planning import (
+    _pin_verdict,
+    implied_groupby,
+)
 from dfo_apis.datasets.analysis.roots.plans import (
     _MOST_PLANS,
     _RENDERED_ANEW_RETRY_AFTER_S,
     CarriedReads,
     Needs,
     RootPlan,
-    _bare_stat_vars,
-    _data_artifact,
     _Deferred,
-    _distinct_stat_vars,
     _Effect,
     _FrameLayoutFile,
     _Handle,
     _HeadSettledAgain,
-    _holds_earlier_format,
-    _listed_base,
     _LocatedFrame,
-    _log_rendered_anew,
-    _log_sum_refused,
-    _pin_verdict,
-    _pinned_handle,
-    _pinned_revocation,
     _Recorded,
-    _recorded_groups,
     _RefusalKey,
-    _rendered_count,
-    _resolved_stat_vars,
-    _root,
     _SettleNeeded,
-    _sum_refused,
-    _trace_composite,
     _Unserved,
     _UnstoredFrame,
     _UnstoredFrameLayout,
-    _with_summed,
-    implied_groupby,
     logger,
+)
+from dfo_apis.datasets.analysis.roots.recorded import (
+    _data_artifact,
+    _holds_earlier_format,
+)
+from dfo_apis.datasets.analysis.roots.rendering import (
+    _listed_base,
+    _log_rendered_anew,
+    _pinned_handle,
+    _recorded_groups,
+    _rendered_count,
+    _root,
+    _trace_composite,
+    _with_summed,
     root_reporters_summed,
     summed_count,
+)
+from dfo_apis.datasets.analysis.roots.version_facts import (
+    _bare_stat_vars,
+    _distinct_stat_vars,
+    _resolved_stat_vars,
+    _sum_refused,
 )
 from dfo_apis.datasets.analysis.runner.requests import (
     STORED,
@@ -171,6 +178,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     Latest,
     LocatedRoot,
     PinnedFileReplaced,
+    PinnedRootRevoked,
     RenderNeeded,
     ResolvedRoot,
     RootExpired,
@@ -219,10 +227,7 @@ from dfo_apis.datasets.serving.heads.head_freshness import (
     stored_head_version,
 )
 from dfo_apis.datasets.serving.heads.heads import (
-    JudgedHead,
-    judge_head,
     served_spec,
-    settle_head,
 )
 from dfo_apis.datasets.serving.heads.render_ahead import (
     mark_recorded_read,
@@ -231,7 +236,6 @@ from dfo_apis.datasets.serving.heads.render_ahead import (
 )
 from dfo_apis.datasets.serving.operations.renewal import renew_if_expiring
 from dfo_apis.datasets.serving.operations.submit import (
-    OPERATION_SUBMIT_RETRY_AFTER_MS,
     OperationSubmitted,
 )
 from dfo_apis.datasets.serving.reads.definition_deps import (
@@ -291,6 +295,7 @@ from dfo_data_tools.indexes.code_index.model.types import summable_axes
 from dfo_data_tools.indexes.source_facts.method_status import method_status_classes_digest
 from dfo_data_tools.materialise.output.profile import OutputProfile
 from dfo_data_tools.materialise.output.reshape import SUM_FOLD_VERSION, RollupNotSummableError
+from dfo_data_tools.platform.telemetry.cloud_logging import JSON_FIELDS_ATTR
 
 
 class LiveRootSource:
@@ -2408,125 +2413,49 @@ def newest_spec_version(
     return root.dataset
 
 
-def _settled(
-    served: StoredDefinition,
-    *,
-    deps: DefinitionDeps,
-    trace_id: str | None,
-    unusable: str | None = None,
-    inline: bool = True,
-    judged: JudgedHead | None = None,
-) -> str:
-    """The dataset version a newest root of `served` reads once its head is settled
-    (`doors.definition.settle_head`, given `unusable`, `inline` and `judged`).
-
-    Raises:
-        AnalysisPending: The rebuild runs past the inline budget, or is not run inline,
-            naming its operation.
-        RefreshRebuildFailed: The rebuild failed and will not be retried.
-    """
-    try:
-        return settle_head(
-            stored=served,
-            deps=deps,
-            trace_id=trace_id,
-            unusable=unusable,
-            inline=inline,
-            judged=judged,
-        )
-    except OperationSubmitted as submitted:
-        operation = submitted.operation
-        if operation.state == "failed":
-            raise RefreshRebuildFailed(
-                operation_id=operation.id,
-                refusal_code=operation.refusal_code,
-                refusal=operation.refusal,
-            ) from None
-        raise _pending(operation.id) from None
-
-
-def settle_heads(
-    heads: Mapping[str, str],
-    *,
-    deps: DefinitionDeps,
-    trace_id: str | None,
-    unusable: Mapping[str, str] | None = None,
-) -> dict[str, str]:
-    """The dataset version each newest dataset `heads` names reads, each head settled in turn
-    (`_settled`), for a request keyed by a source given `settled` (`HeadsUnsettled`). `heads`
-    maps each served id to an id a root posted it under. The posted id is resolved again here,
-    and each version is filed under the served id that resolution names, the definition it
-    settled, so a registry change since keying files no version under a definition it was
-    not read from, and two posted ids that now name one definition settle it once. `unusable`
-    maps a served id to the digest of a stored frame of its head's version a read found missing
-    or corrupt, so that head rebuilds (`HeadFrameUnreadable`).
-
-    Every head is judged first, a kept head's frame renewed when aged and nothing rebuilt
-    (`doors.definition.judge_head`). The first `analysis_settle_inline_rebuilds` heads that
-    need a rebuild then rebuild inline, and every other one submits its rebuild as an
-    operation before they start, so one request's settle does a bounded share of inline work
-    while its operations run. At 0 every rebuild is submitted. Every head is settled before a
-    pending one answers, so one pending answer names every rebuild the request waits on.
-
-    Raises:
-        AnalysisPending: A rebuild runs past the inline budget or past the inline rebuilds,
-            every such rebuild named.
-        RefreshRebuildFailed: A rebuild failed and will not be retried.
-        As `served_spec` and `settle_head`.
-    """
-    settled: dict[str, str] = {}
-    pending: list[AnalysisPending] = []
-    # Two posted ids a registry change has moved to one served definition settle it once.
-    distinct: dict[str, StoredDefinition] = {}
-    for posted in heads.values():
-        stored = served_spec(spec_id=posted, deps=deps, trace_id=trace_id)
-        distinct.setdefault(stored.spec_id, stored)
-    served = list(distinct.values())
-    judged = [
-        judge_head(
-            stored=stored,
-            deps=deps,
-            trace_id=trace_id,
-            unusable=(unusable or {}).get(stored.spec_id),
-        )
-        for stored in served
-    ]
-    kept = [index for index, head in enumerate(judged) if head.version is not None]
-    cold = [index for index, head in enumerate(judged) if head.version is None]
-    inline = cold[: deps.settings.analysis_settle_inline_rebuilds]
-    for index in [*kept, *cold[len(inline) :], *inline]:
-        stored = served[index]
-        try:
-            settled[stored.spec_id] = _settled(
-                stored,
-                deps=deps,
-                trace_id=trace_id,
-                unusable=(unusable or {}).get(stored.spec_id),
-                inline=index in inline,
-                judged=judged[index],
-            )
-        except AnalysisPending as waiting:
-            pending.append(waiting)
-    if pending:
-        raise AnalysisPending(
-            operations=list(
-                dict.fromkeys(operation for waiting in pending for operation in waiting.operations)
-            ),
-            retry_after_s=max(waiting.retry_after_s for waiting in pending),
-        )
-    return settled
-
-
-def _pending(operation_id: str) -> AnalysisPending:
-    return AnalysisPending(
-        operations=(operation_id,), retry_after_s=OPERATION_SUBMIT_RETRY_AFTER_MS / 1000
-    )
-
-
 __all__ = [
     "KIND_COLUMNS",
     "LiveRootSource",
     "frame_from_frame_layout",
     "newest_spec_version",
-    "settle_heads",
 ]
+
+
+_SUM_REFUSED_EVENT = "datasets_analysis_root_sum_refused"
+"""The `event` of the line logged when the datasets door refuses a sum the planner implied for
+an analysis root, which is then read unsummed."""
+
+
+def _log_sum_refused(
+    *,
+    spec_id: str,
+    content_version: str,
+    by: Sequence[str],
+    refused: Mapping[str, str],
+) -> None:
+    logger.info(
+        "analysis root read unsummed spec_id=%s content_version=%s axis=%s precondition=%s",
+        spec_id,
+        content_version,
+        refused["axis"],
+        refused["precondition"],
+        extra={
+            JSON_FIELDS_ATTR: {
+                "event": _SUM_REFUSED_EVENT,
+                "spec_id": spec_id,
+                "content_version": content_version,
+                "by": list(by),
+                "axis": refused["axis"],
+                "precondition": refused["precondition"],
+            }
+        },
+    )
+
+
+def _pinned_revocation(revoked: SnapshotRevoked, pin: str | None) -> PinnedRootRevoked | None:
+    """`revoked`, met by a root that pins the file `pin`, as the refusal that names its fix
+    (`PinnedRootRevoked`), `None` for a root that pins none or a refusal that names it
+    already."""
+    if pin is None or isinstance(revoked, PinnedRootRevoked):
+        return None
+    return PinnedRootRevoked(revoked, artifact_digest=pin)
