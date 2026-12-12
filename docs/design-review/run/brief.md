@@ -81,3 +81,9 @@ Consequences:
 "when you say this, would you call it v2? I don't believe there are any external consumers right now tbh. I also probably shouldn't be precious about releasing a v2 this early, if its the best thing to do."
 
 Coordinator's answer given: call it v2; do not reuse the v1 name; ship v2 as a preview and declare it stable after the three first-party consumers have migrated; delete v1 fast because no external callers exist (to be confirmed from the website's key table); redirect issued share links and citations; ship a change policy with v2. The owner is open to v2 now.
+
+## Owner request for independent reviews (2026-12-12)
+
+"It would be great to run the contracts and designs by independent adversarial (one type) and over engineering (another type) agents to see what we learn"
+
+Done as four reviewers that see only the committed design documents and evidence, with the run notes and proposals withheld so they are not anchored: two adversarial (contract and callers; architecture and migration) and two over-engineering (contract; architecture and migration). They run beside the consultant's review, which has read the synthesis. Findings land in `review-redteam-*.md` and `review-simplicity-*.md`.
