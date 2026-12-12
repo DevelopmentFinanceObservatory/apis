@@ -39,19 +39,22 @@ The order is fixed: evidence, then problem definition, then design. No design wo
 - [x] A15 Usage: PostHog analytics and recorded measurements. Cloud Logging holds the per-request records (`dfo_platform/caller.py`) and this session has no credentials for it, so request-level traffic is a known gap to put to the owner.
 - [x] A16 Rationale and invariants: conformance clauses, policy notes, eval corpus, PR and issue history. Output: invariants `I-xx`, constraints `K-xx`, a complete clause inventory, the forces behind each complicated area.
 
+- [x] A17 Infra topology (Sonnet), added after the owner approved reading the `infra` repo at the B5 checkpoint: deployed Cloud Run settings, stores, identity, telemetry. Corrects A18 C13 (the prod worker keeps one warm instance).
 - [x] A18 Performance anatomy (Opus): latency budget of the hot journeys end to end across gateway, service, worker, LLM and graph, the structural causes of slowness, ranked opportunities and a measurement plan. Added after the owner reported the system can be slow.
+
+- [ ] A19 Test portability (Sonnet), added after the owner asked rewrite or refactor: classify the test estate by what it is coupled to (wire, public function, internals, golden data), how conformance clauses and the eval gate bind to tests, and what share survives a new contract or a rewritten surface. Feeds `07-migration.md` and the options appraisal.
 
 ### Stage B: problem definition (coordinator, from the evidence files)
 
 - [x] B1 `01-current-system.md`: reference. Includes the context map of the bounded contexts and the baseline counts (routes, concepts, round trips per journey).
 - [x] B2 `02-needs.md`: actors and jobs `N-xx`, each with its current journey as a sequence of HTTP calls (round trips, concepts to learn). Needs are the consumer's ultimate needs, stated without reference to today's routes. Quality-attribute scenarios `Q-xx` in six-part form (source, stimulus, artefact, environment, response, measure) with current value and target. Invariants `I-xx`, constraints `K-xx`, non-goals.
 - [x] B3 `03-problems.md`: symptoms clustered into 10 to 20 root causes `P-xx`. Each has the needs and scenarios it harms, the consumers it reaches, evidence, the force that created it, essential or accidental, contract-visible or internal, confidence. Ranked by harm to high-ranked scenarios, times reach, times compounding. Cost to fix stays out of the ranking. Patterns worth keeping `G-xx`.
-- [ ] B4 `04-state-of-the-art.md`: short, limited to the standards the design cites.
-- [ ] B5 **Owner checkpoint.** Show the owner the one-page needs and the top problems. Ask: primary audience in a year, rank of the quality attributes, which upstream services are fixed, non-goals. Stage C starts after the answers.
+- [x] B4 `04-state-of-the-art.md`: short, limited to the standards the design cites.
+- [x] B5 **Owner checkpoint.** Show the owner the one-page needs and the top problems. Ask: primary audience in a year, rank of the quality attributes, which upstream services are fixed, non-goals. Stage C starts after the answers.
 
 ### Stage C: design
 
-- [ ] C1 Three independent design proposals (Opus, parallel) from B1 to B5, each under one mandate and the fixed template below.
+- [x] C1 Three independent design proposals (Opus, parallel) from B1 to B5, each under one mandate and the fixed template below.
   - Mandate A, resource model, standards-led: one uniform resource model with resource-oriented conventions (standard methods, long-running operations, HTTP caching, cursor pagination).
   - Mandate B, job-first, consumer-led: designed backwards from the top consumer journeys, agent and website flows first, fewest round trips, task-shaped endpoints.
   - Mandate C, subtraction: the smallest surface that meets every high-ranked need, under a concept and route budget of half the current count, deleting before adding.
@@ -115,4 +118,4 @@ No code changes, so no test run. The checks are:
 
 - Request-level production traffic (which routes, which callers, latency) sits in Cloud Logging, which this session cannot read. Ask the owner at B5 whether third parties call the API today.
 - The four B5 questions.
-- The `infra` repo (ingress, Cloud Run sizing and scaling, probes, schedulers, IAM) is outside the scope the owner approved, and A1 could not verify that topology from `apis`. Ask at B5 whether to read it.
+- The `infra` repo: the owner approved a read-only read at B5; see `evidence/A17-infra.md`.

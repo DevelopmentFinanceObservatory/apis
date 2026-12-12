@@ -93,6 +93,7 @@ Symptoms:
 - A18 C11, C12: `get_data` is about nine apis and storage calls, six to nine in series, adding 0.8 to 2 s to the build; the SDK fetch is about seven (A10 C1). Polling adds up to 25% of elapsed time, at most 8 s.
 - A18 C14, §2g: an MCP Search with skills waits up to 22.5 s for the skills index on a new instance (`src/search/engine/app.py:565`); the Graph schema build is bounded at 20 s and stalls under idle CPU throttling; instances added by scale-out get no warm probe.
 - A18 C8: one process on one vCPU. Six concurrent heavy requests on two cores reached the 45 s timeout (`.github/workflows/eval-gate.yml:20-24`). A third of mint time is CSV parsing under the GIL.
+- A17: apis runs one to five instances of 1 vCPU and 4 GiB with CPU throttled between requests and a TCP startup probe, so a new instance takes traffic before its indexes are built. There is no shared cache service. Postgres is one zonal instance with 300 connections in production, which is what caps apis at five instances.
 - A18 C19: nine timeouts between 45 s and 180 s stack across the layers; no layer divides one budget.
 - A16 K-02, K-07: 0.5 to 1 s per Data Commons request; 44 members fetched one by one take 10.2 s against 4.1 s batched.
 - `evidence/perf/startup.json`: 3.3 s of imports, 6.65 s to a built app with its OpenAPI document, 484 MiB, measured offline on four cores. Production start time is not measured.
@@ -101,7 +102,7 @@ Symptoms:
 
 Checked and found cheap: serialising a Search response costs 1.3 ms at p50 and gzip under 2 ms (`evidence/perf/serialise.txt`). Graph's large documents are encoded once per build.
 
-Causes by class (A18 §3 lists 24): architecture (C1 to C6, C8 to C10, C13 to C15, C20, C21), contract (C7, C11, C12, C16 to C19, C23, C24), upstream (C5, C22). The per-step figures come from recorded fixtures and committed measurements. Production per-step timings sit in Cloud Logging, which this review could not read, so the frequency of 30 s graph reads in production is unknown.
+Causes by class (A18 §3 lists 24): architecture (C1 to C6, C8 to C10, C13 to C15, C20, C21; C13 applies to dev only, since the production worker keeps one warm instance), contract (C7, C11, C12, C16 to C19, C23, C24), upstream (C5, C22). The per-step figures come from recorded fixtures and committed measurements. Production per-step timings sit in Cloud Logging, which this review could not read, so the frequency of 30 s graph reads in production is unknown.
 
 - Harms: Q-01, Q-02, Q-14, Q-15; N-01, N-02, N-03a, N-03b, N-10. K-27 (45 s tool-call cap) makes every extra call count for agents. Reaches website, agent, SDK and operators through cost.
 - Force: A16 "Response cache" (uncached p50 2.3 s, p99 12.7 s), "Graph release" (mixer cost) and "Search deadlines". No recorded reason for the number of model calls.

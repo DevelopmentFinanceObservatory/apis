@@ -50,3 +50,34 @@ Committed under `docs/design-review/` (outside the published docs site, whose `d
 8. `README.md` — the summary and the decisions left to the user.
 
 Raw evidence files from the research agents are kept in `docs/design-review/evidence/`.
+
+## Owner checkpoint answers (B5, 2026-12-12)
+
+- **Primary audience in a year**: agents and developers first. One public contract for programmatic callers (MCP agents, the SDK, third-party developers). The website and Studio are ordinary clients of that contract, with nothing built only for them.
+- **Public edge**: public API policy (identity, keys, limits, versioning, cache rules) lives in the API service, which can be called directly. The website keeps only browser concerns (cookies, guest allowances).
+- **Infrastructure**: stay on the GCP stack (Cloud Run, Postgres, GCS, Cloud Tasks). Additions allowed, each with its running cost stated: splitting the one service into several from the same image, a shared cache such as Redis, warm minimum instances. Data Commons and Gemini stay as upstream services.
+- **Infra repo**: may be read, read-only.
+- **Quality ranks**: no objection raised to the proposed high ranks (Q-01, Q-02, Q-04, Q-05, Q-08, Q-15). Treat as confirmed.
+- Not asked, left to the designs and listed as owner decisions in the final README: how long `/api/v1` must keep working, version retention, LLM cost ceiling, whether Graph Explorer and Skills routes are public.
+
+## Owner question during Stage C (2026-12-12)
+
+"based on your explorations etc, would it almost be easier to do a clean rewrite? or would be be better to do a refactor?"
+
+Coordinator's answer given: rewrite the contract and edge cleanly as a new version beside `/api/v1`, keep and refactor the domain core under the eval gate, ship cheap latency fixes now. Each design proposal must state its own position on rewrite versus refactor per component, with reasons, and the final README's options appraisal must cost it.
+
+## Owner note on the code reorganisation (2026-12-12)
+
+"yes and the thing is that some of the plan about implementation will change as the restructuring plan lands. So you're following the right methodology in terms of thinking about design etc. Something to keep in mind as the details of how we get from the current to the new shape will change. Though as I mentioned, that project is basically reorganising code rather than refactoring or redesigning it"
+
+Consequences:
+- The target contract and architecture are stated in terms of behaviour, concepts and responsibilities, which the reorganisation does not change.
+- `07-migration.md` sequences work by capability and by outcome, names the baseline commit (5ec3231f) for every file path it cites, and says that paths and module names will move when the reorganisation lands. Steps must not depend on today's file layout.
+- Evidence files keep their `path:line` citations as a record at the baseline commit.
+- Still do not read `apis-reorg-run`.
+
+## Owner on versioning (2026-12-12)
+
+"when you say this, would you call it v2? I don't believe there are any external consumers right now tbh. I also probably shouldn't be precious about releasing a v2 this early, if its the best thing to do."
+
+Coordinator's answer given: call it v2; do not reuse the v1 name; ship v2 as a preview and declare it stable after the three first-party consumers have migrated; delete v1 fast because no external callers exist (to be confirmed from the website's key table); redirect issued share links and citations; ship a change policy with v2. The owner is open to v2 now.

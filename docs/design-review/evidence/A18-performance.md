@@ -441,3 +441,10 @@ A design that meets these needs O1, O2 or O17, O3, O5, O13, O15 and O16 at least
 - The A11 claim that polls after the first carry no `retry_after_ms`: the poll door now computes one (`doors/meta.py:344`), so the claim may describe an older apis; the data-mcp client still falls back to 2 s.
 - The documents disagree on the member fetch pool width (16 in `DATASETS_MINT_MEMBER_MAX_CONCURRENCY`, "the current four" in the same doc's last section); I did not resolve which applies to the group fetch.
 - Graph routes, Presentation routes and `run_steps` have no timing anywhere I could read.
+
+## 8. Corrections from the infra repo (A17)
+
+- C13: the Datasets worker keeps one warm instance in production (`infra:infra/dfo-prod/apis/env.auto.tfvars:36`). It scales to zero in dev only.
+- K-15 confirmed: apis runs one to five instances, 1 vCPU and 4 GiB each, with request-based CPU and startup boost (`infra:infra/stacks/apis/main.tf:364-381`).
+- The apis startup probe is the default TCP probe, so a new instance can take traffic before its lazy indexes are built (`infra:infra/modules/cloud-run-service/main.tf:127-143`).
+- There is no Redis or Memorystore, no Cloud Trace and no SLO. Cloud Run request logs reach a BigQuery view in production only.
