@@ -250,7 +250,7 @@ def _served(monkeypatch: pytest.MonkeyPatch, **served: str) -> None:
 
 
 def _plans_as_resolved(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Plan each root as a test's `_at_version` or `_read_of` returns it, the resolved root
+    """Plan each root as a test's `RootPlanner.at_version` or `RootPlanner.read_of` returns it, the resolved root
     itself, which the final step returns as it is (`LiveRootSource._planned`,
     `LiveRootSource._final`). A head only a settle names still waits on it (`Needs`)."""
 

@@ -1,3 +1,15 @@
+"""The plan of an analysis root from records (`RootPlanner`), and the sum a request root
+implies (`implied_groupby`).
+
+A request root that states no `groupby`, under a step other than `filter`, and whose
+version's frame has more than one `StatVar` with data (`description_record.summed_refs`) is
+read summed (`implied_groupby`), unless a step over it names `stat_var`: its options gain
+`groupby` `{by: <"time_period" and the summable axes its steps name, sorted>, op: "sum"}`, and
+`codes`, the code dcids the filters over it keep on each axis `by` keeps, when they keep some
+(`analysis.PlannedRoot`), so its record, the recipe's normal form and the format 2 ref state the
+sum.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -52,7 +64,7 @@ def implied_groupby(
     codes: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any] | None:
     """The `groupby` a root read with no stated one is read with, from the statistical variables with data
-    in its version, `stat_vars` as bare dcids (`LiveRootSource._contributing`), and the words
+    in its version, `stat_vars` as bare dcids (`VersionFacts.contributing`), and the words
     the steps over it name: none when the words name `stat_var` or there are fewer than two
     statistical variables, else `{by, op: "sum"}`, `by` `time_period` and the summable axes those statistical variables
     decode (`dfo_data_tools.indexes.code_index` declarations) that the words name, as the axis or as its
@@ -127,17 +139,17 @@ class RootPlanner:
         effects: list[_Effect],
     ) -> RootPlan:
         """What the records say of `root` read under `latest`, in every mode alike: the
-        dataset version it reads (`_stored_head`, `_newest_version`, else the version it pins),
-        then that version read as a dataset root naming it is (`_at_version`). It renders
+        dataset version it reads (`RequestHeads.stored_head`, `RequestHeads.newest_version`, else the version it pins),
+        then that version read as a dataset root naming it is (`at_version`). It renders
         nothing and branches on no mode. A verification (`render` false) writes nothing
         while it reads.
 
         Raises:
             QueryOptionsInvalid, RootNotStored: As `resolve`.
-            HeadsUnsettled: As `_newest_version`.
-            AnalysisPending, RefreshRebuildFailed: As `_stored_head`.
+            HeadsUnsettled: As `RequestHeads.newest_version`.
+            AnalysisPending, RefreshRebuildFailed: As `RequestHeads.stored_head`.
             SnapshotRevoked: The version is taken down under the id the root posts.
-            _SettleNeeded: As `_newest_version`.
+            _SettleNeeded: As `RequestHeads.newest_version`.
         """
         deps = self._deps
         if root.rendering.groupby is not None:
@@ -210,27 +222,27 @@ class RootPlanner:
     ) -> RootPlan:
         """The version `named` names, read in the rendering it names, from records: its
         manifest (`load_stored`, revocations judged under `revoked_under`), its statistical variables where
-        the root's version or record depends on them (`_contributing`), the groupby the
+        the root's version or record depends on them (`VersionFacts.contributing`), the groupby the
         planner implies from them (`implied_groupby`), and the rendering looked up
-        (`_read_of`). `path_words` may imply a sum, so they always need the statistical variables. A stated
+        (`read_of`). `path_words` may imply a sum, so they always need the statistical variables. A stated
         groupby needs them only to count what it summed (`_resolved`), so one whose stored
         rendering states that count in its `stat_vars_summed` warning reads none. An implied
         sum no record serves is checked for a refusal an earlier read recorded
-        (`_recorded_refusal`), which leaves the read unsummed, before anything renders or
+        (`VersionFacts.recorded_refusal`), which leaves the read unsummed, before anything renders or
         folds; a recorded sum never refused, so it does not cost any such read. A version whose statistical variables
         only its stored frame names resolves `count`.
 
         A sum, implied or stated, over a version a party-totals cut minted reads the cut's
-        base version with the cut and the sum in one rendering (`_cut_base`), the rendering
+        base version with the cut and the sum in one rendering (`cut_base`), the rendering
         that version's frame would give, so the sum does not need the cut version's
         file. That read is planned here again at the base, from the plan of the cut version
         (`cut`), whose pin and verdict it includes. A version a `StatVar` sum recorded from a
         stored `latest` frame whose window spans several years refuses in any rendering
-        (`_refuse_summed_version`).
+        (`refuse_summed_version`).
 
         A root that pins a file (`DatasetRoot.artifact_digest`) has its verdict
         (`RootPlan.pin_refused`) decided from the link of the rendering it names before
-        anything else is read or written, on every plan (`_pinned_link`). A refused plan reads
+        anything else is read or written, on every plan (`pinned_link`). A refused plan reads
         nothing more and asks for no fact, so a refused root reads no statistical variables, decodes no
         frame, marks and renews nothing, and `_final` raises its refusal. The facts an earlier
         plan of it learned stay written: a head settled (`settle_head`) and a sum the fold
@@ -240,7 +252,7 @@ class RootPlanner:
         same way, reads a rendering of the same version summed. A root that reads no file of
         the version it names is vouched for by the pin at resolution only and read as the
         unpinned root's is: one that reads a stored frame, a stated sum or cut naming no
-        columns or the bare frame (`_pinned_link`), and a sum, stated or implied, with columns
+        columns or the bare frame (`pinned_link`), and a sum, stated or implied, with columns
         or without, over a party-totals cut, read from the cut's base. A cut version's verdict
         is decided first like any other and recorded on the plan: it stands once the plan reads
         the cut's rows unsummed, at the cut version or at its base, where no sum is implied or
@@ -250,7 +262,7 @@ class RootPlanner:
         the reads in `effects`.
 
         Raises:
-            RollupNotSummableError: As `_refuse_summed_version`.
+            RollupNotSummableError: As `refuse_summed_version`.
         """
         spec_id, content_version = named.spec_id, named.content_version
         stored = load_stored(
@@ -346,9 +358,9 @@ class RootPlanner:
         )
 
     def stated(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
-        """`resolution`, a root stated with a groupby and no path words, read as `_at_version`
-        reads it: over the base of a party-totals cut (`_cut_base`), then the rendering looked
-        up (`_read_of`), with the version's statistical variables (`_contributing`) unless a stored
+        """`resolution`, a root stated with a groupby and no path words, read as `at_version`
+        reads it: over the base of a party-totals cut (`cut_base`), then the rendering looked
+        up (`read_of`), with the version's statistical variables (`VersionFacts.contributing`) unless a stored
         rendering serves it whose `stat_vars_summed` warning counts what it summed."""
         named = resolution.named
         spec_id, content_version = named.spec_id, named.content_version
@@ -380,7 +392,7 @@ class RootPlanner:
     def read_of(self, resolution: RootPlan, *, unserved: bool, effects: list[_Effect]) -> RootPlan:
         """`resolution` with what its records serve for its options: the stored frame for the
         bare options. Else a version a minting of them records as made from the version
-        (`_recorded_rendering`), which with `unserved` resolves `same_version` when its frame
+        (`RecordedRenderings.rendering`), which with `unserved` resolves `same_version` when its frame
         or file is not served. Else the rendering the version links
         (`current.head_rendering` rendering nothing). A minting none of them serves resolves
         `new_version`, and any other rendering `same_version`, at the version named. Each
@@ -458,7 +470,7 @@ class RootPlanner:
         refuses on the next plan.
 
         A root that reads the file (`_reads_file`) needs it served: the recorded version's
-        file (`_recorded_read` with the file), which with `unserved` refuses when the
+        file (`RecordedRenderings.read` with the file), which with `unserved` refuses when the
         version serves none, else the version's link (`current.head_rendering` rendering
         nothing).
 
@@ -543,7 +555,7 @@ class RootPlanner:
         can be read with once they are known, from records: the fewest any version records
         that a recorded minting with a groupby made from its version, under the serving code
         index and render format, leaving party totals out as the root does, or from the base
-        a party-totals cut minted it from, which a sum of it reads (`_cut_base`). The rows the
+        a party-totals cut minted it from, which a sum of it reads (`cut_base`). The rows the
         version records when no such version is recorded. A bound taken from it before the
         column is read refuses no tree the run computes, and the root, once read, is bounded
         again with what it reads (`analysis._computed_again`)."""

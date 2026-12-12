@@ -1047,7 +1047,7 @@ def test_a_run_keys_a_root_waiting_on_its_stat_vars_without_its_fewest_rows(
 ) -> None:
     """A run's keying stops at a root whose StatVars only its frame names (`StatVarsNeeded`)
     and bounds nothing by its rows, so it reads no recorded version for the fewest rows
-    (`_fewest_rows`)."""
+    (`RootPlanner.fewest_rows`)."""
     monkeypatch.setattr(
         ResolvedStatVar,
         "as_trace_entry",

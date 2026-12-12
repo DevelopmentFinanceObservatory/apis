@@ -1,3 +1,33 @@
+"""The heads of the newest datasets a live root source reads (`RequestHeads`), and their
+settling (`settle_heads`).
+
+A Spec root, and a dataset root under `latest`, reads its dataset's newest version, one per
+dataset in a request whatever its rendering, and is then read as a dataset root naming that
+version is (`RootPlanner.at_version`), so the two key alike. A head confirmed inside the recheck window
+whose stored frame is servable and whose year coverage is counted names that version from its
+records (`current.fresh_head_version`). Any other head is settled (`settle_heads`): judged as
+the definition door judges it and rebuilt when stale, inline within the sync budget for the
+first `analysis_settle_inline_rebuilds` stale heads of a request, while any other rebuild
+answers `AnalysisPending` naming its operation and one that failed and will not be retried
+refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
+`settled` versions settles no head: a dataset neither names nor its records serve raises
+`HeadsUnsettled`, so the door settles every such head in one job and keys the request again.
+Any other source settles a head on its thread. A newest root whose version links a servable stored frame whose
+bytes are gone cannot be read or rendered until the head rebuilds. A source that settles heads
+settles that head once more itself, the frame named unusable, when a render meets the gone
+bytes while the root resolves or is located, and reads the version again once the rebuild
+stores its frame; a rebuild that names another version answers pending, so a retry keys the
+request on it (`RequestHeads.settle_unreadable`). A source given `settled`, and a read
+inside a run's reservation, where a rebuild would reserve inside it, refuse
+`HeadFrameUnreadable` naming the frame, for a door that settles the head again.
+
+Under `latest: "stored"` a Spec or dataset root reads the version its dataset's stored head
+names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
+is then read as a dataset root naming that version is (`RequestHeads.stored_head`), so both
+key alike. Every root of one dataset reads that one version, and the head's check is submitted
+once.
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping
@@ -183,7 +213,7 @@ class RequestHeads:
     def stored_head(self, root: SpecRoot | DatasetRoot, *, trace_id: str | None) -> StoredHead:
         """The head of `root`'s dataset under `latest: "stored"`
         (`current.stored_head_version`), which `root` is then read at as a dataset root naming
-        that version is (`_at_version`), so the two resolve to one record and one version. The
+        that version is (`RootPlanner.at_version`), so the two resolve to one record and one version. The
         first root of a dataset reads the head and submits its check, and every later root of
         it reads that version, judged for revocation under the id it posts. A head the rules
         cannot serve answers pending on its queued rebuild, and a check or rebuild that failed
@@ -199,7 +229,7 @@ class RequestHeads:
         head = self._heads.get(served.spec_id)
         if head is None:
             head = self.head_of(served, posted=root.spec_id)
-            # A revocation is judged under the id each root posts (`_at_version` judges it for
+            # A revocation is judged under the id each root posts (`RootPlanner.at_version` judges it for
             # a head read already), so it is never shared with a root posted under another id.
             if not isinstance(head, SnapshotRevoked):
                 self._heads[served.spec_id] = head
@@ -267,13 +297,13 @@ class RequestHeads:
         (`_rendered`), since roots resolved before may have read the earlier version and a
         request reads one version of a dataset: a retry keys it on the new one. A source given
         `settled`, or one that settled the head again already, refuses as
-        `_refuse_unreadable_head`. Any other version returns, for the caller's refusal.
+        `refuse_unreadable`. Any other version returns, for the caller's refusal.
 
         Raises:
             _HeadSettledAgain: The head was settled again at the same version.
             AnalysisPending: The head settled again names another version, with no operation
                 and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `_settled`.
-            HeadFrameUnreadable: As `_refuse_unreadable_head`.
+            HeadFrameUnreadable: As `refuse_unreadable`.
             RefreshRebuildFailed: As `_settled`.
         """
         if (

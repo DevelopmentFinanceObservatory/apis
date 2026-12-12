@@ -1,4 +1,11 @@
-"""The writes a live root source's reads make once a request (`ReadEffects`)."""
+"""The writes a live root source's reads make once a request (`ReadEffects`).
+
+Each read of a rendering, rendered or recorded, records when the rendering was last read from
+that dataset version (`render_ahead.mark_root_read`), which chooses what a new head renders
+before a reader asks (`render_ahead.render_ahead`). A read of a recorded version whose stored
+frame or read file ends working-tier retention within the renewal margin queues its renewal
+for the worker (`operations.renewal`).
+"""
 
 from __future__ import annotations
 
@@ -126,8 +133,8 @@ class ReadEffects:
         self, spec_id: str, content_version: str, artifacts: Sequence[ArtifactEntryModel]
     ) -> tuple[_Effect, ...]:
         """The refill queue of `artifacts`, files of `{spec_id, content_version}`, offered
-        (`_offer_refills`) once a request when one of them `refill_due` names, and the write of
-        the read of each bare frame-layout Parquet file among them, offered (`_offer_reads`)
+        (`offer_refills`) once a request when one of them `refill_due` names, and the write of
+        the read of each bare frame-layout Parquet file among them, offered (`offer_reads`)
         once a request when there is one. A verification (`render` false) queues and records
         nothing."""
         if not self._render:
@@ -161,7 +168,7 @@ class ReadEffects:
         the Presentation frames, components and shares doors. A read with no join open refuses
         (`move_facts_refill.OfferedOutsideJoin`). A create that outlives the join, or
         one the full pool refuses, may queue nothing, and a later request's read of the root
-        queues it again. It is offered once a request (`_refills`)."""
+        queues it again. It is offered once a request (`refills`)."""
         offer_served_refills(
             self._deps,
             task_creates=self._deps.task_creates,
@@ -175,7 +182,7 @@ class ReadEffects:
     ) -> None:
         """Hand the write of the read of each bare frame-layout Parquet file of `artifacts` to
         `deps.task_creates` (`offer_listed_reads`), as a pool job no door joins. It is offered
-        once a request (`_refills`)."""
+        once a request (`refills`)."""
         offer_listed_reads(
             self._deps,
             task_creates=self._deps.task_creates,

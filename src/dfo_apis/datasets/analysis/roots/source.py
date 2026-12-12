@@ -10,78 +10,12 @@ root asks for enrichment, `without_party_totals: true` when it leaves party tota
   the version's stored frame (`current.head_rendering`). A `groupby` sum or a party-totals cut
   that changes the frame is a separate version (`render.DerivedVersion`), and that version is
   the root's dataset, as it is the `dataset` of data-mcp's mint record.
-  Once a read has recorded that version, a later read of the same dataset version with the
-  same minting options under the same code index and render format reads it with no render
-  (`LiveRootSource._recorded_rendering`). Each such read, rendered or recorded, records when
-  the rendering was last read from that dataset version (`render_ahead.mark_root_read`), which
-  chooses what a new head renders before a reader asks (`render_ahead.render_ahead`). A read of
-  a recorded version whose stored frame or read file ends working-tier retention within the
-  renewal margin queues its renewal for the worker (`operations.renewal`).
 - With no `columns` the frame is the dataset version's stored frame, its canonical frame (or
   frame1 document).
 - With `columns` the frame is the dataset version's frame-layout file of those columns, decoded
   as data-mcp decodes it: every column outside the grammar's reserved set is a role key, an
   empty enrichment cell reads `untyped`, and a text `unit` cell has a unit ref or the JCS text
   of a converted unit.
-
-The frame is named by the pair `frame_ref_for` derives from the columns, the groupby and the
-party-totals cut, and for a frame-layout file from the render format its cells were written
-under (`versions.RENDER_FORMAT`), and for a sum from the rule that added it
-(`versions.SUM_RULE`), so two renderings of one version are two frames.
-
-A root that leaves `columns` to the default is read with the version's default enrichment
-(`default_enrichment`): the root asks the mint for `enrichment: "default"`, which resolves the
-columns from the roles the version's frame has, and its record keeps the resolved `columns`
-(`record_options`). The verbs read them to keep group totals out of a sum or rank and to rank
-places at one level.
-
-A request root that states no `groupby`, under a step other than `filter`, and whose
-version's frame has more than one `StatVar` with data (`description_record.summed_refs`) is
-read summed (`implied_groupby`), unless a step over it names `stat_var`: its options gain
-`groupby` `{by: <"time_period" and the summable axes its steps name, sorted>, op: "sum"}`, and
-`codes`, the code dcids the filters over it keep on each axis `by` keeps, when they keep some
-(`analysis.PlannedRoot`), so its record, the recipe's normal form and the format 2 ref state the
-sum. When the sum refuses
-`rollup_not_summable` the root is read unsummed and records the refusal
-(`ResolvedRoot.sum_refused`), and a source that renders logs one
-`datasets_analysis_root_sum_refused` line when it locates the root. A root whose groupby summed
-statistical variables names them (`ResolvedRoot.stat_vars_summed`). The first read that folds a refused sum
-records it on the version's records (`VersionLister.record_sum_refused`), keyed by the root's
-mint options, the code index and render format it was folded under, the version of the fold
-(`dfo_data_tools.materialise.output.reshape.SUM_FOLD_VERSION`) and the measurement-method classification the fold
-reads (`dfo_data_tools.indexes.source_facts.method_status.method_status_classes_digest`), and the first read that
-counts the statistical variables of a version whose trace counts no observations from its stored frame
-records them (`VersionLister.record_frame_stat_vars`). Every later read, in every mode, takes
-those statistical variables from the records, reading no frame, and reads a recorded refusal before any
-rendering is made or sum folded, so the root is read unsummed with no fold. A version read
-before either was recorded has it recorded by its first read on an analysis thread.
-
-A Spec root, and a dataset root under `latest`, reads its dataset's newest version, one per
-dataset in a request whatever its rendering, and is then read as a dataset root naming that
-version is (`_at_version`), so the two key alike. A head confirmed inside the recheck window
-whose stored frame is servable and whose year coverage is counted names that version from its
-records (`current.fresh_head_version`). Any other head is settled (`settle_heads`): judged as
-the definition door judges it and rebuilt when stale, inline within the sync budget for the
-first `analysis_settle_inline_rebuilds` stale heads of a request, while any other rebuild
-answers `AnalysisPending` naming its operation and one that failed and will not be retried
-refuses as the refresh door refuses it (`RefreshRebuildFailed`). A source given
-`settled` versions settles no head: a dataset neither names nor its records serve raises
-`HeadsUnsettled`, so the door settles every such head in one job and keys the request again.
-Any other source settles a head on its thread. `newest_spec_version` names the dataset
-version a Spec root reads. A newest root whose version links a servable stored frame whose
-bytes are gone cannot be read or rendered until the head rebuilds. A source that settles heads
-settles that head once more itself, the frame named unusable, when a render meets the gone
-bytes while the root resolves or is located, and reads the version again once the rebuild
-stores its frame; a rebuild that names another version answers pending, so a retry keys the
-request on it (`LiveRootSource._settle_unreadable_head`). A source given `settled`, and a read
-inside a run's reservation, where a rebuild would reserve inside it, refuse
-`HeadFrameUnreadable` naming the frame, for a door that settles the head again.
-
-Under `latest: "stored"` a Spec or dataset root reads the version its dataset's stored head
-names, judged by the rules of the head GET from records alone (`current.stored_head_version`), and
-is then read as a dataset root naming that version is (`LiveRootSource._stored_head`), so both
-key alike. Every root of one dataset reads that one version, and the head's check is submitted
-once.
 
 Every root is planned from records (`LiveRootSource._planned`), whatever the source's mode,
 to the version it reads, the options it is read with and its statistical variables (`RootPlan`), or to the
@@ -98,6 +32,13 @@ version its render makes raises `RenderNeeded` and statistical variables only th
 `StatVarsNeeded`, so the root is keyed where it may render or read a frame. A verification
 plans every rendering it makes in memory from records, and makes it from that plan where it
 resolves the `RenderNeeded`, under its reservation (`analysis._made_in_memory`).
+
+The source's parts each hold one concern, built for each source and living as long as it:
+the plan of a root from records (`planning.RootPlanner`), the heads of the newest datasets it
+reads (`heads.RequestHeads`), what it learns of a version besides its records
+(`version_facts.VersionFacts`), the renderings records name (`recorded.RecordedRenderings`)
+and the writes its reads make (`read_effects.ReadEffects`). How a root's frame is named is
+`frame_refs`'s. `newest_spec_version` names the dataset version a Spec root reads.
 """
 
 from __future__ import annotations
@@ -259,7 +200,7 @@ class LiveRootSource:
     name reads the version its head's records serve (`current.fresh_head_version`), else
     raises `HeadsUnsettled`. A source given none settles each newest dataset's head on its
     thread (`settle_head`), and settles it once more when a render finds the head version's
-    stored frame gone (`_settle_unreadable_head`). Either way a request reads one version of a
+    stored frame gone (`RequestHeads.settle_unreadable`). Either way a request reads one version of a
     dataset, recorded in `versions`.
 
     `carried` has the reads the request marked for render ahead, and what its sources
@@ -267,7 +208,7 @@ class LiveRootSource:
     marks each read once and learns each fact once.
 
     The read of a stored frame for its statistical variables takes a separate reservation
-    (`_stored_stat_vars`). An in-memory rendering (`current.render_unstored`) takes none, so
+    (`VersionFacts.stored_stat_vars`). An in-memory rendering (`current.render_unstored`) takes none, so
     it is made only under the reservation of the verification that priced it
     (`analysis.verify_analysis`)."""
 
@@ -331,7 +272,7 @@ class LiveRootSource:
         (`_acquire`). A stated groupby the code index cannot serve refuses first
         (`check_options_supported`), before any version, stored rendering or answer is looked
         up by it. Under `latest: "stored"` the root reads its dataset's stored head
-        (`_stored_head`).
+        (`RequestHeads.stored_head`).
 
         Raises:
             QueryOptionsInvalid: As `check_options_supported` refuses `root`'s rendering.
@@ -368,7 +309,7 @@ class LiveRootSource:
         that waits on a fact (`Needs`) acquires it (`_acquire`) and the root is planned again,
         so each plan has more than the last, and at most `_MOST_PLANS` are made. Every plan,
         the deferred reads included, decides the pin's verdict from the link again
-        (`_pinned_link`)."""
+        (`RootPlanner.pinned_link`)."""
         again = partial(
             self._resolve_root,
             root,
@@ -414,7 +355,7 @@ class LiveRootSource:
         path_words: frozenset[str] | None,
         codes: Mapping[str, Sequence[str]] | None,
     ) -> RootPlan | Needs:
-        """The plan of `root` from its records (`_resolution`), or the fact it waits on: a head
+        """The plan of `root` from its records (`RootPlanner.resolution`), or the fact it waits on: a head
         only a settle names (`head`), statistical variables only the version's stored frame names
         (`stat_vars`), or a rendering to make (`render`), every rendering a verification reads
         that no stored file serves among them. The writes the plan's reads make are applied
@@ -490,7 +431,7 @@ class LiveRootSource:
 
         - `head`: settles the head (`settle_head`) and keeps the version it names.
         - `stat_vars`: with `defer` and no `count`, raises `StatVarsNeeded`; otherwise reads
-          the version's `stat_var` column (`_stored_stat_vars`) and keeps it.
+          the version's `stat_var` column (`VersionFacts.stored_stat_vars`) and keeps it.
         - `render`, for a verification (`render` false): plans an in-memory rendering from
           records, making the refusals they decide (`_planned_unstored`), and, with `defer`,
           raises `RenderNeeded` whose `read` makes it from that plan, reading no record;
@@ -582,12 +523,12 @@ class LiveRootSource:
     @staticmethod
     def _folds_implied(resolution: RootPlan) -> bool:
         """Whether `resolution` reads the sum the planner implied, so a fold refusing it reads
-        the root unsummed (`_record_refusal`), where a stated sum's refusal stands."""
+        the root unsummed (`VersionFacts.record_refusal`), where a stated sum's refusal stands."""
         return resolution.implied is not None and resolution.sum_refused is None
 
     def _finished(self, resolution: RootPlan, root: ResolvedRoot) -> ResolvedRoot:
         """`root`, read as `resolution` says, with its recorded sum refusal, stored head and the
-        file its request root pins, its verdict decided already (`_pinned_link`), and the `by`
+        file its request root pins, its verdict decided already (`RootPlanner.pinned_link`), and the `by`
         of a refused sum, for the line `locate` logs."""
         refused_by = (
             tuple(resolution.implied["by"])
@@ -609,7 +550,7 @@ class LiveRootSource:
         """The root `resolution` reads with its rendering made in memory by the plan `planned`
         from the version's stored frame (`current.render_unstored`), storing nothing and reading
         no record, for a verification, which has the reservation that prices it. A fold
-        refusing the implied sum is kept for the request (`_record_refusal`) and answers
+        refusing the implied sum is kept for the request (`VersionFacts.record_refusal`) and answers
         `None`, so the next plan reads the root unsummed.
 
         Raises:
@@ -669,13 +610,13 @@ class LiveRootSource:
     ) -> ResolvedRoot:
         """The root `named` reads with `options`, its rendering made now from the version's
         stored frame and stored (`current.head_rendering`). With `recheck`, a version a
-        minting of them recorded since is read in its place (`_recorded_rendering`). A root
+        minting of them recorded since is read in its place (`RecordedRenderings.rendering`). A root
         that pins a file (`pinned`) refuses with it.
 
         Raises:
-            HeadFrameUnreadable: As `_settle_unreadable_head`, when the render finds the
+            HeadFrameUnreadable: As `RequestHeads.settle_unreadable`, when the render finds the
                 servable stored frame's bytes missing or corrupt.
-            _HeadSettledAgain: As `_settle_unreadable_head`.
+            _HeadSettledAgain: As `RequestHeads.settle_unreadable`.
             RootExpired: The version's stored frame cannot make the rendering.
             RollupNotSummableError: The door refuses the sum.
         """
@@ -784,7 +725,7 @@ class LiveRootSource:
         party-kind cells is named by the stamp a render under the serving code index writes
         (`versions.enrichment_stamp` over the version's roles), the stamp a read of the
         rendered file names. The root includes the facts the version's link of
-        `rendering_keys` stores (`_linked_facts`), as a read of the file does, so keying checks a
+        `rendering_keys` stores (`RecordedRenderings.linked_facts`), as a read of the file does, so keying checks a
         stored answer's record against the facts a run reading the file includes
         (`analysis.stored_answer`)."""
         spec_id = root.spec_id
@@ -849,14 +790,14 @@ class LiveRootSource:
         and counts what it summed over `stat_vars`, the statistical variables with data in the dataset
         version it renders (`RootPlan.stat_vars`). `stamp` names a file `manifest` does not
         list (`_root`), whose file has `linked`, its facts and whether they are unread
-        (`_linked_facts`), else the root includes the facts `manifest` states, unread when a
+        (`RecordedRenderings.linked_facts`), else the root includes the facts `manifest` states, unread when a
         listed file may yet be refilled. A file `manifest` lists with no move facts row under
         the serving key queues their refill
         (`operations.move_facts_refill.queue_served_refills`), so a render that left them
         unread, a refill whose first queue failed, and a file read under another code index or
         judged record are queued by the next read of the root. A verification (`render` false)
-        queues nothing. The queue runs beside the request (`_offer_refills`), as does the write
-        of the listed files' read (`_offer_reads`)."""
+        queues nothing. The queue runs beside the request (`ReadEffects.offer_refills`), as does the write
+        of the listed files' read (`ReadEffects.offer_reads`)."""
         self._carried.apply(self._effects.refills(spec_id, content_version, manifest.artifacts))
         artifact = _data_artifact(manifest) if _reads_file(options) else None
         root = _root(
@@ -1036,12 +977,12 @@ class LiveRootSource:
         another frame than `root` was keyed on has recorded the version it made, so the
         request is keyed again on a retry: it answers pending with no operation. A render that
         finds the head version's stored frame gone settles the head once more and renders again
-        (`_settle_unreadable_head`).
+        (`RequestHeads.settle_unreadable`).
 
         Raises:
             AnalysisPending: The render names another frame than `root`, with no operation
-                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `_settle_unreadable_head`.
-            HeadFrameUnreadable: As `_settle_unreadable_head`.
+                and `_RENDERED_ANEW_RETRY_AFTER_S`, or as `RequestHeads.settle_unreadable`.
+            HeadFrameUnreadable: As `RequestHeads.settle_unreadable`.
             RootExpired: The version's stored frame cannot make the rendering.
         """
         named = deferred.root
@@ -1109,7 +1050,7 @@ class LiveRootSource:
         a gone frame of a head version refuses here whether or not the source settles heads.
 
         Raises:
-            HeadFrameUnreadable: As `_refuse_unreadable_head`, for a stored frame that is gone.
+            HeadFrameUnreadable: As `RequestHeads.refuse_unreadable`, for a stored frame that is gone.
             RootExpired: Its file or stored frame is gone.
             TypeError: `root` is not located.
         """

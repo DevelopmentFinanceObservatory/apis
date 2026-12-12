@@ -471,7 +471,7 @@ def test_a_root_of_a_cut_version_pinned_to_its_file_reads_the_cut_summed_from_it
     rendering: dict[str, Any],
 ) -> None:
     """A rank over the version a party-totals cut minted sums its two StatVars, implied or
-    stated, read with the cut from the cut's base (`LiveRootSource._cut_base`). The pin names
+    stated, read with the cut from the cut's base (`RootPlanner.cut_base`). The pin names
     the cut version's file of the cut rendering, and the root reads no file of that version,
     only rows the cut version fixes, so the pin vouches for the version at resolution and the
     run reads as the unpinned one does, with columns or without, and still does once the
@@ -1437,7 +1437,7 @@ def test_a_request_marks_an_unserved_recorded_read_once(monkeypatch: pytest.Monk
     """Two Spec roots read from the stored head, posted under two ids of one dataset, find
     the stated sum's recorded version serving neither its frame nor its file, so each renders
     it again at the head's version and marks the recorded read for render ahead
-    (`LiveRootSource._unserved_marked`). The request marks it once, and reads the one record
+    (`ReadEffects.unserved_marked`). The request marks it once, and reads the one record
     both resolve to as one root (`analysis.merged_roots`), which renews no file."""
     rig = _Rig()
     assert rig.run(_SUMMED, group_by=("time_period",)).status_code == 200
@@ -1654,7 +1654,7 @@ def test_a_located_pinned_file_carries_its_pin_and_is_read_only_under_it(
 
 def _cut_rig() -> Any:
     """A rig over the version a party-totals cut minted, read by a rank whose sum reads the cut
-    from the cut's base (`LiveRootSource._cut_base`)."""
+    from the cut's base (`RootPlanner.cut_base`)."""
     store = FakeVersionRecordDatasetStore()
     artifacts = _RenderableArtifactStore(inventory=LiveArtifactInventory(store=store))
     client = _client(

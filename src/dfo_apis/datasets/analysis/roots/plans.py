@@ -1,3 +1,7 @@
+"""The plan and handle types of a live root source (`RootPlan`, `Needs`), and what the sources
+of one request share (`CarriedReads`, `RequestFacts`).
+"""
+
 from __future__ import annotations
 
 import logging
@@ -87,7 +91,7 @@ class _Deferred:
 
 @dataclass(frozen=True)
 class _RefusalKey:
-    """What a refused sum is recorded under besides its version (`LiveRootSource._refusal_key`):
+    """What a refused sum is recorded under besides its version (`VersionFacts.refusal_key`):
     a column of `datasets.version_sum_refusal` each."""
 
     options_sha256: str
@@ -104,7 +108,7 @@ class RequestFacts:
     version), as a source read them from records or its stored frame, so a later source, the
     run prepared again after its keying among them, reads none again; and `sum_refused`, each
     refused sum a source met or read, by (spec id, version, and what
-    `LiveRootSource._refusal_key` keys its record by), so no source folds it again."""
+    `VersionFacts.refusal_key` keys its record by), so no source folds it again."""
 
     stat_vars: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     sum_refused: dict[tuple[str, str, _RefusalKey], dict[str, str]] = field(default_factory=dict)
@@ -124,16 +128,16 @@ class RootPlan:
     - `none`: `served`, the stored frame or a stored rendering, serves the read.
     - `same_version`: the record is known, `version` the version it names, and its rendering
       is made before it is read; `rendering_keys` are the keys of that rendering's links,
-      whose stored move facts the root includes (`LiveRootSource._linked_facts`).
+      whose stored move facts the root includes (`RecordedRenderings.linked_facts`).
     - `new_version`: a sum or party-totals cut no servable record names, whose version is known
       once it is rendered.
     - `count`: the version's statistical variables, and so its options, are known once its stored frame's
       `stat_var` column is read.
 
     `pinned` is the file the request root pins, and its verdict, decided from the link of the
-    rendering the root names (`LiveRootSource._pinned_link`), is either `pin_linked`, the
+    rendering the root names (`RootPlanner.pinned_link`), is either `pin_linked`, the
     rendering listing the pinned file that a read of that rendering reads
-    (`LiveRootSource._read_of`), with `pin_effects`, the writes that read makes, or
+    (`RootPlanner.read_of`), with `pin_effects`, the writes that read makes, or
     `pin_refused`, the refusal (`_pin_verdict`). `pin_linked` is set only for a root that
     reads the pinned file. A sum the planner implies, a cut read from its base and a root that
     reads a stored frame include the pin with neither: the pin vouches for the version at
@@ -189,7 +193,7 @@ class _SettleNeeded(Exception):
 
 # The most plans one root's resolution makes: one for each fact it may acquire, then the final
 # plan. A root acquires at most five: a newest root's head settled, the statistical variables of the version
-# it names, and of that version's base where a party-totals cut minted it (`_cut_base`), which
+# it names, and of that version's base where a party-totals cut minted it (`RootPlanner.cut_base`), which
 # a newest root's version passes through as any other, a sum rendered, and the root rendered
 # unsummed once the sum is refused. A render that settles the head again renders once more
 # within the same acquisition (`_HeadSettledAgain`).
@@ -199,7 +203,7 @@ _MOST_PLANS = 6
 @dataclass(frozen=True)
 class _Recorded:
     """The newest version a minting rendering recorded as made from a dataset version
-    (`LiveRootSource._recorded_lookup`): `version`, its record; `keys`, the keys of the
+    (`RecordedRenderings.lookup`): `version`, its record; `keys`, the keys of the
     rendering's links; `stored`, its servable state at `now`; `frame`, its servable stored
     frame, else `None`; and `manifest`, its manifest narrowed to the rendering's servable
     files, whether or not `frame` is served, built by `narrowed` on its first read, so a
@@ -219,9 +223,9 @@ class _Recorded:
 
 type _MarkKey = tuple[str, str, str, str, tuple[str, ...]]
 """A write a read makes once per request: its kind, a rendering read marked for render ahead
-(`LiveRootSource._read_marked`), a recorded version whose rendering is not served
-(`LiveRootSource._unserved_marked`), a file renewed (`LiveRootSource._renewals`), a move
-facts refill offered, or the read of listed files offered (`LiveRootSource._refills`); the Spec and dataset version read from; then
+(`ReadEffects.read_marked`), a recorded version whose rendering is not served
+(`ReadEffects.unserved_marked`), a file renewed (`ReadEffects.renewals`), a move
+facts refill offered, or the read of listed files offered (`ReadEffects.refills`); the Spec and dataset version read from; then
 the version and files of the rendering read, the recorded version and its rendering keys left
 unserved, the renewed file's digest with its tier and `stored_at`, or no version and the files
 whose refill or read is offered."""
@@ -237,9 +241,9 @@ class _Effect:
 
 
 class CarriedReads:
-    """The reads one request marked for render ahead (`LiveRootSource._read_marked`,
-    `LiveRootSource._unserved_marked`), the files it renewed (`LiveRootSource._renewals`) and
-    the refills it offered (`LiveRootSource._refills`), each an `_Effect` applied here
+    """The reads one request marked for render ahead (`ReadEffects.read_marked`,
+    `ReadEffects.unserved_marked`), the files it renewed (`ReadEffects.renewals`) and
+    the refills it offered (`ReadEffects.refills`), each an `_Effect` applied here
     (`apply`), shared by every source the request makes: each keying,
     the keying again after a settle, the run or anchor, and the same again once a stored frame
     is found unreadable. So the request makes each such write once, whichever source reads
@@ -271,7 +275,7 @@ class CarriedReads:
 @dataclass(frozen=True)
 class _Unserved:
     """A version a minting rendering recorded as made from the dataset version a root names,
-    whose stored frame or file of the rendering is not served (`_recorded_rendering`), with
+    whose stored frame or file of the rendering is not served (`RecordedRenderings.rendering`), with
     the keys of that rendering's links."""
 
     content_version: str
@@ -286,5 +290,5 @@ _Handle = _FrameLayoutFile | _LocatedFrame | _UnstoredFrameLayout | _UnstoredFra
 class _HeadSettledAgain(Exception):
     """A source that settles heads settled a newest dataset's head once more, a stored frame of
     its version named unusable, and the rebuild named the same version and stored its frame
-    again (`LiveRootSource._settle_unreadable_head`), so what failed on that frame is read
+    again (`RequestHeads.settle_unreadable`), so what failed on that frame is read
     again. It never leaves the source."""

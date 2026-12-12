@@ -1,3 +1,10 @@
+"""The renderings a dataset version's records name, read with no render (`RecordedRenderings`).
+
+Once a read has recorded the version a `groupby` sum or a party-totals cut makes, a later read
+of the same dataset version with the same minting options under the same code index and render
+format reads it with no render (`RecordedRenderings.rendering`).
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
@@ -101,7 +108,7 @@ class RecordedRenderings:
     ) -> Manifest | _Unserved | None:
         """The stored version an earlier read made of the dataset version `content_version`
         with the minting options of `options`, a `groupby` sum or a party-totals cut, for an
-        analysis root read in that rendering (`_read_of`). It is the newest
+        analysis root read in that rendering (`RootPlanner.read_of`). It is the newest
         version a link of that minting records as rendered from `content_version` under the
         serving code index and render format (`versions.rendering_stamp`,
         `recorded_rendering.mintings_rendered_under`), listing the file of
@@ -143,10 +150,10 @@ class RecordedRenderings:
         unserved: bool,
         file_held: bool = False,
     ) -> tuple[Manifest | _Unserved | None, tuple[_Effect, ...]]:
-        """What `found`, the recorded version `_recorded_lookup` found for `content_version`,
-        serves (`_recorded_rendering`), beside the writes a read of it makes, not yet made, so
-        a root that pins a file has its verdict before any of them (`_pinned_link`): the read marked
-        (`_read_marked`, `_unserved_marked`) and the files it reads renewed (`_renewals`).
+        """What `found`, the recorded version `lookup` found for `content_version`,
+        serves (`rendering`), beside the writes a read of it makes, not yet made, so
+        a root that pins a file has its verdict before any of them (`RootPlanner.pinned_link`): the read marked
+        (`ReadEffects.read_marked`, `ReadEffects.unserved_marked`) and the files it reads renewed (`ReadEffects.renewals`).
         A version whose stored frame is not served serves nothing, unless a pin is checked
         against the rendering's file (`file_held`) and the version still links and serves
         it."""
@@ -211,7 +218,7 @@ class RecordedRenderings:
     ) -> _Recorded | None:
         """The newest version a link of the minting of `options` records as rendered from
         `content_version` under the serving code index and render format, read with no write
-        (`_recorded_rendering` makes the writes a read of it makes). `None` for a rendering
+        (`rendering` makes the writes a read of it makes). `None` for a rendering
         that mints nothing, when no version is recorded so, and when it is revoked under
         `revoked_under`.
 
@@ -256,7 +263,7 @@ class RecordedRenderings:
         revoked_under: Sequence[str],
     ) -> _Recorded | None:
         """The recorded version `recorded`, whose rendering's links are keyed by `keys`, with
-        its servable state read now (`_recorded_lookup`): `None` when it is revoked under
+        its servable state read now (`lookup`): `None` when it is revoked under
         `revoked_under`."""
         deps = self._deps
         now = deps.now()

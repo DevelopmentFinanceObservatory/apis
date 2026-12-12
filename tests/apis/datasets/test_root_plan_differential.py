@@ -8,8 +8,8 @@ fetched and the writes the roots' reads made, each with its key and each made on
 marked for render ahead (`mark_root_read`, `mark_recorded_read`), a file renewed
 (`renew_if_expiring`), a version's StatVars or a refused sum recorded
 (`record_frame_stat_vars`, `record_sum_refused`), a move facts refill offered
-(`LiveRootSource._offer_refills`), with how many times the refill was offered, which is once a
-request, and the read of the listed frame files offered (`LiveRootSource._offer_reads`).
+(`ReadEffects.offer_refills`), with how many times the refill was offered, which is once a
+request, and the read of the listed frame files offered (`ReadEffects.offer_reads`).
 
 Set `ROOT_PLAN_GOLDEN=write` to record the golden again from the code as it stands.
 """
