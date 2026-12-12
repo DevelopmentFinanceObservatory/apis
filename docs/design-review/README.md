@@ -29,6 +29,17 @@ The plan is about 30 to 50 engineer-weeks [estimate], four to seven months for t
 
 Everything else waits for a trigger that the plan names: API keys, OAuth for hosted agents, a rewrite of the card store, generated SDKs, tracing, and a refactor of the Search internals.
 
+## The options
+
+| Option                                      | Engineer-weeks [estimate]     | What it leaves                                                                                   | Risk                                                                   |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Do nothing                                  | 0                             | All sixteen problems. Engine p99 stays near 21 s and a wire change costs four repositories       | Consumers keep compensating                                            |
+| Deletions and step 0 only                   | 9 to 15                       | The contract, identity, the data path and the answer shape as they are                           | Low. Later fixes land on 87 routes and 788 answer fields               |
+| Core programme (recommended)                | 30 to 50                      | Access policy outside the API (P-07), Search internals (P-12), package boundaries in part (P-13) | Medium. Identity and the eval gate are the hard parts                  |
+| Core programme, public host and later items | 30 to 50, plus 30 to 55 later | Search accuracy, which is out of scope                                                           | Medium to high. The API becomes a public trust boundary for the first time |
+
+The recommendation is the deletions, step 0 and the core programme, with the public host at the owner's call and every later item on its trigger. The deletions and step 0 are worth doing whatever is decided about `/v2`. `07-migration.md` section 11 lists the problems and scenarios that every option closes.
+
 ## What to read
 
 | If you have        | Read                                                                                    |
