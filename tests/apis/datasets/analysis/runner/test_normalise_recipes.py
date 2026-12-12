@@ -31,7 +31,7 @@ from dfo_apis.datasets.analysis.recipes import forms
 from dfo_apis.datasets.analysis.recipes import normal_form as recipes_normal_form
 from dfo_apis.datasets.analysis.recipes import store as recipe_store
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
-from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_under
 from dfo_apis.datasets.analysis.runner.answers import (
     prepare_analysis,
     run_analysis,

@@ -92,7 +92,7 @@ from dfo_apis.datasets.analysis.recipes.root_options import (
     read_options,
 )
 from dfo_apis.datasets.analysis.recipes.store import RecipeReader
-from dfo_apis.datasets.analysis.roots.plans import frame_ref_under
+from dfo_apis.datasets.analysis.roots.frame_refs import frame_ref_under
 from dfo_apis.datasets.analysis.roots.source import frame_from_frame_layout
 from dfo_apis.datasets.analysis.runner.computing import (
     Computed,

@@ -38,7 +38,7 @@ from dfo_apis.datasets.analysis.recipes.forms import RecipeFormRefused
 from dfo_apis.datasets.analysis.recipes.output_digest import output_digest
 from dfo_apis.datasets.analysis.recipes.replay_verdict import Frozen, FrozenReason, replay_verdict
 from dfo_apis.datasets.analysis.recipes.store import ReplayedFrame
-from dfo_apis.datasets.analysis.roots import plans
+from dfo_apis.datasets.analysis.roots import frame_refs, plans
 from dfo_apis.datasets.analysis.roots.source import LiveRootSource
 from dfo_apis.datasets.analysis.runner import answers, computing, planning, recording
 from dfo_apis.datasets.analysis.runner import requests as analysis
@@ -868,7 +868,7 @@ def test_a_saved_analysis_over_a_kind_column_root_answers_after_a_render_format_
     }
     tree = step("aggregate", kinds_root, aggregation="sum")
     first = _run(stores, tree, root_source=_NamedRootSource(**_frames_of(stores)))
-    monkeypatch.setattr(plans, "RENDER_FORMAT", "another_format")
+    monkeypatch.setattr(frame_refs, "RENDER_FORMAT", "another_format")
     rewritten = _frames_of(stores)
     rewritten["frames"][(AID, AID_V1)] = aid_frame(scale=2.0)
 

@@ -36,13 +36,15 @@ from dfo_analysis_engine.spec.op_spec import Verb
 from dfo_apis.datasets.admission import ledger, pricing
 from dfo_apis.datasets.analysis.recipes.root_options import RootRendering, mint_options
 from dfo_apis.datasets.analysis.recipes.store import LiveRecipeStore
-from dfo_apis.datasets.analysis.roots import plans
+from dfo_apis.datasets.analysis.roots import frame_refs, plans
 from dfo_apis.datasets.analysis.roots import source as analysis_roots
-from dfo_apis.datasets.analysis.roots.plans import (
-    Needs,
+from dfo_apis.datasets.analysis.roots.frame_refs import (
     frame_ref_for,
     frame_ref_under,
     record_options,
+)
+from dfo_apis.datasets.analysis.roots.plans import (
+    Needs,
     summed_count,
 )
 from dfo_apis.datasets.analysis.roots.source import (
@@ -966,7 +968,7 @@ def test_a_frame_of_columns_rendered_under_another_format_is_another_frame(
     stored frame, read with no columns, keeps its pair."""
     named = {"spec_id": _SPEC, "content_version": _CV, "enrichment_stamp": "s"}
     old, old_plain = frame_ref_for(columns=columns, **named), frame_ref_for(columns=(), **named)
-    monkeypatch.setattr(plans, "RENDER_FORMAT", "another_format")
+    monkeypatch.setattr(frame_refs, "RENDER_FORMAT", "another_format")
 
     assert frame_ref_for(columns=columns, **named) != old
     assert frame_ref_for(columns=(), **named) == old_plain
@@ -984,6 +986,7 @@ def test_a_frame_summed_under_another_sum_rule_is_another_frame(
     old_summed = frame_ref_for(columns=columns, groupby=groupby, **named)
     old_plain = frame_ref_for(columns=columns, **named)
     monkeypatch.setattr(plans, "SUM_RULE", "another_rule")
+    monkeypatch.setattr(frame_refs, "SUM_RULE", "another_rule")
 
     assert frame_ref_for(columns=columns, groupby=groupby, **named) != old_summed
     assert frame_ref_for(columns=columns, **named) == old_plain
@@ -1731,7 +1734,7 @@ def test_a_frame_stored_before_its_root_pair_named_the_cut_answers_a_run_of_its_
     its root pair differs, and answers the stored frame its replay key names."""
     client, root = _minted_without_party_roles()
     data = {**root, "rendering": {"columns": [], "without_party_totals": True}}
-    named = plans.frame_ref_for
+    named = frame_refs.frame_ref_for
 
     def unnamed_cut(
         *,
