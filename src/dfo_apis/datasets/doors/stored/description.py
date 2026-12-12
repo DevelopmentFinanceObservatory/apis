@@ -83,7 +83,8 @@ from dfo_apis.datasets.doors.examples import (
 from dfo_apis.datasets.doors.headers import no_store_headers
 from dfo_apis.datasets.runtime.timings import door_call, run_with_timings
 from dfo_apis.datasets.serving.reads.snapshots import read_under_served_id
-from dfo_apis.datasets.versions.manifests.description_record import graph_named_refs, served_record
+from dfo_apis.datasets.versions.manifests.description_record import served_record
+from dfo_apis.datasets.versions.manifests.description_steps import graph_named_refs
 from dfo_apis.datasets.wire.codes.snapshot import SpecNotFound
 from dfo_apis.datasets.wire.models.publish import OcvContentVersion, OpsSpecId
 from dfo_apis.datasets.wire.refusals.classify import classify_datasets_refusal

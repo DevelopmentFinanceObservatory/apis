@@ -40,9 +40,11 @@ from dfo_apis.datasets.versions.manifests.description_record import (
     PublishedFrameFacts,
     collapsed_record,
     mint_record,
-    named_refs,
     publish_record_of,
     selected_summed_refs,
+)
+from dfo_apis.datasets.versions.manifests.description_steps import (
+    named_refs,
     with_labels,
 )
 from dfo_apis.datasets.wire.models.mint import GroupbyOptions

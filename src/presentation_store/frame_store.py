@@ -56,14 +56,14 @@ error, and its frame loads and is cached with none.
 A computed version's record identifies the versions it was computed from. The load that reads the
 record reads theirs too, in one batched read (`DescriptionReader.read_descriptions`), and
 attaches them as `ResolvedFrame.input_records`, so a card identifies each input by its title. The
-refs each input's title names (`dfo_apis.datasets.versions.manifests.description_record.title_named`) join the frame's
+refs each input's title names (`dfo_apis.datasets.versions.manifests.description_steps.title_named`) join the frame's
 label read under their bare dcids, within the label read's cap. An input with no record yet
 is left out, and an input record with `steps: null` is stored, and either leaves the frame's
 record not final, so a later load reads the inputs again. A
 failed input read raises as a failed record read does.
 
 The other refs a card's description of the version labels, such as the variables a step summed
-or chose between (`dfo_apis.datasets.versions.manifests.description_record.graph_named_refs`, without dimension
+or chose between (`dfo_apis.datasets.versions.manifests.description_steps.graph_named_refs`, without dimension
 values), are read in a separate label read, beside the frame's, in step order and under
 their cap (`_DESCRIPTION_LABEL_CAP`), and stop at a share of the load's time
 (`_DESCRIPTION_READ_SHARE`) of the time left when the read starts, so the reads after them keep
@@ -207,9 +207,11 @@ from dfo_apis.datasets.render.renditions import servable_frame_location
 from dfo_apis.datasets.render.reporter_counts import overlapping_reporters
 from dfo_apis.datasets.runtime.config import DEFAULT_FRAME1_DECODE_MAX_BYTES
 from dfo_apis.datasets.versions.manifests.description_record import (
+    served_record,
+)
+from dfo_apis.datasets.versions.manifests.description_steps import (
     composed_variables,
     graph_named_refs,
-    served_record,
     step_named_refs,
     title_named,
 )
@@ -970,7 +972,7 @@ def _composed(
 ) -> Sequence[ComposedVariable]:
     """The composed variables of a computed version: its record's `computed.composed` entries,
     or for a version with no record, those in the stored lineage under `composed_stat_vars`
-    (`dfo_apis.datasets.versions.manifests.description_record.composed_variables`), which a record is built from. A
+    (`dfo_apis.datasets.versions.manifests.description_steps.composed_variables`), which a record is built from. A
     stored list that does not read as composed variables is logged and names none, so no
     stored lineage fails a load."""
     if record is not None:
@@ -2250,7 +2252,7 @@ class LiveFrameStore:
         members and observation groups counted in its version's warnings (`warned`, `dfo_data_tools.assembler.mint.provenance.warned_refs`)
         under their `dcid:` refs, since what served nothing, was left out or was withheld has no
         row, the provenances they count (`warned_provenances`), and the refs
-        each of `inputs` names in its title (`dfo_apis.datasets.versions.manifests.description_record.title_named`) and the
+        each of `inputs` names in its title (`dfo_apis.datasets.versions.manifests.description_steps.title_named`) and the
         entities `record`'s steps record on their sides (`bound_entities`) under their bare dcids,
         and in a label read of their the other refs a card's description of `record`
         labels (`graph_named_refs` without dimension values), in step order

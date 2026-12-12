@@ -138,7 +138,7 @@ class FrameLineage:
     """The facts a published derived frame stores: the versions it was derived from, the
     composed statistical variables its stored body described, `None` when it described none, and the
     continuations of its observation groups. The publish door stores no composed statistical variables. The description
-    record reads the stored entries (`dfo_apis.datasets.versions.manifests.description_record.composed_variables`).
+    record reads the stored entries (`dfo_apis.datasets.versions.manifests.description_steps.composed_variables`).
 
     `continuations` has the entries the publish door derived from the versions the frame was
     computed from (`dfo_apis.datasets.wire.records.lineage_continuations`), each a

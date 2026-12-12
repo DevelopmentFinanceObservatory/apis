@@ -17,7 +17,7 @@ from typing import Any, cast
 
 import pytest
 
-from dfo_apis.datasets.versions.manifests.description_record import UnrecordedSets, unrecorded_sets
+from dfo_apis.datasets.versions.manifests.description_facts import UnrecordedSets, unrecorded_sets
 from dfo_apis.maintenance import descriptions
 from dfo_apis.maintenance.descriptions import run_backfill_within_sets
 from dfo_data_tools.description.records.facts import SCHEMA_VERSION, DescriptionRecord

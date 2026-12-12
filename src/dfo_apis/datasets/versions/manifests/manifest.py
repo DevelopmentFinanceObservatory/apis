@@ -56,7 +56,8 @@ from dfo_apis.datasets.frames.output_options import derive_output_options
 from dfo_apis.datasets.frames.party_totals import TRACE_KEY
 from dfo_apis.datasets.runtime.config import DatasetsBuildSettings
 from dfo_apis.datasets.runtime.timings import phase
-from dfo_apis.datasets.versions.manifests.description_record import mint_steps, minted_flow_family
+from dfo_apis.datasets.versions.manifests.description_facts import minted_flow_family
+from dfo_apis.datasets.versions.manifests.description_steps import mint_steps
 from dfo_apis.datasets.versions.manifests.origin import catalogue_build_id, stale_warnings
 from dfo_apis.datasets.wire.capabilities import build_capabilities
 from dfo_apis.datasets.wire.models.manifest import (
@@ -1148,7 +1149,7 @@ def minted_figures_processed(
 ) -> bool:
     """Whether the DFO changed the numbers of a minted version of `spec_id` with `trace` and
     `definition` (`dfo_data_tools.description.text.citation.figures_processed`), read from the steps its
-    description record has (`dfo_apis.datasets.versions.manifests.description_record.mint_steps`). Steps that
+    description record has (`dfo_apis.datasets.versions.manifests.description_steps.mint_steps`). Steps that
     cannot be built count as unknown, as they do for the description, so the mint goes on
     and cites the route of a version whose steps are unknown."""
     try:

@@ -12,7 +12,7 @@ bound unit, a filter and the frame all see it, while the read still names the up
 id. Only empty cells are filled: a `growthRate` indicator that states another unit, such as
 the index points of BLS price-index indicators, keeps it. A mint records each `StatVar` whose
 rows it filled in the trace (`StatedUnit.as_trace_entry`), and the version's description
-states it as a `state_unit` step (`dfo_apis.datasets.versions.manifests.description_record.mint_steps`).
+states it as a `state_unit` step (`dfo_apis.datasets.versions.manifests.description_steps.mint_steps`).
 """
 
 from __future__ import annotations

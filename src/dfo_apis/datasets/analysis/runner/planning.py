@@ -60,7 +60,7 @@ from dfo_apis.datasets.analysis.runner.requests import (
     _RefRendering,
     logger,
 )
-from dfo_apis.datasets.versions.manifests.description_record import MAX_SUMMED_NAMED
+from dfo_apis.datasets.versions.manifests.description_facts import MAX_SUMMED_NAMED
 from dfo_apis.datasets.wire.models.publish import (
     MAX_RECIPE_LEFT_OUT_SERIES,
     MAX_STEPS,

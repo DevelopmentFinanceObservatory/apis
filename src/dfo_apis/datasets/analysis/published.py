@@ -18,8 +18,10 @@ from dfo_apis.datasets.render.renditions import (
 from dfo_apis.datasets.runtime.timings import phase
 from dfo_apis.datasets.versions.manifests.description_record import (
     PublishedFrameFacts,
-    computed_inputs,
     published_frame_facts,
+)
+from dfo_apis.datasets.versions.manifests.description_steps import (
+    computed_inputs,
 )
 from dfo_apis.datasets.versions.manifests.lineage_incomplete import derived_incomplete_after
 from dfo_apis.datasets.versions.manifests.version_descriptions import publish_describer
